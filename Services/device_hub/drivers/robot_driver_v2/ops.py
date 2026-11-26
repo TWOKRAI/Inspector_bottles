@@ -35,10 +35,12 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_BAD_STOP_LEVEL,
     TEXT_NO_STORE,
     TEXT_PARK_CANCELLED,
+    TEXT_SERVO_OFF_DROPPED,
     _DO_CHANNELS,
     _LEASE_JOIN_S,
     _NOT_CONNECTED,
     _OPERATOR_ECHO_BUDGET_S,
+    _PARKED,
     _PARK_TIMEOUT_DEFAULT_S,
     _PARK_TIMEOUT_MAX_S,
     _PARK_TIMEOUT_MIN_S,
@@ -66,9 +68,9 @@ class OpsMixin:
     """Миксин ``RobotDriverV2``: операции оператора (телеметрия, стоп, servo, DO, jog_step, точка).
 
     Без ``__init__`` и полей: читает атрибуты драйвера ``RobotDriverV2``.
-    Поля и атрибуты базы: ``_client``, ``_park_session``, ``_state``, ``_store``, ``entry``.
-    Методы соседей: ``_admission``, ``_read_tlm``, ``_record_err``, ``_stop_reachable``, ``_store_call``,
-    ``_write_operator_stop``, ``_write_stop``, ``is_connected``.
+    Поля и атрибуты базы: ``_client``, ``_park_session``, ``_servo_lock``, ``_state``, ``_store``, ``entry``.
+    Методы соседей: ``_admission``, ``_publish_error``, ``_read_tlm``, ``_record_err``, ``_stop_reachable``,
+    ``_store_call``, ``_write_operator_stop``, ``_write_stop``, ``is_connected``.
     """
 
     def _op_get_telemetry(self, _args: dict) -> dict:
@@ -151,14 +153,33 @@ class OpsMixin:
             on = _bool_arg(args, "on")
         except _BadArgs:
             return {"status": "error", "message": TEXT_BAD_ARGS}
+        # R2-S1 (Д3): по очереди с отложенным «ВЫКЛ» тика — «ВКЛ» оператора всегда выигрывает
+        with self._servo_lock:
+            return self._servo_enable() if on else self._servo_disable()
+
+    def _servo_enable(self) -> dict:
+        """«Серво ВКЛ»: единственное, что снимает защёлку (T5.3e В-4, R2-S1). Под ``_servo_lock``."""
+        generation = self._state.conn_generation()  # «ВКЛ», начатое до обрыва, новую защёлку не снимет
         refusal = self._motion_refusal()
         if refusal is not None:
             return refusal
         if not self.is_connected:
             return dict(_NOT_CONNECTED)
-        self._client.servo(on)
-        if on:
-            self._state.servo_on_done()  # T5.3e (В-4): «серво ON» снимает запрет движения после park
+        self._client.servo(True)
+        if not self._state.servo_on_done(generation):
+            return dict(_PARKED)  # пока шла команда, связь поднялась заново: защёлка стоит, нужно «ВКЛ» ещё раз
+        return {"status": "ok"}
+
+    def _servo_disable(self) -> dict:
+        """«Серво ВЫКЛ» (R2-S1, Д2б): защёлка и снятие очередей ДО записи; запись упала — защёлка остаётся."""
+        refusal, jobs, returns = self._state.servo_off_admit(lambda: self.is_connected)
+        if refusal is not None:
+            return refusal
+        if jobs or returns:
+            text = TEXT_SERVO_OFF_DROPPED.format(jobs=jobs, returns=returns)
+            logger.warning(f"робот {self.entry.id!r}: {text}")
+            self._publish_error(text)
+        self._client.servo(False)
         return {"status": "ok"}
 
     def _op_park(self, args: dict) -> dict:

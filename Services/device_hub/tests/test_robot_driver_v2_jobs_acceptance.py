@@ -106,7 +106,7 @@ def _entry(dev_id: str, port: int, **params: Any) -> DeviceEntry:
         kind="robot",
         protocol="delta_v2",
         transport={"type": "tcp", "host": "127.0.0.1", "port": port, "unit_id": ROBOT_UNIT_ID},
-        params=params,
+        params={"on_connect": {"servo": True}, **params},
     )
 
 

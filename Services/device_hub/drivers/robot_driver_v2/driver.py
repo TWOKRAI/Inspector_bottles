@@ -29,6 +29,13 @@ Public API:
 
 Stability: lite
 
+Привод (R2-S1). Включает его только оператор («серво ВКЛ»). ``on_connect.servo`` по умолчанию ``false``: новое
+подключение выключает серво, снимает очереди и ставит защёлку (``RobotState``); робот, занятый в этот момент, получает
+SERVO 0 из тика, когда освободится. ``servo: true`` — для стендов и тестов, ``null`` — серво при подключении не
+трогается. Замок серво ``_servo_lock`` (порядок: ``_param_lock`` -> ``_servo_lock`` -> замок mailbox клиента; замок
+состояния листовой) сериализует отложенное «ВЫКЛ» тика с операцией ``servo``; тик берёт его не блокируя,
+``request_stop`` и ``disconnect`` не берут, с ``_jog_tx_lock`` не держится.
+
 Потоки (DESIGN п.9). Состояние драйвера — ``RobotState`` (T5.3f): поля и переходы под одним листовым замком
 состояния (программа, ``_last_hold``, состояние jog, множество своих стопов, защёлка, очереди); вокруг вызовов клиента
 он не держится: ``ModbusDevice`` сериализует RLock-ом, а
@@ -87,6 +94,7 @@ from Services.device_hub.drivers.robot_driver_v2.args import _StoreIOError
 from Services.device_hub.drivers.robot_driver_v2.park import ParkMachine
 from Services.device_hub.drivers.robot_driver_v2.state import RobotState
 from Services.device_hub.drivers.robot_driver_v2.texts import (
+    TEXT_CONNECT_DROPPED,
     TEXT_DISCONNECTING,
     TEXT_NO_SPAWN,
     TEXT_QUEUE_DROPPED,
@@ -95,6 +103,8 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_SPAWN_NAME_BUSY,
     TEXT_THREAD_SURVIVED,
     TEXT_WDG_INTERVAL,
+    _ACTIVITY_FAULT,
+    _ACTIVITY_IDLE,
     _CLIENT_KEYS,
     _DO_CHANNELS,
     _HUB_POLL_DEFAULT_S,
@@ -112,6 +122,7 @@ from Services.device_hub.robot_data_ops import TEXT_STORE_ERROR
 from Services.robot_comm.core.client_v2 import ClientV2Config, RobotClientV2
 from Services.robot_comm.core.params_v2 import PARAMS, PARAM_ID, to_eng
 from Services.robot_comm.core.protocol_v2 import ERR, STOP_LEVEL
+from Services.robot_comm.errors import RobotNak, RobotTimeout
 from Services.robot_comm.programs import Point
 from Services.robot_comm.store import RobotDataStore
 
@@ -189,6 +200,8 @@ class _RobotDriverCore(BaseDeviceDriver):
         # Третий замок (T5.3d): только вокруг param_set / param_apply (и синхронизации, d2); берётся не блокируя.
         # Порядок: _param_lock -> замок состояния; вместе с _jog_tx_lock не держится
         self._param_lock = threading.Lock()
+        # Замок серво (R2-S1): отложенное «ВЫКЛ» тика против операции servo оператора (порядок — в докстринге модуля)
+        self._servo_lock = threading.Lock()
         self._store = store  # единственный RobotDataStore процесса (фабрика); None — автономный драйвер
         self._spawn: Callable[..., IHandle] | None = spawn
 
@@ -249,9 +262,9 @@ class _RobotDriverCore(BaseDeviceDriver):
 
     @staticmethod
     def _parse_on_connect(raw: Any) -> tuple[bool | None, dict[int, bool]]:
-        """``{"servo": bool, "do": {"<канал 1..16>": bool}}`` (Л2); умолчание — серво включить, DO не трогать."""
-        spec = {"servo": True, "do": {}} if raw is None else dict(raw)
-        servo = spec.get("servo", True)
+        """``{"servo": bool, "do": {"<канал 1..16>": bool}}`` (Л2); умолчание — серво выключить, DO нет."""
+        spec = {"servo": False, "do": {}} if raw is None else dict(raw)
+        servo = spec.get("servo", False)
         do: dict[int, bool] = {}
         for channel, on in (spec.get("do") or {}).items():
             ch = int(channel)
@@ -346,12 +359,19 @@ class _RobotDriverCore(BaseDeviceDriver):
         with self._param_lock:
             return self._connect_locked()
 
-    def _connect_locked(self) -> bool:
+    def _connect_locked(self, still_desired: Callable[[], bool] | None = None) -> bool:
         """Транспорт -> probe -> sync_params -> действия при подключении (DESIGN п.3); под ``_param_lock``.
 
         Не идёт, пока жив поток поводка или исполнителя, и пока тик держит задание (T3.7 R9): иначе ``probe`` +
         ``sync_params`` посреди хода дали бы NAK ``E_BUSY`` на ``PARAM_SET`` и ``_ready = False``.
+
+        ``still_desired`` — только путь тика (R2-S1, C-38). «Новое» подключение (R2-S1) — на входе ``is_connected`` был
+        False или связь транспорта пришлось поднимать заново.
         """
+        was_connected = self.is_connected  # до любых действий с транспортом и до connect_begin (тот снимает готовность)
+        new = not was_connected
+        if still_desired is not None:
+            self._state.connect_intent(still_desired)
         decision, was_ready = self._state.connect_begin()
         if decision == "shutdown":
             return False  # защёлка request_stop(): после остановки плагина драйвер не подключается (К1)
@@ -373,8 +393,10 @@ class _RobotDriverCore(BaseDeviceDriver):
                 if self._client is None:
                     self._client = (self._client_factory or RobotClientV2)(self._transport, self._cfg)
                 client = self._client
-                if not self._transport.is_connected and not self._transport.connect():
-                    raise ConnectionError("транспорт не подключился")
+                if not self._transport.is_connected:
+                    new = True  # обрыв мог прийти и после проверки на входе: связь поднимается заново
+                    if not self._transport.connect():
+                        raise ConnectionError("транспорт не подключился")
                 self._closed_by_disconnect = False  # транспорт снова подключён: STOP пишется и при обрыве (Д6)
                 if not self._state.connect_link_up():
                     return False  # остановка пришла до подъёма связи: пробы и записей нет
@@ -382,12 +404,13 @@ class _RobotDriverCore(BaseDeviceDriver):
                 if not self._sync_on_connect(client):
                     # Стоп посреди подключения: драйвер не готов, метка не доверена. Иначе посреди подключения
                     # появилась активность: синхронизации нет, всё как было
-                    if not self._state.connect_restore(was_ready):
+                    if not self._state.connect_restore(not new):  # новое без синхронизации — не готов
                         return False
                     return self.is_connected
                 with self._admitted_as(self._session_now()):  # SERVO / DO — только по этому соединению
-                    if not self._run_on_connect(client):
-                        return False
+                    servo_off_deferred = self._run_on_connect(client, new)
+                if servo_off_deferred is None:
+                    return False
             except _StoreIOError:  # диск хранилища: полный текст уже в логе, в last_error — константа без пути
                 self._record_err()
                 self._last_quality = "bad"
@@ -408,44 +431,60 @@ class _RobotDriverCore(BaseDeviceDriver):
             period = client.heartbeat_period_s
             if period is not None and self._hub_poll_s > period:
                 self._publish_error(TEXT_WDG_INTERVAL)
+            if new:
+                self._state.connect_new(latch=self._servo_on is False, servo_off_pending=servo_off_deferred)
             if not self._state.connect_finish():
                 return False  # остановка пришла до готовности: подключение не делает драйвер готовым
+            jobs, returns = self._state.connect_dropped()
+            if jobs or returns:
+                text = TEXT_CONNECT_DROPPED.format(jobs=jobs, returns=returns)
+                logger.warning(f"робот {self.entry.id!r}: {text}")
+                self._publish_error(text)
             self._last_quality = "good"
             return True
         finally:
             self._state.connect_end()
 
-    def _run_on_connect(self, client: RobotClientV2) -> bool:
+    def _run_on_connect(self, client: RobotClientV2, new: bool) -> bool | None:
         """SERVO и DO_SET — instant: без wait_done, подтверждение — чтением TLM с дедлайном (Л2).
 
-        False — остановка пришла посреди действий: SERVO и DO после стопа не шлются (T5.3g).
+        -> None — остановка пришла посреди действий: SERVO и DO после стопа не шлются (T5.3g). Иначе bool: «серво
+        ВЫКЛ» отложено (R2-S1, Д3: робот занят, а ``on_connect.servo: false``). При ``servo: false`` на повторном
+        подключении SERVO не пишется (Д4).
 
         Д5: действия идемпотентны — «обеспечить состояние». Сначала читается TLM; команда шлётся, только если
         состояние не равно цели. Так переподключение во время jog прошивки, который ещё дожидается срока поводка,
         не получает NAK ``E_BUSY`` на SERVO (``busy: deny``).
         """
         servo_on = self._servo_on
-        if servo_on is not None and self._state.park_view().parked:
-            # T5.3e (В-4): после park серво не включается и при реконнекте — до «серво ON» оператора. Контроллер после
-            # перезапуска поднимается с серво ON: «обеспечить состояние» здесь — серво OFF
+        if servo_on is False and not new:
+            servo_on = None  # R2-S1 (Д4): повторное «Подключить» привод не трогает
+        elif servo_on is not None and self._state.park_view().parked:
+            # T5.3e (В-4), R2-S1: под защёлкой серво не включается и при реконнекте — до «серво ON» оператора.
+            # Контроллер после перезапуска поднимается с серво ON: «обеспечить состояние» здесь — серво OFF
             servo_on = False
+        deferred = False
         if servo_on is not None:
             want = 1 if servo_on else 0
-            if _w(self._read_tlm(), "TLM_SERVO") != want:
-                if self._sync_cancelled():
-                    return False
-                client.servo(servo_on)
-                if not self._await_tlm(lambda tlm: _w(tlm, "TLM_SERVO") == want, "TLM_SERVO"):
-                    return False
+            tlm = self._read_tlm()
+            if _w(tlm, "TLM_SERVO") != want:
+                if self._servo_on is False and _w(tlm, "TLM_ACTIVITY") not in (_ACTIVITY_IDLE, _ACTIVITY_FAULT):
+                    deferred = True  # занятый робот ответил бы E_BUSY: выключит тик, когда освободится
+                else:
+                    if self._sync_cancelled():
+                        return None
+                    client.servo(servo_on)
+                    if not self._await_tlm(lambda tlm: _w(tlm, "TLM_SERVO") == want, "TLM_SERVO"):
+                        return None
         for ch, on in self._do_on_connect.items():
             bit = 1 << (ch - 1)
             if bool(_w(self._read_tlm(), "TLM_DO_MASK") & bit) != on:
                 if self._sync_cancelled():
-                    return False
+                    return None
                 client.do_set(ch, on)
                 if not self._await_tlm(lambda tlm, b=bit, o=on: bool(_w(tlm, "TLM_DO_MASK") & b) == o, f"DO{ch}"):
-                    return False
-        return True
+                    return None
+        return deferred
 
     def _await_tlm(self, pred: Callable[[list[int]], bool], what: str) -> bool:
         """Ждать подтверждения чтением TLM до дедлайна. False — остановка / «Отключить» пришли: ожидание снято."""
@@ -544,7 +583,7 @@ class _RobotDriverCore(BaseDeviceDriver):
             if not self._reconnect_due():
                 return False
             self._record_reconnect()
-            connected = self._connect_locked()
+            connected = self._connect_locked(lambda: self.desired_connected)  # C-38
             if not self.desired_connected:
                 # «Отключить» пришло во время подключения: сокет не оставляем. Если обычный disconnect решил «связь
                 # поднята» — транспорт закрывает его хвост, после решения о SOFT (T5.3h)
@@ -582,6 +621,7 @@ class _RobotDriverCore(BaseDeviceDriver):
             self._link_lost()
             return self.snapshot(quality="bad")
         tlm: list[int] | None = None
+        generation = self._state.conn_generation()  # поколение, чей TLM читается (R2-S1)
         try:
             t0 = self._clock()
             tlm = self._read_tlm()
@@ -596,6 +636,8 @@ class _RobotDriverCore(BaseDeviceDriver):
             data = {"telemetry": telemetry, "free": free, "encoder": encoder}
             if _w(tlm, "TLM_CFG_EPOCH") != self._epoch:
                 self._resync_maybe(client)
+            if not self._deferred_servo_off(client, tlm, generation):
+                return self.snapshot(quality="bad")
         try:
             for ev in client.poll_errors():
                 own = self._state.is_own_stop(ev.errno == ERR["E_ABORTED"], ev.seq)
@@ -611,6 +653,45 @@ class _RobotDriverCore(BaseDeviceDriver):
             self._dispatch(client, data["free"], stop_event)
         quality = "bad" if self._stats["tx_err"] > err_before else "good"
         return self.snapshot(data, quality=quality)
+
+    def _deferred_servo_off(self, client: RobotClientV2, tlm: list[int], generation: int) -> bool:
+        """R2-S1 (Д3): отложенное «серво ВЫКЛ» робота, занятого при подключении. False — связь потеряна.
+
+        Замок серво берётся не блокируя (идёт ``servo`` оператора — следующий тик; тик не перестаёт писать пульс), под
+        ним отметка читается заново: «ВКЛ» оператора мог её снять. NAK и таймаут оставляют отметку.
+        """
+        if self._state.servo_off_pending() is None:
+            return True
+        if not self._servo_lock.acquire(blocking=False):
+            return True
+        try:
+            if self._state.servo_off_pending() != generation or self._sync_cancelled():
+                return True
+            if _w(tlm, "TLM_ACTIVITY") not in (_ACTIVITY_IDLE, _ACTIVITY_FAULT):
+                return True
+            if _w(tlm, "TLM_SERVO"):
+                try:
+                    client.servo(False)
+                except RobotNak as exc:
+                    if exc.errno != ERR["E_BUSY"]:
+                        self._record_err()
+                        logger.warning(f"робот {self.entry.id!r}: отложенное «серво ВЫКЛ» отклонено: {exc}")
+                    return True
+                except RobotTimeout as exc:
+                    self._record_err()
+                    logger.warning(f"робот {self.entry.id!r}: отложенное «серво ВЫКЛ» без ответа: {exc}")
+                    return True
+                except Exception as exc:
+                    self._record_err()
+                    logger.warning(
+                        f"робот {self.entry.id!r}: отложенное «серво ВЫКЛ» не записано: {type(exc).__name__}: {exc}"
+                    )
+                    self._link_lost()
+                    return False
+            self._state.servo_off_done(generation)
+            return True
+        finally:
+            self._servo_lock.release()
 
     # --- задания и возвраты (T3.7) ---
 

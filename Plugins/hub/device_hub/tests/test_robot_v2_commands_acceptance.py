@@ -116,7 +116,14 @@ def _transport(port: int) -> dict:
 
 
 def _v2_entry(dev_id: str = "r1", port: int = 50999) -> dict:
-    return {"id": dev_id, "name": dev_id, "kind": "robot", "protocol": "delta_v2", "transport": _transport(port)}
+    return {
+        "id": dev_id,
+        "name": dev_id,
+        "kind": "robot",
+        "protocol": "delta_v2",
+        "transport": _transport(port),
+        "params": {"on_connect": {"servo": True}},
+    }
 
 
 def _plugin(

@@ -896,8 +896,17 @@ _RESET_TRANSITIONS = frozenset(
 # Публичные методы ``RobotState`` (не свойства) вне таблицы: защёлку не сбрасывают, строки не нужно
 # (выписано из AST ``state.py`` базы 2667f8a5d: 63 публичных метода - 26 переходов строк = 37; T5.3e: +5 park —
 # 68 - 26 = 42, защёлку не сбрасывают)
+# R2-S1, +7: connect_intent / connect_new / connect_dropped, conn_generation, servo_off_admit / servo_off_pending /
+# servo_off_done — защёлку стопа не сбрасывают (трогают только защёлку движения ``_parked`` и очереди)
 _LATCH_EXEMPT = frozenset(
     {
+        "conn_generation",
+        "connect_dropped",
+        "connect_intent",
+        "connect_new",
+        "servo_off_admit",
+        "servo_off_done",
+        "servo_off_pending",
         "park_begin",
         "park_cancel",
         "park_end",
@@ -1471,7 +1480,7 @@ def make_driver() -> Iterator[Callable[..., tuple[Any, Any]]]:
             kind="robot",
             protocol="delta_v2",
             transport={"type": "tcp", "host": "127.0.0.1", "port": 1, "unit_id": ROBOT_UNIT_ID},
-            params={},
+            params={"on_connect": {"servo": True}},
         )
         transport = _FakeTransport()
         client = client_cls()

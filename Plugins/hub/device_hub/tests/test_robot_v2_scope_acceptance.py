@@ -172,7 +172,16 @@ def _transport(port: int) -> dict:
 
 
 def _upsert(mgr: DeviceManager, dev_id: str, port: int) -> None:
-    mgr.upsert({"id": dev_id, "name": dev_id, "kind": "robot", "protocol": "delta_v2", "transport": _transport(port)})
+    mgr.upsert(
+        {
+            "id": dev_id,
+            "name": dev_id,
+            "kind": "robot",
+            "protocol": "delta_v2",
+            "transport": _transport(port),
+            "params": {"on_connect": {"servo": True}},
+        }
+    )
 
 
 def _connect(mgr: DeviceManager, dev_id: str) -> Any:
@@ -228,7 +237,14 @@ def _scope_reports(ctx: Any) -> list[Any]:
 
 def _recipe(ports: dict[str, int]) -> list[dict]:
     return [
-        {"id": dev_id, "name": dev_id, "kind": "robot", "protocol": "delta_v2", "transport": _transport(port)}
+        {
+            "id": dev_id,
+            "name": dev_id,
+            "kind": "robot",
+            "protocol": "delta_v2",
+            "transport": _transport(port),
+            "params": {"on_connect": {"servo": True}},
+        }
         for dev_id, port in ports.items()
     ]
 

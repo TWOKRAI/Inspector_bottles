@@ -185,7 +185,7 @@ def make_rig(driver_scope: Any) -> Iterator[Callable[..., _Rig]]:
             kind="robot",
             protocol="delta_v2",
             transport={"type": "tcp", "host": "127.0.0.1", "port": 1, "unit_id": ROBOT_UNIT_ID},
-            params=params,
+            params={"on_connect": {"servo": True}, **params},
         )
         transport = _FakeTransport(transport_connected)
         client = _FakeClient()
