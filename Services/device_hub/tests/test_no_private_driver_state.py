@@ -44,7 +44,8 @@ _OTHER_DRIVER_TESTS = (
 # Достижимость: сколько файлов сканируется (все ``*.py`` двух каталогов минус сам сторож и исключения)
 # C-125: +2 vfd_draw_lock; R2-S1d: +2 test_r2s1d (stop_gate_acceptance, hazards);
 # R2-S1: +2 — test_r2s1_servo_intent_acceptance.py и test_r2s1_hazards.py
-_SCANNED_FILES = 81
+# и +1 — Plugins/.../test_r2s1_plugin_default.py (ревью F5)
+_SCANNED_FILES = 82
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(

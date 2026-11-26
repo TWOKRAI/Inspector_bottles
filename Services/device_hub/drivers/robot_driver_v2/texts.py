@@ -23,6 +23,7 @@ __all__ = [
     "TEXT_BELT_HALF",
     "TEXT_BELT_NOT_APPLIED",
     "TEXT_CONNECT_DROPPED",
+    "TEXT_DEFERRED_OFF_FAILED",
     "TEXT_DISCONNECTING",
     "TEXT_DRAW_TOO_MANY",
     "TEXT_EPOCH_NOT_WRITTEN",
@@ -47,6 +48,7 @@ __all__ = [
     "TEXT_RETURN_NOT_REQUEUED",
     "TEXT_SCOPE_CLOSED",
     "TEXT_SERVO_OFF_DROPPED",
+    "TEXT_SERVO_ON_STALE",
     "TEXT_SPAWN_FAILED",
     "TEXT_SPAWN_NAME_BUSY",
     "TEXT_STOPPING",
@@ -184,6 +186,10 @@ TEXT_CONNECT_DROPPED = "после подключения сняты задан�
 TEXT_SERVO_OFF_DROPPED = "серво выключено оператором: сняты задания: {jobs}, возвраты: {returns}"
 TEXT_JOB_NOT_REQUEUED = "задание снято: робот остановлен, включите серво"
 TEXT_RETURN_NOT_REQUEUED = "возврат снят: робот остановлен, включите серво"
+# «Серво ВКЛ», пережившее обрыв: роботу нового подключения не пишется / защёлку не снимает
+TEXT_SERVO_ON_STALE = "связь с роботом прерывалась: включите серво ещё раз"
+# Отложенное «ВЫКЛ» не проходит: один раз на отметку
+TEXT_DEFERRED_OFF_FAILED = "серво не выключено после подключения: команда не прошла, повторяю"
 _PARKING = {"status": "error", "message": TEXT_PARKING}
 _PARKED = {"status": "error", "message": TEXT_PARKED}
 # Ответы «захват занят» исполнителя: возврат из очереди при таком ответе идёт обратно в её начало (DESIGN п.6).

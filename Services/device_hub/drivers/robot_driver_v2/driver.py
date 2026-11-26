@@ -33,8 +33,10 @@ Stability: lite
 подключение выключает серво, снимает очереди и ставит защёлку (``RobotState``); робот, занятый в этот момент, получает
 SERVO 0 из тика, когда освободится. ``servo: true`` — для стендов и тестов, ``null`` — серво при подключении не
 трогается. Замок серво ``_servo_lock`` (порядок: ``_param_lock`` -> ``_servo_lock`` -> замок mailbox клиента; замок
-состояния листовой) сериализует отложенное «ВЫКЛ» тика с операцией ``servo``; тик берёт его не блокируя,
-``request_stop`` и ``disconnect`` не берут, с ``_jog_tx_lock`` не держится.
+состояния листовой) сериализует операцию ``servo`` с отложенным «ВЫКЛ» тика и с участком ``connect`` от действий при
+подключении до готовности; тик берёт его не блокируя (занят — подключение или запись следующим тиком),
+``request_stop`` и ``disconnect`` не берут, с ``_jog_tx_lock`` не держится. «Серво ВКЛ» берёт поколение подключения до
+замка: ждавшее новое подключение роботу не пишется.
 
 Потоки (DESIGN п.9). Состояние драйвера — ``RobotState`` (T5.3f): поля и переходы под одним листовым замком
 состояния (программа, ``_last_hold``, состояние jog, множество своих стопов, защёлка, очереди); вокруг вызовов клиента
@@ -95,6 +97,7 @@ from Services.device_hub.drivers.robot_driver_v2.park import ParkMachine
 from Services.device_hub.drivers.robot_driver_v2.state import RobotState
 from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_CONNECT_DROPPED,
+    TEXT_DEFERRED_OFF_FAILED,
     TEXT_DISCONNECTING,
     TEXT_NO_SPAWN,
     TEXT_QUEUE_DROPPED,
@@ -200,8 +203,10 @@ class _RobotDriverCore(BaseDeviceDriver):
         # Третий замок (T5.3d): только вокруг param_set / param_apply (и синхронизации, d2); берётся не блокируя.
         # Порядок: _param_lock -> замок состояния; вместе с _jog_tx_lock не держится
         self._param_lock = threading.Lock()
-        # Замок серво (R2-S1): отложенное «ВЫКЛ» тика против операции servo оператора (порядок — в докстринге модуля)
+        # Замок серво (R2-S1): операция servo против отложенного «ВЫКЛ» тика и connect (порядок — в докстринге модуля)
         self._servo_lock = threading.Lock()
+        self._connect_postponed = False  # тик не взял замок серво посреди connect: это не неудачная попытка
+        self._servo_off_reported = 0  # поколение, о чьём неудавшемся отложенном «ВЫКЛ» уже сообщено
         self._store = store  # единственный RobotDataStore процесса (фабрика); None — автономный драйвер
         self._spawn: Callable[..., IHandle] | None = spawn
 
@@ -366,8 +371,11 @@ class _RobotDriverCore(BaseDeviceDriver):
         ``sync_params`` посреди хода дали бы NAK ``E_BUSY`` на ``PARAM_SET`` и ``_ready = False``.
 
         ``still_desired`` — только путь тика (R2-S1, C-38). «Новое» подключение (R2-S1) — на входе ``is_connected`` был
-        False или связь транспорта пришлось поднимать заново.
+        False или связь транспорта пришлось поднимать заново. От действий при подключении до готовности держится
+        ``_servo_lock``: ручной ``connect`` ждёт идущую операцию ``servo``, тик не ждёт (``_connect_postponed``).
         """
+        self._connect_postponed = False
+        servo_held = False
         was_connected = self.is_connected  # до любых действий с транспортом и до connect_begin (тот снимает готовность)
         new = not was_connected
         if still_desired is not None:
@@ -407,6 +415,11 @@ class _RobotDriverCore(BaseDeviceDriver):
                     if not self._state.connect_restore(not new):  # новое без синхронизации — не готов
                         return False
                     return self.is_connected
+                # «ВКЛ», начатое на прошлом подключении, не ложится между чтением TLM и готовностью
+                if not self._servo_lock.acquire(blocking=still_desired is None):  # None — ручной connect
+                    self._connect_postponed = True
+                    return False
+                servo_held = True
                 with self._admitted_as(self._session_now()):  # SERVO / DO — только по этому соединению
                     servo_off_deferred = self._run_on_connect(client, new)
                 if servo_off_deferred is None:
@@ -443,6 +456,8 @@ class _RobotDriverCore(BaseDeviceDriver):
             self._last_quality = "good"
             return True
         finally:
+            if servo_held:
+                self._servo_lock.release()
             self._state.connect_end()
 
     def _run_on_connect(self, client: RobotClientV2, new: bool) -> bool | None:
@@ -580,6 +595,8 @@ class _RobotDriverCore(BaseDeviceDriver):
                 return True
             if not self.desired_connected:  # «Отключить» пришло между проверкой выше и захватом замка (T5.3h)
                 return False
+            if self._servo_lock.locked():  # идёт «servo» оператора: следующий тик, без порога и счётчика
+                return False
             if not self._reconnect_due():
                 return False
             self._record_reconnect()
@@ -593,7 +610,8 @@ class _RobotDriverCore(BaseDeviceDriver):
             if connected:
                 self.reset_reconnect()
                 return True
-            self._note_reconnect_failed()
+            if not self._connect_postponed:
+                self._note_reconnect_failed()
             return False
         finally:
             self._param_lock.release()
@@ -658,7 +676,8 @@ class _RobotDriverCore(BaseDeviceDriver):
         """R2-S1 (Д3): отложенное «серво ВЫКЛ» робота, занятого при подключении. False — связь потеряна.
 
         Замок серво берётся не блокируя (идёт ``servo`` оператора — следующий тик; тик не перестаёт писать пульс), под
-        ним отметка читается заново: «ВКЛ» оператора мог её снять. NAK и таймаут оставляют отметку.
+        ним отметка читается заново: «ВКЛ» оператора мог её снять. NAK и таймаут оставляют отметку. Неудачу видит
+        оператор: ``last_error`` один раз на отметку.
         """
         if self._state.servo_off_pending() is None:
             return True
@@ -676,22 +695,31 @@ class _RobotDriverCore(BaseDeviceDriver):
                     if exc.errno != ERR["E_BUSY"]:
                         self._record_err()
                         logger.warning(f"робот {self.entry.id!r}: отложенное «серво ВЫКЛ» отклонено: {exc}")
+                    self._report_deferred_failure(generation)
                     return True
                 except RobotTimeout as exc:
                     self._record_err()
                     logger.warning(f"робот {self.entry.id!r}: отложенное «серво ВЫКЛ» без ответа: {exc}")
+                    self._report_deferred_failure(generation)
                     return True
                 except Exception as exc:
                     self._record_err()
                     logger.warning(
                         f"робот {self.entry.id!r}: отложенное «серво ВЫКЛ» не записано: {type(exc).__name__}: {exc}"
                     )
+                    self._report_deferred_failure(generation)
                     self._link_lost()
                     return False
             self._state.servo_off_done(generation)
             return True
         finally:
             self._servo_lock.release()
+
+    def _report_deferred_failure(self, generation: int) -> None:
+        """Отложенное «ВЫКЛ» не прошло: сообщить один раз на отметку (отметка — одна на поколение)."""
+        if self._servo_off_reported != generation:
+            self._servo_off_reported = generation
+            self._publish_warning(TEXT_DEFERRED_OFF_FAILED)
 
     # --- задания и возвраты (T3.7) ---
 
@@ -756,6 +784,15 @@ class _RobotDriverCore(BaseDeviceDriver):
 
     def _publish_error(self, text: str) -> None:
         self._pub(f"devices.state.{self.entry.id}.last_error", text)
+
+    def _publish_warning(self, text: str) -> None:
+        """Лог и ``last_error``; сбой публикации не бросается — не отменяет и не подменяет запись роботу."""
+        logger.warning(f"робот {self.entry.id!r}: {text}")
+        try:
+            self._publish_error(text)
+        except Exception as exc:
+            self._record_err()
+            logger.warning(f"робот {self.entry.id!r}: last_error не опубликован: {type(exc).__name__}: {exc}")
 
     # ------------------------------------------------------------------ #
     # Операции

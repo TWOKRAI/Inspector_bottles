@@ -14,6 +14,7 @@ Stability: lite
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -40,7 +41,21 @@ from Services.robot_comm.errors import RobotNak
 _JOIN_S = 10.0
 _JOB_DROPPED = "задание снято: робот остановлен, включите серво"
 _RETURN_DROPPED = "возврат снят: робот остановлен, включите серво"
-_PARKED_REPLY = {"status": "error", "message": "робот остановлен: включите серво"}
+_STALE_REPLY = {"status": "error", "message": "связь с роботом прерывалась: включите серво ещё раз"}
+_DEFERRED_FAILED = "серво не выключено после подключения: команда не прошла, повторяю"
+_OFF_DROPPED = "серво выключено оператором: сняты задания: 2, возвраты: 1"
+
+
+class _PublishFails(_Rig):
+    """Стенд, у которого публикация текста ``fail_on`` бросает."""
+
+    fail_on: str | None = None
+
+    def _publish(self, path: str, payload: Any) -> None:
+        if self.fail_on is not None and payload == self.fail_on:
+            raise RuntimeError("publish failed")
+        with self._pub_lock:  # без super(): имя _publish сторож приватных швов принял бы за шов драйвера
+            self.published.append((path, copy.deepcopy(payload)))
 
 
 @pytest.fixture
@@ -48,8 +63,8 @@ def make_rig() -> Iterator[Callable[..., _Rig]]:
     scope = open_scope("r2s1haz", budget_s=6.0)
     rigs: list[_Rig] = []
 
-    def factory(**params: Any) -> _Rig:
-        rig = _Rig(scope.spawn, **params)
+    def factory(cls: type[_Rig] = _Rig, **params: Any) -> _Rig:
+        rig = cls(scope.spawn, **params)
         rigs.append(rig)
         return rig
 
@@ -88,8 +103,8 @@ def _in_thread(target: Callable[[], Any]) -> _Thread:
     return thread
 
 
-def _on_servo_write(rig: _Rig, value: int, action: Callable[[], bool | None]) -> None:
-    """Одноразовый крючок ДО записи команды SERVO ``value``. ``action`` вернул True — команда роботу не доходит."""
+def _on_servo_write(rig: _Rig, value: int, action: Callable[[], bool | None], *, once: bool = True) -> None:
+    """Крючок ДО записи команды SERVO ``value``. ``action`` вернул True — команда роботу не доходит."""
     original = rig.link.transaction
     armed = [True]
 
@@ -99,7 +114,7 @@ def _on_servo_write(rig: _Rig, value: int, action: Callable[[], bool | None]) ->
             for i, word in enumerate([data] if kind == "w" else list(data)):
                 written[address + i] = int(word)
         if armed[0] and written.get(REG["CMD_OPCODE"]) == OP["SERVO"] and written.get(REG["CMD_ARGS"]) == value:
-            armed[0] = False
+            armed[0] = not once
             if action():
                 return True
         return original(ops)
@@ -300,23 +315,162 @@ def test_taken_job_is_not_requeued_under_latch(make_rig: Callable[..., _Rig]) ->
     assert _JOB_DROPPED in rig.leaf("last_error"), rig.leaf("last_error")
 
 
-def test_servo_on_started_before_drop_does_not_release_new_latch(make_rig: Callable[..., _Rig]) -> None:
+# --- «ВКЛ», нажатое до обрыва, не включает привод на новом подключении (ревью F2) ----------------------
+
+
+def test_on_written_while_new_connect_waits_does_not_leave_drive_enabled(make_rig: Callable[..., _Rig]) -> None:
+    """«ВКЛ» прошло проверки; до записи обрыв и ``connect`` из другого потока: привод в итоге выключен."""
     rig = make_rig()
     rig.connect()
+    since = rig.mark()
+    reconnect: list[_Thread] = []
 
-    def ack_arrives_late() -> None:
-        rig.drop_seen_by_call()
-        assert rig.drv.connect() is True  # новое подключение, пока «ВКЛ» не вернулось
+    def drop_and_connect() -> None:
+        rig.link.disconnect()
+        reconnect.append(_in_thread(rig.drv.connect))
+        reconnect[0].join(1.0)  # с замком серво connect стоит; без него успевает кончиться до записи «ВКЛ»
 
-    original = rig.drv.state.servo_on_done
-
-    def servo_on_done(generation: int | None = None) -> bool:
-        ack_arrives_late()
-        return original(generation)
-
-    rig.drv.state.servo_on_done = servo_on_done  # type: ignore[method-assign]
-    assert _in_thread(lambda: rig.drv.call("servo", {"on": True})).value() == _PARKED_REPLY
+    _on_servo_write(rig, 1, drop_and_connect)
+    reply = _in_thread(lambda: rig.drv.call("servo", {"on": True})).value()
+    assert reconnect and reconnect[0].value() is True
+    assert rig.reg("TLM_SERVO") == 0
+    assert rig.servo_values(since) == [1, 0]
+    assert reply == _STALE_REPLY
     assert rig.call("enqueue_job", _JOB) == JOB_REFUSED
+
+
+def test_on_waiting_for_lock_during_new_connect_is_not_written(make_rig: Callable[..., _Rig]) -> None:
+    """«ВКЛ» нажато, пока новое подключение пишет SERVO 0: после подключения роботу оно не уходит."""
+    rig = make_rig()
+    rig.connect()
+    rig.servo(True)
+    rig.drop_seen_by_call()
+    operator: list[_Thread] = []
+
+    def operator_presses_on() -> None:
+        operator.append(_in_thread(lambda: rig.drv.call("servo", {"on": True})))
+        operator[0].join(0.5)
+
+    _on_servo_write(rig, 0, operator_presses_on)
+    since = rig.mark()
+    assert _in_thread(rig.drv.connect).value() is True
+    assert operator and operator[0].value() == _STALE_REPLY
+    assert rig.servo_values(since) == [0]
+    assert rig.reg("TLM_SERVO") == 0
+    assert rig.call("enqueue_job", _JOB) == JOB_REFUSED
+
+
+def test_tick_postpones_reconnect_while_operator_servo_is_in_flight(make_rig: Callable[..., _Rig]) -> None:
+    """«ВКЛ» держит замок серво, связь упала: тик не встаёт и не подключает; после «ВКЛ» подключает."""
+    rig = make_rig()
+    rig.connect()
+    writing, release = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        writing.set()
+        release.wait(_JOIN_S)
+
+    _on_servo_write(rig, 1, hold)
+    operator = _in_thread(lambda: rig.drv.call("servo", {"on": True}))
+    assert writing.wait(_JOIN_S)
+    rig.link.disconnect()
+    rig.drv.desired_connected = True
+    rig.clock.t += 3.0
+    attempts = rig.drv.stats["reconnects"]
+    tick = _in_thread(rig.drv.tick)
+    tick.join(3.0)
+    seen = (tick.is_alive(), rig.drv.stats["reconnects"] - attempts, rig.drv.is_connected)
+    release.set()
+    assert seen == (False, 0, False)
+    assert operator.value()["status"] == "error"
+    rig.reconnect_by_tick()
+    assert rig.reg("TLM_SERVO") == 0
+
+
+def test_tick_connect_postponed_by_busy_lock_is_not_a_failed_attempt(make_rig: Callable[..., _Rig]) -> None:
+    """Замок серво занят уже внутри ``connect`` тика: подключение отложено, лимит попыток не тратится."""
+    rig = make_rig(max_reconnect_attempts=1)
+    rig.connect()
+    rig.drop_seen_by_tick()
+    holding, release = threading.Event(), threading.Event()
+    original_refusal = rig.drv.state.motion_refusal
+    original_begin = rig.drv.state.connect_begin
+    operator: list[_Thread] = []
+
+    def motion_refusal(syncing: bool = False) -> dict | None:
+        holding.set()
+        release.wait(_JOIN_S)
+        return original_refusal(syncing)
+
+    def connect_begin() -> tuple[str, bool]:
+        rig.drv.state.motion_refusal = motion_refusal  # type: ignore[method-assign]
+        operator.append(_in_thread(lambda: rig.drv.call("servo", {"on": True})))
+        assert holding.wait(_JOIN_S)
+        return original_begin()
+
+    rig.drv.state.connect_begin = connect_begin  # type: ignore[method-assign]
+    rig.drv.desired_connected = True
+    rig.clock.t += 3.0
+    tick = _in_thread(rig.drv.tick)
+    tick.join(3.0)
+    blocked = tick.is_alive()
+    release.set()
+    assert not blocked
+    operator[0].value()
+    assert (rig.drv.desired_connected, rig.drv.reconnect_exhausted, rig.drv.is_connected) == (True, False, False)
+    rig.drv.state.connect_begin = original_begin  # type: ignore[method-assign]
+    rig.drv.state.motion_refusal = original_refusal  # type: ignore[method-assign]
+    rig.reconnect_by_tick()
+
+
+# --- ревью F3 и F4 ------------------------------------------------------------------------------------
+
+
+def test_deferred_off_that_keeps_failing_publishes_once_per_mark(make_rig: Callable[..., _Rig]) -> None:
+    rig = make_rig(res_timeout_s=0.1, longest_gap_s=0.05)
+    since = _deferred_rig(rig)
+    failing = [True]
+    _on_servo_write(rig, 0, lambda: failing[0], once=False)
+    rig.tick(4)
+    assert rig.leaf("last_error").count(_DEFERRED_FAILED) == 1, rig.leaf("last_error")
+    failing[0] = False
+    rig.tick(2)
+    assert rig.servo_writes(since) == [(0, True)]
+    assert rig.leaf("last_error").count(_DEFERRED_FAILED) == 1
+    rig.servo(True)  # новая отметка — новое сообщение
+    rig.drop_seen_by_tick()
+    rig.set_reg("TLM_ACTIVITY", _BUSY)
+    rig.reconnect_by_tick()
+    rig.set_reg("TLM_ACTIVITY", _IDLE)
+    failing[0] = True
+    rig.tick(3)
+    assert rig.leaf("last_error").count(_DEFERRED_FAILED) == 2, rig.leaf("last_error")
+
+
+def test_servo_off_is_written_when_dropped_text_publication_raises(make_rig: Callable[..., _Rig]) -> None:
+    rig = make_rig(cls=_PublishFails)
+    rig.connect()
+    rig.servo(True)
+    rig.queue_two_jobs_one_return()
+    rig.fail_on = _OFF_DROPPED
+    since = rig.mark()
+    reply = rig.call("servo", {"on": False})
+    assert rig.servo_writes(since) == [(0, True)]
+    assert rig.reg("TLM_SERVO") == 0
+    assert reply == {"status": "ok"}
+    assert rig.queues() == (0, 0)
+
+
+def test_publication_failure_does_not_replace_servo_off_write_error(make_rig: Callable[..., _Rig]) -> None:
+    rig = make_rig(cls=_PublishFails)
+    rig.connect()
+    rig.servo(True)
+    rig.queue_two_jobs_one_return()
+    rig.fail_on = _OFF_DROPPED
+    rig.link.fail_opcode = "SERVO"
+    reply = rig.call("servo", {"on": False})
+    assert rig.link.lost_commands == ["SERVO"], reply
+    assert reply == {"status": "error", "message": "r2s1: инъекция сбоя записи команды"}
 
 
 def test_link_reopened_inside_connect_counts_as_new(make_rig: Callable[..., _Rig]) -> None:

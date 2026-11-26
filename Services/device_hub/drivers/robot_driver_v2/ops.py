@@ -36,11 +36,11 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_NO_STORE,
     TEXT_PARK_CANCELLED,
     TEXT_SERVO_OFF_DROPPED,
+    TEXT_SERVO_ON_STALE,
     _DO_CHANNELS,
     _LEASE_JOIN_S,
     _NOT_CONNECTED,
     _OPERATOR_ECHO_BUDGET_S,
-    _PARKED,
     _PARK_TIMEOUT_DEFAULT_S,
     _PARK_TIMEOUT_MAX_S,
     _PARK_TIMEOUT_MIN_S,
@@ -69,7 +69,7 @@ class OpsMixin:
 
     Без ``__init__`` и полей: читает атрибуты драйвера ``RobotDriverV2``.
     Поля и атрибуты базы: ``_client``, ``_park_session``, ``_servo_lock``, ``_state``, ``_store``, ``entry``.
-    Методы соседей: ``_admission``, ``_publish_error``, ``_read_tlm``, ``_record_err``, ``_stop_reachable``,
+    Методы соседей: ``_admission``, ``_publish_warning``, ``_read_tlm``, ``_record_err``, ``_stop_reachable``,
     ``_store_call``, ``_write_operator_stop``, ``_write_stop``, ``is_connected``.
     """
 
@@ -153,21 +153,25 @@ class OpsMixin:
             on = _bool_arg(args, "on")
         except _BadArgs:
             return {"status": "error", "message": TEXT_BAD_ARGS}
-        # R2-S1 (Д3): по очереди с отложенным «ВЫКЛ» тика — «ВКЛ» оператора всегда выигрывает
+        generation = self._state.conn_generation()  # ДО замка: подключение, на котором нажали «ВКЛ»
+        # R2-S1 (Д3): по очереди с отложенным «ВЫКЛ» тика и с connect — «ВКЛ» оператора выигрывает у «ВЫКЛ» тика
         with self._servo_lock:
-            return self._servo_enable() if on else self._servo_disable()
+            return self._servo_enable(generation) if on else self._servo_disable()
 
-    def _servo_enable(self) -> dict:
+    def _servo_enable(self, generation: int) -> dict:
         """«Серво ВКЛ»: единственное, что снимает защёлку (T5.3e В-4, R2-S1). Под ``_servo_lock``."""
-        generation = self._state.conn_generation()  # «ВКЛ», начатое до обрыва, новую защёлку не снимет
+        stale = {"status": "error", "message": TEXT_SERVO_ON_STALE}
+        if generation != self._state.conn_generation():
+            return stale  # пока ждали замок, связь поднялась заново: роботу «ВКЛ» не пишется
         refusal = self._motion_refusal()
         if refusal is not None:
             return refusal
         if not self.is_connected:
             return dict(_NOT_CONNECTED)
         self._client.servo(True)
-        if not self._state.servo_on_done(generation):
-            return dict(_PARKED)  # пока шла команда, связь поднялась заново: защёлка стоит, нужно «ВКЛ» ещё раз
+        # Связь прервалась, пока шла команда (connect ждёт этот замок и выключит серво): успехом не отвечаем
+        if not self.is_connected or not self._state.servo_on_done(generation):
+            return stale
         return {"status": "ok"}
 
     def _servo_disable(self) -> dict:
@@ -175,11 +179,11 @@ class OpsMixin:
         refusal, jobs, returns = self._state.servo_off_admit(lambda: self.is_connected)
         if refusal is not None:
             return refusal
-        if jobs or returns:
-            text = TEXT_SERVO_OFF_DROPPED.format(jobs=jobs, returns=returns)
-            logger.warning(f"робот {self.entry.id!r}: {text}")
-            self._publish_error(text)
-        self._client.servo(False)
+        try:
+            self._client.servo(False)  # запись упала — защёлка остаётся, call() отвечает ошибкой
+        finally:  # число снятых — после записи: публикация ей не мешает
+            if jobs or returns:
+                self._publish_warning(TEXT_SERVO_OFF_DROPPED.format(jobs=jobs, returns=returns))
         return {"status": "ok"}
 
     def _op_park(self, args: dict) -> dict:
