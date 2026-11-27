@@ -52,6 +52,7 @@
 - [Push, кредит, инструменты](project_owner_push_and_tools_decisions.md) — push/PR разрешены после договорённости с сессиями; serena/graphify — сделать полезными
 - [Робот как дисплей](project_robot_view_as_display_service.md) — сцена из рецепта, кроп, плавающие дисплеи; сначала бэкенд
 - [Ядро управления](project_control_core_vision.md) — одно ядро инструментов, фронты CLI/REPL/MCP, уровни доступа, ворота после фундамента
+- [Журнал: действия GUI и откат](project_journal_gui_actions_and_undo.md) — после 1.0: кто, какая кнопка, что изменил; ctrl+Z
 
 ## 3. Окружение (Windows)
 - [Чёрный кадр = пакет 8164](reference_camera_jumbo_packet_size_black_frame.md) — читать `GevSCPSPacketSize` первым; в рецепте 1500
