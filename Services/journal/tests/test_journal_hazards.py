@@ -197,6 +197,27 @@ def test_close_waits_for_writer_inside_storage(build):
     assert (stats["written"], stats["rejected_closed"], stats["lost_sink"]) == (1, 1, 0)
 
 
+def test_sync_append_returns_only_after_storage_finished(build):
+    """``sync``: ``append`` не возвращается, пока хранилище не закончило запись (``True`` = записан)."""
+    probe = HazardStorage(freeze_journal="s")
+    journal = build({"mem": _probe("gated", probe)}, {"s": {"delivery": "sync"}})
+    results: list[bool] = []
+    writer = threading.Thread(
+        target=lambda: results.append(journal.append({"kind": "s", "summary": "gated"})), daemon=True
+    )
+    writer.start()
+    assert probe.entered.wait(5.0)
+    writer.join(timeout=0.3)
+    assert writer.is_alive()  # хранилище ещё пишет — append обязан ждать
+    assert results == []
+
+    probe.release.set()
+    writer.join(5.0)
+    assert not writer.is_alive()
+    assert results == [True]
+    assert [r["summary"] for r in journal.read({"journal": "s"})["records"]] == ["gated"]
+
+
 def test_flush_against_running_drain_counts_every_record(build):
     journal = build({"mem": MEMORY}, {"q": {"delivery": "queued", "queue": 100000}})
 
