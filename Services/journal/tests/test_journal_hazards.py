@@ -1,0 +1,499 @@
+"""Тесты опасностей журнала от автора реализации (задача 1.1, поправка 1).
+
+Гонки, повторный вход и порядок замков ``Journal``, а также то, что слепой набор назвал
+непокрытым: ``NullJournal``, отказы ``make_journal_sink``, отказ не-default хранилища,
+паспорт с неизвестным хранилищем, ``bad_query`` / ``storage_error``, ``after`` / ``limit``,
+``STATS_KEYS``, ``seq`` при отказе ``sync``, выключенный журнал после ``close``.
+Ожидаемые значения — литералы. Всё, что может зависнуть, — в daemon-потоке с дедлайном.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+
+import pytest
+
+from Services.journal import current_journal, journal_of, make_journal_sink
+from Services.journal.interfaces import STATS_KEYS
+from Services.journal.wiring import NullJournal, reset_current_journal
+
+MEMORY = {"factory": "Services.journal.memory_storage:make", "config": {}}
+PROBE_FACTORY = "Services.journal.tests.test_journal_hazards:make_probe"
+RAISING_FACTORY = "Services.journal.tests.test_journal_hazards:make_raising"
+
+_PROBES: dict[str, HazardStorage] = {}
+
+
+class HazardStorage:
+    """Хранилище-щуп: запись в список; умеет замерзать на журнале, отказывать, писать обратно."""
+
+    def __init__(self, *, freeze_journal: str = "", fail_first: int = 0, read_raises: bool = False) -> None:
+        self._lock = threading.Lock()
+        self.freeze_journal = freeze_journal
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.fail_left = fail_first
+        self.read_raises = read_raises
+        self.on_write = None  # вызывается на потоке писателя ДО замка щупа
+        self.rows: list[dict] = []
+        self.closed = False
+        self.late_writes = 0  # запись, которая шла, когда хранилище уже закрыли
+
+    def write_batch(self, records: list[dict]) -> int:
+        if self.freeze_journal and any(r["journal"] == self.freeze_journal for r in records):
+            self.entered.set()
+            self.release.wait(10.0)
+            if self.closed:
+                self.late_writes += 1
+        callback, self.on_write = self.on_write, None
+        if callback is not None:
+            callback()
+        with self._lock:
+            if self.fail_left > 0:
+                self.fail_left -= 1
+                raise OSError("щуп: отказ записи")
+            self.rows.extend(dict(r) for r in records)
+        return len(records)
+
+    def read(self, q: dict) -> dict:
+        if self.read_raises:
+            raise OSError("щуп: отказ чтения")
+        with self._lock:
+            found = [dict(r) for r in self.rows if r["journal"] == q.get("journal")]
+        return {"v": 1, "records": found, "next": "", "has_more": False, "lost": False, "dropped": 0, "error": None}
+
+    def capabilities(self) -> dict:
+        return {"shared": True}
+
+    def purge(self, journal: str, *, older_than_ts: float | None = None, keep_last: int | None = None) -> int:
+        return 0
+
+    def close(self) -> None:
+        self.closed = True
+        self.release.set()
+
+
+def make_probe(config: dict) -> HazardStorage:
+    return _PROBES[config["key"]]
+
+
+def make_raising(config: dict) -> HazardStorage:
+    raise OSError("фабрика хранилища отказала")
+
+
+def _probe(key: str, storage: HazardStorage) -> dict:
+    _PROBES[key] = storage
+    return {"factory": PROBE_FACTORY, "config": {"key": key}}
+
+
+def _run_with_deadline(fn, timeout: float = 10.0):
+    box: dict = {}
+
+    def target() -> None:
+        try:
+            box["value"] = fn()
+        except BaseException as exc:  # noqa: BLE001 — переносим в поток теста
+            box["error"] = exc
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    assert not thread.is_alive(), f"вызов не вернулся за {timeout} с"
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+@pytest.fixture
+def build():
+    made: list = []
+
+    def _build(storages: dict, journals: dict, default_storage: str = "mem", **extra):
+        journal = make_journal_sink(
+            {"default_storage": default_storage, "storages": storages, "journals": journals, **extra}
+        )
+        made.append(journal)
+        return journal
+
+    yield _build
+    for probe in _PROBES.values():
+        probe.release.set()
+    for journal in made:
+        _run_with_deadline(journal.close)
+    reset_current_journal()
+    _PROBES.clear()
+
+
+def _all_records(journal, name: str) -> list[dict]:
+    out: list[dict] = []
+    after = ""
+    while True:
+        page = journal.read({"journal": name, "after": after, "limit": 1000})
+        assert page["error"] is None, page["error"]
+        out.extend(page["records"])
+        if not page["has_more"]:
+            return out
+        after = page["next"]
+
+
+# --- гонки и замки ------------------------------------------------------------
+
+
+def test_close_against_concurrent_writes_loses_nothing_silently(build):
+    """Писатель, прошедший проверку «открыт», дописывает до закрытия хранилища."""
+    journal = build({"mem": MEMORY}, {"w": {}})
+    results: list[list[bool]] = [[] for _ in range(4)]
+    barrier = threading.Barrier(5)
+
+    def writer(slot: int) -> None:
+        barrier.wait(5.0)
+        for n in range(400):
+            results[slot].append(journal.append({"kind": "w", "n": n}))
+
+    threads = [threading.Thread(target=writer, args=(slot,), daemon=True) for slot in range(4)]
+    for thread in threads:
+        thread.start()
+    barrier.wait(5.0)
+    time.sleep(0.005)
+    _run_with_deadline(lambda: journal.close(timeout=5.0), 10.0)
+    for thread in threads:
+        thread.join(10.0)
+    assert not any(t.is_alive() for t in threads)
+
+    accepted = sum(r.count(True) for r in results)
+    refused = sum(r.count(False) for r in results)
+    stats = journal.stats()["journals"]["w"]
+    assert accepted + refused == 1600
+    assert stats["written"] == accepted
+    assert stats["rejected_closed"] == refused
+    assert stats["lost_sink"] == 0  # ни одна запись не ушла в уже закрытое хранилище
+    assert len(_all_records(journal, "w")) == accepted
+
+
+def test_close_waits_for_writer_inside_storage(build):
+    """``close`` не закрывает хранилище под пишущим, который уже внутри ``write_batch``."""
+    probe = HazardStorage(freeze_journal="w")
+    journal = build({"mem": _probe("slow", probe)}, {"w": {}})
+    results: list[bool] = []
+    writer = threading.Thread(target=lambda: results.append(journal.append({"kind": "w"})), daemon=True)
+    writer.start()
+    assert probe.entered.wait(5.0)
+    closer = threading.Thread(target=lambda: journal.close(timeout=5.0), daemon=True)
+    closer.start()
+    time.sleep(0.2)
+
+    assert probe.closed is False  # close ждёт пишущего
+    assert journal.append({"kind": "w"}) is False  # новые записи уже отклоняются
+    probe.release.set()
+    writer.join(5.0)
+    closer.join(5.0)
+    assert not writer.is_alive() and not closer.is_alive()
+    assert results == [True]
+    assert probe.closed is True
+    assert probe.late_writes == 0
+    stats = journal.stats()["journals"]["w"]
+    assert (stats["written"], stats["rejected_closed"], stats["lost_sink"]) == (1, 1, 0)
+
+
+def test_flush_against_running_drain_counts_every_record(build):
+    journal = build({"mem": MEMORY}, {"q": {"delivery": "queued", "queue": 100000}})
+
+    def produce() -> None:
+        for n in range(2000):
+            assert journal.record("q", "tick", n=n) == n + 1
+
+    producer = threading.Thread(target=produce, daemon=True)
+    producer.start()
+    while producer.is_alive():
+        outcome = _run_with_deadline(lambda: journal.flush(timeout=0.01), 5.0)
+        assert outcome["written"] + outcome["lost"] + outcome["pending"] <= 2000
+    producer.join(5.0)
+
+    outcome = _run_with_deadline(lambda: journal.flush(timeout=5.0), 10.0)
+    assert outcome == {"written": 2000, "lost": 0, "pending": 0}
+    assert [r["seq"] for r in _all_records(journal, "q")] == list(range(1, 2001))
+
+
+def test_close_with_frozen_queued_storage_returns_and_counts_lost(build):
+    probe = HazardStorage(freeze_journal="q")
+    journal = build({"mem": _probe("frozen", probe)}, {"q": {"delivery": "queued"}})
+    for _ in range(3):
+        assert journal.record("q", "tick") > 0
+
+    started = time.monotonic()
+    outcome = _run_with_deadline(lambda: journal.close(timeout=0.3), 5.0)
+    assert time.monotonic() - started < 3.0
+    assert outcome == {"written": 0, "lost": 3, "pending": 0}
+    assert journal.stats()["journals"]["q"]["lost_sink"] == 3
+
+
+def test_blocked_sync_storage_does_not_hold_seq_or_stats_lock(build):
+    probe = HazardStorage(freeze_journal="a")
+    journal = build({"mem": _probe("half", probe)}, {"a": {}, "b": {}})
+    outer = threading.Thread(target=lambda: journal.append({"kind": "a"}), daemon=True)
+    outer.start()
+    assert probe.entered.wait(5.0)
+
+    assert _run_with_deadline(lambda: journal.record("b", "tick"), 2.0) == 1
+    assert _run_with_deadline(journal.stats, 2.0)["journals"]["b"]["written"] == 1
+    assert _run_with_deadline(lambda: journal.purge_expired(now=1.0), 2.0) == 0
+
+    probe.release.set()
+    outer.join(5.0)
+    assert not outer.is_alive()
+    assert journal.stats()["journals"]["a"]["written"] == 1
+
+
+def test_storage_writing_back_into_same_journal_does_not_deadlock(build):
+    probe = HazardStorage()
+    journal = build({"mem": _probe("echo", probe)}, {"a": {}})
+    inner: list[bool] = []
+    probe.on_write = lambda: inner.append(journal.append({"kind": "a", "summary": "inner"}))
+
+    assert _run_with_deadline(lambda: journal.append({"kind": "a", "summary": "outer"}), 5.0) is True
+    assert inner == [True]
+    assert [r["summary"] for r in probe.rows] == ["inner", "outer"]
+
+
+# --- сборка: make_journal_sink -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"default_storage": "mem", "storages": {}, "journals": {}},
+        {"default_storage": "mem", "journals": {}},
+        {"default_storage": "other", "storages": {"mem": MEMORY}, "journals": {}},
+        {"storages": {"mem": MEMORY}, "journals": {}},
+    ],
+)
+def test_make_journal_sink_value_error(config):
+    with pytest.raises(ValueError):
+        make_journal_sink(config)
+
+
+def test_default_storage_factory_error_escapes():
+    with pytest.raises(OSError, match="фабрика хранилища отказала"):
+        make_journal_sink({"default_storage": "bad", "storages": {"bad": {"factory": RAISING_FACTORY}}})
+
+
+def test_failing_non_default_storage_disables_only_its_journals(build, caplog):
+    with caplog.at_level(logging.WARNING, logger="Services.journal"):
+        journal = build(
+            {"mem": MEMORY, "broken": {"factory": RAISING_FACTORY, "config": {}}},
+            {"on_broken": {"storage": "broken"}, "q_broken": {"storage": "broken", "delivery": "queued"}, "ok": {}},
+        )
+    assert any("'broken'" in r.getMessage() for r in caplog.records)
+    assert journal.append({"kind": "on_broken"}) is False
+    assert journal.record("q_broken", "tick") == 0
+    assert journal.append({"kind": "ok"}) is True
+    stats = journal.stats()["journals"]
+    assert stats["on_broken"]["lost_sink"] == 1
+    assert stats["q_broken"]["lost_sink"] == 1
+    assert stats["ok"]["written"] == 1
+    assert journal.read({"journal": "on_broken"})["error"]["code"] == "storage_error"
+    assert _run_with_deadline(lambda: journal.flush(timeout=1.0)) == {"written": 0, "lost": 1, "pending": 0}
+
+
+def test_passport_with_unknown_storage_goes_to_default(build, caplog):
+    with caplog.at_level(logging.WARNING, logger="Services.journal"):
+        journal = build({"mem": MEMORY}, {"x": {"storage": "nowhere", "title": "Икс"}})
+    assert any("'nowhere'" in r.getMessage() for r in caplog.records)
+    assert journal.passport("x")["storage"] == "mem"
+    assert journal.passport("x")["title"] == "Икс"
+    assert journal.append({"kind": "x"}) is True
+    assert len(_all_records(journal, "x")) == 1
+    unknown = journal.passport("never_declared")
+    assert unknown == {
+        "title": "",
+        "storage": "mem",
+        "delivery": "sync",
+        "queue": 1024,
+        "retry": 3,
+        "retention_sec": None,
+        "cap_rows": None,
+        "columns": [],
+        "events": [],
+        "protected": False,
+        "enabled": True,
+        "exclude_ops": [],
+    }
+
+
+def test_extra_config_key_and_bad_passports_do_not_stop_build(build):
+    journal = build(
+        {"mem": MEMORY},
+        {"typo": {"retension_sec": 5}, "bad": {"delivery": "fast"}, "empty": None},
+        purge_interval_sec=60,
+    )
+    assert journal.stats()["passport_unknown_keys"] == 1
+    assert journal.passport("typo")["retention_sec"] is None
+    assert journal.passport("bad")["delivery"] == "sync"
+    for name in ("typo", "bad", "empty"):
+        assert journal.append({"kind": name}) is True
+
+
+# --- чтение --------------------------------------------------------------------
+
+
+def test_after_and_limit_pagination(build):
+    journal = build({"mem": MEMORY}, {"p": {}})
+    for n in range(5):
+        journal.append({"kind": "p", "summary": f"r{n}"})
+
+    first = journal.read({"journal": "p", "limit": 2})
+    assert [r["summary"] for r in first["records"]] == ["r0", "r1"]
+    assert first["has_more"] is True
+    assert first["next"] == first["records"][-1]["cursor"]
+    second = journal.read({"journal": "p", "limit": 2, "after": first["next"]})
+    assert [r["summary"] for r in second["records"]] == ["r2", "r3"]
+    third = journal.read({"journal": "p", "limit": 2, "after": second["next"]})
+    assert [r["summary"] for r in third["records"]] == ["r4"]
+    assert third["has_more"] is False
+    empty = journal.read({"journal": "p", "after": third["next"]})
+    assert empty["records"] == [] and empty["next"] == third["next"] and empty["error"] is None
+    assert [r["summary"] for r in journal.read({"journal": "p", "after": ""})["records"]] == [
+        "r0",
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+    ]
+    assert all(set(r) >= {"pos", "cursor", "seq", "data", "author_verified"} for r in first["records"])
+
+
+@pytest.mark.parametrize(
+    ("query", "code"),
+    [
+        ({"journal": "p", "bogus": 1}, "bad_query"),
+        ({}, "bad_query"),
+        ({"journal": ""}, "bad_query"),
+        ({"journal": "p", "limit": 0}, "bad_query"),
+        ({"journal": "p", "limit": 1001}, "bad_query"),
+        ({"journal": "p", "limit": True}, "bad_query"),
+        ({"journal": "p", "after": "не курсор"}, "bad_query"),
+        ({"journal": "p", "after": 5}, "bad_query"),
+        ({"journal": ["p"]}, "unsupported"),
+        ({"journal": "p", "fields": ["ts"]}, "unsupported"),
+        ({"journal": "p", "where": {"subject": "x"}}, "unsupported"),
+        ({"journal": "p", "order": [["ts", "desc"]]}, "unsupported"),
+    ],
+)
+def test_read_errors(build, query, code):
+    journal = build({"mem": MEMORY}, {"p": {}})
+    journal.append({"kind": "p"})
+    page = journal.read(query)
+    assert page["error"]["code"] == code
+    assert page["records"] == []
+    assert isinstance(page["next"], str)
+    if query.get("after") == "не курсор":
+        assert page["next"] == "не курсор"
+
+
+def test_storage_read_failure_is_storage_error(build):
+    journal = build({"mem": _probe("unreadable", HazardStorage(read_raises=True))}, {"p": {}})
+    page = journal.read({"journal": "p", "after": "c1"})
+    assert page["error"]["code"] == "storage_error"
+    assert page["records"] == [] and page["next"] == "c1"
+
+
+# --- счётчики, seq, закрытие -----------------------------------------------------
+
+
+def test_stats_keys_and_passport_journals_present_from_start(build):
+    journal = build({"mem": MEMORY}, {"declared": {}})
+    stats = journal.stats()
+    top = {
+        "process",
+        "boot",
+        "journals",
+        "storages",
+        "unknown_journal_writes",
+        "reserved_rejected",
+        "passport_unknown_keys",
+        "bad_records",
+        "bad_field_values",
+        "last_sweep_ts",
+    }
+    assert set(STATS_KEYS) == top
+    assert set(stats) == top
+    assert set(stats["journals"]) == {"declared"}
+    assert set(stats["journals"]["declared"]) == {
+        "delivery",
+        "accepted",
+        "written",
+        "dropped_queue",
+        "lost_sink",
+        "retried",
+        "queue_depth",
+        "disabled",
+        "rejected_closed",
+    }
+    assert stats["storages"] == {"mem": {"path": "", "policy_rev": None}}
+
+
+def test_seq_consumed_by_failed_sync_write(build):
+    probe = HazardStorage(fail_first=1)
+    journal = build({"mem": _probe("fail1", probe)}, {"s": {}})
+    assert journal.record("s", "tick") == 0
+    assert journal.record("s", "tick") == 2
+    assert [r["seq"] for r in probe.rows] == [2]
+    stats = journal.stats()["journals"]["s"]
+    assert (stats["accepted"], stats["written"], stats["lost_sink"]) == (2, 1, 1)
+    assert journal.dropped == 1
+
+
+def test_closed_check_comes_before_enabled(build):
+    journal = build({"mem": MEMORY}, {"off": {"enabled": False}})
+    assert journal.append({"kind": "off"}) is False
+    _run_with_deadline(journal.close)
+    assert journal.append({"kind": "off"}) is False
+    assert journal.record("off", "tick") == 0
+    stats = journal.stats()["journals"]["off"]
+    assert (stats["disabled"], stats["rejected_closed"]) == (1, 2)
+
+
+def test_bad_records_counted_in_dropped(build):
+    journal = build({"mem": MEMORY}, {})
+    assert journal.append("не dict") is False
+    assert journal.append({"summary": "без журнала"}) is False
+    assert journal.record("", "tick") == 0
+    assert journal.stats()["bad_records"] == 3
+    assert journal.dropped == 3 and type(journal.dropped) is int
+
+
+# --- NullJournal, journal_of, current_journal ------------------------------------
+
+
+def test_null_journal_contract():
+    null = NullJournal()
+    assert null.append({"kind": "x"}) is False
+    assert null.record("x", "tick") == 0
+    assert null.append_records([{"kind": "x"}, {"kind": "x"}]) == 0
+    assert null.dropped == 4
+    page = null.read({"journal": "x", "after": "c"})
+    assert page["error"]["code"] == "not_wired" and page["records"] == [] and page["next"] == "c"
+    assert null.capabilities("x") == {} and null.passport("x") == {} and null.stats() == {}
+    assert null.purge_expired() == 0
+    assert null.flush() == {"written": 0, "lost": 0, "pending": 0}
+    assert null.close() == {"written": 0, "lost": 0, "pending": 0}
+
+
+def test_journal_of_and_current_journal_fall_back_to_null(build):
+    class Bare:
+        document_sink = object()
+
+    reset_current_journal()
+    assert isinstance(journal_of(object()), NullJournal)
+    assert isinstance(journal_of(Bare()), NullJournal)
+    assert isinstance(current_journal(), NullJournal)
+
+    first = build({"mem": MEMORY}, {})
+    second = build({"mem": MEMORY}, {})
+    first.bind_process("p1")
+    second.bind_process("p2")
+    assert current_journal() is second
+    reset_current_journal()
+    assert isinstance(current_journal(), NullJournal)

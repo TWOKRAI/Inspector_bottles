@@ -1,6 +1,5 @@
 """Сшивка журнала: фабрика шва, доступ к журналу процесса, ``NullJournal`` (design.md Д5, Д6).
 
-Заглушка стадии INTERFACE задачи 1.1: имена и сигнатуры настоящие, поведение — в GREEN.
 Строка фабрики шва ``observability.documents.factory``:
 ``Services.journal.wiring:make_journal_sink``.
 
@@ -10,10 +9,16 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from typing import Any
 
-from .interfaces import IJournal
-from .journal import Journal
+from .interfaces import ERROR_NOT_WIRED, IJournal, IJournalStorage, JournalSinkConfig
+from .journal import Journal, _clear_current, _registered_current
+
+_log = logging.getLogger(__name__)
+
+DOCUMENT_SINK_ATTR = "document_sink"
 
 
 def make_journal_sink(config: dict[str, Any]) -> Journal:
@@ -21,8 +26,80 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
 
     Бросает ``ValueError`` только если ``storages`` пуст или ``default_storage`` не из
     него; исключение фабрики default-хранилища тоже выходит наружу (contract-v1.md).
+    Прочие ключи конфига (``purge_interval_sec`` фреймворка) не мешают сборке.
     """
-    raise NotImplementedError("make_journal_sink: задача 1.1, стадия GREEN")
+    if isinstance(config, JournalSinkConfig):
+        config = config.model_dump()
+    if not isinstance(config, dict):
+        raise ValueError(f"конфиг журнала не dict ({type(config).__name__})")
+    storages_raw = config.get("storages")
+    if not isinstance(storages_raw, dict) or not storages_raw:
+        raise ValueError("конфиг журнала: 'storages' пуст")
+    default = config.get("default_storage")
+    if not isinstance(default, str) or default not in storages_raw:
+        raise ValueError(f"конфиг журнала: default_storage={default!r} нет в storages {sorted(map(str, storages_raw))}")
+
+    journals = _clean_journals(config.get("journals"))
+    specs = {str(name): spec if isinstance(spec, dict) else {} for name, spec in storages_raw.items()}
+    sink_config = JournalSinkConfig(default_storage=default, storages=specs, journals=journals)
+
+    storages: dict[str, IJournalStorage | None] = {}
+    try:
+        for name, spec in specs.items():
+            try:
+                storages[name] = _build_storage(spec)
+            except Exception as exc:
+                if name == default:
+                    raise
+                _log.warning("хранилище журнала %r не поднялось (%r): его журналы отказывают", name, exc)
+                storages[name] = None
+    except Exception:
+        _close_all(storages)
+        raise
+    return Journal(sink_config, storages)
+
+
+def _clean_journals(raw: Any) -> dict[str, dict[str, Any]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        _log.warning("конфиг журнала: 'journals' не dict (%s) — журналов паспорта нет", type(raw).__name__)
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for name, passport in raw.items():
+        if not isinstance(name, str) or not name:
+            _log.warning("конфиг журнала: имя журнала %r не строка — пропущено", name)
+            continue
+        if passport is None:
+            passport = {}
+        if not isinstance(passport, dict):
+            _log.warning("журнал %r: паспорт не dict (%s) — умолчания", name, type(passport).__name__)
+            passport = {}
+        out[name] = dict(passport)
+    return out
+
+
+def _build_storage(spec: dict[str, Any]) -> IJournalStorage:
+    from multiprocess_framework.modules.process_module.managers.observability_wiring import resolve_factory
+
+    factory_path = spec.get("factory")
+    if not isinstance(factory_path, str) or not factory_path.strip():
+        raise ValueError(f"хранилище без строки 'factory': {spec!r}")
+    storage_config = spec.get("config")
+    storage = resolve_factory(factory_path)(dict(storage_config) if isinstance(storage_config, dict) else {})
+    if not isinstance(storage, IJournalStorage):
+        raise TypeError(f"{factory_path!r} вернула {type(storage).__name__}, а не IJournalStorage")
+    return storage
+
+
+def _close_all(storages: dict[str, IJournalStorage | None]) -> None:
+    for storage in storages.values():
+        if storage is None:
+            continue
+        try:
+            storage.close()
+        except Exception as exc:  # noqa: BLE001 — уборка после отказа сборки
+            _log.warning("хранилище не закрылось: %r", exc)
 
 
 def journal_of(services: Any) -> IJournal:
@@ -30,17 +107,27 @@ def journal_of(services: Any) -> IJournal:
 
     Нет атрибута или у объекта нет ``record`` и ``read`` → ``NullJournal``.
     """
-    raise NotImplementedError("journal_of: задача 1.1, стадия GREEN")
+    try:
+        sink = getattr(services, DOCUMENT_SINK_ATTR, None)
+    except Exception:  # noqa: BLE001
+        sink = None
+    if callable(getattr(sink, "record", None)) and callable(getattr(sink, "read", None)):
+        return sink
+    return _NULL
 
 
 def current_journal() -> IJournal:
     """Журнал своего процесса (его ставит ``bind_process``); до привязки — ``NullJournal``."""
-    raise NotImplementedError("current_journal: задача 1.1, стадия GREEN")
+    journal = _registered_current()
+    return journal if journal is not None else _NULL
 
 
 def reset_current_journal() -> None:
     """Сбросить журнал процесса (для тестов): дальше ``current_journal()`` → ``NullJournal``."""
-    raise NotImplementedError("reset_current_journal: задача 1.1, стадия GREEN")
+    _clear_current()
+
+
+_ZERO_OUTCOME = {"written": 0, "lost": 0, "pending": 0}
 
 
 class NullJournal:
@@ -50,41 +137,65 @@ class NullJournal:
     """
 
     def __init__(self) -> None:
-        raise NotImplementedError("NullJournal: задача 1.1, стадия GREEN")
+        self._lock = threading.Lock()
+        self._dropped = 0
 
     @property
     def dropped(self) -> int:
-        raise NotImplementedError("NullJournal.dropped: задача 1.1, стадия GREEN")
+        return self._dropped
+
+    def _drop(self, count: int) -> None:
+        with self._lock:
+            self._dropped += count
 
     def append(self, record: dict) -> bool:
-        raise NotImplementedError("NullJournal.append: задача 1.1, стадия GREEN")
+        self._drop(1)
+        return False
 
     def record(self, journal: str, event: str, /, **fields: Any) -> int:
-        raise NotImplementedError("NullJournal.record: задача 1.1, стадия GREEN")
+        self._drop(1)
+        return 0
 
     def append_records(self, records: list[dict]) -> int:
-        raise NotImplementedError("NullJournal.append_records: задача 1.1, стадия GREEN")
+        try:
+            count = len(records)
+        except TypeError:
+            count = 1
+        self._drop(count)
+        return 0
 
     def read(self, q: dict) -> dict:
-        raise NotImplementedError("NullJournal.read: задача 1.1, стадия GREEN")
+        after = q.get("after") if isinstance(q, dict) else None
+        return {
+            "v": 1,
+            "records": [],
+            "next": after if isinstance(after, str) else "",
+            "has_more": False,
+            "lost": False,
+            "dropped": 0,
+            "error": {"code": ERROR_NOT_WIRED, "detail": "журнал процесса не сшит"},
+        }
 
     def capabilities(self, journal: str) -> dict:
-        raise NotImplementedError("NullJournal.capabilities: задача 1.1, стадия GREEN")
+        return {}
 
     def passport(self, journal: str) -> dict:
-        raise NotImplementedError("NullJournal.passport: задача 1.1, стадия GREEN")
+        return {}
 
     def purge_expired(self, now: float | None = None) -> int:
-        raise NotImplementedError("NullJournal.purge_expired: задача 1.1, стадия GREEN")
+        return 0
 
     def flush(self, timeout: float = 2.0) -> dict:
-        raise NotImplementedError("NullJournal.flush: задача 1.1, стадия GREEN")
+        return dict(_ZERO_OUTCOME)
 
     def close(self, timeout: float = 2.0) -> dict:
-        raise NotImplementedError("NullJournal.close: задача 1.1, стадия GREEN")
+        return dict(_ZERO_OUTCOME)
 
     def bind_process(self, name: str) -> None:
-        raise NotImplementedError("NullJournal.bind_process: задача 1.1, стадия GREEN")
+        return None
 
     def stats(self) -> dict:
-        raise NotImplementedError("NullJournal.stats: задача 1.1, стадия GREEN")
+        return {}
+
+
+_NULL = NullJournal()

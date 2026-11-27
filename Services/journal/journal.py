@@ -1,59 +1,697 @@
 """Журнал процесса ``Journal`` — реализация ``IJournal`` (design.md Д3, Д4, Д8).
 
-Заглушка стадии INTERFACE задачи 1.1: имена и сигнатуры настоящие, поведение — в GREEN.
-Собирается фабрикой ``Services.journal.wiring.make_journal_sink``.
+Собирается фабрикой ``Services.journal.wiring.make_journal_sink``. Литералы — ``contract-v1.md``.
+
+Замки (порядок взятия — сверху вниз, обратного нигде нет):
+
+- ``_gate`` (``Condition``) — только счёт пишущих «в полёте» и флаг ``closed``; держится на
+  пару строк, никогда вокруг хранилища. ``close`` ждёт на нём, пока пишущие выйдут.
+- замок имени журнала (``_JournalState.lock``, ``RLock``) — вокруг ``write_batch`` у ``sync``.
+  ``RLock``: хранилище, которое на своём потоке пишет обратно в тот же журнал, не вешает его.
+- ``_seq_lock`` — только инкремент ``seq``, никогда вокруг вызова хранилища (Д8).
+- ``_stats_lock`` — только счётчики.
+
+``queued``: на журнал свой ``BatchDrainWorker`` (``DROP_OLDEST``, ёмкость ``queue``); его сток —
+обёртка с повтором (``retry`` повторов, паузы 0.05/0.2/0.8 с) на потоке слива.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import math
+import threading
+import time
+import uuid
 from typing import Any
 
-from .interfaces import IJournalStorage, JournalSinkConfig
+from multiprocess_framework.modules.channel_routing_module.observability.batch_drain import BatchDrainWorker
+from multiprocess_framework.modules.channel_routing_module.observability.bounded_channel import DROP_OLDEST
+
+from .interfaces import (
+    DATA_CAP_BYTES,
+    DELIVERY_QUEUED,
+    DELIVERY_SYNC,
+    ENVELOPE_V1_FIELDS,
+    ERROR_BAD_QUERY,
+    ERROR_STORAGE,
+    ERROR_UNSUPPORTED,
+    LIMIT_DEFAULT,
+    LIMIT_MAX,
+    QUERY_KEYS,
+    IJournalStorage,
+    JournalPassport,
+    JournalSinkConfig,
+)
+
+_log = logging.getLogger(__name__)
+
+_RETRY_PAUSES_SEC = (0.05, 0.2, 0.8)
+_DATA_HEAD_CHARS = 1024
+_DROPPED_QUEUE = "dropped_queue"
+
+# Строковые поля конверта: None → "", не str → str(value).
+_STRING_FIELDS = frozenset(
+    {
+        "event",
+        "level",
+        "summary",
+        "origin",
+        "author",
+        "subject",
+        "subject_kind",
+        "op",
+        "job_id",
+        "outcome",
+        "reason_code",
+        "reason",
+    }
+)
+# Ключи, которые писатель не может перекрыть и которые не уходят в data: поля библиотеки
+# (v, process, boot, author_check/author_verified — до 1.1a) и уже разобранное имя журнала.
+_SILENT_KEYS = frozenset({"v", "process", "boot", "author_check", "author_verified", "journal", "kind"})
+_RECORD_CONSUMED = ("journal", "event", "kind")
+
+# ---------------------------------------------------------------------------
+# Журнал процесса для current_journal() (Д5). Здесь, а не в wiring.py: bind_process
+# живёт в этом модуле, а wiring импортирует этот модуль — обратный импорт замкнул бы цикл.
+# ---------------------------------------------------------------------------
+
+_current_lock = threading.Lock()
+_current: Journal | None = None
+
+
+def _register_current(journal: Journal) -> None:
+    global _current
+    with _current_lock:
+        _current = journal
+
+
+def _registered_current() -> Journal | None:
+    with _current_lock:
+        return _current
+
+
+def _clear_current() -> None:
+    global _current
+    with _current_lock:
+        _current = None
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _as_str(value: Any) -> str:
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else str(value)
+
+
+def _written_count(value: Any) -> int:
+    """Возврат ``write_batch``: целое — как есть; иное (нарушение порта) — 0, то есть потеря."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+class _JournalState:
+    """Состояние одного журнала: паспорт, хранилище, замок имени, счётчики."""
+
+    __slots__ = (
+        "name",
+        "passport",
+        "storage_name",
+        "storage",
+        "known",
+        "delivery",
+        "lock",
+        "worker",
+        "accepted",
+        "written",
+        "lost_sink",
+        "retried",
+        "disabled",
+        "rejected_closed",
+        "closed_drops",
+        "warned",
+    )
+
+    def __init__(
+        self,
+        name: str,
+        passport: JournalPassport,
+        storage_name: str,
+        storage: IJournalStorage | None,
+        *,
+        known: bool,
+    ) -> None:
+        self.name = name
+        self.passport = passport
+        self.storage_name = storage_name
+        self.storage = storage  # None — фабрика хранилища отказала
+        self.known = known
+        self.delivery = passport.delivery if known else DELIVERY_SYNC
+        self.lock = threading.RLock()
+        self.worker: BatchDrainWorker | None = None
+        self.accepted = 0
+        self.written = 0  # только sync; у queued — счётчик воркера
+        self.lost_sink = 0  # sync; у queued — сверх счётчиков воркера (хранилище не поднялось)
+        self.retried = 0
+        self.disabled = 0
+        self.rejected_closed = 0
+        self.closed_drops = 0  # отказы воркера «закрыт» — их воркер числит вытеснением
+        self.warned = False
 
 
 class Journal:
     """Журнал процесса: доставка ``sync`` / ``queued``, чтение, уборка, статистика.
 
     Контракт методов — ``Services.journal.interfaces.IJournal``. Конструктор внутренний:
-    объект собирает ``make_journal_sink(config)``.
+    объект собирает ``make_journal_sink(config)``. ``storages`` — уже построенные хранилища;
+    ``None`` у имени — его фабрика отказала (журналы этого хранилища отказывают).
     """
 
-    def __init__(self, config: JournalSinkConfig, storages: dict[str, IJournalStorage]) -> None:
-        raise NotImplementedError("Journal: задача 1.1, стадия GREEN")
+    def __init__(self, config: JournalSinkConfig, storages: dict[str, IJournalStorage | None]) -> None:
+        self._default = config.default_storage
+        self._storages: dict[str, IJournalStorage | None] = dict(storages)
+        self._boot = uuid.uuid4().hex
+        self._process = ""
+        self._gate = threading.Condition()
+        self._inflight = 0
+        self._closed = False
+        self._seq_lock = threading.Lock()
+        self._seq: dict[tuple[str, str], int] = {}
+        self._stats_lock = threading.Lock()
+        self._states_lock = threading.Lock()
+        self._states: dict[str, _JournalState] = {}
+        self._unknown_writes = 0
+        self._reserved_rejected = 0
+        self._passport_unknown_keys = 0
+        self._bad_records = 0
+        self._bad_field_values = 0
+        self._last_sweep_ts: float | None = None
+        for name, raw in config.journals.items():
+            self._states[name] = self._resolve(name, raw if isinstance(raw, dict) else {})
+        self._warn_mixed_delivery()
+
+    # -- разрешение паспортов ---------------------------------------------
+
+    def _resolve(self, name: str, raw: dict[str, Any]) -> _JournalState:
+        known_keys = JournalPassport.model_fields
+        unknown = sorted(str(k) for k in raw if k not in known_keys)
+        if unknown:
+            self._passport_unknown_keys += len(unknown)
+            _log.warning("журнал %r: неизвестные ключи паспорта %s — пропущены", name, unknown)
+        try:
+            passport = JournalPassport(**{k: v for k, v in raw.items() if k in known_keys})
+        except Exception as exc:  # noqa: BLE001 — битый паспорт одного журнала не роняет остальные
+            _log.warning("журнал %r: паспорт не разобран (%s) — умолчания", name, exc)
+            passport = JournalPassport()
+        storage_name = passport.storage or self._default
+        if storage_name not in self._storages:
+            _log.warning("журнал %r: хранилища %r нет в storages — пишется в %r", name, storage_name, self._default)
+            storage_name = self._default
+        storage = self._storages.get(storage_name)
+        if storage is None:
+            _log.warning("журнал %r: хранилище %r не поднялось — запись отказывает", name, storage_name)
+        state = _JournalState(name, passport, storage_name, storage, known=True)
+        if passport.enabled and passport.delivery == DELIVERY_QUEUED and storage is not None:
+            state.worker = BatchDrainWorker(
+                self._drain_sink(state),
+                max(1, int(passport.queue)),
+                counter_name=_DROPPED_QUEUE,
+                overflow=DROP_OLDEST,
+                name=f"journal.{name}",
+            )
+        return state
+
+    def _warn_mixed_delivery(self) -> None:
+        by_storage: dict[str, set[str]] = {}
+        for state in self._states.values():
+            by_storage.setdefault(state.storage_name, set()).add(state.delivery)
+        for storage_name, kinds in by_storage.items():
+            if {DELIVERY_SYNC, DELIVERY_QUEUED} <= kinds:
+                _log.warning("хранилище %r: queued-журналы рядом с sync-журналами", storage_name)
+
+    def _state(self, name: str) -> _JournalState:
+        state = self._states.get(name)
+        if state is None:
+            with self._states_lock:
+                state = self._states.get(name)
+                if state is None:
+                    passport = JournalPassport(storage=self._default)
+                    state = _JournalState(name, passport, self._default, self._storages.get(self._default), known=False)
+                    self._states[name] = state
+        return state
+
+    # -- запись ------------------------------------------------------------
 
     @property
     def dropped(self) -> int:
-        raise NotImplementedError("Journal.dropped: задача 1.1, стадия GREEN")
+        total = 0
+        for state in list(self._states.values()):
+            counters = self._counters(state)
+            total += counters["dropped_queue"] + counters["lost_sink"] + counters["rejected_closed"]
+        return int(total + self._bad_records)
 
     def append(self, record: dict) -> bool:
-        raise NotImplementedError("Journal.append: задача 1.1, стадия GREEN")
+        name = None
+        if isinstance(record, dict):
+            kind = record.get("kind")
+            name = kind if isinstance(kind, str) and kind else record.get("journal")
+        if not isinstance(name, str) or not name:
+            self._count_bad_record()
+            return False
+        return self._submit(name, record, None, from_record=False) > 0
 
     def record(self, journal: str, event: str, /, **fields: Any) -> int:
-        raise NotImplementedError("Journal.record: задача 1.1, стадия GREEN")
+        if not isinstance(journal, str) or not journal:
+            self._count_bad_record()
+            return 0
+        for key in _RECORD_CONSUMED:
+            fields.pop(key, None)
+        return self._submit(journal, fields, event, from_record=True)
 
     def append_records(self, records: list[dict]) -> int:
         raise NotImplementedError("Journal.append_records: задача 1.1a")
 
+    def _count_bad_record(self) -> None:
+        with self._stats_lock:
+            self._bad_records += 1
+
+    def _enter(self) -> bool:
+        with self._gate:
+            if self._closed:
+                return False
+            self._inflight += 1
+            return True
+
+    def _leave(self) -> None:
+        with self._gate:
+            self._inflight -= 1
+            if self._inflight == 0:
+                self._gate.notify_all()
+
+    def _submit(self, name: str, fields: dict, event: Any, *, from_record: bool) -> int:
+        """Ядро ``append`` и ``record``: вернуть ``seq`` принятой записи или 0."""
+        if not self._enter():
+            state = self._state(name)
+            with self._stats_lock:
+                state.rejected_closed += 1
+            return 0
+        try:
+            return self._submit_open(name, fields, event, from_record)
+        except Exception:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
+            _log.exception("журнал %r: запись не разобрана", name)
+            self._count_bad_record()
+            return 0
+        finally:
+            self._leave()
+
+    def _submit_open(self, name: str, fields: dict, event: Any, from_record: bool) -> int:
+        state = self._state(name)
+        if not state.passport.enabled:
+            with self._stats_lock:
+                state.disabled += 1
+            return 0
+        process = self._process
+        envelope = self._envelope(name, fields, event, from_record, process)
+        seq = self._next_seq(process, name)
+        envelope["seq"] = seq
+        with self._stats_lock:
+            state.accepted += 1
+            if not state.known:
+                self._unknown_writes += 1
+        if state.storage is None:
+            with self._stats_lock:
+                state.lost_sink += 1
+            return 0
+        if state.worker is not None:
+            result = state.worker.write(envelope)
+            if result.get("closed"):
+                with self._stats_lock:
+                    state.accepted -= 1
+                    state.rejected_closed += 1
+                    state.closed_drops += 1
+                return 0
+            return seq
+        return seq if self._write_sync(state, envelope) else 0
+
+    def _next_seq(self, process: str, name: str) -> int:
+        key = (process, name)
+        with self._seq_lock:
+            value = self._seq.get(key, 0) + 1
+            self._seq[key] = value
+        return value
+
+    def _write_sync(self, state: _JournalState, envelope: dict) -> bool:
+        storage = state.storage  # не None: проверено в _submit_open
+        with state.lock:
+            try:
+                written = _written_count(storage.write_batch([envelope]))
+            except Exception as exc:  # noqa: BLE001 — отказ хранилища: False и lost_sink
+                written = 0
+                self._warn_once(state, f"запись не удалась: {exc!r}")
+        with self._stats_lock:
+            if written >= 1:
+                state.written += 1
+            else:
+                state.lost_sink += 1
+        return written >= 1
+
+    def _drain_sink(self, state: _JournalState):
+        """Сток воркера ``queued``-журнала: повтор пачки, исключение не выходит наружу."""
+
+        def drain(chunk: list[dict]) -> int:
+            storage = state.storage
+            attempts = 1 + max(0, int(state.passport.retry))
+            failure: BaseException | None = None
+            for attempt in range(attempts):
+                if attempt:
+                    time.sleep(_RETRY_PAUSES_SEC[min(attempt, len(_RETRY_PAUSES_SEC)) - 1])
+                    with self._stats_lock:
+                        state.retried += 1
+                try:
+                    return _written_count(storage.write_batch(chunk))
+                except Exception as exc:  # noqa: BLE001 — повтор, потом потеря
+                    failure = exc
+            self._warn_once(state, f"пачка из {len(chunk)} не записана за {attempts} попыток: {failure!r}")
+            return 0
+
+        return drain
+
+    def _warn_once(self, state: _JournalState, message: str) -> None:
+        if not state.warned:
+            state.warned = True
+            _log.warning("журнал %r: %s (дальше — только счётчик lost_sink)", state.name, message)
+
+    def _envelope(self, name: str, fields: dict, event: Any, from_record: bool, process: str) -> dict:
+        envelope = dict(ENVELOPE_V1_FIELDS)
+        envelope["v"] = 1
+        envelope["journal"] = str(name)
+        envelope["process"] = process
+        envelope["boot"] = self._boot
+        bad = 0
+        ts: Any = None
+        source: Any = None
+        data_in: Any = None
+        extras: dict[Any, Any] = {}
+        for key, value in fields.items():
+            if key in _STRING_FIELDS:
+                envelope[key] = _as_str(value)
+            elif key == "ts":
+                ts = value
+            elif key == "source":
+                source = value
+            elif key == "level_no":
+                if value is None:
+                    envelope[key] = 0
+                elif isinstance(value, int) and not isinstance(value, bool):
+                    envelope[key] = value
+                else:
+                    envelope[key] = 0
+                    bad += 1
+            elif key in ("ref_seq", "dur_ms"):
+                if value is None:
+                    envelope[key] = ENVELOPE_V1_FIELDS[key]
+                elif _is_number(value):
+                    envelope[key] = int(value) if key == "ref_seq" else float(value)
+                else:
+                    envelope[key] = ENVELOPE_V1_FIELDS[key]
+                    bad += 1
+            elif key == "data":
+                data_in = value
+            elif key in _SILENT_KEYS:
+                continue
+            else:
+                extras[key] = value  # в том числе свой seq писателя
+        if from_record:
+            envelope["event"] = _as_str(event)
+        if ts is None:
+            envelope["ts"] = time.time()
+        elif _is_number(ts):
+            envelope["ts"] = float(ts)
+        else:
+            envelope["ts"] = time.time()
+            bad += 1
+        envelope["source"] = process if source is None or source == "" else _as_str(source)
+        data = {} if data_in is None else dict(data_in) if isinstance(data_in, dict) else {"value": data_in}
+        for key, value in extras.items():
+            data[f"extra.{key}" if key in data else key] = value
+        envelope["data"], bad_data = _capped(data)
+        bad += bad_data
+        if bad:
+            with self._stats_lock:
+                self._bad_field_values += bad
+        return envelope
+
+    # -- чтение ------------------------------------------------------------
+
     def read(self, q: dict) -> dict:
-        raise NotImplementedError("Journal.read: задача 1.1, стадия GREEN")
+        try:
+            return self._read(q)
+        except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу
+            _log.exception("чтение журнала не удалось")
+            return self._error_page(q, ERROR_STORAGE, repr(exc))
+
+    def _read(self, q: Any) -> dict:
+        if not isinstance(q, dict):
+            return self._error_page(q, ERROR_BAD_QUERY, "запрос не dict")
+        unknown = sorted(str(k) for k in q if k not in QUERY_KEYS)
+        if unknown:
+            return self._error_page(q, ERROR_BAD_QUERY, f"неизвестные ключи запроса: {unknown}")
+        journal = q.get("journal")
+        if isinstance(journal, list):
+            return self._error_page(q, ERROR_UNSUPPORTED, "список журналов — задача 2.5")
+        if not isinstance(journal, str) or not journal:
+            return self._error_page(q, ERROR_BAD_QUERY, "нет 'journal'")
+        limit = q.get("limit", LIMIT_DEFAULT)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= LIMIT_MAX:
+            return self._error_page(q, ERROR_BAD_QUERY, f"'limit' вне 1…{LIMIT_MAX}")
+        after = q.get("after")
+        if after is not None and not isinstance(after, str):
+            return self._error_page(q, ERROR_BAD_QUERY, "'after' не строка")
+        if "fields" in q:
+            return self._error_page(q, ERROR_UNSUPPORTED, "'fields' не реализован")
+        storage = self._storage_of(journal)
+        if storage is None:
+            return self._error_page(q, ERROR_STORAGE, "хранилище журнала не поднялось")
+        try:
+            page = storage.read(dict(q))
+        except Exception as exc:  # noqa: BLE001 — отказ хранилища → storage_error
+            return self._error_page(q, ERROR_STORAGE, repr(exc))
+        if not isinstance(page, dict):
+            return self._error_page(q, ERROR_STORAGE, f"хранилище вернуло {type(page).__name__}")
+        out = dict(page)
+        out["v"] = 1
+        out.setdefault("records", [])
+        out.setdefault("has_more", False)
+        out.setdefault("lost", False)
+        out.setdefault("error", None)
+        if not isinstance(out.get("next"), str):
+            out["next"] = after if isinstance(after, str) else ""
+        out["dropped"] = self._journal_dropped(journal)
+        return out
+
+    def _error_page(self, q: Any, code: str, detail: str) -> dict:
+        after = q.get("after") if isinstance(q, dict) else None
+        journal = q.get("journal") if isinstance(q, dict) else None
+        return {
+            "v": 1,
+            "records": [],
+            "next": after if isinstance(after, str) else "",
+            "has_more": False,
+            "lost": False,
+            "dropped": self._journal_dropped(journal) if isinstance(journal, str) else 0,
+            "error": {"code": code, "detail": detail},
+        }
+
+    def _storage_of(self, journal: str) -> IJournalStorage | None:
+        state = self._states.get(journal)
+        return state.storage if state is not None else self._storages.get(self._default)
+
+    def _journal_dropped(self, journal: str) -> int:
+        state = self._states.get(journal)
+        if state is None:
+            return 0
+        counters = self._counters(state)
+        return counters["dropped_queue"] + counters["lost_sink"]
 
     def capabilities(self, journal: str) -> dict:
-        raise NotImplementedError("Journal.capabilities: задача 1.1, стадия GREEN")
+        try:
+            storage = self._storage_of(journal)
+            caps = storage.capabilities() if storage is not None else {}
+            return dict(caps) if isinstance(caps, dict) else {}
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("capabilities(%r) не получены: %r", journal, exc)
+            return {}
 
     def passport(self, journal: str) -> dict:
-        raise NotImplementedError("Journal.passport: задача 1.1, стадия GREEN")
+        try:
+            state = self._states.get(journal)
+            if state is None:
+                return JournalPassport(storage=self._default).model_dump()
+            out = state.passport.model_dump()
+            out["storage"] = state.storage_name
+            return out
+        except Exception as exc:  # noqa: BLE001
+            _log.warning("passport(%r) не получен: %r", journal, exc)
+            return {}
+
+    # -- уборка ------------------------------------------------------------
 
     def purge_expired(self, now: float | None = None) -> int:
-        raise NotImplementedError("Journal.purge_expired: задача 1.1, стадия GREEN")
+        try:
+            moment = time.time() if now is None else float(now)
+            purgeable: dict[str, bool] = {}
+            total = 0
+            for state in list(self._states.values()):
+                passport = state.passport
+                if not state.known or state.storage is None:
+                    continue
+                if passport.retention_sec is None and passport.cap_rows is None:
+                    continue
+                if state.storage_name not in purgeable:
+                    purgeable[state.storage_name] = _by_passport(state.storage)
+                if not purgeable[state.storage_name]:
+                    continue  # общее хранилище: срок из записи _policy — задача 1.5
+                older = moment - passport.retention_sec if passport.retention_sec is not None else None
+                try:
+                    removed = state.storage.purge(state.name, older_than_ts=older, keep_last=passport.cap_rows)
+                except Exception as exc:  # noqa: BLE001 — уборка одного журнала не роняет остальные
+                    _log.warning("журнал %r: уборка не удалась: %r", state.name, exc)
+                    continue
+                total += _written_count(removed)
+            self._last_sweep_ts = moment
+            return total
+        except Exception:  # noqa: BLE001
+            _log.exception("уборка журнала не удалась")
+            return 0
+
+    # -- очереди и закрытие -------------------------------------------------
 
     def flush(self, timeout: float = 2.0) -> dict:
-        raise NotImplementedError("Journal.flush: задача 1.1, стадия GREEN")
+        try:
+            deadline = time.monotonic() + max(0.0, float(timeout))
+            for state in list(self._states.values()):
+                if state.worker is not None:
+                    state.worker.flush(max(0.0, deadline - time.monotonic()))
+        except Exception:  # noqa: BLE001
+            _log.exception("flush журнала не удался")
+        return self._outcome()
 
     def close(self, timeout: float = 2.0) -> dict:
-        raise NotImplementedError("Journal.close: задача 1.1, стадия GREEN")
+        try:
+            deadline = time.monotonic() + max(0.0, float(timeout))
+            with self._gate:
+                if self._closed:
+                    return self._outcome()
+                self._closed = True
+                while self._inflight:  # дождаться пишущих, прошедших проверку «открыт»
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self._gate.wait(remaining)
+            for state in list(self._states.values()):
+                if state.worker is not None:
+                    state.worker.close(max(0.0, deadline - time.monotonic()))
+            closed: set[int] = set()
+            for storage in self._storages.values():
+                if storage is None or id(storage) in closed:
+                    continue
+                closed.add(id(storage))
+                try:
+                    storage.close()
+                except Exception as exc:  # noqa: BLE001
+                    _log.warning("хранилище не закрылось: %r", exc)
+        except Exception:  # noqa: BLE001
+            _log.exception("close журнала не удался")
+        return self._outcome()
+
+    def _outcome(self) -> dict:
+        written = lost = accepted = 0
+        for state in list(self._states.values()):
+            if state.delivery != DELIVERY_QUEUED:
+                continue
+            counters = self._counters(state)
+            accepted += counters["accepted"]
+            written += counters["written"]
+            lost += counters["dropped_queue"] + counters["lost_sink"]
+        return {"written": written, "lost": lost, "pending": max(0, accepted - written - lost)}
+
+    # -- процесс и статистика -----------------------------------------------
 
     def bind_process(self, name: str) -> None:
-        raise NotImplementedError("Journal.bind_process: задача 1.1, стадия GREEN")
+        try:
+            self._process = _as_str(name)
+            _register_current(self)
+        except Exception:  # noqa: BLE001
+            _log.exception("bind_process не удался")
+
+    def _counters(self, state: _JournalState) -> dict:
+        with self._stats_lock:
+            accepted, retried = state.accepted, state.retried
+            written, lost_sink = state.written, state.lost_sink
+            disabled, rejected_closed, closed_drops = state.disabled, state.rejected_closed, state.closed_drops
+        dropped_queue = depth = 0
+        if state.worker is not None:
+            worker = state.worker.counters()
+            written = worker["written"]
+            lost_sink += worker["sink_failed"] + worker["lost_on_close"]
+            dropped_queue = max(0, worker[_DROPPED_QUEUE] - closed_drops)
+            depth = state.worker.depth
+        return {
+            "delivery": state.delivery,
+            "accepted": accepted,
+            "written": written,
+            "dropped_queue": dropped_queue,
+            "lost_sink": lost_sink,
+            "retried": retried,
+            "queue_depth": depth,
+            "disabled": disabled,
+            "rejected_closed": rejected_closed,
+        }
 
     def stats(self) -> dict:
-        raise NotImplementedError("Journal.stats: задача 1.1, стадия GREEN")
+        try:
+            journals = {str(name): self._counters(state) for name, state in list(self._states.items())}
+            with self._stats_lock:
+                counters = {
+                    "unknown_journal_writes": self._unknown_writes,
+                    "reserved_rejected": self._reserved_rejected,
+                    "passport_unknown_keys": self._passport_unknown_keys,
+                    "bad_records": self._bad_records,
+                    "bad_field_values": self._bad_field_values,
+                }
+            return {
+                "process": self._process,
+                "boot": self._boot,
+                "journals": journals,
+                "storages": {name: {"path": "", "policy_rev": None} for name in self._storages},
+                **counters,
+                "last_sweep_ts": self._last_sweep_ts,
+            }
+        except Exception:  # noqa: BLE001
+            _log.exception("stats журнала не собраны")
+            return {}
+
+
+def _by_passport(storage: IJournalStorage) -> bool:
+    """Убирать по своему паспорту можно только хранилище в памяти: не общее и с уборкой."""
+    try:
+        caps = storage.capabilities()
+    except Exception:  # noqa: BLE001
+        return False
+    return isinstance(caps, dict) and caps.get("shared") is False and bool(caps.get("retention"))
+
+
+def _capped(data: dict) -> tuple[dict, int]:
+    """Потолок ``data``: JSON больше ``DATA_CAP_BYTES`` байт → форма ``_truncated``."""
+    try:
+        text = json.dumps(data, ensure_ascii=False, default=str)
+    except (TypeError, ValueError, RecursionError):
+        text = repr(data)
+        return {"_truncated": True, "_bytes": len(text.encode("utf-8")), "_head": text[:_DATA_HEAD_CHARS]}, 1
+    size = len(text.encode("utf-8"))
+    if size > DATA_CAP_BYTES:
+        return {"_truncated": True, "_bytes": size, "_head": text[:_DATA_HEAD_CHARS]}, 0
+    return data, 0
