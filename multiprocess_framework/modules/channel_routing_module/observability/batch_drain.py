@@ -433,6 +433,13 @@ class BatchDrainWorker:
                 self._abandoned = True
                 abandoned = self._inflight_items
                 self._inflight_items = 0
+                # Остаток канала забирается в ТОЙ ЖЕ секции, что и решение «брошено» (CTO,
+                # отчёт журнала §A). Хвостовой drain() ниже стоял уже вне секции: сток,
+                # ответивший в этом окне, отдавал поток в следующий виток, `_take_batch`
+                # уносил остаток в брошенную корзину, и он не попадал ни в `written`, ни в
+                # `lost` (принято 4 → `close(0)` = (0, 1)). `_take_batch` берёт тот же
+                # `_progress`, поэтому после этой секции забирать ему нечего.
+                abandoned += len(self._channel.drain())
             if abandoned:
                 with self._counters_lock:
                     self._lost_closed += abandoned
