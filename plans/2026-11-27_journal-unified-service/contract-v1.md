@@ -29,6 +29,8 @@
   `data["seq"]`.
 - `ts`: нет или `None` → время библиотеки; не `int`/`float`, `bool`, не конечное → время библиотеки, `bad_field_values` +1.
   `level_no`: `None` → 0; не `int` или `bool` → 0, `bad_field_values` +1. `source`: `None` или `""` → `process`.
+- Остальные строковые поля конверта: `None` → `""`; не `str` → `str(value)`. `ref_seq`, `dur_ms`: `None` → 0; не число
+  или `bool` → 0, `bad_field_values` +1. Значения писателя в `author_verified` до 1.1a не определены.
 - `data` не dict → `{"value": data}`. Лишний ключ верхнего уровня → `data[ключ]`; занят → `data["extra.<ключ>"]`.
 - `_truncated`: если `len(json.dumps(data, ensure_ascii=False, default=str).encode("utf-8")) > 8192`, то `data` =
   `{"_truncated": True, "_bytes": <этот размер>, "_head": <первые 1024 символа той строки>}`.
@@ -37,7 +39,7 @@
 
 - `record` → `seq` принятой записи; 0 — не принята. У `sync` неудача хранилища тоже расходует `seq` (пропуск = потеря).
 - Выключенный (`enabled: False`): `append` → `False`, `record` → 0, хранилище не зовётся, `journals.<имя>.disabled` +1.
-- После `close`: `append` → `False`, `record` → 0, `rejected_closed` +1; `read` работает.
+- После `close`: `append` → `False`, `record` → 0, `rejected_closed` +1; `read` из памяти работает (для SQL решает 1.4).
 - `dropped` = сумма по журналам `dropped_queue + lost_sink + rejected_closed`, плюс `bad_records`.
 - `sync`: `accepted` +1, затем `written` или `lost_sink`. `queued`: `retry`=3 — всего 4 попытки, паузы 0.05/0.2/0.8 с;
   `retried` — число повторных вызовов `write_batch`.
@@ -55,15 +57,18 @@
 - Умолчания `JournalPassport`: `title`="", `storage`="" (значит `default_storage`), `delivery`="sync", `queue`=1024,
   `retry`=3, `retention_sec`=None, `cap_rows`=None, `columns`=[], `events`=[], `protected`=False, `enabled`=True,
   `exclude_ops`=[]. `JournalSinkConfig`: `default_storage`="", `storages`={}, `journals`={}.
-- `make_journal_sink(config)` бросает `ValueError`, если: `storages` пуст (в том числе `{}`), `default_storage` или `storage`
-  паспорта не из `storages`. Фреймворк тогда пишет WARNING и плоскость не поднимает. Старая форма `{db_path, ...}` — 1.4.
+- `make_journal_sink(config)` бросает `ValueError` только если `storages` пуст (в том числе `{}`) или `default_storage` не из
+  него. Фреймворк тогда пишет WARNING и плоскость не поднимает. Старая форма `{db_path, ...}` — 1.4.
+- Отказ одного не выключает остальные. `storage` паспорта не из `storages` → `default_storage` и строка лога. Фабрика
+  не-default хранилища бросила → его журналы отказывают (`append` → `False`, `lost_sink` +1), остальные работают, строка
+  лога. Бросила фабрика default-хранилища → исключение выходит из `make_journal_sink`.
 - Хранилище: `storages.<имя> = {"factory": "модуль:атрибут", "config": {}}`, разбор `resolve_factory` фреймворка
   (`observability_wiring.py:1220`); вызов `factory(config) -> IJournalStorage`. Память:
   `Services.journal.memory_storage:make`; тест подставляет своё так же (`Services.journal.tests.<модуль>:make_x`).
 - `current_journal()` до `bind_process` → `NullJournal`; второй `bind_process` (другого журнала) побеждает;
   `wiring.reset_current_journal()` — для тестов. `journal_of(services)`: атрибут `document_sink`; нет его или у объекта нет
   `record` и `read` → `NullJournal`.
-- `NullJournal`: `append` → `False`, `record` → 0, `append_records` → 0 (`dropped` растёт); `read` → пустая страница с
+- `NullJournal`: `append` → `False`, `record` → 0, `append_records` → 0 (`dropped`: +1 на `append` и `record`, +`len` на `append_records`); `read` → пустая страница с
   `error.code="not_wired"`; `capabilities`, `passport`, `stats` → `{}`; `purge_expired` → 0; `flush`, `close` → нули.
 
 ## Чтение
@@ -72,7 +77,7 @@
   начальный курсор (чтение с него видит всё с начала). `cursor` записи — строка; клиент их не разбирает.
 - Запись на чтении: все поля `ENVELOPE_V1_FIELDS` + `pos` + `cursor`.
 - `dropped` страницы — `dropped_queue + lost_sink` журнала из запроса в этом процессе. `lost` — Д4.
-- Неизвестный ключ запроса, нет `journal`, `limit` вне 1…1000 → `bad_query`, `records=[]`. Хранилище бросило →
+- Неизвестный ключ запроса, нет `journal`, `limit` вне 1…1000, неразборчивая строка `after` → `bad_query`, `records=[]`. Хранилище бросило →
   `storage_error`. `since`/`until` включительны по `ts`.
 - `journal` списком — с 2.5; до того `unsupported`. `fields` не реализует ни одна задача: `unsupported`.
 

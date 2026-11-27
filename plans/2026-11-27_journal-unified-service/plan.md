@@ -2,7 +2,7 @@
 
 - **Slug:** journal-unified-service
 - **Дата:** 2026-11-27
-- **Статус:** DRAFT (ред. 2 после ревью плана: CHANGES REQUESTED, итерация 1)
+- **Статус:** DRAFT; утверждён владельцем 2026-11-27 («делай до 1.0»), кода нет
 - **Plan review:** CHANGES 2 (правки раунда 2 внесены)
 - **Ветка:** `feat/journal-unified-service`
 
