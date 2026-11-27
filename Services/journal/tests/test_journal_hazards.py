@@ -1129,3 +1129,103 @@ def test_reserved_passport_dropped_with_warning(build, caplog):
     assert any("_policy" in r.getMessage() for r in caplog.records)
     assert journal.record("_policy", "x") == 0
     assert journal.stats()["reserved_rejected"] == 1
+
+
+# -- ревью стадии 5 задачи 1.1a: замок имени пачки, защита на поток, снимок пачки --------------
+
+
+class _CountingProbe(HazardStorage):
+    """Щуп, который считает вызовы ``write_batch`` до замерзания."""
+
+    def __init__(self, freeze_journal: str) -> None:
+        super().__init__(freeze_journal=freeze_journal)
+        self.calls = 0
+
+    def write_batch(self, records: list[dict]) -> int:
+        with self._lock:
+            self.calls += 1
+        return super().write_batch(records)
+
+
+def test_batch_holds_name_lock_against_single_write(build):
+    probe = _CountingProbe(freeze_journal="a")
+    journal = build({"mem": _probe("batch_lock", probe)}, {"a": {}})
+    batch_result: list[int] = []
+    single_result: list[int] = []
+    batch = threading.Thread(target=lambda: batch_result.append(journal.append_records([{"kind": "a"}])), daemon=True)
+    batch.start()
+    assert probe.entered.wait(5.0)  # write_batch пачки замёрз под замком имени "a"
+    single = threading.Thread(target=lambda: single_result.append(journal.record("a", "x")), daemon=True)
+    single.start()
+    single.join(0.3)
+    assert single.is_alive()  # одиночная запись ждёт замок имени
+    assert probe.calls == 1  # и до хранилища не дошла
+    probe.release.set()
+    batch.join(5.0)
+    single.join(5.0)
+    assert not batch.is_alive() and not single.is_alive()
+    assert (batch_result, single_result, probe.calls) == ([1], [2], 2)
+
+
+def test_verifier_guard_is_per_thread(build):
+    inside, go = threading.Event(), threading.Event()
+    subjects: list[str] = []
+
+    class Slow:
+        def verify(self, request: dict, /) -> dict:
+            subjects.append(request["subject"])
+            if request["subject"] == "slow":
+                inside.set()
+                go.wait(5.0)
+            return {"check": "ok"}
+
+    _HAZARD_VERIFIERS["slow"] = Slow()
+    try:
+        journal = build(
+            {"mem": MEMORY}, {"a": {}}, author_verifier={"factory": HAZARD_VERIFIER, "config": {"key": "slow"}}
+        )
+    finally:
+        _HAZARD_VERIFIERS.clear()
+    slow = threading.Thread(target=lambda: journal.record("a", "x", subject="slow"), daemon=True)
+    slow.start()
+    assert inside.wait(5.0)  # поток 1 стоит внутри verify
+    # seq ставится после verify: запись потока 2 получает 1, пока поток 1 ещё внутри verify
+    assert _run_with_deadline(lambda: journal.record("a", "y", subject="fast"), 5.0) == 1
+    assert subjects == ["slow", "fast"]  # для записи потока 2 verify позван
+    go.set()
+    slow.join(5.0)
+    assert not slow.is_alive()
+    checks = {r["subject"]: (r["author_check"], r["author_verified"]) for r in _all_records(journal, "a")}
+    assert checks == {"slow": ("ok", True), "fast": ("ok", True)}
+    assert journal.stats()["verifier_failed"] == 0
+
+
+def test_batch_walks_snapshot_of_records(build):
+    cap = 50  # потолок роста: регрессия «живой обход» кончается, а не висит
+
+    class Grows(dict):
+        """Документ, чей ``get`` дописывает в список пачки ещё один такой же."""
+
+        target: list = []
+        grown = 0
+
+        def get(self, key, default=None):
+            if Grows.grown < cap:
+                Grows.grown += 1
+                Grows.target.append(Grows(kind="a"))
+            return super().get(key, default)
+
+    journal = build({"mem": MEMORY}, {"a": {}})
+    records: list = [Grows(kind="a")]
+    Grows.target = records
+    assert _run_with_deadline(lambda: journal.append_records(records), 10.0) == 1
+    assert len(_all_records(journal, "a")) == 1
+
+    _run_with_deadline(journal.close)
+    Grows.grown = 0
+    records[:] = [Grows(kind="a")]
+    assert _run_with_deadline(lambda: journal.append_records(records), 10.0) == 0
+    assert journal.stats()["journals"]["a"]["rejected_closed"] == 1
+    # подкласс list с бросающим __iter__ после close: исключение наружу не выходит
+    assert _run_with_deadline(lambda: journal.append_records(_IterRaises([{"kind": "a"}])), 10.0) == 0
+    assert journal.stats()["journals"]["a"]["rejected_closed"] == 2

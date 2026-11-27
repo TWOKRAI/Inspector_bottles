@@ -353,6 +353,7 @@ class Journal:
         if not isinstance(records, list):
             self._count_bad_record()
             return 0
+        records = _elements(records)  # снимок: писатель вправе дописывать список во время обхода
         if not records:
             return 0
         if not self._enter():
@@ -514,7 +515,9 @@ class Journal:
     def _check_author(self, state: _JournalState, envelope: dict, credential: Any) -> None:
         """``author_check`` / ``author_verified`` ставит только библиотека (contract-v1, 1.1a).
 
-        Проверяющий зовётся на потоке писателя, вне всех замков. Запись, которую проверяющий
+        Проверяющий зовётся на потоке писателя, вне замков библиотеки; исключение — запись, которую
+        хранилище делает изнутри ``write_batch``: её ``verify`` идёт под замком имени внешней записи.
+        Защита от повторного входа — своя у каждого потока (``threading.local``). Запись, которую проверяющий
         сам пишет в журнал изнутри ``verify``, проверяющего второй раз не зовёт (иначе рекурсия
         без дна) и несёт ``verifier_failed``.
         """
