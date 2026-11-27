@@ -13,7 +13,7 @@ import logging
 import threading
 from typing import Any
 
-from .interfaces import ERROR_NOT_WIRED, IJournal, IJournalStorage, JournalSinkConfig
+from .interfaces import ERROR_NOT_WIRED, IAuthorVerifier, IJournal, IJournalStorage, JournalSinkConfig
 from .journal import Journal, _clear_current, _registered_current
 
 _log = logging.getLogger(__name__)
@@ -42,7 +42,11 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         raise ValueError(f"конфиг журнала: default_storage={default!r} нет в storages {sorted(specs)}")
 
     journals = _clean_journals(config.get("journals"))
-    sink_config = JournalSinkConfig(default_storage=default, storages=specs, journals=journals)
+    verifier_raw = config.get("author_verifier")
+    verifier_spec = _str_keys(verifier_raw) if isinstance(verifier_raw, dict) else {}
+    sink_config = JournalSinkConfig(
+        default_storage=default, storages=specs, journals=journals, author_verifier=verifier_spec
+    )
 
     storages: dict[str, IJournalStorage | None] = {}
     try:
@@ -57,7 +61,37 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
     except Exception:
         _close_all(storages)
         raise
-    return Journal(sink_config, storages)
+    if verifier_raw is None or verifier_raw == {}:
+        return Journal(sink_config, storages)
+    verifier = _build_verifier(verifier_raw)
+    return Journal(sink_config, storages, verifier=verifier, no_verifier=verifier is None)
+
+
+def _build_verifier(spec: Any) -> IAuthorVerifier | None:
+    """Проверяющий автора по строке фабрики; не вышло → ``None`` (``no_verifier``) и строка лога.
+
+    Строка лога несёт только имя класса исключения: сообщение, ``config`` и спецификация могут
+    нести секрет (contract-v1, «Порт проверки автора, края»).
+    """
+    from multiprocess_framework.modules.process_module.managers.observability_wiring import resolve_factory
+
+    if not isinstance(spec, dict):
+        _log.warning("проверяющий автора: author_verifier не dict (%s) — no_verifier", type(spec).__name__)
+        return None
+    factory_path = spec.get("factory")
+    if not isinstance(factory_path, str) or not factory_path.strip():
+        _log.warning("проверяющий автора: нет строки 'factory' — no_verifier")
+        return None
+    config = spec.get("config")
+    try:
+        verifier = resolve_factory(factory_path)(dict(config) if isinstance(config, dict) else {})
+    except Exception as exc:  # noqa: BLE001 — построение журнала не падает
+        _log.warning("проверяющий автора не построен (%s) — no_verifier", type(exc).__name__)
+        return None
+    if not isinstance(verifier, IAuthorVerifier):
+        _log.warning("фабрика проверяющего вернула %s, а не IAuthorVerifier — no_verifier", type(verifier).__name__)
+        return None
+    return verifier
 
 
 def _clean_journals(raw: Any) -> dict[str, dict[str, Any]]:

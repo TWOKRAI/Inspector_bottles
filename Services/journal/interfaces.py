@@ -105,6 +105,8 @@ AUTHOR_CHECK_NO_PASS = "no_pass"  # nosec B105 — код причины «пр�
 AUTHOR_CHECK_EXPIRED = "expired"
 AUTHOR_CHECK_BAD_SIGNATURE = "bad_signature"
 AUTHOR_CHECK_NO_VERIFIER = "no_verifier"
+# Проверяющий бросил, вернул не dict или ``check`` вне набора (1.1a); +1 в ``verifier_failed``.
+AUTHOR_CHECK_VERIFIER_FAILED = "verifier_failed"
 
 # ---------------------------------------------------------------------------
 # Коды ``error.code`` страницы; ``error`` = {"code": str, "detail": str} или None
@@ -140,6 +142,7 @@ STATS_KEYS: tuple[str, ...] = (
     "bad_field_values",
     "last_sweep_ts",
     "data_normalized",  # поправка 5: приведения data с потерей (совпавший ключ, не-конечное, str(v)/None)
+    "verifier_failed",  # 1.1a: записи с author_check == "verifier_failed"
 )
 
 
@@ -179,11 +182,14 @@ class JournalSinkConfig(SchemaBase):
     ``journals`` = ``{имя: dict паспорта}``: паспорта разбираются по одному
     (``JournalPassport``), чтобы битый паспорт одного журнала не ронял остальные и
     неизвестный ключ паспорта можно было сосчитать (``passport_unknown_keys``).
+    ``author_verifier`` = ``{"factory": "модуль:атрибут", "config": {...}}`` — проверяющий автора
+    (``IAuthorVerifier``); ``{}`` — проверяющего нет (1.1a).
     """
 
     default_storage: str = ""
     storages: dict[str, dict[str, Any]] = Field(default_factory=dict)
     journals: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    author_verifier: dict[str, Any] = Field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -255,6 +261,28 @@ class IJournalStorage(Protocol):
 
 
 @runtime_checkable
+class IAuthorVerifier(Protocol):
+    """Порт проверки автора записи (1.1a; подпись и ключи — задачи 3.1, 3.2).
+
+    Журнал зовёт ``verify`` на каждой принятой записи **на потоке писателя**. Проверяющий
+    обязан быть быстрым и не ждать сеть: его время — время записи. Строится фабрикой
+    ``JournalSinkConfig.author_verifier``.
+    """
+
+    def verify(self, request: dict, /) -> dict:
+        """Проверить автора одной записи.
+
+        Pre: ``request`` = ``{"credential", "author", "origin", "journal", "event", "op",
+            "subject", "ts"}``: значения конверта после разбора входа; ``credential`` —
+            объект писателя как есть или ``None``.
+        Post: ``{"check": str}``, ``check`` из ``""``, ``ok``, ``no_pass``, ``expired``,
+            ``bad_signature``, ``no_verifier``. Исключение, не dict или иной ``check`` журнал
+            пишет как ``verifier_failed``; запись не отклоняется.
+        """
+        ...
+
+
+@runtime_checkable
 class IJournal(Protocol):
     """Журнал процесса: запись конверта v1, чтение, уборка, статистика.
 
@@ -297,10 +325,14 @@ class IJournal(Protocol):
     def append_records(self, records: list[dict]) -> int:
         """Записать пачку документов синхронно, на потоке вызывающего.
 
+        Для кода, у которого уже есть свой поток: пачка идёт мимо очереди и у
+        ``queued``-журнала, повторов нет.
+
         Pre: ``records`` — список dict, как у ``append``.
         Post: возвращено число записанных; один ``write_batch`` на хранилище; замки
-            имён журналов берутся в порядке сортировки имён. До задачи 1.1a бросает
-            ``NotImplementedError``.
+            имён ``sync``-журналов берутся в порядке сортировки имён и только вокруг
+            ``write_batch``. Негодный элемент, имя на ``_``, выключенный журнал
+            пропускаются со своим счётчиком; не ``list`` → 0.
         """
         ...
 

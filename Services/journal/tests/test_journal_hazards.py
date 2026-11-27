@@ -442,6 +442,7 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "bad_field_values",
         "last_sweep_ts",
         "data_normalized",
+        "verifier_failed",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top
@@ -970,3 +971,161 @@ def test_container_whose_snapshot_raises_still_written(build):
     assert [r["data"] for r in rows] == [{"d": {"a": 1}, "l": [1, 2]}, {"top": 1}, {}]
     assert (rows[2]["event"], rows[2]["summary"]) == ("e", "whole record")
     assert journal.stats()["bad_records"] == 0
+
+
+# -- задача 1.1a: края пачки, проверяющий, замки и лог ---------------------------------------
+
+HAZARD_VERIFIER = "Services.journal.tests.test_journal_hazards:make_hazard_verifier"
+_HAZARD_VERIFIERS: dict[str, object] = {}
+
+
+def make_hazard_verifier(config: dict):
+    return _HAZARD_VERIFIERS[config["key"]]
+
+
+class _ShortReturn(HazardStorage):
+    """Хранилище, которое пишет пачку и возвращает заданное число вместо ``len``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.answer: object = 0
+
+    def write_batch(self, records: list[dict]) -> int:
+        super().write_batch(records)
+        return self.answer
+
+
+class _FreezeOthers(HazardStorage):
+    """Замерзает на любом потоке, кроме ``free_ident`` (поток вызывающего пачку)."""
+
+    def __init__(self) -> None:
+        super().__init__(freeze_journal="q")
+        self.free_ident = -1
+
+    def write_batch(self, records: list[dict]) -> int:
+        if threading.get_ident() == self.free_ident:
+            with self._lock:
+                self.rows.extend(dict(r) for r in records)
+            return len(records)
+        return super().write_batch(records)
+
+
+def test_batch_short_return_counts_tail_as_lost(build):
+    probe = _ShortReturn()
+    journal = build({"mem": _probe("short", probe)}, {"a": {}, "b": {}})
+    probe.answer = 1  # из трёх записано только первая
+    assert journal.append_records([{"kind": "a"}, {"kind": "b"}, {"kind": "a"}]) == 1
+    journals = journal.stats()["journals"]
+    assert [(journals[n]["written"], journals[n]["lost_sink"]) for n in ("a", "b")] == [(1, 1), (0, 1)]
+    probe.answer = 5  # больше длины пачки — не больше длины
+    assert journal.append_records([{"kind": "a"}, {"kind": "b"}]) == 2
+    probe.answer = None  # не целое — ничего не записано
+    assert journal.append_records([{"kind": "b"}]) == 0
+    journals = journal.stats()["journals"]
+    assert [(journals[n]["written"], journals[n]["lost_sink"]) for n in ("a", "b")] == [(2, 1), (1, 2)]
+    assert journal.dropped == 3
+
+
+def test_close_waits_for_batch_in_flight(build):
+    probe = HazardStorage(freeze_journal="s")
+    journal = build({"mem": _probe("batch_close", probe)}, {"s": {}})
+    results: list[int] = []
+    batch = threading.Thread(target=lambda: results.append(journal.append_records([{"kind": "s"}])), daemon=True)
+    batch.start()
+    assert probe.entered.wait(5.0)
+    closer = threading.Thread(target=lambda: journal.close(timeout=5.0), daemon=True)
+    closer.start()
+    closer.join(0.3)
+    assert closer.is_alive()  # close ждёт пачку, хранилище ещё не закрыто
+    assert probe.closed is False
+    probe.release.set()
+    batch.join(5.0)
+    closer.join(5.0)
+    assert not batch.is_alive() and not closer.is_alive()
+    assert results == [1]
+    assert (probe.closed, probe.late_writes) == (True, 0)
+
+
+def test_batch_beside_queued_worker_keeps_counters(build):
+    probe = _FreezeOthers()
+    journal = build({"mem": _probe("beside", probe)}, {"q": {"delivery": "queued"}})
+    assert journal.record("q", "one") == 1
+    assert probe.entered.wait(5.0)  # поток слива замёрз в хранилище
+    assert journal.record("q", "two") == 2
+
+    def call() -> int:
+        probe.free_ident = threading.get_ident()
+        return journal.append_records([{"kind": "q", "summary": "b1"}, {"kind": "q", "summary": "b2"}])
+
+    assert _run_with_deadline(call, 5.0) == 2  # замёрзший слив пачку не держит
+    assert _run_with_deadline(lambda: journal.flush(timeout=0.2), 5.0) == {"written": 2, "lost": 0, "pending": 2}
+    probe.release.set()
+    assert _run_with_deadline(lambda: journal.flush(timeout=5.0), 10.0) == {"written": 4, "lost": 0, "pending": 0}
+    assert sorted(r["seq"] for r in probe.rows) == [1, 2, 3, 4]
+    assert journal.stats()["journals"]["q"]["accepted"] == 4
+
+
+def test_verifier_writing_into_journal_does_not_recurse(build):
+    class Auditing:
+        def __init__(self) -> None:
+            self.journal = None
+            self.calls = 0
+
+        def verify(self, request: dict, /) -> dict:
+            self.calls += 1
+            self.journal.record("audit", "verified")  # проверяющий пишет в журнал на потоке писателя
+            return {"check": "ok"}
+
+    verifier = Auditing()
+    _HAZARD_VERIFIERS["auditing"] = verifier
+    journal = build(
+        {"mem": MEMORY},
+        {"a": {}, "audit": {}},
+        author_verifier={"factory": HAZARD_VERIFIER, "config": {"key": "auditing"}},
+    )
+    verifier.journal = journal
+    try:
+        assert _run_with_deadline(lambda: journal.record("a", "x"), 10.0) == 1
+    finally:
+        _HAZARD_VERIFIERS.clear()
+    assert verifier.calls == 1
+    assert [r["author_check"] for r in _all_records(journal, "a")] == ["ok"]
+    assert [r["author_check"] for r in _all_records(journal, "audit")] == ["verifier_failed"]
+    assert journal.stats()["verifier_failed"] == 1
+
+
+def test_batch_failure_log_line_outside_name_locks(build):
+    """Строка лога об отказе пачки не пишется под замками имён группы."""
+    probe = HazardStorage(fail_first=1)
+    journal = build({"mem": _probe("batch_log", probe)}, {"j": {}, "k": {}})
+    inner: list[bool] = []
+    done_in_emit: list[bool] = []
+
+    class IntoJournal(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            worker = threading.Thread(target=lambda: inner.append(journal.append({"kind": "j"})), daemon=True)
+            worker.start()
+            worker.join(2.0)
+            done_in_emit.append(not worker.is_alive())
+
+    handler = IntoJournal(level=logging.WARNING)
+    logger = logging.getLogger("Services.journal")
+    old_level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.WARNING)
+    try:
+        assert _run_with_deadline(lambda: journal.append_records([{"kind": "j"}, {"kind": "k"}]), 15.0) == 0
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
+    assert done_in_emit and all(done_in_emit)  # запись из обработчика прошла, пока он её ждал
+    assert inner and all(inner)
+
+
+def test_reserved_passport_dropped_with_warning(build, caplog):
+    with caplog.at_level(logging.WARNING, logger="Services.journal"):
+        journal = build({"mem": MEMORY}, {"_policy": {}, "ok": {}})
+    assert set(journal.stats()["journals"]) == {"ok"}
+    assert any("_policy" in r.getMessage() for r in caplog.records)
+    assert journal.record("_policy", "x") == 0
+    assert journal.stats()["reserved_rejected"] == 1

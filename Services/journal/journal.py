@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import json
 import logging
@@ -31,6 +32,13 @@ from multiprocess_framework.modules.channel_routing_module.observability.batch_d
 from multiprocess_framework.modules.channel_routing_module.observability.bounded_channel import DROP_OLDEST
 
 from .interfaces import (
+    AUTHOR_CHECK_BAD_SIGNATURE,
+    AUTHOR_CHECK_EXPIRED,
+    AUTHOR_CHECK_NO_PASS,
+    AUTHOR_CHECK_NO_VERIFIER,
+    AUTHOR_CHECK_NONE,
+    AUTHOR_CHECK_OK,
+    AUTHOR_CHECK_VERIFIER_FAILED,
     DATA_CAP_BYTES,
     DELIVERY_QUEUED,
     DELIVERY_SYNC,
@@ -41,6 +49,8 @@ from .interfaces import (
     LIMIT_DEFAULT,
     LIMIT_MAX,
     QUERY_KEYS,
+    RESERVED_PREFIX,
+    IAuthorVerifier,
     IJournalStorage,
     JournalPassport,
     JournalSinkConfig,
@@ -71,9 +81,22 @@ _STRING_FIELDS = frozenset(
     }
 )
 # Ключи, которые писатель не может перекрыть и которые не уходят в data: поля библиотеки
-# (v, process, boot, author_check/author_verified — до 1.1a) и уже разобранное имя журнала.
-_SILENT_KEYS = frozenset({"v", "process", "boot", "author_check", "author_verified", "journal", "kind"})
+# (v, process, boot, author_check/author_verified — их ставит проверка автора), уже разобранное
+# имя журнала и ключи только входа (cursor; credential снимается отдельно — для проверяющего).
+_SILENT_KEYS = frozenset({"v", "process", "boot", "author_check", "author_verified", "journal", "kind", "cursor"})
 _RECORD_CONSUMED = ("journal", "event", "kind")
+_CREDENTIAL = "credential"
+# Ответы проверяющего, которые журнал пишет как есть; прочее — verifier_failed (contract-v1).
+_ACCEPTED_CHECKS = frozenset(
+    {
+        AUTHOR_CHECK_NONE,
+        AUTHOR_CHECK_OK,
+        AUTHOR_CHECK_NO_PASS,
+        AUTHOR_CHECK_EXPIRED,
+        AUTHOR_CHECK_BAD_SIGNATURE,
+        AUTHOR_CHECK_NO_VERIFIER,
+    }
+)
 
 # ---------------------------------------------------------------------------
 # Журнал процесса для current_journal() (Д5). Здесь, а не в wiring.py: bind_process
@@ -117,6 +140,18 @@ def _journal_name(value: Any) -> Any:
     return value
 
 
+def _record_name(record: Any) -> str | None:
+    """Имя журнала документа: непустой ``kind``, иначе ``journal``; негодный документ → ``None``."""
+    if not isinstance(record, dict):
+        return None
+    try:
+        kind = record.get("kind")
+        name = _journal_name(kind if isinstance(kind, str) and kind else record.get("journal"))
+    except Exception:  # noqa: BLE001 — get() подкласса писателя бросил: документ негоден
+        return None
+    return name if isinstance(name, str) and name else None
+
+
 def _as_str(value: Any) -> str:
     if value is None:
         return ""
@@ -148,6 +183,7 @@ class _JournalState:
         "rejected_closed",
         "closed_drops",
         "warned",
+        "verifier_warned",
     )
 
     def __init__(
@@ -175,6 +211,7 @@ class _JournalState:
         self.rejected_closed = 0
         self.closed_drops = 0  # отказы воркера «закрыт» — их воркер числит вытеснением
         self.warned = False
+        self.verifier_warned = False  # строка лога об отказе проверяющего — раз на журнал
 
 
 class Journal:
@@ -183,9 +220,22 @@ class Journal:
     Контракт методов — ``Services.journal.interfaces.IJournal``. Конструктор внутренний:
     объект собирает ``make_journal_sink(config)``. ``storages`` — уже построенные хранилища;
     ``None`` у имени — его фабрика отказала (журналы этого хранилища отказывают).
+    ``verifier`` — проверяющий автора или ``None``; ``no_verifier=True`` — его фабрика отказала
+    (все записи несут ``author_check="no_verifier"``).
     """
 
-    def __init__(self, config: JournalSinkConfig, storages: dict[str, IJournalStorage | None]) -> None:
+    def __init__(
+        self,
+        config: JournalSinkConfig,
+        storages: dict[str, IJournalStorage | None],
+        verifier: IAuthorVerifier | None = None,
+        *,
+        no_verifier: bool = False,
+    ) -> None:
+        self._verifier = verifier
+        self._no_verifier = no_verifier and verifier is None
+        self._verifying = threading.local()  # проверяющий на этом потоке уже внутри verify
+        self._verifier_failed = 0
         self._default = config.default_storage
         self._storages: dict[str, IJournalStorage | None] = dict(storages)
         self._boot = uuid.uuid4().hex
@@ -206,6 +256,9 @@ class Journal:
         self._data_normalized = 0
         self._last_sweep_ts: float | None = None
         for name, raw in config.journals.items():
+            if name.startswith(RESERVED_PREFIX):  # служебное имя: паспорт писателя не принимается
+                _log.warning("журнал %r: имя на %r закрыто для записи — паспорт пропущен", name, RESERVED_PREFIX)
+                continue
             self._states[name] = self._resolve(name, raw if isinstance(raw, dict) else {})
         self._warn_mixed_delivery()
 
@@ -280,12 +333,8 @@ class Journal:
         return int(total + self._bad_records)
 
     def append(self, record: dict) -> bool:
-        name = None
-        if isinstance(record, dict):
-            kind = record.get("kind")
-            name = kind if isinstance(kind, str) and kind else record.get("journal")
-        name = _journal_name(name)
-        if not isinstance(name, str) or not name:
+        name = _record_name(record)
+        if name is None:
             self._count_bad_record()
             return False
         return self._submit(name, record, None, from_record=False) > 0
@@ -300,11 +349,100 @@ class Journal:
         return self._submit(journal, fields, event, from_record=True)
 
     def append_records(self, records: list[dict]) -> int:
-        raise NotImplementedError("Journal.append_records: задача 1.1a")
+        """Пачка на потоке вызывающего: один ``write_batch`` на хранилище (contract-v1, 1.1a)."""
+        if not isinstance(records, list):
+            self._count_bad_record()
+            return 0
+        if not records:
+            return 0
+        if not self._enter():
+            self._reject_closed_batch(records)
+            return 0
+        try:
+            groups = self._accept_batch(records)
+            return sum(self._write_group(items) for items in groups.values())
+        except Exception:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
+            _log.exception("пачка журнала не разобрана")
+            return 0
+        finally:
+            self._leave()
+
+    def _reject_closed_batch(self, records: list) -> None:
+        for record in records:
+            name = _record_name(record)
+            if name is None:
+                self._count_bad_record()
+            elif name.startswith(RESERVED_PREFIX):
+                self._count_reserved()
+            else:
+                state = self._state(name)
+                with self._stats_lock:
+                    state.rejected_closed += 1
+
+    def _accept_batch(self, records: list) -> dict[str, list[tuple[_JournalState, dict]]]:
+        """Разобрать элементы пачки по порядку; принятые — по группам хранилищ."""
+        groups: dict[str, list[tuple[_JournalState, dict]]] = {}
+        for record in records:
+            name = _record_name(record)
+            if name is None:
+                self._count_bad_record()
+                continue
+            if name.startswith(RESERVED_PREFIX):
+                self._count_reserved()
+                continue
+            try:
+                state = self._state(name)
+                if not state.passport.enabled:
+                    with self._stats_lock:
+                        state.disabled += 1
+                    continue
+                envelope = self._accept(state, record, None, from_record=False)
+            except Exception:  # noqa: BLE001 — негодный элемент не роняет пачку
+                _log.exception("журнал %r: запись пачки не разобрана", name)
+                self._count_bad_record()
+                continue
+            if state.storage is None:
+                with self._stats_lock:
+                    state.lost_sink += 1
+                continue
+            groups.setdefault(state.storage_name, []).append((state, envelope))
+        return groups
+
+    def _write_group(self, items: list[tuple[_JournalState, dict]]) -> int:
+        """Один ``write_batch`` группы под замками имён ``sync``-журналов по ``sorted(имя)``."""
+        storage = items[0][0].storage
+        envelopes = [envelope for _, envelope in items]
+        locked = {state.name: state for state, _ in items if state.delivery != DELIVERY_QUEUED}
+        failure: Exception | None = None
+        with contextlib.ExitStack() as stack:
+            for name in sorted(locked):
+                stack.enter_context(locked[name].lock)
+            try:
+                written = _written_count(storage.write_batch(envelopes))
+            except Exception as exc:  # noqa: BLE001 — отказ хранилища: lost_sink группе, без повтора
+                written = 0
+                failure = exc
+        written = min(max(written, 0), len(items))  # короткий возврат: первые n записаны
+        losers: dict[str, _JournalState] = {}
+        with self._stats_lock:
+            for index, (state, _) in enumerate(items):
+                if index < written:
+                    state.written += 1
+                else:
+                    state.lost_sink += 1
+                    losers[state.name] = state
+        for state in losers.values():  # строки лога — вне замков имён
+            reason = repr(failure) if failure is not None else f"записано {written} из {len(items)}"
+            self._warn_once(state, f"пачка не записана целиком: {reason}")
+        return written
 
     def _count_bad_record(self) -> None:
         with self._stats_lock:
             self._bad_records += 1
+
+    def _count_reserved(self) -> None:
+        with self._stats_lock:
+            self._reserved_rejected += 1
 
     def _enter(self) -> bool:
         with self._gate:
@@ -321,6 +459,9 @@ class Journal:
 
     def _submit(self, name: str, fields: dict, event: Any, *, from_record: bool) -> int:
         """Ядро ``append`` и ``record``: вернуть ``seq`` принятой записи или 0."""
+        if name.startswith(RESERVED_PREFIX):  # раньше close и enabled (CTO §B п. 4)
+            self._count_reserved()
+            return 0
         if not self._enter():
             state = self._state(name)
             with self._stats_lock:
@@ -341,14 +482,8 @@ class Journal:
             with self._stats_lock:
                 state.disabled += 1
             return 0
-        process = self._process
-        envelope = self._envelope(name, fields, event, from_record, process)
-        seq = self._next_seq(process, name)
-        envelope["seq"] = seq
-        with self._stats_lock:
-            state.accepted += 1
-            if not state.known:
-                self._unknown_writes += 1
+        envelope = self._accept(state, fields, event, from_record)
+        seq = envelope["seq"]
         if state.storage is None:
             with self._stats_lock:
                 state.lost_sink += 1
@@ -363,6 +498,67 @@ class Journal:
                 return 0
             return seq
         return seq if self._write_sync(state, envelope) else 0
+
+    def _accept(self, state: _JournalState, fields: dict, event: Any, from_record: bool) -> dict:
+        """Принятая запись: разбор входа, проверка автора, ``seq``, ``accepted`` +1."""
+        process = self._process
+        envelope, credential = self._envelope(state.name, fields, event, from_record, process)
+        self._check_author(state, envelope, credential)
+        envelope["seq"] = self._next_seq(process, state.name)
+        with self._stats_lock:
+            state.accepted += 1
+            if not state.known:
+                self._unknown_writes += 1
+        return envelope
+
+    def _check_author(self, state: _JournalState, envelope: dict, credential: Any) -> None:
+        """``author_check`` / ``author_verified`` ставит только библиотека (contract-v1, 1.1a).
+
+        Проверяющий зовётся на потоке писателя, вне всех замков. Запись, которую проверяющий
+        сам пишет в журнал изнутри ``verify``, проверяющего второй раз не зовёт (иначе рекурсия
+        без дна) и несёт ``verifier_failed``.
+        """
+        verifier = self._verifier
+        if verifier is None:
+            envelope["author_check"] = AUTHOR_CHECK_NO_VERIFIER if self._no_verifier else AUTHOR_CHECK_NONE
+            envelope["author_verified"] = False
+            return
+        reason = ""
+        check = AUTHOR_CHECK_VERIFIER_FAILED
+        if getattr(self._verifying, "active", False):
+            reason = "проверяющий пишет в журнал изнутри verify"
+        else:
+            request = {
+                "credential": credential,
+                "author": envelope["author"],
+                "origin": envelope["origin"],
+                "journal": envelope["journal"],
+                "event": envelope["event"],
+                "op": envelope["op"],
+                "subject": envelope["subject"],
+                "ts": envelope["ts"],
+            }
+            self._verifying.active = True
+            try:
+                answer = verifier.verify(request)
+                value = answer.get("check") if isinstance(answer, dict) else None
+                if isinstance(value, str) and value in _ACCEPTED_CHECKS:
+                    check = str.__str__(value)
+                else:
+                    reason = f"ответ {type(answer).__name__} без check из набора"
+            except Exception as exc:  # noqa: BLE001 — из-за проверки запись не отклоняется никогда
+                reason = type(exc).__name__  # только имя класса: сообщение может нести секрет
+            finally:
+                self._verifying.active = False
+        envelope["author_check"] = check
+        envelope["author_verified"] = check == AUTHOR_CHECK_OK
+        if check != AUTHOR_CHECK_VERIFIER_FAILED:
+            return
+        with self._stats_lock:
+            self._verifier_failed += 1
+        if not state.verifier_warned:
+            state.verifier_warned = True  # до строки лога: обработчик вправе писать в этот журнал
+            _log.warning("журнал %r: проверка автора не удалась (%s) — verifier_failed", state.name, reason)
 
     def _next_seq(self, process: str, name: str) -> int:
         key = (process, name)
@@ -416,7 +612,9 @@ class Journal:
             state.warned = True
             _log.warning("журнал %r: %s (дальше — только счётчик lost_sink)", state.name, message)
 
-    def _envelope(self, name: str, fields: dict, event: Any, from_record: bool, process: str) -> dict:
+    def _envelope(self, name: str, fields: dict, event: Any, from_record: bool, process: str) -> tuple[dict, Any]:
+        """Конверт по разбору входа и ``credential`` писателя (только вход: в конверт не идёт)."""
+        credential: Any = None
         envelope = dict(ENVELOPE_V1_FIELDS)
         envelope["v"] = 1
         envelope["journal"] = str(name)
@@ -452,6 +650,8 @@ class Journal:
                     bad += 1
             elif key == "data":
                 data_in = value
+            elif key == _CREDENTIAL:
+                credential = value  # объект писателя как есть — только проверяющему
             elif key in _SILENT_KEYS:
                 continue
             else:
@@ -474,7 +674,7 @@ class Journal:
             with self._stats_lock:
                 self._bad_field_values += bad
                 self._data_normalized += normalized
-        return envelope
+        return envelope, credential
 
     # -- чтение ------------------------------------------------------------
 
@@ -667,7 +867,7 @@ class Journal:
         dropped_queue = depth = 0
         if state.worker is not None:
             worker = state.worker.counters()
-            written = worker["written"]
+            written += worker["written"]  # state.written у queued — записи пачки мимо очереди
             lost_sink += worker["sink_failed"] + worker["lost_on_close"]
             dropped_queue = max(0, worker[_DROPPED_QUEUE] - closed_drops)
             depth = state.worker.depth
@@ -694,6 +894,7 @@ class Journal:
                     "bad_records": self._bad_records,
                     "bad_field_values": self._bad_field_values,
                     "data_normalized": self._data_normalized,
+                    "verifier_failed": self._verifier_failed,
                 }
             return {
                 "process": self._process,
