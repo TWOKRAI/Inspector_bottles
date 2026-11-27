@@ -58,7 +58,8 @@
 | `source` | писатель, иначе = `process` | кто записал: плагин или процесс, как сегодня (`test_verdict_real_wiring.py:92` ждёт `robot_control`) |
 | `boot`, `seq` | библиотека | `boot` — строка, запуск процесса; `seq` — свой на `(process, boot, journal)`, с 1 без пропусков; пропуск = потеря до хранилища |
 | `event` | писатель | `admit`, `refuse`, `outcome`, `link`, `change`, `verdict`, `audit`, `action`, … |
-| `level`, `level_no` | писатель | важность словом (str) и числом (int) |
+| `level`, `level_no` | писатель; `level_no` иначе из `level` | важность словом и числом по шкале фреймворка (OTel: WARNING = 13) |
+| `repeats` | библиотека | 1; у сводки схлопнутой серии — число повторов (поправка 6) |
 | `summary` | писатель | строка для человека |
 | `origin` | писатель | кто попросил: `gui`, `robot_io`, `backend_ctl`, `system`, имя плагина |
 | `author` | писатель | пользователь или `system` |
@@ -122,7 +123,7 @@
 **Запрос v1:** `{"journal": str | list[str], "where": {поле: скаляр | [значения] | {"gte"|"lte"|"gt"|"lt": v}}, "since", "until", "text", "after",
 "order": [[поле, "asc"|"desc"]], "fields", "limit"}`; `limit` 1…1000, по умолчанию 100.
 **Страница v1:** `{"v": 1, "records": [...], "next": строка, "has_more": bool, "lost": bool, "dropped": int, "error": null | {"code", "detail"}}`.
-- Порог важности — `{"level_no": {"gte": 30}}`. Операция вне `capabilities()["filter_ops"]` → `unsupported`.
+- Порог важности — `{"level_no": {"gte": 13}}` (WARNING и выше; шкала фреймворка OTel, `levels.py:61-67`; поправка 6). Операция вне `capabilities()["filter_ops"]` → `unsupported`.
 - Курсор для клиента непрозрачен: клиент отдаёт `next` назад и не разбирает. `pos` сравнима только внутри одного хранилища
   (у Redis позиция — строка).
 - Каждая запись, отданная `read` (порт и публичный API), несёт поле `cursor` — свой непрозрачный курсор, ставит хранилище;
@@ -200,7 +201,8 @@ observability:
         audit:          {title: Аудит наблюдаемости, storage: main, delivery: sync, retention_sec: 31536000, protected: true}
         auth_audit:     {title: Аудит входа, storage: main, delivery: sync, retention_sec: 31536000, protected: true}
         device_command: {title: Команды приборов, storage: hot, delivery: queued, queue: 4096,
-                         retention_sec: 7776000, cap_rows: 500000, protected: true, exclude_ops: [get_telemetry, jog_hold]}
+                         retention_sec: 7776000, cap_rows: 500000, protected: true, exclude_ops: [get_telemetry, jog_hold],
+                         collapse_events: [refuse]}
         user_action:    {title: Действия пользователя, storage: hot, delivery: queued, queue: 1024, retention_sec: 7776000, cap_rows: 500000}
 ```
 Старая форма `{db_path, retention_sec: {род: с}}` читается как одно хранилище `main` и `sync`-журналы по родам. Строка фабрики
@@ -290,6 +292,8 @@ observability:
 | 1.1 | teamlead, tester, reviewer | 168k | 450k | 0.62M |
 | 1.1a | tester, teamlead (тот же), reviewer | 168k | 230k | 0.40M |
 | 1.1b (поправка 2) | tester, teamlead (тот же), reviewer | 168k | 200k | 0.37M |
+| 1.1d (поправка 6) | tester, teamlead (тот же), reviewer | 168k | 150k | 0.32M |
+| 1.1c (поправка 6) | tester, teamlead (тот же), reviewer | 168k | 250k | 0.42M |
 | 1.2 | tester, teamlead (тот же), reviewer | 168k | 270k | 0.44M |
 | 1.3 | developer, reviewer | 112k | 200k | 0.31M |
 | 1.3a (поправка 2) | developer, reviewer | 112k | 260k | 0.37M |
@@ -300,12 +304,12 @@ observability:
 | 1.5b (поправка 4) | developer, reviewer | 112k | 200k | 0.31M |
 | 1.6 | developer, haiku | 112k | 120k | 0.23M |
 | инъекции и CTO фазы 1 | haiku, cto | 112k | 420k | 0.53M |
-| 2.1–2.4 | по developer + reviewer | 4 × 112k | 4 × 230k | 1.37M |
-| 2.7 (поправка 2) | developer, reviewer | 112k | 150k | 0.26M |
+| 2.1 (с «Командами приборов», поправка 6) | developer, reviewer | 112k | 280k | 0.39M |
+| 2.2–2.4 | по developer + reviewer | 3 × 112k | 3 × 230k | 1.03M |
 | 2.6 + CTO | tester, cto | 112k | 500k | 0.61M |
 | 4.1–4.4 + CTO | teamlead/developer + reviewer ×4, cto | 504k | 1.15M | 1.65M |
-| **Итого 1.0 (22 задачи)** | | | | **~8.99M** |
-| после 1.0: 2.5; 3.1–3.3; 5.1, 5.3, 5.5, 5.6 | прежняя оценка | | | ~0.34M + 1.14M + 1.80M |
+| **Итого 1.0 (23 задачи)** | | | | **~9.52M** |
+| после 1.0: 2.5, 2.8; 3.1–3.3; 5.1, 5.3, 5.5, 5.6 | прежняя оценка; 2.8 — 112k + 150k | | | ~0.34M + 0.26M + 1.14M + 1.80M |
 | 5.2, 5.4, 5.7 (2.0) | — | — | — | не оценены |
 
 ## Д13. Известные ограничения (на потом)
@@ -318,6 +322,7 @@ observability:
 - До Redis способность `retention` разделить на «по возрасту» и «по потолку».
 - `cap_rows` — на журнал: болтливый прибор вытесняет записи остальных, пока у него нет своего журнала.
 - Поле `node` конверта — под несколько линий на одном PostgreSQL (CTO §B, по желанию): в 1.0 нет, добавляется колонкой позже.
+- Схема `data` на журнал — позже аддитивным полем паспорта (поправка 6); в 1.0 схема только у конверта (`EnvelopeV1`).
 - Сессионная правка (L3) истекает через `session_ttl_sec` (300 с), журнал возвращается к нижнему слою; постоянная — существующий `observability.persist` (L2). `apply="policy"` в `APPLY_MODES` нет: поля политики помечены `"config"`.
 
 ## Д14. Фундамент `backend_ctl` и настройки (поправка 2; CTO `docs/reports/2026-11-27_journal-mcp-foundation-cto.md` §B)

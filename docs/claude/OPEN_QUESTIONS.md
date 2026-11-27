@@ -2693,3 +2693,9 @@ Windows. Поймать — повторы с `--tb=long -rf` до первог�
 - `flush()` одновременно с `close()` недосчитывает потери: 7 из 5142, без `flush` 0 из 4490. По коду `_drain_inline` не заносит записи в `_inflight_items`; детерминированного повтора нет.
 - Одна запись попадает и в `written`, и в `lost` (`close(timeout=0)`, 52 из 1500 при `setswitchinterval(1e-6)`). Докстринг `_push` это запрещает.
 - Оба были до правки `7091526f2`, она их не вносила (`docs/reviews/2026-11-27_task-1.1-review.md`).
+
+### 2026-11-27, журнал: три приведения значения к JSON
+- `_boundary_safe` (`multiprocess_framework/modules/process_module/commands/builtin_commands.py:231`), `_json_safe`
+  (`multiprocess_framework/modules/registers_module/core/field_info.py:146`) и нормализатор `Services/journal/journal.py`
+  решают одну задачу по-разному. Общего конвертера нет.
+- Долг: свести в одно место framework. Не часть 1.0 журнала; хозяин не назначен.
