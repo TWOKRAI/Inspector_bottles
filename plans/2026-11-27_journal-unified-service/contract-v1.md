@@ -301,3 +301,61 @@
   `test_command_contract_oracle.py`). В `_wired()` файла `test_command_param_types.py` добавляется
   `bc._register_journal_commands()`. Автор обязан тестом показать: обычная полная регистрация `BuiltinCommands` даёт
   команду `journal.read` (забытый вызов не краснил ни одного теста).
+
+## Дополнения поправки 13 (2026-11-27; основание — `docs/reports/2026-11-27_journal-architecture-lead-assessment.md`, CTO круги 1 и 2)
+
+### Члены протокола одним открытием (1.1b)
+- `IJournal.reconfigure(section: dict, /) -> dict` и `IJournal.command_observer(phase: str, ctx: dict, /) -> None` объявлены в 1.1b.
+  До 1.5a `reconfigure` отвечает `{"applied": [], "needs_restart": [], "rejected": {}, "config_rev": <текущая>}`; до 1.3c
+  `command_observer` зовёт `Services/journal/command_events.py::observe` с пустым телом. Оба не бросают.
+- Карта: `command_observer` → `JOURNAL_COMMAND_EXCLUSIONS` (зовёт только фреймворк).
+- Логи пакета — `FallbackLogger`, не голый `logging`.
+
+### Порт проверки автора: запись из `verify` (ревью 1.1a, п. 4)
+- Запись, сделанная из `verify` того же потока, получает `author_check = "verifier_failed"`, счётчик `verifier_failed` растёт,
+  `verify` для неё не зовётся (иначе рекурсия). Это исключение из «бросил, не dict, `check` вне набора».
+- `verify` зовётся одновременно из многих потоков и обязан быть потокобезопасным. Обе строки — в docstring `IAuthorVerifier`.
+
+### Конверт: `node` (1.1d)
+- `node: str = ""` — линия или узел; ставит библиотека из `JournalSinkConfig.node: str = ""`; писатель не перекрывает (как
+  `process`). Колонка SQL `node TEXT NOT NULL DEFAULT ''` (1.4). Тождество записи прежнее: `(process, boot, journal, seq)`.
+
+### Бюджет обхода `data` (1.1e)
+- `TRAVERSAL_BUDGET = 16 * DATA_CAP_BYTES` (131 072): +1 за узел, плюс длина строки или `bytes`, плюс длина каждого ключа.
+  Превышение → `data = {"_truncated": True, "_bytes": 0, "_head": ""}`, `data_normalized` +1, запись не теряется.
+- В пределах бюджета форма прежняя: `{"_truncated": True, "_bytes": <настоящий размер>, "_head": <начало>}`.
+
+### Политика хранилища через порт (1.2, 1.4, 1.5; заменяет запись `_policy` Д7)
+- `IJournalStorage.policy() -> dict`: последняя политика или `{}`; копия. `set_policy(policy: dict, /) -> None`: заменяет
+  целиком; отказ → исключение. Форма: `{"rev": str, "journals": {имя: {"retention_sec": float | None, "cap_rows": int | None}}}`.
+- Память — в объекте; SQL — ключ `policy` (JSON) в `journal_meta`, там же `purged:<журнал>`.
+- `purge_expired` общего хранилища берёт `policy()`; `{}` или исключение → не убирает, `sweep_without_policy` +1.
+  `stats()["storages"][имя]["policy_rev"]` = `policy()["rev"]` или `""`.
+- Записи журнала `_policy` никто не пишет. `POLICY_JOURNAL` и отказ именам на `_` остаются; `read({"journal": "_policy"})` —
+  как в 1.1a (пустая страница, без ошибки).
+- Обрезка одна — журнала (байты, `_bytes`). Хранилище `data` с `_truncated` второй раз не оборачивает; `_original_len`
+  остаётся только у старого `DocumentStore.append`.
+
+### Наблюдатель команд (1.7, фреймворк)
+- `ICommandManager.add_observer(name: str, callback, /) -> None` (то же имя заменяет); `remove_observer(name: str, /) -> bool`;
+  `set_observers_enabled(enabled: bool, /) -> None`, умолчание `True`. `callback(phase: str, ctx: dict) -> None`.
+- Фазы: `refused` — обработчик не запускался: `key_missing` и отказ исполнителя; у любой команды, кроме `observe == "off"`.
+  `received` (до `dispatch`) и `finished` (после учёта исхода) — только у команды с `metadata["observe"] == "full"`.
+- `ctx`: `{"command": str, "phase": str, "refused_by": str ("" вне `refused`), "tag": metadata["observe_tag"] или "",
+  "sender": str или "", "data": data сообщения по ссылке, "result": dict | None (только `finished`), "ok": bool, "dur_ms": float}`.
+  `refused_by` — `"key_missing"` или поле `error` ответа исполнителя строкой (`system_stopping`, `executor_busy`).
+- Исключение наблюдателя ловится: ответ и `reply` не меняются; метрика `command_manager.observer.errors`; WARNING раз на имя.
+- Без наблюдателей или при выключателе — одна проверка, `ctx` не собирается.
+- Ответ `{"success": False}` считается ошибкой, как `status == "error"` (метрика `errors`, лог).
+
+### Отказ команды в журнале (1.3c)
+- Шов: `add_observer("documents", sink.command_observer)` в `wire_document_sink` после `bind_process`; `remove_observer("documents")`
+  в `unwire_document_sink` до `close()`. Ключ `observability.commands.observe: bool = True`, довоз — дорогой `log_success`.
+- `observe`: только `refused`; `tag` пуст → `command_untagged` +1, записи нет; журнал `tag` выключен → записи нет, поля не
+  собираются; иначе `record(tag, "refuse", op=command, reason_code=refused_by, origin=sender or "system", data={"refused_by"})`.
+- `STATS_KEYS` дополняет `command_untagged`.
+
+### Записано как есть (решения лида по CTO круга 2)
+- Команды, снятые до `CommandManager` (фильтр роутера), в 1.0 не пишутся — только счётчик роутера.
+- Жёсткое падение процесса в первые ~0,1 с после `queued`-записи теряет её (проба CTO: `os._exit` сразу — 0 записей, через
+  0,3 с — 1); зависание запись переживает; `sync`-допуск не вводится.
