@@ -1165,13 +1165,28 @@ def document_plane_report(svc: Any) -> Dict[str, Any]:
     """
     sink = getattr(svc, DOCUMENT_SINK_ATTR, None)
     dropped = getattr(sink, "dropped", None) if sink is not None else 0
-    return {
+    report: Dict[str, Any] = {
         "documents": {
             "declared": bool(getattr(sink, "append", None)),
             "without_sink": int(getattr(svc, _DOCS_WITHOUT_SINK_ATTR, 0) or 0),
             "dropped": int(dropped) if isinstance(dropped, int) else None,
         }
     }
+    # Счётчики стока — только если он их отдаёт; отказ виден строкой и не рушит отчёт.
+    stats = getattr(sink, "stats", None)
+    if callable(stats):
+        try:
+            st = stats()
+            if isinstance(st, dict):
+                # Импорт здесь: builtin_commands берёт из этого модуля свои функции — без цикла на загрузке.
+                from ..commands.builtin_commands import _boundary_safe
+
+                report["documents"]["journal"] = _boundary_safe(st)
+            else:
+                report["documents"]["journal"] = {"error": f"stats вернул {type(st).__name__}"}
+        except Exception as exc:  # noqa: BLE001 — отчёт плоскости обязан доехать целым
+            report["documents"]["journal"] = {"error": repr(exc)}
+    return report
 
 
 #: Порядок поиска голоса по уровню. Пятёрка ``log_*`` есть не у каждого объекта,
@@ -1308,6 +1323,19 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
             f"{type(sink).__name__} без метода append(dict)",
         )
         return None
+
+    # Сток, который хочет знать имя процесса, получает его ДО подключения аудита,
+    # чтобы первая же его запись шла уже привязанной. Отказ привязки не снимает плоскость.
+    bind = getattr(sink, "bind_process", None)
+    if callable(bind):
+        try:
+            bind(str(getattr(svc, "name", "") or ""))
+        except Exception as exc:  # noqa: BLE001 — громко, но не фатально
+            _process_warn(
+                svc,
+                f"[observability] {DOCUMENTS_CONFIG_ADDRESS}.factory={factory_path!r}: "
+                f"bind_process отказал ({exc!r}) — плоскость поднята без привязки к процессу",
+            )
 
     layers.audit.sink = append
     # Имя процесса в документе: плоскость одна на систему, и без него восемь
