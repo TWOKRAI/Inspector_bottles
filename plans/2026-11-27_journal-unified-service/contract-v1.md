@@ -274,7 +274,7 @@
 
 ## Команда `journal.read` и шов (1.3; поправка 8, стадия 0 задачи 1.3)
 
-- Регистрация — `_register_introspect_commands` через `self._typed`; параметры `JournalReadParams` (`extra="forbid"`):
+- Регистрация — `_register_journal_commands()` через `self._typed`; параметры `JournalReadParams` (`extra="forbid"`):
   `journal: Optional[Union[str, List[str]]] = None`; `where: Optional[Dict[str, Any]]`; `since`, `until`: `Optional[float]`; `text`,
   `after`: `Optional[str]`; `order: Optional[List[Any]]`; `fields: Optional[List[str]]`; `limit: Optional[int]`; все `= None`.
   Чужой тип → `{"success": False, "process", "command": "journal.read", "reason": str}` (разбор фреймворка). Без `journal`
