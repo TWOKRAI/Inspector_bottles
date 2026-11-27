@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import bisect
+import copy
 import json
 import threading
 import uuid
@@ -62,6 +63,8 @@ class MemoryStorage:
             for record in batch:
                 self._pos += 1
                 row = dict(record)
+                if isinstance(row.get("data"), dict):
+                    row["data"] = copy.deepcopy(row["data"])  # писатель с хранилищем объектов не делит
                 row.pop("cursor", None)
                 row["pos"] = self._pos
                 self._rows.setdefault(row["journal"], []).append(row)
@@ -124,7 +127,7 @@ class MemoryStorage:
         try:
             cursor = json.loads(after)
             epoch, pos = cursor["epoch"], cursor["pos"]
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, RecursionError):  # «[" * 200000 → RecursionError
             return None
         if not isinstance(epoch, str) or not isinstance(pos, int) or isinstance(pos, bool) or pos < 0:
             return None
@@ -133,7 +136,7 @@ class MemoryStorage:
     def _export(self, row: dict) -> dict:
         out = dict(row)
         if isinstance(out.get("data"), dict):
-            out["data"] = dict(out["data"])
+            out["data"] = copy.deepcopy(out["data"])  # читатель с хранилищем объектов не делит
         pos = row["pos"]
         out["cursor"] = json.dumps({"epoch": self._epoch, "key": [pos], "pos": pos}, separators=(",", ":"))
         return out

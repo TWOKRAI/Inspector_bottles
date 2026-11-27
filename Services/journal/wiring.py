@@ -35,12 +35,13 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
     storages_raw = config.get("storages")
     if not isinstance(storages_raw, dict) or not storages_raw:
         raise ValueError("конфиг журнала: 'storages' пуст")
+    # Ключи имён, спецификаций и паспортов — к str: один кривой ключ не роняет плоскость.
+    specs = {str(name): _str_keys(spec) if isinstance(spec, dict) else {} for name, spec in storages_raw.items()}
     default = config.get("default_storage")
-    if not isinstance(default, str) or default not in storages_raw:
-        raise ValueError(f"конфиг журнала: default_storage={default!r} нет в storages {sorted(map(str, storages_raw))}")
+    if not isinstance(default, str) or default not in specs:
+        raise ValueError(f"конфиг журнала: default_storage={default!r} нет в storages {sorted(specs)}")
 
     journals = _clean_journals(config.get("journals"))
-    specs = {str(name): spec if isinstance(spec, dict) else {} for name, spec in storages_raw.items()}
     sink_config = JournalSinkConfig(default_storage=default, storages=specs, journals=journals)
 
     storages: dict[str, IJournalStorage | None] = {}
@@ -67,16 +68,21 @@ def _clean_journals(raw: Any) -> dict[str, dict[str, Any]]:
         return {}
     out: dict[str, dict[str, Any]] = {}
     for name, passport in raw.items():
-        if not isinstance(name, str) or not name:
-            _log.warning("конфиг журнала: имя журнала %r не строка — пропущено", name)
+        name = name if isinstance(name, str) else str(name)
+        if not name:
+            _log.warning("конфиг журнала: пустое имя журнала — пропущено")
             continue
         if passport is None:
             passport = {}
         if not isinstance(passport, dict):
             _log.warning("журнал %r: паспорт не dict (%s) — умолчания", name, type(passport).__name__)
             passport = {}
-        out[name] = dict(passport)
+        out[name] = _str_keys(passport)
     return out
+
+
+def _str_keys(raw: dict) -> dict[str, Any]:
+    return {key if isinstance(key, str) else str(key): value for key, value in raw.items()}
 
 
 def _build_storage(spec: dict[str, Any]) -> IJournalStorage:

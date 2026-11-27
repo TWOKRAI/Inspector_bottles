@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import enum
 import json
 import logging
 import math
@@ -99,7 +100,19 @@ def _clear_current() -> None:
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # целое больше float (10**400): не число поля, а умолчание
+        return False
+
+
+def _journal_name(value: Any) -> Any:
+    """Имя журнала из ``str``-Enum — его значение; прочее — как есть."""
+    if isinstance(value, enum.Enum) and isinstance(value, str):
+        return value.value
+    return value
 
 
 def _as_str(value: Any) -> str:
@@ -201,10 +214,20 @@ class Journal:
         if unknown:
             self._passport_unknown_keys += len(unknown)
             _log.warning("журнал %r: неизвестные ключи паспорта %s — пропущены", name, unknown)
+        accepted: dict[str, Any] = {}
+        for key, value in raw.items():
+            if key not in known_keys:
+                continue
+            try:  # поле по одному: негодное сбрасывается к умолчанию только само
+                JournalPassport.model_validate({key: value})
+            except Exception:  # noqa: BLE001 — значение в строку лога не идёт
+                _log.warning("паспорт %s.%s негоден — умолчание поля", name, key)
+                continue
+            accepted[key] = value
         try:
-            passport = JournalPassport(**{k: v for k, v in raw.items() if k in known_keys})
-        except Exception as exc:  # noqa: BLE001 — битый паспорт одного журнала не роняет остальные
-            _log.warning("журнал %r: паспорт не разобран (%s) — умолчания", name, exc)
+            passport = JournalPassport(**accepted)
+        except Exception:  # noqa: BLE001 — поля годны по одному; страховка
+            _log.warning("паспорт %s не собран — умолчания", name)
             passport = JournalPassport()
         storage_name = passport.storage or self._default
         if storage_name not in self._storages:
@@ -258,12 +281,14 @@ class Journal:
         if isinstance(record, dict):
             kind = record.get("kind")
             name = kind if isinstance(kind, str) and kind else record.get("journal")
+        name = _journal_name(name)
         if not isinstance(name, str) or not name:
             self._count_bad_record()
             return False
         return self._submit(name, record, None, from_record=False) > 0
 
     def record(self, journal: str, event: str, /, **fields: Any) -> int:
+        journal = _journal_name(journal)
         if not isinstance(journal, str) or not journal:
             self._count_bad_record()
             return 0
@@ -345,12 +370,16 @@ class Journal:
 
     def _write_sync(self, state: _JournalState, envelope: dict) -> bool:
         storage = state.storage  # не None: проверено в _submit_open
+        failure: Exception | None = None
         with state.lock:
             try:
                 written = _written_count(storage.write_batch([envelope]))
             except Exception as exc:  # noqa: BLE001 — отказ хранилища: False и lost_sink
                 written = 0
-                self._warn_once(state, f"запись не удалась: {exc!r}")
+                failure = exc
+        if failure is not None:
+            # строка лога — вне замка имени: обработчик логов вправе писать в этот же журнал
+            self._warn_once(state, f"запись не удалась: {failure!r}")
         with self._stats_lock:
             if written >= 1:
                 state.written += 1
@@ -685,13 +714,18 @@ def _by_passport(storage: IJournalStorage) -> bool:
 
 
 def _capped(data: dict) -> tuple[dict, int]:
-    """Потолок ``data``: JSON больше ``DATA_CAP_BYTES`` байт → форма ``_truncated``."""
+    """Потолок ``data`` и её копия после круга JSON.
+
+    JSON больше ``DATA_CAP_BYTES`` байт → форма ``_truncated``. Иначе — копия: не-JSON → ``str``,
+    ключи → ``str``, суррогаты заменены. Писатель и хранилище объектов не делят.
+    """
     try:
         text = json.dumps(data, ensure_ascii=False, default=str)
     except (TypeError, ValueError, RecursionError):
-        text = repr(data)
-        return {"_truncated": True, "_bytes": len(text.encode("utf-8")), "_head": text[:_DATA_HEAD_CHARS]}, 1
-    size = len(text.encode("utf-8"))
-    if size > DATA_CAP_BYTES:
-        return {"_truncated": True, "_bytes": size, "_head": text[:_DATA_HEAD_CHARS]}, 0
-    return data, 0
+        raw = repr(data).encode("utf-8", errors="replace")
+        return {"_truncated": True, "_bytes": len(raw), "_head": raw.decode("utf-8")[:_DATA_HEAD_CHARS]}, 1
+    raw = text.encode("utf-8", errors="replace")
+    clean = raw.decode("utf-8")
+    if len(raw) > DATA_CAP_BYTES:
+        return {"_truncated": True, "_bytes": len(raw), "_head": clean[:_DATA_HEAD_CHARS]}, 0
+    return json.loads(clean), 0

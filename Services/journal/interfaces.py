@@ -161,8 +161,9 @@ class JournalPassport(SchemaBase):
     delivery: Literal["sync", "queued"] = "sync"
     queue: int = 1024
     retry: int = 3
-    retention_sec: float | None = None
-    cap_rows: int | None = None
+    # Отрицательные негодны; 0 сохраняет смысл (удалить всё старше now / не оставить ни одной).
+    retention_sec: float | None = Field(default=None, ge=0)
+    cap_rows: int | None = Field(default=None, ge=0)
     columns: list[str] = Field(default_factory=list)
     events: list[str] = Field(default_factory=list)
     protected: bool = False

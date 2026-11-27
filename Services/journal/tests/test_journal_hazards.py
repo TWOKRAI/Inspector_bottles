@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import enum
 import logging
 import threading
 import time
@@ -518,3 +519,124 @@ def test_journal_of_and_current_journal_fall_back_to_null(build):
     assert current_journal() is second
     reset_current_journal()
     assert isinstance(current_journal(), NullJournal)
+
+
+# --- ревью 1.1, круг 1 ------------------------------------------------------------
+
+
+def test_non_str_keys_do_not_stop_the_plane(build):
+    journal = build({"mem": {**MEMORY, 1: "мусор"}}, {"bad": {True: 1}, "ok": {}})
+    assert journal.append({"kind": "bad"}) is True
+    assert journal.append({"kind": "ok"}) is True
+    assert journal.stats()["passport_unknown_keys"] == 1
+
+
+def test_stored_data_not_shared_with_writer_or_reader(build):
+    journal = build({"mem": MEMORY}, {"d": {}, "q": {"delivery": "queued"}})
+    payload = {"list": [1, 2], "tags": {"x"}, 7: "ключ-число"}
+    assert journal.append({"kind": "d", "data": payload}) is True
+    payload["list"].append(3)
+    (stored,) = journal.read({"journal": "d"})["records"]
+    assert stored["data"] == {"list": [1, 2], "tags": "{'x'}", "7": "ключ-число"}
+    stored["data"]["list"].append(9)
+    assert journal.read({"journal": "d"})["records"][0]["data"]["list"] == [1, 2]
+
+    blob: list = []
+    assert journal.append({"kind": "q", "data": {"blob": blob}}) is True
+    blob.extend(["x" * 100] * 200)  # после приёма: потолок 8192 уже проверен на копии
+    _run_with_deadline(lambda: journal.flush(timeout=5.0))
+    assert journal.read({"journal": "q"})["records"][0]["data"] == {"blob": []}
+
+
+def test_log_handler_writing_into_journal_does_not_deadlock(build):
+    """Строка лога об отказе хранилища не пишется под замком имени журнала."""
+    probe = HazardStorage(fail_first=1)
+    journal = build({"mem": _probe("logback", probe)}, {"j": {}})
+    inner: list[bool] = []
+    done_in_emit: list[bool] = []
+
+    class IntoJournal(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            # обработчик со своим потоком записи (как QueueListener): ждёт его с дедлайном
+            worker = threading.Thread(target=lambda: inner.append(journal.append({"kind": "j"})), daemon=True)
+            worker.start()
+            worker.join(2.0)
+            done_in_emit.append(not worker.is_alive())
+
+    handler = IntoJournal(level=logging.WARNING)
+    logger = logging.getLogger("Services.journal")
+    old_level = logger.level
+    logger.addHandler(handler)
+    logger.setLevel(logging.WARNING)
+    try:
+        assert _run_with_deadline(lambda: journal.append({"kind": "j"}), 10.0) is False
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(old_level)
+    assert done_in_emit == [True]  # запись из обработчика прошла, пока обработчик её ждал
+    assert inner == [True]
+
+
+def test_huge_number_field_gets_default(build):
+    journal = build({"mem": MEMORY}, {"n": {}})
+    before = time.time()
+    assert journal.append({"kind": "n", "ts": 10**400, "dur_ms": 10**400, "ref_seq": 10**400}) is True
+    after = time.time()
+    (stored,) = journal.read({"journal": "n"})["records"]
+    assert before <= stored["ts"] <= after
+    assert (stored["dur_ms"], stored["ref_seq"]) == (0.0, 0)
+    assert journal.stats()["bad_field_values"] == 3
+
+
+def test_surrogate_in_data_is_stored(build):
+    journal = build({"mem": MEMORY}, {"s": {}})
+    assert journal.append({"kind": "s", "data": {"t": "a\ud800b"}}) is True
+    assert journal.read({"journal": "s"})["records"][0]["data"] == {"t": "a?b"}
+
+
+def test_str_enum_journal_name_readable(build):
+    class Name(str, enum.Enum):
+        AUDIT = "audit_e"
+
+    journal = build({"mem": MEMORY}, {"audit_e": {}})
+    assert journal.record(Name.AUDIT, "tick") == 1
+    assert journal.append({"kind": Name.AUDIT}) is True
+    records = journal.read({"journal": "audit_e"})["records"]
+    assert [(r["journal"], type(r["journal"]), r["seq"]) for r in records] == [("audit_e", str, 1), ("audit_e", str, 2)]
+    assert set(journal.stats()["journals"]) == {"audit_e"}
+
+
+def test_deeply_nested_cursor_is_bad_query(build):
+    journal = build({"mem": MEMORY}, {"p": {}})
+    page = journal.read({"journal": "p", "after": "[" * 200000})
+    assert page["error"]["code"] == "bad_query"
+    assert page["records"] == []
+
+
+def test_bad_passport_field_drops_only_itself(build, caplog):
+    with caplog.at_level(logging.WARNING, logger="Services.journal"):
+        journal = build(
+            {"mem": MEMORY},
+            {"off": {"enabled": False, "queue": "много"}, "t": {"title": "Т", "retention_sec": "долго"}},
+        )
+    assert any("off.queue" in r.getMessage() for r in caplog.records)
+    assert not any("много" in r.getMessage() for r in caplog.records)
+    assert journal.append({"kind": "off"}) is False
+    assert journal.stats()["journals"]["off"]["disabled"] == 1
+    assert (journal.passport("off")["enabled"], journal.passport("off")["queue"]) == (False, 1024)
+    assert (journal.passport("t")["title"], journal.passport("t")["retention_sec"]) == ("Т", None)
+
+
+def test_negative_retention_and_cap_are_ignored(build):
+    journal = build(
+        {"mem": MEMORY},
+        {"neg": {"retention_sec": -1, "cap_rows": -1}, "zero_ttl": {"retention_sec": 0}, "zero_cap": {"cap_rows": 0}},
+    )
+    for name in ("neg", "zero_ttl", "zero_cap"):
+        for _ in range(2):
+            journal.append({"kind": name, "ts": 100.0})
+    assert (journal.passport("neg")["retention_sec"], journal.passport("neg")["cap_rows"]) == (None, None)
+    assert journal.purge_expired(now=200.0) == 4  # 0 сохраняет смысл: zero_ttl и zero_cap убраны целиком
+    assert len(journal.read({"journal": "neg"})["records"]) == 2
+    assert journal.read({"journal": "zero_ttl"})["records"] == []
+    assert journal.read({"journal": "zero_cap"})["records"] == []
