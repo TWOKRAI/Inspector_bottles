@@ -173,7 +173,7 @@
 - [project_telemetry_publisher_gate](project_telemetry_publisher_gate.md)
 - [project_topology_event_ordering](project_topology_event_ordering.md)
 
-## config (47)
+## config (48)
 
 - [feedback_a_degenerate_value_is_not_zero_it_is_unknown](feedback_a_degenerate_value_is_not_zero_it_is_unknown.md)
 - [feedback_a_diagnostic_answer_must_be_computed_last](feedback_a_diagnostic_answer_must_be_computed_last.md)
@@ -203,6 +203,7 @@
 - [feedback_recipe_knob_must_be_named_in_from_recipe](feedback_recipe_knob_must_be_named_in_from_recipe.md)
 - [feedback_refusal_after_the_write_poisons_the_neighbour](feedback_refusal_after_the_write_poisons_the_neighbour.md)
 - [feedback_runtime_config_dies_with_the_process](feedback_runtime_config_dies_with_the_process.md)
+- [feedback_sqlite_index_on_missing_column_becomes_literal](feedback_sqlite_index_on_missing_column_becomes_literal.md)
 - [feedback_switching_off_a_writer_promotes_its_placeholder_to_a_claim](feedback_switching_off_a_writer_promotes_its_placeholder_to_a_claim.md)
 - [feedback_upper_layer_default_disables_the_guard_below](feedback_upper_layer_default_disables_the_guard_below.md)
 - [project_backend_ctl_full_flag_schema_gap](project_backend_ctl_full_flag_schema_gap.md)
