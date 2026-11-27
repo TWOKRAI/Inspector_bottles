@@ -4,4 +4,4 @@
 
 | # | Дата | Почему | Δ задач | Δ бюджета |
 |---|---|---|---|---|
-| 1 | 2026-11-27 | Task 1.1: в FILES добавлен `Services/journal/tests/test_journal_hazards.py` (тесты автора). Слепые тесты не ловят `NullJournal`, `ValueError` фабрики, изоляцию отказа не-default хранилища, `bad_query`/`storage_error`, `after`/`limit`, `STATS_KEYS`, `seq` при отказе `sync`. Уточнения: `passport()` возвращает уже разрешённое имя хранилища (и у неизвестного журнала); после `close` проверка закрытия раньше `enabled`; лишний ключ конфига `purge_interval_sec` не мешает построить журнал | 0 | 0 |
+| 1 | 2026-11-27 | ADDED. Task 1.1: в FILES добавлен `Services/journal/tests/test_journal_hazards.py` (тесты автора). Слепые тесты не ловят `NullJournal`, `ValueError` фабрики, изоляцию отказа не-default хранилища, `bad_query`/`storage_error`, `after`/`limit`, `STATS_KEYS`, `seq` при отказе `sync`. Уточнения: `passport()` возвращает уже разрешённое имя хранилища (и у неизвестного журнала); после `close` проверка закрытия раньше `enabled`; лишний ключ конфига `purge_interval_sec` не мешает построить журнал | 0 | 0 |
