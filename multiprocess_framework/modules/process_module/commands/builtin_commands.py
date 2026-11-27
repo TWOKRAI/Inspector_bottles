@@ -216,6 +216,7 @@ OBSERVABILITY_TYPED_COMMANDS = frozenset(
         "observability.persist",
         "observability.tail.subscribe",
         "observability.tail.unsubscribe",
+        "journal.read",
     }
 )
 
@@ -227,8 +228,12 @@ _BOUNDARY_SCALARS = (str, int, float, bool, type(None))
 #: рекурсия по чужим данным дороже пользы.
 _BOUNDARY_MAX_DEPTH = 4
 
+#: Предел для страницы ``journal.read``: ``data`` журнала сама вложена до 32 уровней,
+#: плюс обёртка страницы. Прочим командам он не нужен — у них предел выше не меняется.
+_JOURNAL_PAGE_MAX_DEPTH = 40
 
-def _boundary_safe(value: Any, depth: int = 0) -> Any:
+
+def _boundary_safe(value: Any, depth: int = 0, max_depth: int = _BOUNDARY_MAX_DEPTH) -> Any:
     """Привести значение к сериализуемому виду перед отправкой через IPC.
 
     Находка ревью 2.9, воспроизведена: ``logger.sink.tail`` отдавал сырой
@@ -244,12 +249,12 @@ def _boundary_safe(value: Any, depth: int = 0) -> Any:
     """
     if isinstance(value, _BOUNDARY_SCALARS):
         return value
-    if depth >= _BOUNDARY_MAX_DEPTH:
+    if depth >= max_depth:
         return repr(value)
     if isinstance(value, dict):
-        return {str(key): _boundary_safe(item, depth + 1) for key, item in value.items()}
+        return {str(key): _boundary_safe(item, depth + 1, max_depth) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_boundary_safe(item, depth + 1) for item in value]
+        return [_boundary_safe(item, depth + 1, max_depth) for item in value]
     return repr(value)
 
 
@@ -275,6 +280,7 @@ class BuiltinCommands:
         self._register_worker_crud_commands()
         self._register_wire_commands()
         self._register_introspect_commands()
+        self._register_journal_commands()
         self._register_catalog_commands()
         self._register_observability_commands()
         self._register_health_commands()
@@ -715,6 +721,56 @@ class BuiltinCommands:
             "Встроенные команды introspect.* зарегистрированы",
             module="lifecycle",
         )
+
+    def _register_journal_commands(self) -> None:
+        """Зарегистрировать journal.read — чтение журнала процесса через сток документов.
+
+        Свой метод, а не строка в таблице introspect.*: тот словарь держит сторож.
+        """
+        cm = self._services.command_manager
+        if not cm:
+            return
+
+        specs = [
+            (
+                "journal.read",
+                self._cmd_journal_read,
+                "Страница журнала процесса: фильтры, курсор, лимит",
+            ),
+        ]
+        for name, handler, desc in specs:
+            cm.register_command(name, self._typed(name, handler), metadata={"description": desc}, tags=["system"])
+        self._services._log_debug(
+            "Встроенные команды journal.* зарегистрированы",
+            module="lifecycle",
+        )
+
+    def _cmd_journal_read(self, data: dict | None = None, **kwargs: Any) -> dict:
+        """``journal.read``: отдать страницу журнала из стока документов процесса.
+
+        Сток читается структурно (``read``), без импорта сервиса. Запрос уходит в
+        ``read`` без транспортного ``correlation_id``; прочие ключи не отбираются —
+        неизвестный отклоняет сам журнал (``bad_query``).
+
+        Успех — ``{**page, "status": "ok"}``, и при ``page["error"]`` тоже. Отказ —
+        ``status="error"`` с ``reason``: ``journal_not_wired`` / ``journal_failed`` /
+        ``bad_page``.
+        """
+        from ..managers.observability_wiring import DOCUMENT_SINK_ATTR, _process_warn
+
+        query = {key: value for key, value in self._merge_args(data, kwargs).items() if key != "correlation_id"}
+        read = getattr(getattr(self._services, DOCUMENT_SINK_ATTR, None), "read", None)
+        if not callable(read):
+            return {"status": "error", "reason": "journal_not_wired"}
+        try:
+            page = read(query)
+            if not isinstance(page, dict):
+                return {"status": "error", "reason": "bad_page"}
+            # Приведение к переносимому виду — тоже под try: чужой ``repr`` вправе бросить.
+            return {**_boundary_safe(page, max_depth=_JOURNAL_PAGE_MAX_DEPTH), "status": "ok"}
+        except Exception as exc:  # noqa: BLE001 — отказ чтения называется, а не роняет команду
+            _process_warn(self._services, f"[journal] journal.read не выполнен: {exc!r}")
+            return {"status": "error", "reason": "journal_failed"}
 
     def _register_catalog_commands(self) -> None:
         """Зарегистрировать catalog.plugins — каталог для удалённого GUI (gui-service 1b.2a).

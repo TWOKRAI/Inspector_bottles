@@ -365,6 +365,26 @@ class DiagWarnParams(BaseModel):
     category: Optional[str] = None
 
 
+class JournalReadParams(BaseModel):
+    """Параметры ``journal.read`` — запрос к журналу процесса.
+
+    Все поля необязательные: обязательность (``journal``) и состав ``where`` судит
+    сам журнал и отвечает ``error.code="bad_query"``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    journal: Optional[Union[str, List[str]]] = None
+    where: Optional[Dict[str, Any]] = None
+    since: Optional[float] = None
+    until: Optional[float] = None
+    text: Optional[str] = None
+    after: Optional[str] = None
+    order: Optional[List[Any]] = None
+    fields: Optional[List[str]] = None
+    limit: Optional[int] = None
+
+
 #: Реестр контрактов built-in команд: имя команды → Pydantic-схема параметров.
 #: Наполняется в BuiltinCommands._register_message_guards.
 BUILTIN_COMMAND_CONTRACTS: Dict[str, Type[BaseModel]] = {
@@ -388,6 +408,8 @@ BUILTIN_COMMAND_CONTRACTS: Dict[str, Type[BaseModel]] = {
     "introspect.plugins": NoParams,
     "introspect.executors": NoParams,
     "introspect.observability": ObservabilityIntrospectParams,
+    # journal.* — чтение журнала через сток документов
+    "journal.read": JournalReadParams,
     # observability control plane (Ф1 Task 1.4/1.5, Ф5.20b)
     "config.reload": ConfigReloadParams,
     "observability.persist": ObservabilityPersistParams,
