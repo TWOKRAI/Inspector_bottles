@@ -223,7 +223,8 @@
   при `capabilities.shared`, иначе `process`) — `journal.read`; `process` (каждый процесс) — `journal.journals`,
   `journal.flush`, `journal.record`, `introspect.observability`, `config.reload`.
 - Ответ каждой команды `journal.*`: `{"status": "ok"|"error", "process", "boot", "config_rev", ...}`; отказы `reason`:
-  `journal_not_wired`, `journal_failed` (+ `_process_warn`), `unsupported`, `protected`, `undeclared`, `not_written`.
+  `journal_not_wired`, `journal_failed` (+ `_process_warn`), `bad_page` (страница не dict, 1.3), `unsupported`, `protected`,
+  `undeclared`, `not_written`.
 - `journal.journals {}`; `journal.flush {"timeout": 0<t≤5, умолч. 2.0}`; `journal.purge {"journal": str}` →
   `purge_expired(journal=имя)` (поправка D-C); `journal.record {"journal", "event"="diag", "summary"=""}` →
   `record(..., origin="backend_ctl")`; журнал не объявлен паспортом (`journals()[имя]["declared"]` ложно или имени нет) →
@@ -270,3 +271,20 @@
 - Решение «повтор» не зависит от успеха записи: отказ хранилища на первой не превращает повторы в поток попыток.
   Состояние серии — под замком имени журнала; два потока с одинаковой записью дают одну серию.
 - Убитый процесс теряет несведённый счёт серии (первая запись уже в хранилище или очереди) — как очередь `queued` (ADR-JRN-002).
+
+## Команда `journal.read` и шов (1.3; поправка 8, стадия 0 задачи 1.3)
+
+- Регистрация — `_register_introspect_commands` через `self._typed`; параметры `JournalReadParams` (`extra="forbid"`):
+  `journal: Union[str, List[str]]` без умолчания; `where: Optional[Dict[str, Any]]`; `since`, `until`: `Optional[float]`; `text`,
+  `after`: `Optional[str]`; `order: Optional[List[Any]]`; `fields: Optional[List[str]]`; `limit: Optional[int]`; все `= None`.
+  Чужой тип → `{"success": False, "process", "command": "journal.read", "reason": str}` (разбор фреймворка). Без `journal`
+  команда сама не отказывает: `status="ok"`, `error.code="bad_query"` от журнала.
+- В `read` уходят аргументы без ключа `correlation_id`; прочие ключи не отбираются (неизвестный отклоняет журнал, `bad_query`).
+- Успех — `{**page, "status": "ok"}`, в том числе при `page["error"] != None`. Отказ — `status="error"` и `reason`: нет атрибута
+  `read` или не вызываем → `journal_not_wired`; бросил → `journal_failed`; не dict → `bad_page`.
+- Страница идёт через `_boundary_safe(page, max_depth=40)`; предел 4 прочих команд не меняется (`max_depth` — необязательный
+  параметр, умолчание `_BOUNDARY_MAX_DEPTH`).
+- `document_plane_report`: `stats` вызываем → в `try`; `dict` → `documents.journal = _boundary_safe(st)`; бросил →
+  `{"error": repr(exc)}`; не dict → `{"error": "stats вернул <тип>"}`; нет `stats` → ключа `journal` нет.
+- `bind_process` зовётся до `layers.audit.sink = append`; исключение → WARNING с `observability.documents.factory`,
+  плоскость поднята, сток возвращён.
