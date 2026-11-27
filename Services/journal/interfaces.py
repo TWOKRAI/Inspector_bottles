@@ -1,0 +1,375 @@
+"""Публичный контракт журнала: протоколы, паспорт, конфиг стока, константы.
+
+Одна точка импорта сервиса журнала (design.md Д4). Литералы — ``contract-v1.md``
+плана ``plans/2026-11-27_journal-unified-service``.
+
+- ``IJournal`` — журнал процесса; его сшивает фреймворк через шов
+  ``observability.documents.factory`` (ADR-PM-028). Фреймворк зовёт ``append(dict)``,
+  ``purge_expired()`` и ``close()`` **без аргументов** и глушит исключения — поэтому у
+  ``purge_expired`` и ``close`` все параметры имеют умолчания, а ``dropped`` — целое.
+- ``IJournalStorage`` — порт хранилища (память, SQL, адаптер наблюдаемости).
+- ``JournalPassport``, ``JournalSinkConfig`` — данные конфига (``SchemaBase``).
+
+Статического импорта ``Services.documents`` и ``Services.sql`` здесь нет и быть не должно.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal, Protocol, runtime_checkable
+
+from pydantic import Field
+
+from multiprocess_framework.modules.data_schema_module import SchemaBase
+
+# ---------------------------------------------------------------------------
+# Конверт записи v1 (design.md Д3)
+# ---------------------------------------------------------------------------
+
+# Поле конверта → умолчание. Изменяемые умолчания (``data``) копируются на каждую
+# запись. ``pos`` и ``cursor`` сюда не входят: их ставит хранилище на чтении.
+# Библиотека пишет ``v`` = 1.
+ENVELOPE_V1_FIELDS: dict[str, object] = {
+    "v": 0,
+    "journal": "",
+    "ts": 0.0,
+    "process": "",
+    "source": "",
+    "boot": "",
+    "seq": 0,
+    "event": "",
+    "level": "",
+    "level_no": 0,
+    "summary": "",
+    "origin": "",
+    "author": "",
+    "author_check": "",
+    "author_verified": False,
+    "subject": "",
+    "subject_kind": "",
+    "op": "",
+    "job_id": "",
+    "ref_seq": 0,
+    "outcome": "",
+    "reason_code": "",
+    "reason": "",
+    "dur_ms": 0.0,
+    "data": {},
+}
+
+# ---------------------------------------------------------------------------
+# Запрос, страница, способности (design.md Д4)
+# ---------------------------------------------------------------------------
+
+QUERY_KEYS: tuple[str, ...] = (
+    "journal",
+    "where",
+    "since",
+    "until",
+    "text",
+    "after",
+    "order",
+    "fields",
+    "limit",
+)
+PAGE_KEYS: tuple[str, ...] = ("v", "records", "next", "has_more", "lost", "dropped", "error")
+CAPABILITY_KEYS: tuple[str, ...] = (
+    "shared",
+    "durable",
+    "filter",
+    "filter_ops",
+    "sort",
+    "text",
+    "data_filter",
+    "count",
+    "cap",
+    "retention",
+)
+FILTER_OPS: tuple[str, ...] = ("gte", "lte", "gt", "lt")
+
+# ---------------------------------------------------------------------------
+# Доставка, исходы, проверка автора
+# ---------------------------------------------------------------------------
+
+DELIVERY_SYNC = "sync"
+DELIVERY_QUEUED = "queued"
+
+OUTCOME_DONE = "done"
+OUTCOME_FAILED = "failed"
+OUTCOME_CANCELLED = "cancelled"
+OUTCOME_UNKNOWN = "unknown"
+
+# Итог проверки автора (шаг 3, задача 1.1a). До шага 3 журнал ставит ``""``.
+AUTHOR_CHECK_NONE = ""
+AUTHOR_CHECK_OK = "ok"
+AUTHOR_CHECK_NO_PASS = "no_pass"  # nosec B105 — код причины «пропуска нет», не пароль
+AUTHOR_CHECK_EXPIRED = "expired"
+AUTHOR_CHECK_BAD_SIGNATURE = "bad_signature"
+AUTHOR_CHECK_NO_VERIFIER = "no_verifier"
+
+# ---------------------------------------------------------------------------
+# Коды ``error.code`` страницы; ``error`` = {"code": str, "detail": str} или None
+# ---------------------------------------------------------------------------
+
+ERROR_UNSUPPORTED = "unsupported"
+ERROR_BAD_QUERY = "bad_query"
+ERROR_STORAGE = "storage_error"
+ERROR_NOT_WIRED = "not_wired"
+
+# ---------------------------------------------------------------------------
+# Пределы и служебные имена
+# ---------------------------------------------------------------------------
+
+LIMIT_DEFAULT = 100
+LIMIT_MAX = 1000
+DATA_CAP_BYTES = 8192
+POLICY_JOURNAL = "_policy"
+RESERVED_PREFIX = "_"
+
+# Ключи верхнего уровня ``IJournal.stats()``. Ключи ``journals.<имя>``: ``delivery``,
+# ``accepted``, ``written``, ``dropped_queue``, ``lost_sink``, ``retried``,
+# ``queue_depth``, ``disabled``, ``rejected_closed`` (contract-v1.md).
+STATS_KEYS: tuple[str, ...] = (
+    "process",
+    "boot",
+    "journals",
+    "storages",
+    "unknown_journal_writes",
+    "reserved_rejected",
+    "passport_unknown_keys",
+    "bad_records",
+    "bad_field_values",
+    "last_sweep_ts",
+)
+
+
+# ---------------------------------------------------------------------------
+# Паспорт журнала и конфиг стока (design.md Д6)
+# ---------------------------------------------------------------------------
+
+
+class JournalPassport(SchemaBase):
+    """Паспорт одного журнала: где лежит, как доставляется, сколько хранится.
+
+    ``storage`` = ``""`` значит ``JournalSinkConfig.default_storage``. ``queue`` —
+    ёмкость очереди ``queued``-журнала; ``retry`` — число повторов пачки (всего
+    ``1 + retry`` попыток). ``retention_sec`` / ``cap_rows`` = ``None`` — без срока /
+    без потолка. ``exclude_ops`` журнал не применяет: это фильтр писателя.
+    """
+
+    title: str = ""
+    storage: str = ""
+    delivery: Literal["sync", "queued"] = "sync"
+    queue: int = 1024
+    retry: int = 3
+    retention_sec: float | None = None
+    cap_rows: int | None = None
+    columns: list[str] = Field(default_factory=list)
+    events: list[str] = Field(default_factory=list)
+    protected: bool = False
+    enabled: bool = True
+    exclude_ops: list[str] = Field(default_factory=list)
+
+
+class JournalSinkConfig(SchemaBase):
+    """Конфиг стока: ``observability.documents.config`` (форма Д6).
+
+    ``storages`` = ``{имя: {"factory": "модуль:атрибут", "config": {...}}}``.
+    ``journals`` = ``{имя: dict паспорта}``: паспорта разбираются по одному
+    (``JournalPassport``), чтобы битый паспорт одного журнала не ронял остальные и
+    неизвестный ключ паспорта можно было сосчитать (``passport_unknown_keys``).
+    """
+
+    default_storage: str = ""
+    storages: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    journals: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Протоколы
+# ---------------------------------------------------------------------------
+
+
+@runtime_checkable
+class IJournalStorage(Protocol):
+    """Порт хранилища журнала.
+
+    Реализации: ``Services.journal.memory_storage.MemoryStorage`` (фабрика
+    ``make(config)``), SQL — ``Services.documents.wiring:make_journal_storage`` (1.4),
+    адаптер наблюдаемости (5.1). Хранилище ставит ``pos`` при записи и ``cursor`` на
+    каждой записи при чтении.
+    """
+
+    def write_batch(self, records: list[dict]) -> int:
+        """Записать пачку записей конверта — всё или ничего.
+
+        Pre: ``records`` — список dict-конвертов v1, уже разобранных журналом.
+        Post: записано всё и возвращено ``len(records)``; иначе бросает исключение и
+            не записано ничего. Короткий возврат журнал считает потерей без повтора.
+        """
+        ...
+
+    def read(self, q: dict) -> dict:
+        """Прочитать страницу по запросу v1.
+
+        Pre: ``q`` — dict запроса v1 (ключи из ``QUERY_KEYS``).
+        Post: dict страницы v1 (ключи ``PAGE_KEYS``); у каждой записи — все поля
+            ``ENVELOPE_V1_FIELDS`` + ``pos`` + ``cursor`` (строка); ``next`` — всегда
+            строка. Ключ вне ``capabilities()`` → ``error.code = "unsupported"``,
+            ``records = []``.
+        """
+        ...
+
+    def capabilities(self) -> dict:
+        """Что умеет хранилище.
+
+        Pre: нет.
+        Post: dict с ключами ``CAPABILITY_KEYS``.
+        """
+        ...
+
+    def purge(
+        self,
+        journal: str,
+        *,
+        older_than_ts: float | None = None,
+        keep_last: int | None = None,
+    ) -> int:
+        """Удалить старые записи одного журнала.
+
+        Pre: ``journal`` — имя журнала.
+        Post: удалены записи ``ts < older_than_ts``, затем сверх ``keep_last`` самые
+            старые по ``pos``; возвращено число удалённых. Оба ``None`` → 0, ничего
+            не удалено. ``pos`` уборкой не сбрасывается.
+        """
+        ...
+
+    def close(self) -> None:
+        """Закрыть хранилище.
+
+        Pre: нет; повторный вызов допустим.
+        Post: ресурсы освобождены; данные хранилища в памяти не стираются.
+        """
+        ...
+
+
+@runtime_checkable
+class IJournal(Protocol):
+    """Журнал процесса: запись конверта v1, чтение, уборка, статистика.
+
+    Один на процесс; объект сшивает фреймворк (``wire_document_sink``). Ни одна
+    операция не бросает исключение наружу.
+    """
+
+    @property
+    def dropped(self) -> int:
+        """Счётчик потерь для ``document_plane_report`` (читается как ``int``).
+
+        Pre: нет.
+        Post: сумма по журналам ``dropped_queue + lost_sink + rejected_closed`` плюс
+            ``bad_records``; тип — ``int``.
+        """
+        ...
+
+    def append(self, record: dict) -> bool:
+        """Шов ``IDocumentSink``: записать один документ.
+
+        Pre: ``record`` — dict; журнал берётся из непустого ``kind``, иначе из
+            ``journal``.
+        Post: ``sync``-журнал — ``True`` = записан; ``queued`` — ``True`` = принят в
+            очередь. Не принят (выключен, закрыт, плохая запись, отказ хранилища у
+            ``sync``) → ``False``; исключение наружу не выходит.
+        """
+        ...
+
+    def record(self, journal: str, event: str, /, **fields: Any) -> int:
+        """Записать событие и вернуть его ``seq``.
+
+        Pre: ``journal`` — непустая строка; ``event`` — имя события; ``fields`` —
+            поля конверта и прочие ключи (лишние уходят в ``data``).
+        Post: ``seq`` принятой записи (с 1 без пропусков на
+            ``(process, boot, journal)``); 0 — не принята или (``sync``) не записана.
+            Позиционные ``journal`` и ``event`` сильнее одноимённых ключей ``fields``.
+        """
+        ...
+
+    def append_records(self, records: list[dict]) -> int:
+        """Записать пачку документов синхронно, на потоке вызывающего.
+
+        Pre: ``records`` — список dict, как у ``append``.
+        Post: возвращено число записанных; один ``write_batch`` на хранилище; замки
+            имён журналов берутся в порядке сортировки имён. До задачи 1.1a бросает
+            ``NotImplementedError``.
+        """
+        ...
+
+    def read(self, q: dict) -> dict:
+        """Прочитать страницу журнала по запросу v1.
+
+        Pre: ``q`` — dict запроса v1 (ключи из ``QUERY_KEYS``).
+        Post: dict страницы v1 (ключи ``PAGE_KEYS``); ``next`` — всегда строка;
+            ошибка запроса или хранилища — в ``error``, не исключением.
+        """
+        ...
+
+    def capabilities(self, journal: str) -> dict:
+        """Способности хранилища, где лежит журнал.
+
+        Pre: ``journal`` — имя журнала (неизвестный — хранилище по умолчанию).
+        Post: dict с ключами ``CAPABILITY_KEYS`` от хранилища этого журнала.
+        """
+        ...
+
+    def passport(self, journal: str) -> dict:
+        """Паспорт журнала после разрешения (для окна).
+
+        Pre: ``journal`` — имя журнала.
+        Post: dict всех полей ``JournalPassport``; неизвестный журнал → умолчания.
+        """
+        ...
+
+    def purge_expired(self, now: float | None = None) -> int:
+        """Единственная операция уборки: срок и потолок всех журналов.
+
+        Pre: ``now`` — epoch-с или ``None`` (тогда ``time.time()``). Фреймворк зовёт
+            без аргументов.
+        Post: удалено ``ts < now - retention_sec``, затем сверх ``cap_rows`` старые по
+            ``pos``; возвращено число удалённых. Неизвестный журнал не тронут.
+        """
+        ...
+
+    def flush(self, timeout: float = 2.0) -> dict:
+        """Дожать очереди ``queued``-журналов.
+
+        Pre: ``timeout`` — секунды ожидания (> 0).
+        Post: ``{"written", "lost", "pending"}`` накопительно по ``queued``-журналам:
+            ``lost = dropped_queue + lost_sink``, ``pending = accepted - written - lost``.
+        """
+        ...
+
+    def close(self, timeout: float = 2.0) -> dict:
+        """Дожать очереди и закрыть журнал и его хранилища.
+
+        Pre: ``timeout`` — секунды ожидания (> 0). Фреймворк зовёт без аргументов.
+        Post: ``{"written", "lost", "pending"}`` как у ``flush``; брошенное на
+            ``close`` входит в ``lost_sink``. Дальше ``append`` → ``False``,
+            ``record`` → 0, ``rejected_closed`` +1; ``read`` из памяти работает.
+        """
+        ...
+
+    def bind_process(self, name: str) -> None:
+        """Привязать журнал к процессу.
+
+        Pre: ``name`` — имя процесса фреймворка.
+        Post: ``process`` новых записей = ``name``; журнал стал ``current_journal()``
+            (второй ``bind_process`` другого журнала побеждает).
+        """
+        ...
+
+    def stats(self) -> dict:
+        """Статистика журнала.
+
+        Pre: нет.
+        Post: dict с ключами ``STATS_KEYS``; журналы паспорта есть в ``journals`` с
+            начала, прочие — с первого обращения на запись.
+        """
+        ...
