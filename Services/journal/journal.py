@@ -427,7 +427,7 @@ class Journal:
         source: Any = None
         data_in: Any = None
         extras: dict[Any, Any] = {}
-        for key, value in fields.items():
+        for key, value in _pairs(fields):  # запись писателя — со снимка (поправка 6)
             if key in _STRING_FIELDS:
                 envelope[key] = _as_str(value)
             elif key == "ts":
@@ -466,7 +466,7 @@ class Journal:
             envelope["ts"] = time.time()
             bad += 1
         envelope["source"] = process if source is None or source == "" else _as_str(source)
-        data = {} if data_in is None else dict(data_in) if isinstance(data_in, dict) else {"value": data_in}
+        data = {} if data_in is None else dict(_pairs(data_in)) if isinstance(data_in, dict) else {"value": data_in}
         for key, value in extras.items():
             data[f"extra.{key}" if key in data else key] = value
         envelope["data"], normalized = _normalized(data)
@@ -721,7 +721,47 @@ class _TooDeep(Exception):
     """Вложенность ``data`` глубже ``_DATA_MAX_DEPTH`` (в том числе цикл ссылок)."""
 
 
+class _TooBig(_TooDeep):
+    """Значение с целым ``size`` больше ``DATA_CAP_BYTES`` (массив, поправка 6): не разворачивается.
+
+    Подкласс ``_TooDeep``: та же форма ``_TOO_DEEP`` у всего ``data`` и тот же путь мимо ловушек.
+    """
+
+
 _TOO_DEEP = {"_truncated": True, "_bytes": 0, "_head": ""}
+# Целое до 2000 бит (до 603 цифр) сериализуется всегда: предел sys.set_int_max_str_digits не ниже 640 цифр.
+_INT_SAFE_BITS = 2000
+
+
+def _pairs(value: dict) -> list:
+    """Снимок пар словаря писателя (поправка 6): обход идёт по снимку, писатель вправе менять словарь.
+
+    ``list(value.items())`` у ``dict`` — один вызов C, GIL посреди него не отдаётся (CPython 3.12).
+    Подкласс со своим ``items()`` бросил — пары самого ``dict`` в обход переопределения: запись пишется.
+    """
+    try:
+        return list(value.items())
+    except Exception:  # noqa: BLE001 — переопределённый items() писателя
+        return list(dict.items(value))
+
+
+def _elements(value: list | tuple) -> list:
+    """Снимок списка или кортежа писателя; подкласс со своим ``__iter__`` бросил — элементы самого типа."""
+    try:
+        return list(value)
+    except Exception:  # noqa: BLE001 — переопределённый __iter__ писателя
+        return list(list.__iter__(value) if isinstance(value, list) else tuple.__iter__(value))
+
+
+def _json_int(value: Any) -> int:
+    """``int(value)``, который ``json.dumps`` запишет: длиннее предела цифр → ``ValueError`` здесь.
+
+    Иначе ``json.dumps`` бросил бы после нормализации и стоил бы всей записи (10**5000).
+    """
+    number = int(value)
+    if number.bit_length() > _INT_SAFE_BITS:
+        int.__repr__(number)  # проверка предела sys.get_int_max_str_digits
+    return number
 
 
 def _clean_str(text: str) -> str:
@@ -742,27 +782,38 @@ def _has_len(value: Any) -> bool:
 
 
 def _norm_key(key: Any, counter: list[int]) -> str:
-    if isinstance(key, str):
-        return _clean_str(str.__str__(key))
     try:
+        if isinstance(key, str):
+            return _clean_str(str.__str__(key))
         return _clean_str(str(key))
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001 — str(key) бросил → ключ "None" (поправка 6)
         counter[0] += 1
-        return "?"
+        return "None"
 
 
 def _norm_value(value: Any, level: int, counter: list[int], hooks: bool = True) -> Any:
-    """Одно значение ``data`` по правилу «Копия data» (contract-v1, поправка 5).
+    """Одно значение ``data`` по правилу «Копия data» (contract-v1, поправки 5 и 6).
 
     ``level`` — уровень контейнера, в котором лежит значение (``data`` — 1). ``counter[0]`` —
-    сколько приведений с потерей (``data_normalized``).
+    сколько приведений с потерей (``data_normalized``). Любое исключение преобразования (поиск
+    атрибута, ``int``, ``float``, ``.item()``, ``.tolist()``, ``len``) → ``str(v)``, бросил и он →
+    ``None``: одно значение запись не теряет.
     """
+    try:
+        return _converted(value, level, counter, hooks)
+    except _TooDeep:
+        raise
+    except Exception:  # noqa: BLE001 — преобразование бросило: дальше по правилу str(v)
+        return _as_text(value, counter)
+
+
+def _converted(value: Any, level: int, counter: list[int], hooks: bool) -> Any:
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, str):
         return _clean_str(str.__str__(value))
     if isinstance(value, int):
-        return int(value)
+        return _json_int(value)
     if isinstance(value, float):
         return _finite_or_none(float(value), counter)
     if isinstance(value, dict):
@@ -770,10 +821,13 @@ def _norm_value(value: Any, level: int, counter: list[int], hooks: bool = True) 
     if isinstance(value, list | tuple):
         return _norm_list(value, level + 1, counter)
     if isinstance(value, numbers.Integral):
-        return int(value)
+        return _json_int(value)
     if isinstance(value, numbers.Real):
         return _finite_or_none(float(value), counter)
     if hooks:
+        size = getattr(value, "size", None)
+        if isinstance(size, int) and size > DATA_CAP_BYTES:
+            raise _TooBig  # массив не разворачивается никогда (поправка 6)
         item = getattr(value, "item", None)
         if callable(item) and not _has_len(value):
             try:
@@ -790,6 +844,10 @@ def _norm_value(value: Any, level: int, counter: list[int], hooks: bool = True) 
                 raise
             except Exception:  # noqa: BLE001
                 pass
+    return _as_text(value, counter)
+
+
+def _as_text(value: Any, counter: list[int]) -> str | None:
     counter[0] += 1
     try:
         return _clean_str(str(value))
@@ -809,7 +867,7 @@ def _norm_dict(value: dict, level: int, counter: list[int]) -> dict:
         raise _TooDeep
     out: dict[str, Any] = {}
     collided: list[str] = []
-    for key, item in value.items():
+    for key, item in _pairs(value):
         name = _norm_key(key, counter)
         if name in out:
             counter[0] += 1
@@ -824,7 +882,7 @@ def _norm_dict(value: dict, level: int, counter: list[int]) -> dict:
 def _norm_list(value: list | tuple, level: int, counter: list[int]) -> list:
     if level > _DATA_MAX_DEPTH:
         raise _TooDeep
-    return [_norm_value(item, level, counter) for item in value]
+    return [_norm_value(item, level, counter) for item in _elements(value)]
 
 
 def _normalized(data: dict) -> tuple[dict, int]:

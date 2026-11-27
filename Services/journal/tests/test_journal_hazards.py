@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import enum
+import fractions
 import logging
+import sys
 import threading
 import time
 
@@ -757,3 +759,214 @@ def test_nan_becomes_none_and_counted(build):
     assert journal.append({"kind": "x", "data": {"nan": float("nan"), "inf": [float("-inf")], "ok": 1.5}}) is True
     assert journal.read({"journal": "x"})["records"][0]["data"] == {"nan": None, "inf": [None], "ok": 1.5}
     assert journal.stats()["data_normalized"] == 2
+
+
+# -- поправка 6: копия data переживает любое значение писателя -------------------------------
+
+
+class _Converts:
+    """Значение, чьё ``.tolist()`` выполняет действие писателя посреди нормализации."""
+
+    def __init__(self, action) -> None:
+        self._action = action
+
+    def tolist(self) -> list:
+        self._action()
+        return [1]
+
+
+class _Stringifies:
+    """Значение, чьё ``str()`` выполняет действие писателя посреди разбора конверта."""
+
+    def __init__(self, action, text: str) -> None:
+        self._action = action
+        self._text = text
+
+    def __str__(self) -> str:
+        self._action()
+        return self._text
+
+
+class _AttrRaises:
+    """``__getattr__`` бросает не ``AttributeError``; ``str()`` работает."""
+
+    def __getattr__(self, name):
+        raise KeyError(name)
+
+    def __str__(self) -> str:
+        return "attr-raises"
+
+
+class _NoStr:
+    def __str__(self) -> str:
+        raise ValueError("нет строки")
+
+
+class _NothingWorks(_NoStr):
+    """Бросает и поиск атрибута, и ``str()``."""
+
+    def __getattr__(self, name):
+        raise RuntimeError(name)
+
+
+class _FakeArray:
+    """Массив-щуп: целый ``size`` и счётчик вызовов ``.tolist()``."""
+
+    def __init__(self, size: int) -> None:
+        self.size = size
+        self.calls = 0
+
+    def tolist(self) -> list:
+        self.calls += 1
+        return [0]
+
+
+class _ItemsRaise(dict):
+    def items(self):
+        raise RuntimeError("щуп: items() бросает")
+
+
+class _IterRaises(list):
+    def __iter__(self):
+        raise RuntimeError("щуп: __iter__ бросает")
+
+
+def _data(journal, name: str) -> list:
+    return [r["data"] for r in _all_records(journal, name)]
+
+
+def test_dict_mutated_during_normalization_still_written(build):
+    journal = build({"mem": MEMORY}, {"d": {}})
+    inner: dict = {}
+    inner["m"] = _Converts(lambda: inner.__setitem__("late", 1))  # писатель добавил ключ посреди обхода
+    inner["z"] = 2
+    assert journal.append({"kind": "d", "data": {"inner": inner}}) is True
+    record: dict = {"kind": "d", "event": "e"}
+    record["summary"] = _Stringifies(lambda: record.__setitem__("late", 1), "s")  # меняет саму запись
+    record["op"] = "o"
+    assert journal.append(record) is True
+    rows = _all_records(journal, "d")
+    assert [r["data"] for r in rows] == [{"inner": {"m": [1], "z": 2}}, {}]
+    assert (rows[1]["event"], rows[1]["summary"], rows[1]["op"]) == ("e", "s", "o")
+    assert (journal.stats()["bad_records"], journal.stats()["data_normalized"]) == (0, 0)
+
+
+def test_list_mutated_during_normalization_still_written(build):
+    journal = build({"mem": MEMORY}, {"l": {}})
+    items: list = []
+
+    def rewrite() -> None:  # писатель переписал список посреди обхода
+        items.clear()
+        items.append("late")
+
+    items.extend([_Converts(rewrite), 2])
+    assert journal.append({"kind": "l", "data": {"items": items}}) is True
+    assert _data(journal, "l") == [{"items": [[1], 2]}]
+    assert journal.stats()["bad_records"] == 0
+
+
+def test_concurrent_writer_mutation_no_refusals(build):
+    journal = build({"mem": MEMORY}, {"a": {}})
+    shared = {f"k{i}": i for i in range(500)}
+    stop = threading.Event()
+
+    def mutate() -> None:  # другой поток писателя: добавил ключ, отдал GIL, убрал
+        n = 0
+        while not stop.is_set():
+            n += 1
+            shared["x"] = n
+            time.sleep(0)
+            del shared["x"]
+            time.sleep(0)
+
+    old_interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-4)
+    mutator = threading.Thread(target=mutate, daemon=True)
+    mutator.start()
+    try:
+        results = _run_with_deadline(
+            lambda: [journal.append({"kind": "a", "data": {"state": shared}}) for _ in range(1000)], 60.0
+        )
+    finally:
+        stop.set()
+        mutator.join(5.0)
+        sys.setswitchinterval(old_interval)
+    assert not mutator.is_alive()
+    assert results.count(False) == 0
+    assert journal.stats()["bad_records"] == 0
+    states = [d["state"] for d in _data(journal, "a")]
+    assert len(states) == 1000
+    assert {len(set(s) - {"x"}) for s in states} == {500}
+
+
+def test_getattr_raising_value_falls_back_to_str(build):
+    journal = build({"mem": MEMORY}, {"g": {}})
+    assert journal.append({"kind": "g", "data": {"v": _AttrRaises(), "ok": 1}}) is True
+    assert _data(journal, "g") == [{"v": "attr-raises", "ok": 1}]
+    assert (journal.stats()["bad_records"], journal.stats()["data_normalized"]) == (0, 1)
+
+
+def test_huge_fraction_falls_back(build):
+    journal = build({"mem": MEMORY}, {"f": {}})
+    data = {"v": fractions.Fraction(10**400), "half": fractions.Fraction(1, 2)}
+    assert journal.append({"kind": "f", "data": data}) is True
+    assert _data(journal, "f") == [{"v": "1" + "0" * 400, "half": 0.5}]
+    assert (journal.stats()["bad_records"], journal.stats()["data_normalized"]) == (0, 1)
+
+
+def test_str_raising_value_becomes_none(build):
+    journal = build({"mem": MEMORY}, {"n": {}})
+    assert journal.append({"kind": "n", "data": {"plain": _NoStr(), "nothing": _NothingWorks(), "ok": "s"}}) is True
+    assert _data(journal, "n") == [{"plain": None, "nothing": None, "ok": "s"}]
+    assert (journal.stats()["bad_records"], journal.stats()["data_normalized"]) == (0, 2)
+
+
+def test_key_with_raising_str_becomes_none_key(build):
+    journal = build({"mem": MEMORY}, {"k": {}})
+    assert journal.append({"kind": "k", "data": {_NoStr(): 1}}) is True
+    assert journal.append({"kind": "k", "data": {_NoStr(): 1, "None": 2}}) is True  # обычное правило совпадения
+    assert _data(journal, "k") == [{"None": 1}, {"None": 2, "_collisions": ["None"]}]
+    assert (journal.stats()["bad_records"], journal.stats()["data_normalized"]) == (0, 3)
+
+
+def test_huge_int_does_not_lose_record(build):
+    journal = build({"mem": MEMORY}, {"i": {}})
+    old_limit = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(4300)  # умолчание CPython; окружение могло его снять
+    try:
+        assert journal.append({"kind": "i", "data": {"big": 10**5000, "ok": 7, "edge": 10**4299}}) is True
+    finally:
+        sys.set_int_max_str_digits(old_limit)
+    (data,) = _data(journal, "i")
+    assert (data["big"], data["ok"], data["edge"] == 10**4299) == (None, 7, True)
+    assert (journal.stats()["bad_records"], journal.stats()["data_normalized"]) == (0, 1)
+
+
+def test_big_array_is_not_expanded(build):
+    journal = build({"mem": MEMORY}, {"a": {}})
+    big, edge, above = _FakeArray(10**6), _FakeArray(8192), _FakeArray(8193)
+    assert journal.append({"kind": "a", "data": {"img": big, "n": 1}}) is True
+    assert journal.append({"kind": "a", "data": {"img": edge}}) is True  # ровно потолок — ещё разворачивается
+    assert journal.append({"kind": "a", "data": {"img": above}}) is True
+    truncated = {"_truncated": True, "_bytes": 0, "_head": ""}
+    assert _data(journal, "a") == [truncated, {"img": [0]}, truncated]
+    assert (big.calls, edge.calls, above.calls) == (0, 1, 0)
+
+
+def test_real_numpy_image_is_not_expanded(build):
+    np = pytest.importorskip("numpy")
+    journal = build({"mem": MEMORY}, {"a": {}})
+    assert journal.append({"kind": "a", "data": {"img": np.zeros((480, 640, 3), dtype=np.uint8)}}) is True
+    assert journal.append({"kind": "a", "data": {"small": np.arange(3)}}) is True
+    assert _data(journal, "a") == [{"_truncated": True, "_bytes": 0, "_head": ""}, {"small": [0, 1, 2]}]
+
+
+def test_container_whose_snapshot_raises_still_written(build):
+    journal = build({"mem": MEMORY}, {"s": {}})
+    assert journal.append({"kind": "s", "data": {"d": _ItemsRaise(a=1), "l": _IterRaises([1, 2])}}) is True
+    assert journal.append({"kind": "s", "data": _ItemsRaise(top=1)}) is True
+    assert journal.append(_ItemsRaise(kind="s", event="e", summary="whole record")) is True
+    rows = _all_records(journal, "s")
+    assert [r["data"] for r in rows] == [{"d": {"a": 1}, "l": [1, 2]}, {"top": 1}, {}]
+    assert (rows[2]["event"], rows[2]["summary"]) == ("e", "whole record")
+    assert journal.stats()["bad_records"] == 0
