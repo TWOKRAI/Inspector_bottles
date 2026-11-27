@@ -1,0 +1,89 @@
+# Контракт v1: литералы (к `design.md`; на него ссылаются 1.1, 1.1a, 1.2)
+
+Имена, типы, умолчания, возвраты, коды. Слепому тестеру достаточно задачи, `design.md` и этого файла.
+
+## Константы (`Services/journal/interfaces.py`)
+
+- `ENVELOPE_V1_FIELDS: dict[str, object]` — поле → умолчание (изменяемые копируются на запись): `v`=0, `journal`="", `ts`=0.0,
+  `process`="", `source`="", `boot`="", `seq`=0, `event`="", `level`="", `level_no`=0, `summary`="", `origin`="", `author`="",
+  `author_check`="", `author_verified`=False, `subject`="", `subject_kind`="", `op`="", `job_id`="", `ref_seq`=0, `outcome`="",
+  `reason_code`="", `reason`="", `dur_ms`=0.0, `data`={}. Без `pos` и `cursor`. Библиотека пишет `v`=1.
+- `QUERY_KEYS` = `journal, where, since, until, text, after, order, fields, limit`; `PAGE_KEYS` = `v, records, next, has_more, lost,
+  dropped, error`; `CAPABILITY_KEYS` = `shared, durable, filter, filter_ops, sort, text, data_filter, count, cap, retention`.
+- `FILTER_OPS` = `("gte","lte","gt","lt")`; `DELIVERY_SYNC`="sync", `DELIVERY_QUEUED`="queued"; `OUTCOME_*` = `done, failed,
+  cancelled, unknown`; `AUTHOR_CHECK_*` = `"", ok, no_pass, expired, bad_signature, no_verifier`.
+- Коды `error.code`: `ERROR_UNSUPPORTED`="unsupported", `ERROR_BAD_QUERY`="bad_query", `ERROR_STORAGE`="storage_error",
+  `ERROR_NOT_WIRED`="not_wired". `error` = `{"code": str, "detail": str}` или `None`.
+- `LIMIT_DEFAULT`=100, `LIMIT_MAX`=1000, `DATA_CAP_BYTES`=8192, `POLICY_JOURNAL`="_policy", `RESERVED_PREFIX`="_".
+- `STATS_KEYS` = `process, boot, journals, storages, unknown_journal_writes, reserved_rejected, passport_unknown_keys,
+  bad_records, bad_field_values, last_sweep_ts`.
+- `journals.<имя>`: `delivery, accepted, written, dropped_queue, lost_sink, retried, queue_depth, disabled, rejected_closed`.
+  Журналы паспорта есть в `stats()` с начала, прочие — с первого обращения на запись.
+
+## Разбор входа
+
+- `append(record)`: непустой `kind` сильнее `journal`; ключ `kind` не хранится. `record(journal, event, /, **fields)`:
+  позиционные `journal` и `event` сильнее одноимённых ключей и `kind` из `fields`; эти ключи не хранятся и в `data` не идут.
+- Нет ни `kind`, ни `journal` (или не непустая строка), `record` не dict → `False`/0, `bad_records` +1.
+- `v`, `process`, `boot` писателя перекрываются молча. Свой `seq` писателя (аудит: `observability_audit.py:260,344`) →
+  `data["seq"]`.
+- `ts`: нет или `None` → время библиотеки; не `int`/`float`, `bool`, не конечное → время библиотеки, `bad_field_values` +1.
+  `level_no`: `None` → 0; не `int` или `bool` → 0, `bad_field_values` +1. `source`: `None` или `""` → `process`.
+- `data` не dict → `{"value": data}`. Лишний ключ верхнего уровня → `data[ключ]`; занят → `data["extra.<ключ>"]`.
+- `_truncated`: если `len(json.dumps(data, ensure_ascii=False, default=str).encode("utf-8")) > 8192`, то `data` =
+  `{"_truncated": True, "_bytes": <этот размер>, "_head": <первые 1024 символа той строки>}`.
+
+## Журнал
+
+- `record` → `seq` принятой записи; 0 — не принята. У `sync` неудача хранилища тоже расходует `seq` (пропуск = потеря).
+- Выключенный (`enabled: False`): `append` → `False`, `record` → 0, хранилище не зовётся, `journals.<имя>.disabled` +1.
+- После `close`: `append` → `False`, `record` → 0, `rejected_closed` +1; `read` работает.
+- `dropped` = сумма по журналам `dropped_queue + lost_sink + rejected_closed`, плюс `bad_records`.
+- `sync`: `accepted` +1, затем `written` или `lost_sink`. `queued`: `retry`=3 — всего 4 попытки, паузы 0.05/0.2/0.8 с;
+  `retried` — число повторных вызовов `write_batch`.
+- `write_batch` — всё или ничего: пишет всё и возвращает `len(records)`, иначе бросает. Короткий возврат — недостача в
+  `lost_sink`, **без повтора**.
+- `flush`/`close` → `{"written","lost","pending"}`, накопительно по `queued`-журналам: `lost` = `dropped_queue + lost_sink`,
+  `pending` = `accepted - written - lost`. Брошенное на `close` входит в `lost_sink`.
+- `purge_expired(now=None)` (`now` → `time.time()`), по паспортам для хранилищ в памяти: удаляет `ts < now - retention_sec`,
+  затем сверх `cap_rows` старые по `pos`; возвращает число удалённых; неизвестный журнал не трогает.
+- `exclude_ops` журнал **не** применяет: это фильтр писателя (4.1), он читает `passport()`.
+- `passport(journal)` → dict всех полей паспорта; неизвестный журнал → умолчания. `capabilities(journal)` → от его хранилища.
+
+## Паспорт и фабрика
+
+- Умолчания `JournalPassport`: `title`="", `storage`="" (значит `default_storage`), `delivery`="sync", `queue`=1024,
+  `retry`=3, `retention_sec`=None, `cap_rows`=None, `columns`=[], `events`=[], `protected`=False, `enabled`=True,
+  `exclude_ops`=[]. `JournalSinkConfig`: `default_storage`="", `storages`={}, `journals`={}.
+- `make_journal_sink(config)` бросает `ValueError`, если: `storages` пуст (в том числе `{}`), `default_storage` или `storage`
+  паспорта не из `storages`. Фреймворк тогда пишет WARNING и плоскость не поднимает. Старая форма `{db_path, ...}` — 1.4.
+- Хранилище: `storages.<имя> = {"factory": "модуль:атрибут", "config": {}}`, разбор `resolve_factory` фреймворка
+  (`observability_wiring.py:1220`); вызов `factory(config) -> IJournalStorage`. Память:
+  `Services.journal.memory_storage:make`; тест подставляет своё так же (`Services.journal.tests.<модуль>:make_x`).
+- `current_journal()` до `bind_process` → `NullJournal`; второй `bind_process` (другого журнала) побеждает;
+  `wiring.reset_current_journal()` — для тестов. `journal_of(services)`: атрибут `document_sink`; нет его или у объекта нет
+  `record` и `read` → `NullJournal`.
+- `NullJournal`: `append` → `False`, `record` → 0, `append_records` → 0 (`dropped` растёт); `read` → пустая страница с
+  `error.code="not_wired"`; `capabilities`, `passport`, `stats` → `{}`; `purge_expired` → 0; `flush`, `close` → нули.
+
+## Чтение
+
+- Страница: `next` — **всегда строка**: курсор последней записи; пустая страница и ошибка — переданный `after`, без него —
+  начальный курсор (чтение с него видит всё с начала). `cursor` записи — строка; клиент их не разбирает.
+- Запись на чтении: все поля `ENVELOPE_V1_FIELDS` + `pos` + `cursor`.
+- `dropped` страницы — `dropped_queue + lost_sink` журнала из запроса в этом процессе. `lost` — Д4.
+- Неизвестный ключ запроса, нет `journal`, `limit` вне 1…1000 → `bad_query`, `records=[]`. Хранилище бросило →
+  `storage_error`. `since`/`until` включительны по `ts`.
+- `journal` списком — с 2.5; до того `unsupported`. `fields` не реализует ни одна задача: `unsupported`.
+
+## Хранилище в памяти
+
+| | 1.1 | после 1.2 |
+|---|---|---|
+| умеет | `write_batch`, `read` по `journal`/`after`/`limit` в порядке `pos`, `cursor`/`next`, `purge` | плюс `where`, `since`, `until`, `order`, `lost`, ключ вне конверта в `data` |
+| на прочее | `where`, `since`, `until`, `text`, `order` (кроме `[["pos","asc"]]`) → `unsupported`; `lost`=False | `text` → `unsupported` |
+| `filter` / `filter_ops` | `[]` / `[]` | все поля конверта кроме `data` / `FILTER_OPS` |
+| `sort` | `["pos"]` | те же поля и `pos` |
+
+Всегда: `shared`=False, `durable`=False, `text`=False, `data_filter`=False, `count`=False, `cap`=True, `retention`=True.
+`stats()["storages"]["<имя>"]` = `{"path": "", "policy_rev": None}`. `close` хранилища данных не стирает.
