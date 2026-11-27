@@ -217,7 +217,7 @@ def test_self_referencing_page_returns() -> None:
     assert response["status"] == "ok", response
     node = response["records"][0]
     steps = 0
-    while isinstance(node, dict):
+    while isinstance(node, dict) and steps < 100:
         node = node["self"]
         steps += 1
     # запись стоит на глубине 2, разбираются глубины 2..39 — 38 dict, дальше repr
