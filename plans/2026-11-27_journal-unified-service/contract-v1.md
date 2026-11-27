@@ -275,7 +275,7 @@
 ## Команда `journal.read` и шов (1.3; поправка 8, стадия 0 задачи 1.3)
 
 - Регистрация — `_register_introspect_commands` через `self._typed`; параметры `JournalReadParams` (`extra="forbid"`):
-  `journal: Union[str, List[str]]` без умолчания; `where: Optional[Dict[str, Any]]`; `since`, `until`: `Optional[float]`; `text`,
+  `journal: Optional[Union[str, List[str]]] = None`; `where: Optional[Dict[str, Any]]`; `since`, `until`: `Optional[float]`; `text`,
   `after`: `Optional[str]`; `order: Optional[List[Any]]`; `fields: Optional[List[str]]`; `limit: Optional[int]`; все `= None`.
   Чужой тип → `{"success": False, "process", "command": "journal.read", "reason": str}` (разбор фреймворка). Без `journal`
   команда сама не отказывает: `status="ok"`, `error.code="bad_query"` от журнала.
