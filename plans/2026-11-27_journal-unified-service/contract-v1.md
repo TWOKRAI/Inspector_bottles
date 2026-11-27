@@ -296,3 +296,8 @@
   `{"error": repr(exc)}`; не dict → `{"error": "stats вернул <тип>"}`; нет `stats` → ключа `journal` нет.
 - `bind_process` зовётся до `layers.audit.sink = append`; исключение → WARNING с `observability.documents.factory`,
   плоскость поднята, сток возвращён.
+
+- Поправка 12: регистрация — кортежем таблицы метода `_register_journal_commands` (прямой `register_command` краснит
+  `test_command_contract_oracle.py`). В `_wired()` файла `test_command_param_types.py` добавляется
+  `bc._register_journal_commands()`. Автор обязан тестом показать: обычная полная регистрация `BuiltinCommands` даёт
+  команду `journal.read` (забытый вызов не краснил ни одного теста).
