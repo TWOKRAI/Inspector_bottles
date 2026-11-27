@@ -86,3 +86,13 @@ CommandManager = чистая библиотека) над вариантом A 
 **Why:** дремлющий рабочий+тестированный код — капитал/опциональность (напр. 7b — готовый reactive/undoable write, если ADR-COMM-002 оживёт). Цена хранения ниже риска потери.
 
 **How to apply:** не предлагать удаление dead-кода как дефолт. Для мёртвого/дремлющего механизма предлагать FREEZE-ярус (core/optional/**frozen** карты H.1 + `.sentrux/rules.toml` boundaries: заморожённое НЕ обрастает новыми зависимостями, новые фичи туда не текут). KILL — только если владелец явно санкционировал (per-item одобренный коммит, GATE G4/H.2). «Унификация N→1» = сузить АКТИВНЫЙ путь до одного, а не физически удалить остальные.
+
+## Owner, 2026-11-27: assemble from services AND framework modules
+
+Verbatim: «вообщем надо использовать как сервисы так и модули из фраемворка как конструктор» (also «посмотри атлас и
+карточки», «бери из фраемворка готовые модули если полезны»). Said during the journal track.
+
+**How to apply:** before designing a new service or mechanism, go through `docs/atlas/INDEX.md` (modules AND services) and
+the cards (`python -m scripts.atlas card <module>`); name which ready blocks are used and why the others are not; the
+new block must itself be pluggable by others. The journal plan was written without this pass (command_module,
+event_module, service_module were not weighed until the owner asked).
