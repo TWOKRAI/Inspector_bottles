@@ -92,3 +92,100 @@
 
 Всегда: `shared`=False, `durable`=False, `text`=False, `data_filter`=False, `count`=False, `cap`=True, `retention`=True.
 `stats()["storages"]["<имя>"]` = `{"path": "", "policy_rev": None}`. `close` хранилища данных не стирает.
+
+## Дополнения поправки 2 (2026-11-27; основание — CTO `docs/reports/2026-11-27_journal-mcp-foundation-cto.md` §B)
+
+Только дописывание. Литерал доставляет задача в скобках. Сданное 1.1 не меняется, кроме «Копии `data`» (решение лида по
+ревью 1.1, правит автор 1.1).
+
+### Запись, паспорт, каталог (1.1, 1.1a, 1.1b, 1.2)
+
+**Копия `data` (1.1, правка ревью).** Хранилище держит `data` копией после круга JSON (`ensure_ascii=False`, `default=str`):
+не-JSON значения → `str`, ключи dict → `str`, суррогаты заменены. Писатель и читатель объектов с хранилищем не делят.
+
+**Порядок и тождество (1.2: README и общий набор).** Порядок чтения задаёт `pos`. `seq` — тождество, не порядок (параллельные
+`sync`-писатели: 23 инверсии на 1000). Тождество записи — `(process, boot, journal, seq)`; пропуск `seq` — потеря только после
+завершения записей «в полёте». Курсор при `order` по `ts` или `seq` пропускает запись, записанную позже с меньшим ключом;
+чтение без пропусков — только `[["pos","asc"]]`. Курсор записи из `[["pos","desc"]]` годен как `after` для `[["pos","asc"]]`
+того же хранилища (отдаёт записи с большей `pos`): так читается хвост.
+
+**Паспорт: разбор по полю (1.1b).** Негодное значение сбрасывает к умолчанию **только своё поле** (выключенный журнал не
+включается): `passport_bad_values` +1, строка лога «журнал.поле» без значения. Негодны: не тот тип, `bool` вместо числа,
+`retention_sec < 0`, `cap_rows < 0`, `queue < 1`, `retry < 0`. `0` сохраняет смысл (`retention_sec=0` — удалить всё с
+`ts < now`; `cap_rows=0` — не оставить ни одной); `None` — без срока / без потолка. Неизвестный ключ на сборке — счётчик, лог и
+имя в `journals()[имя]["unknown_keys"]`; на `reconfigure` — отказ по имени.
+- Поля помечены в схеме `FieldMeta(описание, apply=...)` (`data_schema_module`): горячие `PASSPORT_LIVE_FIELDS` = `title,
+  columns, events, enabled, exclude_ops` (`apply="live"`); политика `PASSPORT_POLICY_FIELDS` = `retention_sec, cap_rows`
+  (`apply="config"`: действует с публикации `_policy` — запуск и смена топологии; значения `"policy"` в закрытом
+  `APPLY_MODES` нет, `field_meta.py:109`); холодные `PASSPORT_RESTART_FIELDS` = `storage, delivery, queue, retry, protected`
+  (`apply="restart"`: смена `queue`/`delivery` на живом воркере не делается). Поправка 4.
+- Новый журнал — одна запись `journals.<имя>`; новое хранилище — одна строка `storages.<имя>.factory`; кода не нужно.
+- `config_rev: str` — первые 12 hex `sha256` канонического JSON (`sort_keys=True`) действующего `observability.documents.config`;
+  есть в `stats()` и `journals()`. Одинаковый конфиг — одинаковая ревизия в каждом процессе.
+- `STATS_KEYS` дополняют: `config_rev`, `passport_bad_values` (1.1b), `verifier_failed` (1.1a), `sweep_without_policy`,
+  `policy_rejected`, `reconfigure_applied`, `reconfigure_rejected` (1.5, 1.5a).
+- `PAGE_MAX_BYTES` = 1048576: `read` режет страницу, когда JSON записей превысит предел (минимум одна запись), `has_more=True`,
+  `next` = курсор последней отданной (1.1b).
+
+**Каталог (1.1b).** `IJournal.journals() -> dict`, не бросает: `{"v": 1, "process", "boot", "config_rev": str,
+"default_storage": str, "journals": {имя: {"declared": bool, "passport": dict, "storage": str, "capabilities": dict,
+"unknown_keys": [str]}}, "storages": {имя: {"factory": str, "status": "ok"|"failed", "shared": bool}}}`. `journals` —
+объявленные паспортом (`declared=True`) и увиденные на записи необъявленные (`False`); `""` и ни разу не виденное имя не
+входят (`passport("nope")` остаётся умолчанием, отличать — по `journals()`). `NullJournal.journals()` → `{}`.
+
+**Порт проверки автора (1.1a; 3.1/3.2 наполняют без правки `IJournal` и конверта).** `IAuthorVerifier` (`Protocol`,
+`runtime_checkable`): `verify(request: dict, /) -> dict`. Запрос `{"credential": значение писателя или None, "author",
+"origin", "journal", "event", "op", "subject": str, "ts": float}`; ответ `{"check": str}`, прочие ключи в 1.0 не читаются.
+Конфиг `JournalSinkConfig.author_verifier` = `{"factory": "модуль:атрибут", "config": {}}`, умолчание `{}`; разбор
+`resolve_factory`, вызов `factory(config)`.
+- Нет проверяющего → `author_check=""`, `verify` не зовётся. Есть → зовётся на каждой записи на потоке писателя;
+  `check` из `AUTHOR_CHECK_*` → `author_check`. Бросил, вернул не dict или `check` вне набора → `author_check =
+  "verifier_failed"` (`AUTHOR_CHECK_VERIFIER_FAILED`), `verifier_failed` +1. Фабрика бросила → `"no_verifier"` у всех записей
+  и строка лога. `credential` снимается всегда и никуда не пишется. Запись не отклоняется никогда.
+
+### Защита и настройка (1.5a)
+
+**Запрет укорачивать защищённые (1.5a).** У журнала с `protected: true` в L1 слой выше L1 (рецепт, спутник, `reconfigure`)
+не может понизить `retention_sec`/`cap_rows`, поставить `protected: false` или `enabled: false`. Отвергнутое не применяется,
+остаётся L1; строка `rejected_overrides` (`{"journal", "field", "layer": "recipe"|"companion"|"runtime", "kind":
+"lower"|"unprotect"|"disable"|"invalid"}`, без значения), `policy_rejected` +1, строка лога. Повышать можно.
+- «Ниже»: `keep(v) = +∞ при None, иначе v`; понижение ⇔ `keep(новое) < keep(L1)`: при `None` в L1 любое число — понижение,
+  `0` — наименьшее; негодное — `kind="invalid"`.
+- Разрешение — `JournalSinkConfig.allow_protected_lowering: bool = False`, берётся **только из L1**; выше L1 — `invalid`.
+  Пол — `protected_floor: {журнал: {"retention_sec", "cap_rows"}}`, ставит `resolve_journal_config`; нет его — значения сборки.
+
+**Настройка (1.5a).** `IJournal.reconfigure(section: dict, /) -> dict`, не бросает: `{"applied": [путь], "needs_restart":
+[путь], "rejected": {путь: код}, "config_rev": str}`; путь — `journals.<имя>.<поле>` или ключ верхнего уровня. Коды:
+`unknown_field`, `invalid`, `protected`, `reserved` (имя на `_`). Горячие поля — сразу в этом процессе; поля политики,
+холодные, `storages`, `default_storage`, `author_verifier`, удаление журнала — `needs_restart` (`_policy` публикуют только
+запуск и смена топологии, Д7); новый журнал на существующем хранилище — `applied`; запрет выше проверяется раньше
+(`protected`). Поправка 4: фреймворк зовёт `reconfigure` на **каждую** смену разрешённой секции — `config.reload` и истечение
+сессионного слоя L3 (`session_ttl_sec`, умолч. 300 с, `observability_layers.py:37-41`); после истечения журнал и `config_rev`
+возвращаются к нижнему слою. Постоянная правка — существующим `observability.persist` (L2). Своей команды настройки нет.
+
+### Команды и `backend_ctl` (1.1b, 1.3a, 1.3b)
+
+**Области и карта команд (1.1b — константы и сторож; 1.3a — команды).**
+- `JOURNAL_COMMAND_MAP` (член `IJournal` → команда): `read`→`journal.read`; `journals`, `passport`, `capabilities`→`journal.journals`;
+  `stats`, `dropped`→`introspect.observability`; `flush`→`journal.flush`; `purge_expired`→`journal.purge`;
+  `reconfigure`→`config.reload`; `record`, `append`→`journal.record`. `JOURNAL_COMMAND_EXCLUSIONS`: `append_records` (пачка для
+  кода со своим потоком), `close`, `bind_process` (только фреймворк).
+- `JOURNAL_COMMAND_SCOPES`: `storage` (общее хранилище: отвечает любой один процесс) — `journal.purge`; `by_storage` (`storage`
+  при `capabilities.shared`, иначе `process`) — `journal.read`; `process` (каждый процесс) — `journal.journals`,
+  `journal.flush`, `journal.record`, `introspect.observability`, `config.reload`.
+- Ответ каждой команды `journal.*`: `{"status": "ok"|"error", "process", "boot", "config_rev", ...}`; отказы `reason`:
+  `journal_not_wired`, `journal_failed` (+ `_process_warn`), `unsupported`, `protected`, `undeclared`, `not_written`.
+- `journal.journals {}`; `journal.flush {"timeout": 0<t≤5, умолч. 2.0}`; `journal.purge {"journal": str}` →
+  `purge_expired(journal=имя)` (поправка D-C); `journal.record {"journal", "event"="diag", "summary"=""}` →
+  `record(..., origin="backend_ctl")`; журнал не объявлен паспортом (`journals()[имя]["declared"]` ложно или имени нет) →
+  `undeclared`; `protected` → отказ (вторая линия: `_` закрыт в журнале, 1.1a). Хвост — `journal.read` с `after`.
+- `purge_expired(now=None, *, journal: str | None = None) -> int`: без `journal` — все (такт, как было); с `journal` — такт,
+  суженный до одного журнала: удаляет ровно то, что удалил бы такт, соседние не трогает; особого правила для защищённых нет
+  (поправка 4).
+- След: `journal.purge`, `journal.record` и `config.reload` секции `documents` пишут запись в `audit` (`origin="backend_ctl"` или
+  отправитель команды, `author`, `op` = имя команды) — тем же писателем аудита наблюдаемости.
+
+**MCP `backend_ctl` (1.3b).** Инструмент `journal` (класс `read`): `op` ∈ `journals, read, stats`; `journal_admin` (класс `write`,
+аудит): `op` ∈ `flush, purge, record`. Настройка — существующий `config_reload_verified`. Команды `process`-области — всем
+процессам из `capabilities`; свод по процессам `{"by_process": {имя: ответ}, "missing": [имя]}`, без суммы; `storage` — первому
+ответившему.
