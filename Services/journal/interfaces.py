@@ -139,6 +139,7 @@ STATS_KEYS: tuple[str, ...] = (
     "bad_records",
     "bad_field_values",
     "last_sweep_ts",
+    "data_normalized",  # поправка 5: приведения data с потерей (совпавший ключ, не-конечное, str(v)/None)
 )
 
 

@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import bisect
-import copy
 import json
 import threading
 import uuid
@@ -52,23 +51,28 @@ class MemoryStorage:
     # -- запись ------------------------------------------------------------
 
     def write_batch(self, records: list[dict]) -> int:
-        """Всё или ничего: сначала проверка всей пачки, потом вставка под замком."""
-        batch = list(records)
-        for record in batch:
+        """Всё или ничего: вся пачка проверяется и сериализуется ДО первой вставки.
+
+        ``data`` сериализуется строго (``ensure_ascii=False``, ``allow_nan=False``, без ``default``):
+        не-JSON, NaN, цикл → исключение, не записано ничего. Хранится текст JSON — писатель с
+        хранилищем объектов не делит.
+        """
+        rows: list[dict] = []
+        for record in list(records):
             if not isinstance(record, dict) or not isinstance(record.get("journal"), str):
                 raise ValueError("MemoryStorage.write_batch: запись без строкового 'journal'")
+            row = dict(record)
+            row.pop("cursor", None)
+            row["data"] = json.dumps(row.get("data", {}), ensure_ascii=False, allow_nan=False)
+            rows.append(row)
         with self._lock:
             if self._closed:
                 raise RuntimeError("MemoryStorage закрыто: запись не принимается")
-            for record in batch:
+            for row in rows:
                 self._pos += 1
-                row = dict(record)
-                if isinstance(row.get("data"), dict):
-                    row["data"] = copy.deepcopy(row["data"])  # писатель с хранилищем объектов не делит
-                row.pop("cursor", None)
                 row["pos"] = self._pos
                 self._rows.setdefault(row["journal"], []).append(row)
-        return len(batch)
+        return len(rows)
 
     # -- чтение ------------------------------------------------------------
 
@@ -135,8 +139,7 @@ class MemoryStorage:
 
     def _export(self, row: dict) -> dict:
         out = dict(row)
-        if isinstance(out.get("data"), dict):
-            out["data"] = copy.deepcopy(out["data"])  # читатель с хранилищем объектов не делит
+        out["data"] = json.loads(row["data"])  # каждому читателю — своя копия
         pos = row["pos"]
         out["cursor"] = json.dumps({"epoch": self._epoch, "key": [pos], "pos": pos}, separators=(",", ":"))
         return out

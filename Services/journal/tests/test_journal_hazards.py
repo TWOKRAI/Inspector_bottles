@@ -18,6 +18,7 @@ import pytest
 
 from Services.journal import current_journal, journal_of, make_journal_sink
 from Services.journal.interfaces import STATS_KEYS
+from Services.journal.memory_storage import MemoryStorage
 from Services.journal.wiring import NullJournal, reset_current_journal
 
 MEMORY = {"factory": "Services.journal.memory_storage:make", "config": {}}
@@ -438,6 +439,7 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "bad_records",
         "bad_field_values",
         "last_sweep_ts",
+        "data_normalized",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top
@@ -640,3 +642,118 @@ def test_negative_retention_and_cap_are_ignored(build):
     assert len(journal.read({"journal": "neg"})["records"]) == 2
     assert journal.read({"journal": "zero_ttl"})["records"] == []
     assert journal.read({"journal": "zero_cap"})["records"] == []
+
+
+# --- поправка 5: копия data (арбитраж CTO) ------------------------------------------
+
+
+def _nested(depth: int) -> dict:
+    """``data`` глубины ``depth``: сама ``data`` — уровень 1."""
+    node: dict = {"leaf": 1}
+    for _ in range(depth - 1):
+        node = {"n": node}
+    return node
+
+
+def test_depth_20_data_roundtrips_equal(build):
+    journal = build({"mem": MEMORY}, {"d": {}})
+    assert journal.append({"kind": "d", "data": _nested(20)}) is True
+    assert journal.read({"journal": "d"})["records"][0]["data"] == _nested(20)
+
+
+def test_depth_500_truncated_record_not_lost(build):
+    journal = build({"mem": MEMORY}, {"d": {}})
+    assert journal.append({"kind": "d", "summary": "до"}) is True
+    assert journal.append({"kind": "d", "summary": "глубокая", "data": _nested(500)}) is True
+    assert journal.append({"kind": "d", "summary": "после"}) is True
+    records = journal.read({"journal": "d"})["records"]
+    assert [r["summary"] for r in records] == ["до", "глубокая", "после"]
+    assert records[1]["data"] == {"_truncated": True, "_bytes": 0, "_head": ""}
+    assert journal.stats()["journals"]["d"]["lost_sink"] == 0
+
+
+def test_direct_port_batch_with_lock_writes_nothing():
+    storage = MemoryStorage()
+    with pytest.raises((TypeError, ValueError)):
+        storage.write_batch([{"journal": "p", "data": {"a": 1}}, {"journal": "p", "data": {"lock": threading.Lock()}}])
+    with pytest.raises(ValueError):
+        storage.write_batch([{"journal": "p", "data": {"a": 1}}, {"journal": "p", "data": {"x": float("nan")}}])
+    assert storage.read({"journal": "p"})["records"] == []
+    assert storage.write_batch([{"journal": "p", "data": {"a": [1]}}]) == 1
+    (row,) = storage.read({"journal": "p"})["records"]
+    row["data"]["a"].append(2)
+    assert storage.read({"journal": "p"})["records"][0]["data"] == {"a": [1]}
+
+
+class _FailTwice:
+    """Хранилище-дублёр: два первых ``write_batch`` отказывают ДО записи, дальше — память."""
+
+    def __init__(self) -> None:
+        self.inner = MemoryStorage()
+        self.fails = 2
+
+    def write_batch(self, records: list[dict]) -> int:
+        if self.fails > 0:
+            self.fails -= 1
+            raise OSError("дублёр: отказ")
+        return self.inner.write_batch(records)
+
+    def read(self, q: dict) -> dict:
+        return self.inner.read(q)
+
+    def capabilities(self) -> dict:
+        return self.inner.capabilities()
+
+    def purge(self, journal: str, *, older_than_ts: float | None = None, keep_last: int | None = None) -> int:
+        return 0
+
+    def close(self) -> None:
+        self.inner.close()
+
+
+def make_fail_twice(config: dict) -> _FailTwice:
+    return _FailTwice()
+
+
+def test_retry_after_failing_storage_leaves_no_duplicates(build):
+    # дублёр, который отказывает атомарно: повтор не даёт дублей (так было и на HEAD)
+    double = build(
+        {"mem": {"factory": "Services.journal.tests.test_journal_hazards:make_fail_twice", "config": {}}},
+        {"q": {"delivery": "queued"}},
+    )
+    for _ in range(5):
+        double.record("q", "tick")
+    assert _run_with_deadline(lambda: double.flush(timeout=5.0)) == {"written": 5, "lost": 0, "pending": 0}
+    assert sorted(r["seq"] for r in _all_records(double, "q")) == [1, 2, 3, 4, 5]
+
+    # настоящее хранилище в памяти: глубокая запись в пачке не делает вставку частичной
+    journal = build({"mem": MEMORY}, {"q": {"delivery": "queued"}})
+    for n in range(51):
+        journal.record("q", "tick", data=_nested(500) if n == 25 else {"n": n})
+    assert _run_with_deadline(lambda: journal.flush(timeout=5.0)) == {"written": 51, "lost": 0, "pending": 0}
+    assert sorted(r["seq"] for r in _all_records(journal, "q")) == list(range(1, 52))
+
+
+def test_numpy_scalars_keep_their_type(build):
+    np = pytest.importorskip("numpy")
+    journal = build({"mem": MEMORY}, {"np": {}})
+    data = {"i": np.int64(5), "b": np.bool_(True), "f": np.float32(0.5), "arr": np.array([1, 2]), "zero_d": np.array(7)}
+    assert journal.append({"kind": "np", "data": data}) is True
+    stored = journal.read({"journal": "np"})["records"][0]["data"]
+    assert stored == {"i": 5, "b": True, "f": 0.5, "arr": [1, 2], "zero_d": 7}
+    assert [type(stored[k]) for k in ("i", "b", "f", "zero_d")] == [int, bool, float, int]
+    assert journal.stats()["data_normalized"] == 0
+
+
+def test_colliding_keys_reported(build):
+    journal = build({"mem": MEMORY}, {"c": {}})
+    assert journal.append({"kind": "c", "data": {1: "a", "1": "b"}}) is True
+    assert journal.read({"journal": "c"})["records"][0]["data"] == {"1": "b", "_collisions": ["1"]}
+    assert journal.stats()["data_normalized"] == 1
+
+
+def test_nan_becomes_none_and_counted(build):
+    journal = build({"mem": MEMORY}, {"x": {}})
+    assert journal.append({"kind": "x", "data": {"nan": float("nan"), "inf": [float("-inf")], "ok": 1.5}}) is True
+    assert journal.read({"journal": "x"})["records"][0]["data"] == {"nan": None, "inf": [None], "ok": 1.5}
+    assert journal.stats()["data_normalized"] == 2

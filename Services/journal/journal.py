@@ -21,6 +21,7 @@ import enum
 import json
 import logging
 import math
+import numbers
 import threading
 import time
 import uuid
@@ -49,6 +50,7 @@ _log = logging.getLogger(__name__)
 
 _RETRY_PAUSES_SEC = (0.05, 0.2, 0.8)
 _DATA_HEAD_CHARS = 1024
+_DATA_MAX_DEPTH = 32  # уровни вложенности data (сама data — 1); константа, не предел рекурсии
 _DROPPED_QUEUE = "dropped_queue"
 
 # Строковые поля конверта: None → "", не str → str(value).
@@ -201,6 +203,7 @@ class Journal:
         self._passport_unknown_keys = 0
         self._bad_records = 0
         self._bad_field_values = 0
+        self._data_normalized = 0
         self._last_sweep_ts: float | None = None
         for name, raw in config.journals.items():
             self._states[name] = self._resolve(name, raw if isinstance(raw, dict) else {})
@@ -466,11 +469,11 @@ class Journal:
         data = {} if data_in is None else dict(data_in) if isinstance(data_in, dict) else {"value": data_in}
         for key, value in extras.items():
             data[f"extra.{key}" if key in data else key] = value
-        envelope["data"], bad_data = _capped(data)
-        bad += bad_data
-        if bad:
+        envelope["data"], normalized = _normalized(data)
+        if bad or normalized:
             with self._stats_lock:
                 self._bad_field_values += bad
+                self._data_normalized += normalized
         return envelope
 
     # -- чтение ------------------------------------------------------------
@@ -690,6 +693,7 @@ class Journal:
                     "passport_unknown_keys": self._passport_unknown_keys,
                     "bad_records": self._bad_records,
                     "bad_field_values": self._bad_field_values,
+                    "data_normalized": self._data_normalized,
                 }
             return {
                 "process": self._process,
@@ -713,19 +717,129 @@ def _by_passport(storage: IJournalStorage) -> bool:
     return isinstance(caps, dict) and caps.get("shared") is False and bool(caps.get("retention"))
 
 
-def _capped(data: dict) -> tuple[dict, int]:
-    """Потолок ``data`` и её копия после круга JSON.
+class _TooDeep(Exception):
+    """Вложенность ``data`` глубже ``_DATA_MAX_DEPTH`` (в том числе цикл ссылок)."""
 
-    JSON больше ``DATA_CAP_BYTES`` байт → форма ``_truncated``. Иначе — копия: не-JSON → ``str``,
-    ключи → ``str``, суррогаты заменены. Писатель и хранилище объектов не делят.
-    """
+
+_TOO_DEEP = {"_truncated": True, "_bytes": 0, "_head": ""}
+
+
+def _clean_str(text: str) -> str:
+    """Суррогаты → ``?``: строка обязана кодироваться в UTF-8."""
     try:
-        text = json.dumps(data, ensure_ascii=False, default=str)
-    except (TypeError, ValueError, RecursionError):
-        raw = repr(data).encode("utf-8", errors="replace")
-        return {"_truncated": True, "_bytes": len(raw), "_head": raw.decode("utf-8")[:_DATA_HEAD_CHARS]}, 1
-    raw = text.encode("utf-8", errors="replace")
-    clean = raw.decode("utf-8")
-    if len(raw) > DATA_CAP_BYTES:
-        return {"_truncated": True, "_bytes": len(raw), "_head": clean[:_DATA_HEAD_CHARS]}, 0
-    return json.loads(clean), 0
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return text.encode("utf-8", errors="replace").decode("utf-8")
+    return text
+
+
+def _has_len(value: Any) -> bool:
+    try:
+        len(value)
+    except Exception:  # noqa: BLE001 — «без длины» (скаляр numpy, 0-мерный массив)
+        return False
+    return True
+
+
+def _norm_key(key: Any, counter: list[int]) -> str:
+    if isinstance(key, str):
+        return _clean_str(str.__str__(key))
+    try:
+        return _clean_str(str(key))
+    except Exception:  # noqa: BLE001
+        counter[0] += 1
+        return "?"
+
+
+def _norm_value(value: Any, level: int, counter: list[int], hooks: bool = True) -> Any:
+    """Одно значение ``data`` по правилу «Копия data» (contract-v1, поправка 5).
+
+    ``level`` — уровень контейнера, в котором лежит значение (``data`` — 1). ``counter[0]`` —
+    сколько приведений с потерей (``data_normalized``).
+    """
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return _clean_str(str.__str__(value))
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        return _finite_or_none(float(value), counter)
+    if isinstance(value, dict):
+        return _norm_dict(value, level + 1, counter)
+    if isinstance(value, list | tuple):
+        return _norm_list(value, level + 1, counter)
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    if isinstance(value, numbers.Real):
+        return _finite_or_none(float(value), counter)
+    if hooks:
+        item = getattr(value, "item", None)
+        if callable(item) and not _has_len(value):
+            try:
+                return _norm_value(item(), level, counter, hooks=False)
+            except _TooDeep:
+                raise
+            except Exception:  # noqa: BLE001 — .item() бросил: дальше по правилу
+                pass
+        tolist = getattr(value, "tolist", None)
+        if callable(tolist):
+            try:
+                return _norm_value(tolist(), level, counter, hooks=False)
+            except _TooDeep:
+                raise
+            except Exception:  # noqa: BLE001
+                pass
+    counter[0] += 1
+    try:
+        return _clean_str(str(value))
+    except Exception:  # noqa: BLE001 — str(v) бросил → None
+        return None
+
+
+def _finite_or_none(number: float, counter: list[int]) -> float | None:
+    if math.isfinite(number):
+        return number
+    counter[0] += 1
+    return None
+
+
+def _norm_dict(value: dict, level: int, counter: list[int]) -> dict:
+    if level > _DATA_MAX_DEPTH:
+        raise _TooDeep
+    out: dict[str, Any] = {}
+    collided: list[str] = []
+    for key, item in value.items():
+        name = _norm_key(key, counter)
+        if name in out:
+            counter[0] += 1
+            if name not in collided:
+                collided.append(name)
+        out[name] = _norm_value(item, level, counter)
+    if collided:
+        out["_collisions"] = collided
+    return out
+
+
+def _norm_list(value: list | tuple, level: int, counter: list[int]) -> list:
+    if level > _DATA_MAX_DEPTH:
+        raise _TooDeep
+    return [_norm_value(item, level, counter) for item in value]
+
+
+def _normalized(data: dict) -> tuple[dict, int]:
+    """Единственная нормализация ``data`` до любого хранилища, затем потолок.
+
+    Вернуть ``(data для записи, число приведений с потерей)``. Глубже ``_DATA_MAX_DEPTH`` или цикл
+    ссылок → ``_TOO_DEEP``; JSON больше ``DATA_CAP_BYTES`` байт → форма ``_truncated``.
+    """
+    counter = [0]
+    try:
+        clean = _norm_dict(data, 1, counter)
+    except _TooDeep:
+        return dict(_TOO_DEEP), counter[0]
+    text = json.dumps(clean, ensure_ascii=False, allow_nan=False)
+    size = len(text.encode("utf-8"))
+    if size > DATA_CAP_BYTES:
+        return {"_truncated": True, "_bytes": size, "_head": text[:_DATA_HEAD_CHARS]}, counter[0]
+    return clean, counter[0]
