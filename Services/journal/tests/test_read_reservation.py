@@ -287,7 +287,10 @@ def test_journals_accepts_q_and_null_journal_too(wired) -> None:
 
 
 def test_command_journal_read_with_credential_is_ok(wired) -> None:
-    """Команда принимает пропуск, журнал его снимает (поправка 53); дублёр — только процесс."""
+    """Команда принимает пропуск, журнал его снимает (поправка 53); дублёр — только процесс.
+
+    Вызов обработчика прямой, мимо роутера: приёмный фильтр контрактов здесь не проверяется.
+    """
     journal, spy = wired
     svc = MockProcessServices(name="proc_a")
     svc._log_debug = svc.log_debug
