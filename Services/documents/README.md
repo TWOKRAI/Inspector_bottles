@@ -136,6 +136,32 @@ store.purge_expired()                                        # → число у
 **структурно** — у документа свой приёмник, и попадание в него не зависит от уровня.
 Фильтра, который надо не забыть настроить, нет вовсе.
 
+## Хранилище журнала (задача 1.4)
+
+`DocumentStore` реализует ещё и порт журнала `IJournalStorage` (`Services/journal/interfaces.py`):
+`write_batch`, `read`, `purge`, `policy`, `set_policy`, `close`, `capabilities`. Строка фабрики —
+`Services.documents.wiring:make_journal_storage`; ключи `config`: `db_path` (умолч. `data/documents.db`),
+`url`, `dialect` (умолч. `sqlite`), `busy_timeout_sec` (умолч. 5.0), прочие не читаются. Литералы —
+`contract-v1.md` плана `plans/2026-11-27_journal-unified-service`, «Дополнения поправки 48» и «51».
+
+- **Таблица.** Старая `documents` (6 колонок `DocumentRow`) плюс 23 колонки конверта
+  (`schema.JOURNAL_COLUMNS`, каждая `NOT NULL DEFAULT`), добавленные `ALTER TABLE … ADD COLUMN` по одной;
+  свежий файл проходит тот же путь. `journal` → `kind`, `data` → `payload_json`. Миграция только добавляет.
+- **Порядок открытия.** Колонки → `journal_meta` (`epoch`, `pos`, `policy`, `purged:<журнал>`) → новые индексы
+  (`ix_documents_kind_pos`, `…_kind_subject_ts`, `…_kind_event_ts`, `…_kind_job_id`) → нумерация строк с
+  `pos = 0` одним `UPDATE … FROM` с `ROW_NUMBER() OVER (ORDER BY ts, rowid)`. Гонка `ADD COLUMN` двух
+  процессов различается повторным осмотром новым инспектором.
+- **`pos`.** Каждая запись (`write_batch` и старый `append`) берёт номер из счётчика `journal_meta.pos` в своей
+  транзакции; первый оператор транзакции — `UPDATE` счётчика (pysqlite не берёт замок на `SELECT`).
+- **Разбор запроса** — общий с памятью: `Services/journal/storage_query.py`. Сверх памяти SQL отказывает
+  целому вне int64 и строке с одиночным суррогатом: на записи — `ValueError`, в запросе и курсоре — `bad_query`.
+- **Отказы** несут только имя класса исключения (`RuntimeError("…(OperationalError)")`), без SQL и значений.
+- **Открытие файла** у `make_document_sink` и `make_journal_storage` одно (`_open_store`): `auto_vacuum`,
+  затем `PRAGMA journal_mode=WAL` с повтором при `database is locked` в пределах `busy_timeout_sec`.
+- **Ограничения 1.0.** Порт есть только у SQLite-адаптера с `connection()`; иначе — плоскость как до 1.4,
+  порт бросает `RuntimeError`. PostgreSQL не проверен (Д13: `rowid`, `json_each`, `COLLATE "C"`). Старый
+  `purge_expired` отметок `purged:<журнал>` не пишет: курсор порта по такому журналу не узнает о потере.
+
 ## Стабильность
 
 `contract` — README + `interfaces.py` с Pre/Post + контрактные тесты

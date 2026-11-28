@@ -1,34 +1,167 @@
 # -*- coding: utf-8 -*-
-"""``DocumentStore`` — реализация плоскости документов поверх ``Services/sql``.
+"""``DocumentStore`` — плоскость документов и SQL-хранилище журнала поверх ``Services/sql``.
 
-Своего движка, пула и DDL здесь нет: таблицу и индексы собирает ``DDLBuilder`` из
-``SQLMeta`` схемы, вставку делает ``GenericRepository``, доменные запросы (ORDER BY /
-LIMIT / DELETE по времени) идут через адаптер — ровно как в ``action_log``.
+Своего движка и пула здесь нет: старую таблицу и индексы собирает ``DDLBuilder`` из
+``SQLMeta`` схемы, запросы идут через адаптер — ровно как в ``action_log``.
+
+**Хранилище журнала (задача 1.4).** Тот же объект реализует порт ``IJournalStorage``
+(``write_batch``, ``read``, ``purge``, ``policy``, ``set_policy``, ``close``, ``capabilities``):
+к таблице ``documents`` добавлены колонки конверта (``schema.JOURNAL_COLUMNS``), рядом —
+``journal_meta`` (эпоха, счётчик ``pos``, политика, отметки уборки). Литералы —
+``contract-v1.md`` плана ``plans/2026-11-27_journal-unified-service``: «Дополнения поправки 48»
+и «51»; разбор запроса и строки — общий с памятью (``Services.journal.storage_query``).
+Порт есть только у адаптера SQLite с ``connection`` (транзакции); у прочих — как до 1.4, порт
+бросает ``RuntimeError``.
+
+**Транзакции.** pysqlite открывает транзакцию только перед изменяющим оператором: ``SELECT``
+первым замка записи не держит, и соседняя запись между ним и ``UPDATE`` теряется. Поэтому
+первый оператор каждой пишущей транзакции здесь — изменяющий (счётчик, отметка уборки).
 """
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
-from Services.sql.core.base_repository import GenericRepository
+import sqlalchemy
+from sqlalchemy import text
+
+from Services.journal.interfaces import ENVELOPE_V1_FIELDS, ERROR_BAD_QUERY, FILTER_OPS
+from Services.journal.storage_query import (
+    FILTER_KINDS,
+    SORT_KINDS,
+    BadQuery,
+    ReadPlan,
+    export_cursor,
+    page,
+    plan_read,
+    stored_row,
+)
 from Services.sql.core.ddl_builder import DDLBuilder
 from Services.sql.interfaces import ISyncEngineAdapter
 
-from .schema import DocumentRow, from_document_row, to_document_row
+from .schema import (
+    JOURNAL_COLUMNS,
+    JOURNAL_INDEXES,
+    DocumentRow,
+    from_document_row,
+    journal_column_ddl,
+    payload_dict,
+    to_document_row,
+)
 
 __all__ = ["DocumentStore"]
 
 _TABLE = "documents"
+_OLD_COLUMNS = ("doc_id", "kind", "ts", "source", "summary", "payload_json")
+_INT64_MIN = -(2**63)
+_INT64_MAX = 2**63 - 1
+
+# Колонки конверта, кроме ``pos`` (его ставит счётчик): имя колонки = имя поля конверта.
+_ENVELOPE_COLUMNS = tuple(name for name, _, _ in JOURNAL_COLUMNS if name != "pos")
+
+# Поле конверта → выражение SQL. ``NULL`` в старых ``source``/``summary`` читается как ``""``,
+# и отбор с порядком видят то же значение (поправка 51).
+_FIELD_EXPR: Dict[str, str] = {name: f'"{name}"' for name in SORT_KINDS}
+_FIELD_EXPR.update(journal='"kind"', source="COALESCE(\"source\", '')", summary="COALESCE(\"summary\", '')")
+_SELECT = ", ".join([f'{_FIELD_EXPR[name]} AS "{name}"' for name in FILTER_KINDS] + ['"payload_json"', '"pos"'])
+_SQL_OPS = {"eq": "=", "gte": ">=", "lte": "<=", "gt": ">", "lt": "<"}
+
+_META_DDL = 'CREATE TABLE IF NOT EXISTS "journal_meta" ("key" TEXT PRIMARY KEY, "value" TEXT)'
+_META_READ = 'SELECT "value" FROM "journal_meta" WHERE "key" = :key'
+_META_SEED = 'INSERT INTO "journal_meta" ("key", "value") VALUES (:key, :value) ON CONFLICT ("key") DO NOTHING'
+_META_SET = (
+    'INSERT INTO "journal_meta" ("key", "value") VALUES (:key, :value) '
+    'ON CONFLICT ("key") DO UPDATE SET "value" = excluded."value"'
+)
+_POS_BUMP = 'UPDATE "journal_meta" SET "value" = CAST("value" AS INTEGER) + :n WHERE "key" = \'pos\''
+_MARK_RAISE = 'UPDATE "journal_meta" SET "value" = :mark WHERE "key" = :key AND CAST("value" AS INTEGER) < :mark'
+# Строки с ``pos = 0`` (до 1.4 и дописанные старой версией после отката) — номера после счётчика
+# одним оператором: коррелированный подзапрос на 4000 строк держал замок 0.62 с. ``rowid`` —
+# только SQLite (ограничение Д13).
+_RENUMBER = (
+    'UPDATE "documents" SET "pos" = numbered."base" + numbered."rn" '
+    'FROM (SELECT d.rowid AS "rid", ROW_NUMBER() OVER (ORDER BY d."ts", d.rowid) AS "rn", '
+    '(SELECT CAST("value" AS INTEGER) FROM "journal_meta" WHERE "key" = \'pos\') AS "base" '
+    'FROM "documents" AS d WHERE d."pos" = 0) AS numbered '
+    'WHERE "documents".rowid = numbered."rid"'
+)
+
+
+def _insert_sql(columns: List[str], *, with_pos: bool) -> str:
+    names = [*columns, "pos"] if with_pos else list(columns)
+    cols = ", ".join(f'"{name}"' for name in names)
+    marks = ", ".join(f":{name}" for name in names)
+    return f'INSERT INTO "{_TABLE}" ({cols}) VALUES ({marks})'  # nosec B608 — колонки из схемы, значения bind
+
+
+def _failure(action: str, exc: BaseException) -> RuntimeError:
+    """Отказ хранилища: только имя класса — в ``str(exc)`` SQLAlchemy лежат SQL и параметры."""
+    return RuntimeError(f"DocumentStore.{action}: отказ хранилища ({type(exc).__name__})")
+
+
+def _utf8_ok(value: str) -> bool:
+    """pysqlite кодирует UTF-8 строго: одиночный суррогат — ``UnicodeEncodeError`` на привязке."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _sql_value_ok(value: Any) -> bool:
+    """Значение помещается в SQLite: целое — в int64, строка — без одиночных суррогатов."""
+    if isinstance(value, bool) or value is None:
+        return True
+    if isinstance(value, int):
+        return _INT64_MIN <= value <= _INT64_MAX
+    if isinstance(value, str):
+        return _utf8_ok(value)
+    return True
+
+
+def _check_sql_values(plan: ReadPlan) -> None:
+    """Запрос, который память приняла бы, а SQLite не вместит, → ``bad_query`` (поправки 48, 51)."""
+    values: List[Any] = [plan.since, plan.until]
+    for _, op, value in plan.where:
+        values.extend(value if op == "in" else (value,))
+    if not all(_sql_value_ok(value) for value in values):
+        raise BadQuery(ERROR_BAD_QUERY, "значение запроса вне int64 или строка с одиночным суррогатом")
+    if plan.cursor_pos is not None:
+        cursor = [plan.cursor_pos, *(plan.cursor_key or [])]
+        if not all(_sql_value_ok(value) for value in cursor):
+            raise BadQuery(ERROR_BAD_QUERY, "курсор 'after' вне int64 или с одиночным суррогатом")
+
+
+def _sql_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Строка ``stored_row`` → колонки таблицы. Не вмещается в SQLite → ``ValueError``."""
+    out: Dict[str, Any] = {
+        "doc_id": uuid.uuid4().hex,
+        "kind": row["journal"],
+        "ts": row["ts"],
+        "source": row["source"],
+        "summary": row["summary"],
+        "payload_json": row["data"],
+    }
+    for name in _ENVELOPE_COLUMNS:
+        out[name] = row[name]
+    out["author_verified"] = int(row["author_verified"])
+    for name, value in out.items():
+        if not _sql_value_ok(value):
+            raise ValueError(f"write_batch: колонка {name!r} — целое вне int64 или строка с одиночным суррогатом")
+    return out
 
 
 class DocumentStore:
-    """Долговечное хранилище документов со сроком хранения ПО ВРЕМЕНИ.
+    """Долговечное хранилище документов со сроком хранения ПО ВРЕМЕНИ и хранилище журнала.
 
     Реализует ``IDocumentStore`` (и тем самым ``IDocumentSink``) — см.
-    :mod:`Services.documents.interfaces`, там же контракт Pre/Post и обоснование границ.
+    :mod:`Services.documents.interfaces`, там же контракт Pre/Post и обоснование границ —
+    и порт ``Services.journal.interfaces.IJournalStorage`` (задача 1.4).
     """
 
     def __init__(
@@ -49,6 +182,9 @@ class DocumentStore:
                 смог бы задать время только патчем модуля ``time``, то есть для всего
                 процесса.
             dialect: диалект для DDL.
+
+        Raises:
+            RuntimeError: миграция таблицы журнала не удалась (текст — только имя класса отказа).
         """
         self._adapter = adapter
         self._retention = dict(retention_sec or {})
@@ -68,9 +204,15 @@ class DocumentStore:
         #: Отказы возврата страниц. Уборка не удалась — документы всё равно удалены,
         #: и это не повод ронять такт heartbeat; но и не повод молчать.
         self.reclaim_failed = 0
+        self._closed = False
+        self._epoch = ""
 
-        self._repo = GenericRepository(adapter=adapter, schema_class=DocumentRow, id_column="doc_id")
         self._ensure_schema(dialect)
+        # Порт журнала — только у SQLite-адаптера с транзакциями; двойники без ``connection``
+        # (``test_store_auto_vacuum.py``) и прочие диалекты (Д13) живут как до 1.4.
+        self._journal = dialect == "sqlite" and callable(getattr(adapter, "connection", None))
+        if self._journal:
+            self._ensure_journal_schema()
 
     def _ensure_schema(self, dialect: str) -> None:
         """Создать таблицу и индексы, если их нет (idempotent)."""
@@ -78,6 +220,86 @@ class DocumentStore:
 
         for stmt in DDLBuilder(SchemaBaseMapper()).build_create_table(DocumentRow, dialect=dialect):
             self._adapter.execute(stmt)
+
+    # ------------------------------------------------------------------
+    # Схема журнала (задача 1.4): колонки → journal_meta → индексы → нумерация
+    # ------------------------------------------------------------------
+
+    def _ensure_journal_schema(self) -> None:
+        """Довести таблицу до схемы журнала. Только добавляет: файл вердиктов живёт годами.
+
+        Колонки добавляются по одной. Отказ ``ADD COLUMN`` — повторный осмотр НОВЫМ инспектором
+        (старый кэширует колонки): колонка есть — её добавил сосед, дальше; нет — отказ.
+        Индексы — только после всех колонок.
+        """
+        try:
+            present = self._column_names()
+            for name, kind, default in JOURNAL_COLUMNS:
+                if name in present:
+                    continue
+                ddl = f'ALTER TABLE "{_TABLE}" ADD COLUMN {journal_column_ddl(name, kind, default, self._dialect)}'
+                try:
+                    with self._adapter.connection() as conn:
+                        conn.execute(text(ddl))
+                except Exception:  # noqa: BLE001 — гонка открытия различается осмотром, не текстом отказа
+                    present = self._column_names()
+                    if name not in present:
+                        raise
+            with self._adapter.connection() as conn:
+                conn.execute(text(_META_DDL))
+            with self._adapter.connection() as conn:
+                # Эпоха — из таблицы после вставки: у соседа могла быть своя.
+                conn.execute(text(_META_SEED), {"key": "epoch", "value": uuid.uuid4().hex})
+                conn.execute(text(_META_SEED), {"key": "pos", "value": "0"})
+            for index, columns in JOURNAL_INDEXES:
+                cols = ", ".join(f'"{column}"' for column in columns)
+                with self._adapter.connection() as conn:
+                    conn.execute(text(f'CREATE INDEX IF NOT EXISTS "{index}" ON "{_TABLE}" ({cols})'))
+            with self._adapter.connection() as conn:
+                # Первый оператор — изменяющий: замок записи до чтения счётчика.
+                renumbered = conn.execute(text(_RENUMBER)).rowcount
+                if renumbered:
+                    conn.execute(text(_POS_BUMP), {"n": renumbered})
+                self._epoch = str(conn.execute(text(_META_READ), {"key": "epoch"}).scalar_one())
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("open", exc) from None
+
+    def _column_names(self) -> set:
+        with self._adapter.connection() as conn:
+            return {column["name"] for column in sqlalchemy.inspect(conn).get_columns(_TABLE)}
+
+    def _require_port(self) -> None:
+        if not self._journal:
+            raise RuntimeError(
+                "DocumentStore: порт журнала требует SQLite-адаптер с connection(); здесь — плоскость документов до 1.4"
+            )
+
+    @contextmanager
+    def _port_connection(self) -> Iterator[Any]:
+        """Соединение для чтения, политики и уборки; после ``close`` адаптер поднимается заново."""
+        if self._closed:
+            self._adapter.setup()  # type: ignore[attr-defined]
+        with self._adapter.connection() as conn:  # type: ignore[attr-defined]
+            yield conn
+
+    def _insert_rows(self, rows: List[Dict[str, Any]]) -> None:
+        """Вставить строки одной транзакцией; ``pos`` — из счётчика, по порядку входа.
+
+        Первый оператор — ``UPDATE`` счётчика: он берёт замок записи, и сосед не прочтёт то же
+        значение. Без порта журнала (двойники, прочие диалекты) — вставка шести колонок, как до 1.4.
+        """
+        columns = list(rows[0])
+        if not self._journal:
+            with self._lock:
+                for row in rows:
+                    self._adapter.execute(_insert_sql(columns, with_pos=False), row)
+            return
+        insert = _insert_sql(columns, with_pos=True)
+        with self._lock, self._adapter.connection() as conn:  # type: ignore[attr-defined]
+            conn.execute(text(_POS_BUMP), {"n": len(rows)})
+            top = int(conn.execute(text(_META_READ), {"key": "pos"}).scalar_one())
+            first = top - len(rows) + 1
+            conn.execute(text(insert), [{**row, "pos": first + i} for i, row in enumerate(rows)])
 
     # ------------------------------------------------------------------
     # IDocumentSink
@@ -91,7 +313,7 @@ class DocumentStore:
         except (KeyError, TypeError):
             self.dropped += 1
             return False
-        if not isinstance(kind, str) or not kind:
+        if not isinstance(kind, str) or not kind or self._closed:
             self.dropped += 1
             return False
 
@@ -102,8 +324,7 @@ class DocumentStore:
             return False
 
         try:
-            with self._lock:
-                self._repo.insert(row)
+            self._insert_rows([{name: getattr(row, name) for name in _OLD_COLUMNS}])
             return True
         except Exception:  # noqa: BLE001 — сбой хранилища не имеет права уронить писателя
             # Исключение наружу не выходит по контракту: append зовётся из пути смены
@@ -144,7 +365,9 @@ class DocumentStore:
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         params["limit"] = int(limit)
         params["offset"] = int(offset)
-        sql = f'SELECT * FROM "{_TABLE}"{where} ORDER BY "ts" DESC LIMIT :limit OFFSET :offset'  # nosec B608
+        # Шесть старых колонок, не ``*``: колонки конверта журнала наверх не выходят (поправка 48).
+        cols = ", ".join(f'"{name}"' for name in _OLD_COLUMNS)
+        sql = f'SELECT {cols} FROM "{_TABLE}"{where} ORDER BY "ts" DESC LIMIT :limit OFFSET :offset'  # nosec B608
 
         with self._lock:
             rows = self._adapter.query(sql, params)
@@ -199,7 +422,11 @@ class DocumentStore:
         Симметрия с ``ObservabilityStore.close`` не косметическая: на Windows
         неотпущенный файл БД не даёт удалить каталог, и тест, забывший закрыть стор,
         падает не там, где ошибся, а в уборке ``tmp_path``.
+
+        Порт журнала: дальше ``write_batch``, ``set_policy`` и старый ``append`` отказывают;
+        ``read``, ``policy`` и ``purge`` работают, поднимая адаптер заново. Повтор — не ошибка.
         """
+        self._closed = True
         dispose = getattr(self._adapter, "dispose", None)
         if callable(dispose):
             dispose()
@@ -212,3 +439,177 @@ class DocumentStore:
         with self._lock:
             rows = self._adapter.query(sql, params)
         return int(rows[0].get("cnt", 0)) if rows else 0
+
+    # ------------------------------------------------------------------
+    # IJournalStorage (задача 1.4)
+    # ------------------------------------------------------------------
+
+    def write_batch(self, records: List[Dict[str, Any]]) -> int:
+        """Всё или ничего: пачка проверяется до первого оператора, вставка — одной транзакцией.
+
+        Поле не своего типа, целое вне int64, одиночный суррогат в строке или в ``data`` →
+        ``ValueError``, пачка не записана. Отказ БД → ``RuntimeError`` с именем класса отказа.
+        """
+        self._require_port()
+        rows = [_sql_row(stored_row(record)) for record in list(records)]
+        if self._closed:
+            raise RuntimeError("DocumentStore закрыто: запись не принимается")
+        if not rows:
+            return 0
+        try:
+            self._insert_rows(rows)
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("write_batch", exc) from None
+        return len(rows)
+
+    def read(self, q: Dict[str, Any]) -> Dict[str, Any]:
+        """Страница по запросу v1: сначала строки, затем отметка уборки (отдельные чтения)."""
+        self._require_port()
+        after = q.get("after") if isinstance(q, dict) else None
+        echo = after if isinstance(after, str) else ""
+        try:
+            plan = plan_read(q, self._epoch)
+            _check_sql_values(plan)
+        except BadQuery as bad:
+            return page([], echo, False, False, {"code": bad.code, "detail": bad.detail})
+        sql, params = _select(plan)
+        try:
+            with self._lock, self._port_connection() as conn:
+                rows = conn.execute(text(sql), params).mappings().all()
+                purged = conn.execute(text(_META_READ), {"key": f"purged:{plan.journal}"}).scalar()
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("read", exc) from None
+        has_more = len(rows) > plan.limit
+        out = [self._export(row, plan.fields) for row in rows[: plan.limit]]
+        mark = int(purged) if purged is not None else 0
+        lost = plan.foreign_epoch or (plan.pos_asc and plan.cursor_pos is not None and plan.cursor_pos < mark)
+        next_cursor = out[-1]["cursor"] if out else echo
+        return page(out, next_cursor, has_more, lost, None)
+
+    def _export(self, row: Any, fields: List[str]) -> Dict[str, Any]:
+        """Запись конверта из строки: поля — из колонок, ``data`` — разобранный ``payload_json``."""
+        record: Dict[str, Any] = {}
+        for name in ENVELOPE_V1_FIELDS:
+            record[name] = payload_dict(row["payload_json"]) if name == "data" else row[name]
+        record["author_verified"] = bool(record["author_verified"])
+        record["pos"] = row["pos"]
+        record["cursor"] = export_cursor(self._epoch, record, fields)
+        return record
+
+    def capabilities(self) -> Dict[str, Any]:
+        self._require_port()
+        return {
+            "shared": True,
+            "durable": True,
+            "filter": list(FILTER_KINDS),
+            "filter_ops": list(FILTER_OPS),
+            "sort": list(SORT_KINDS),
+            "text": False,
+            "data_filter": False,
+            "count": False,
+            "cap": True,
+            "retention": True,
+        }
+
+    def purge(
+        self,
+        journal: str,
+        *,
+        older_than_ts: Optional[float] = None,
+        keep_last: Optional[int] = None,
+    ) -> int:
+        """Удалить ``ts < older_than_ts``, затем сверх ``keep_last`` самые старые по ``pos``.
+
+        Первый оператор — вставка отметки ``purged:<журнал>`` (замок записи); отметка не убывает.
+        """
+        self._require_port()
+        if older_than_ts is None and keep_last is None:
+            return 0
+        mark_key = f"purged:{journal}"
+        params: Dict[str, Any] = {"journal": journal}
+        chosen: List[str] = []
+        survivors = f'SELECT "pos" FROM "{_TABLE}" WHERE "kind" = :journal'  # nosec B608
+        if older_than_ts is not None:
+            chosen.append('"ts" < :older')
+            survivors += ' AND "ts" >= :older'
+            params["older"] = float(older_than_ts)
+        if keep_last is not None:
+            chosen.append(f'"pos" NOT IN ({survivors} ORDER BY "pos" DESC LIMIT :keep)')
+            params["keep"] = max(0, int(keep_last))
+        where = f'"kind" = :journal AND ({" OR ".join(chosen)})'
+        try:
+            with self._lock, self._port_connection() as conn:
+                conn.execute(text(_META_SEED), {"key": mark_key, "value": "0"})
+                top = conn.execute(text(f'SELECT MAX("pos") FROM "{_TABLE}" WHERE {where}'), params).scalar()  # nosec B608
+                removed = int(conn.execute(text(f'DELETE FROM "{_TABLE}" WHERE {where}'), params).rowcount or 0)  # nosec B608
+                if top is not None:
+                    conn.execute(text(_MARK_RAISE), {"key": mark_key, "mark": int(top)})
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("purge", exc) from None
+        if removed:
+            self._reclaim_free_pages()
+        return removed
+
+    def policy(self) -> Dict[str, Any]:
+        """Глубокая копия последней политики; без политики — ``{}``. Работает и после ``close``."""
+        self._require_port()
+        try:
+            with self._lock, self._port_connection() as conn:
+                value = conn.execute(text(_META_READ), {"key": "policy"}).scalar()
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("policy", exc) from None
+        return json.loads(value) if value is not None else {}
+
+    def set_policy(self, policy: Dict[str, Any], /) -> None:
+        """Заменить политику целиком (ключ ``policy`` в ``journal_meta``); отказ — прежняя остаётся."""
+        self._require_port()
+        if not isinstance(policy, dict):
+            raise TypeError(f"DocumentStore.set_policy: политика не dict, а {type(policy).__name__}")
+        # ensure_ascii: одиночный суррогат уходит экранированным, а не отказом привязки.
+        value = json.dumps(policy, allow_nan=False)
+        if self._closed:
+            raise RuntimeError("DocumentStore закрыто: политика не принимается")
+        try:
+            with self._lock, self._adapter.connection() as conn:  # type: ignore[attr-defined]
+                conn.execute(text(_META_SET), {"key": "policy", "value": value})
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("set_policy", exc) from None
+
+
+def _select(plan: ReadPlan) -> tuple:
+    """``SELECT`` страницы: отбор, keyset после ``(key, pos)``, порядок полей и ``pos``, ``LIMIT limit+1``."""
+    clauses = ['"kind" = :journal']
+    params: Dict[str, Any] = {"journal": plan.journal, "limit": plan.limit + 1}
+    for i, (field, op, value) in enumerate(plan.where):
+        expr, name = _FIELD_EXPR[field], f"w{i}"
+        if op == "in":
+            if not value:
+                clauses.append("0 = 1")  # пустой список — ничего
+                continue
+            # Один параметр на весь список: предел числа параметров SQLite не достигается.
+            clauses.append(f'{expr} IN (SELECT "value" FROM json_each(:{name}))')  # nosec B608
+            params[name] = json.dumps(value)
+        else:
+            clauses.append(f"{expr} {_SQL_OPS[op]} :{name}")
+            params[name] = value
+    if plan.since is not None:
+        clauses.append('"ts" >= :since')
+        params["since"] = plan.since
+    if plan.until is not None:
+        clauses.append('"ts" <= :until')
+        params["until"] = plan.until
+    terms = [*plan.fields, "pos"]
+    if plan.cursor_pos is not None:
+        values = [*(plan.cursor_key or []), plan.cursor_pos]
+        alternatives = []
+        for i, term in enumerate(terms):
+            parts = [f"{_FIELD_EXPR[terms[j]]} = :k{j}" for j in range(i)]
+            parts.append(f"{_FIELD_EXPR[term]} {'<' if plan.desc[i] else '>'} :k{i}")
+            alternatives.append("(" + " AND ".join(parts) + ")")
+        clauses.append("(" + " OR ".join(alternatives) + ")")
+        params.update({f"k{j}": value for j, value in enumerate(values)})
+    order = ", ".join(
+        f"{_FIELD_EXPR[term]} {'DESC' if down else 'ASC'}" for term, down in zip(terms, plan.desc, strict=True)
+    )
+    sql = f'SELECT {_SELECT} FROM "{_TABLE}" WHERE {" AND ".join(clauses)} ORDER BY {order} LIMIT :limit'  # nosec B608
+    return sql, params
