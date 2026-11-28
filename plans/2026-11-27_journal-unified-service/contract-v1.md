@@ -1180,3 +1180,63 @@ journals:
   `FW_CONTRACTS_STRICT=1` сообщение отбрасывается). В 1.0 никто его не шлёт; окно читает в своём процессе мимо роутера.
 - Ограничение для 3.1 п. 4: какой бы носитель ни выбрали, обработчик кладёт его в `q["credential"]` журнала, и
   `journal.journals` начинает передавать `q`.
+
+## Дополнения поправки 60 (живой стенд и ревью 2026-11-28; уточняет поправки 18 и 26)
+
+- Признак журнала у стока процесса — вызываемый `journals`. `DocumentStore` без него — хранилище, а не журнал, хотя с 1.4 у
+  него есть `read`.
+- Сток без `read` или без `journals` → `journal.read` отвечает `journal_not_wired`: чтения мимо журнала нет (в нём права
+  1.1f, предел страницы, паспорта).
+- Сток без `journals` или `purge_expired` → `journal.purge` отвечает `unsupported` (его старый `purge_expired(now=None)` имени
+  журнала не принимает).
+
+## Дополнения поправки 61 (1.4b; вопросы исполнителя, 2026-11-28; уточняет «Старая форма конфига журнала»)
+
+- Срок старой формы читается как у старого стока: `float(v)` для числа и строки. `None`, `bool`, `<= 0`, не число и не
+  конечное (`nan`, `inf`) → `None`; не-`None` значение, которое не прочлось (`bool`, мусор, не конечное), даёт строку
+  WARNING с именем рода и именем типа, без значения.
+- Прочие ключи верхнего уровня переносятся (`node`, `author_verifier`, неизвестные), кроме `db_path`, `url`, `dialect`,
+  `busy_timeout_sec`, `retention_sec`, `purge_interval_sec`. `default_storage` — всегда `main`. Явный `journals` кладётся
+  поверх построенных по родам: при совпадении имени побеждает явный.
+
+## Дополнения поправки 62 (1.3e; стадия 0; уточняет «Маршрут отказов команд»)
+
+1. **Тип поля.** `JournalSinkConfig.commands: dict[Any, Any]` (`default_factory=dict`); `make_journal_sink` передаёт dict
+   как есть, без `_str_keys`. Читается после `_from_old_form`, рядом с `node` (поправка 61 переносит ключ). Ключа нет → `{}`
+   молча. Есть и не `dict` (в том числе `None`) → `{}`, один WARNING с именем типа, `command_route_bad` не растёт.
+2. **Выбор.** `tag` равен `None` или `""` → пропуск к `default`. Любое другое значение `tag` — выбранная цель; не `str` →
+   негодна, к `default` перехода нет. `routes[command]` смотрится, только если `command` — `str`. `""` в `routes` → «не
+   писать», `tag` и `default` не смотрятся. Негодная или выключенная цель к следующему источнику не переходит.
+3. **«Объявлен»** — смысл `journals()[имя]["declared"]`, не вызов. Приватный метод `Journal` читает состояние журнала
+   (`_states.get(имя)`: `known`, `delivery`, `passport.enabled`). `journals()` и `passport()` на проверке цели не зовутся.
+   Порядок: не `str` → имя на `_` → не объявлен → `delivery != "queued"` (всё это негодна); только затем `enabled`
+   (выключенный `sync` — негодна). `isinstance(str)` стоит до обращения к dict. У негодной цели `record` не зовётся;
+   `bad_records`, `unknown_journal_writes`, `reserved_rejected` не растут. После `close` правила те же; годная цель →
+   `rejected_closed` +1.
+4. **`build_routes(raw: dict) -> Routes`.** `Routes` заморожен: `default: str`, `routes: MappingProxyType`, `bad: int`. На
+   каждый выброшенный элемент `build_routes` сам пишет один WARNING только с `type(...).__name__` ключа и значения.
+   `command_route_bad` журнала начинается с `routes.bad`. `False` хранится как `""`. Значение маршрута годно, только если это
+   `str` или `value is False` (`0`, `0.0` — брак). Ключа `default` или `routes` нет — не брак; `default: None`,
+   `routes: None` — брак, +1. `command_events.__all__` не меняется, `journal.py` берёт `build_routes` по имени. `observe`
+   читает ссылку на `Routes` один раз за вызов в локальную переменную.
+5. **Каталог.** `journals()["commands"]` есть всегда, и в ответе при сбое сборки каталога; без секции —
+   `{"default": "", "routes": {}}`. `routes` — свежий обычный `dict` (`MappingProxyType` не переходит границу процесса).
+   Таблица показывает цели как разобраны, в том числе те, что окажутся негодными при отказе.
+6. **WARNING о негодной цели** — раз на ключ: имя цели (`str`) или `type(цель).__name__`. Проверка и добавление в множество —
+   под тем же `_stats_lock`, что и счётчик; строка лога — после выхода из замка; команды, `data`, `sender` в ней нет. Замок
+   вокруг выбора маршрута не берётся.
+7. **Старая форма** (1.4b): все построенные по родам журналы `sync`, годной цели среди них нет; явный `queued`-журнал в
+   `journals` годен.
+8. **Литералы для тестов.** `test_bad_route_entry_drops_only_itself`: `{"default": "q", "routes": {"ok.cmd": "q",
+   True: "СЕКРЕТ-A", "b.five": 5, "b.zero": 0, "b.true": True, "b.none": None, "b.list": ["СЕКРЕТ-B"], "": "СЕКРЕТ-C"}}` →
+   `command_route_bad == 7`, в каталоге `routes == {"ok.cmd": "q"}`, `СЕКРЕТ` в `caplog.text` (логгер `Services.journal`)
+   нет. `test_bad_section_shapes`: `{"default": 5, "routes": [], "defualt": "q"}` → 3, каталог
+   `{"default": "", "routes": {}}`; `{True: 1}` → 1, журнал построен; `commands="СЕКРЕТ"` → 0, один WARNING без значения,
+   журнал построен. `test_bad_target_not_written_counted`: цели `"nobody"`, `"s"` (`sync`), `"_policy"`, каждая через маршрут
+   и через `tag` (6 отказов) → `command_route_bad == 6`; `command_untagged`, `command_route_off`, `bad_records`,
+   `unknown_journal_writes`, `reserved_rejected` равны 0; ровно 3 WARNING о негодной цели; контрольная запись есть.
+   `test_catalog_shows_effective_routes`: `{"default": "command_refusal", "routes": {"a.b": "verdict", "c.d": False}}` →
+   `{"default": "command_refusal", "routes": {"a.b": "verdict", "c.d": ""}}`, `type(...["routes"]) is dict`.
+
+**Отвергнуто:** таблица в `observability.commands` фреймворка (фреймворк узнал бы журналы; правка горячего пути 1.7); тормоз
+частоты в наблюдателе (второй механизм рядом с 1.1c); приставки и узоры имён (аддитивно позже).
