@@ -1379,3 +1379,109 @@ def test_manual_purge_does_not_move_last_sweep_ts(build):
     assert journal.stats()["last_sweep_ts"] == 300.0
     assert _run_with_deadline(lambda: journal.purge_expired(now=400.0, journal="b")) == 0
     assert journal.stats()["last_sweep_ts"] == 300.0
+
+
+# --- ревью 1.1b (поправка 22): мера страницы, detail, исключение с бросающим __repr__ ------
+
+
+def _pages(journal, name: str) -> list[dict]:
+    pages: list[dict] = []
+    after = ""
+    while True:
+        page = _run_with_deadline(lambda: journal.read({"journal": name, "limit": 1000, "after": after}), 20.0)
+        pages.append(page)
+        assert page["error"] is None, page["error"]
+        if not page["has_more"]:
+            return pages
+        assert len(pages) < 10, "дочитка не сходится"
+        after = page["next"]
+
+
+def test_page_measure_survives_surrogate_and_huge_int(build):
+    journal = build({"mem": MEMORY}, {"a": {}})
+    secret_summary = "s" * 200_000 + "\udcff"
+    assert journal.record(
+        "a", "login", author="PRIVATE-AUTHOR", data={"pin": "PRIVATE-PIN-4711"}, summary=secret_summary
+    )
+    assert journal.record("a", "huge", level_no=10**5000) == 2  # мера записи не берётся: dumps бросает
+    assert journal.record("a", "op", op="o\udcff", subject="x\udcff") == 3
+    assert journal.record("a", "tail") == 4
+
+    pages = _pages(journal, "a")
+    assert [r["event"] for p in pages for r in p["records"]] == ["login", "huge", "op", "tail"]
+    # запись без меры уходит на странице одна: [login], [huge], [op, tail]
+    assert [[r["event"] for r in p["records"]] for p in pages] == [["login"], ["huge"], ["op", "tail"]]
+
+
+def test_read_error_detail_is_class_name_only(build, monkeypatch):
+    probe = HazardStorage()
+
+    def read_raises(q):
+        raise OSError("PRIVATE-PIN-4711")
+
+    probe.read = read_raises
+    journal = build({"mem": MEMORY, "p": _probe("detail", probe)}, {"a": {}, "b": {"storage": "p"}})
+    page = _run_with_deadline(lambda: journal.read({"journal": "b"}))
+    assert page["error"] == {"code": "storage_error", "detail": "OSError"}
+
+    import Services.journal.journal as journal_module
+
+    def cap_raises(page):
+        raise ValueError("PRIVATE-AUTHOR")
+
+    monkeypatch.setattr(journal_module, "_cap_page", cap_raises)
+    assert journal.record("a", "e") == 1
+    page = _run_with_deadline(lambda: journal.read({"journal": "a"}))
+    assert page["error"] == {"code": "storage_error", "detail": "ValueError"}
+
+
+class _ReprRaises(Exception):
+    """Исключение, у которого и ``repr``, и ``str`` бросают."""
+
+    def __repr__(self) -> str:
+        raise RuntimeError("repr бросил")
+
+    def __str__(self) -> str:
+        raise RuntimeError("str бросил")
+
+
+class _BadReprStorage(HazardStorage):
+    def capabilities(self) -> dict:
+        raise _ReprRaises()
+
+    def write_batch(self, records: list[dict]) -> int:
+        raise _ReprRaises()
+
+
+def make_bad_repr(config: dict) -> HazardStorage:
+    raise _ReprRaises()
+
+
+def test_exception_with_raising_repr_does_not_escape(build):
+    bad = _BadReprStorage()
+    journal = build(
+        {
+            "mem": MEMORY,
+            "bad": _probe("bad_repr", bad),
+            "dead": {"factory": "Services.journal.tests.test_journal_hazards:make_bad_repr", "config": {}},
+        },
+        {"b": {"storage": "bad"}, "d": {"storage": "dead"}},
+    )  # сборка не бросает: фабрика не-default хранилища бросила исключение с бросающим __repr__
+    assert _run_with_deadline(lambda: journal.capabilities("b")) == {}
+    assert _run_with_deadline(lambda: journal.append({"kind": "b"})) is False
+    counters = journal.stats()["journals"]["b"]
+    assert (counters["lost_sink"], journal.stats()["bad_records"]) == (1, 0)  # отказ хранилища, не «плохая запись»
+    catalog = _run_with_deadline(journal.journals)
+    assert catalog["journals"]["b"]["capabilities"] == {}
+    assert catalog["storages"]["dead"]["status"] == "failed"
+
+
+def test_catalog_keys_are_plain_str(build):
+    class Name(str):
+        pass
+
+    journal = build({"mem": MEMORY}, {})
+    assert journal.record(Name("sub"), "e") == 1
+    catalog = _run_with_deadline(journal.journals)
+    assert [type(key) for key in catalog["journals"]] == [str]
+    assert [type(key) for key in journal.stats()["journals"]] == [str]

@@ -61,7 +61,7 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
             except Exception as exc:
                 if name == default:
                     raise
-                _log.warning("хранилище журнала %r не поднялось (%r): его журналы отказывают", name, exc)
+                _log.warning("хранилище журнала %r не поднялось (%s): его журналы отказывают", name, type(exc).__name__)
                 storages[name] = None
     except Exception:
         _close_all(storages)
@@ -168,7 +168,7 @@ def _close_all(storages: dict[str, IJournalStorage | None]) -> None:
         try:
             storage.close()
         except Exception as exc:  # noqa: BLE001 — уборка после отказа сборки
-            _log.warning("хранилище не закрылось: %r", exc)
+            _log.warning("хранилище не закрылось: %s", type(exc).__name__)
 
 
 def journal_of(services: Any) -> IJournal:
