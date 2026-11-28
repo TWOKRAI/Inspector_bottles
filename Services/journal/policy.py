@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from typing import Any
 
 from multiprocess_framework.modules._fallback import FallbackLogger
@@ -59,28 +60,38 @@ def _recipe_layer(recipe: dict, app: dict) -> dict:
     ``retention_sec.<имя>`` журнала из L1 → только ``journals.<имя>.retention_sec`` (хранилище и доставка
     L1 остаются); имени нет в L1 → паспорт перевода (``main``, ``sync``). Ключи SQL → только
     ``storages.main.config.<ключ>`` (фабрика L1 прежняя); ``main`` нет в L1 → хранилище перевода целиком.
-    ``default_storage`` не задаётся, пока он есть в L1. Явные ``journals`` рецепта — как есть: дальше
-    обычное слияние. Пустой L1 — перевод целиком, как у слоя приложения.
+    ``default_storage`` не задаётся, пока он есть в L1. Явный паспорт ``journals.<имя>`` журнала из L1
+    сливается со сроком рецепта (свой ``retention_sec`` паспорта сильнее), дальше — обычное слияние с L1;
+    имени нет в L1 — явный паспорт заменяет порождённый (поправка 72). «Слой приложения пуст» — после
+    перевода в нём нет ``storages``: тогда рецепт переводится целиком, как у слоя приложения.
     """
-    translated = _translated(recipe)
-    if translated is recipe or not app:
-        return translated
+    app_storages = app.get("storages")
+    if not (isinstance(app_storages, dict) and app_storages):  # «слой приложения пуст» (поправка 72)
+        return _translated(recipe)
+    stripped = {key: value for key, value in recipe.items() if key != "journals"}
+    translated = _translated(stripped)  # без явных journals: в нём только паспорта из retention_sec
+    if translated is stripped:
+        return recipe  # не старая форма: слой как есть
     over = {key: value for key, value in translated.items() if key not in ("default_storage", "storages", "journals")}
     if "default_storage" not in app:
         over["default_storage"] = translated["default_storage"]
     main = translated["storages"]["main"]
     if main["config"]:  # ключи SQL названы в рецепте
-        app_storages = app.get("storages")
-        has_main = isinstance(app_storages, dict) and isinstance(app_storages.get("main"), dict)
-        over["storages"] = {"main": {"config": main["config"]} if has_main else main}
+        over["storages"] = {"main": {"config": main["config"]} if isinstance(app_storages.get("main"), dict) else main}
     app_journals = app.get("journals") if isinstance(app.get("journals"), dict) else {}
-    explicit = recipe.get("journals") if isinstance(recipe.get("journals"), dict) else {}
-    journals: dict[Any, Any] = {}
-    for name, passport in translated["journals"].items():
-        if name not in explicit and name in app_journals:
-            journals[name] = {"retention_sec": passport["retention_sec"]}  # срок, и только он
-        else:
-            journals[name] = passport
+    journals: dict[Any, Any] = {
+        name: {"retention_sec": passport["retention_sec"]} if name in app_journals else passport  # срок, и только он
+        for name, passport in translated["journals"].items()
+    }
+    explicit = recipe.get("journals")
+    if isinstance(explicit, dict):
+        for name, given in explicit.items():
+            if name in app_journals and name in journals and isinstance(given, dict):
+                journals[name] = {**journals[name], **given}  # срок рецепта остаётся, если паспорт его не задал
+            else:
+                journals[name] = given
+    elif explicit is not None:
+        _log.warning("рецепт: 'journals' не dict (%s) — только журналы retention_sec", type(explicit).__name__)
     if journals:
         over["journals"] = journals
     return over
@@ -212,7 +223,9 @@ def _field(raw: dict, key: str) -> Any:
 
 def _limits(raw: dict) -> dict:
     retention = _field(raw, "retention_sec")
-    return {"retention_sec": None if retention is None else float(retention), "cap_rows": _field(raw, "cap_rows")}
+    # Не конечный срок (.inf, nan) — «без срока»: set_policy (allow_nan=False) отверг бы всю политику (поправка 72).
+    finite = retention is not None and math.isfinite(retention)
+    return {"retention_sec": float(retention) if finite else None, "cap_rows": _field(raw, "cap_rows")}
 
 
 def _bad_routes(commands: Any, journals: dict[str, dict]) -> list[str]:

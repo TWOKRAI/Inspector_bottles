@@ -378,3 +378,140 @@ def test_old_form_recipe_changes_only_retention(tmp_path):
         "device_command": {"storage": "hot", "delivery": "queued", "retention_sec": 7776000},
     }
     assert config["default_storage"] == "main"
+
+
+# -- поправка 72: публикация и рецепт старой формы ------------------------------
+
+_YEAR = 31_536_000
+
+
+def _stored_policy(path) -> dict:
+    store = make_journal_storage({"db_path": str(path)})
+    try:
+        return store.policy()
+    finally:
+        store.close()
+
+
+def test_infinite_retention_does_not_cancel_publish(tmp_path, build):
+    """Срок ``.inf`` уходит в политику как «без срока», а не отменяет всю публикацию (поправка 72).
+
+    Иначе ``set_policy`` (``allow_nan=False``) бросает, остаётся прежняя политика (1 год), и уборка
+    удаляет ``audit``, который велено хранить без срока.
+    """
+    db = tmp_path / "documents.db"
+    storages = {"main": {"factory": SQL_FACTORY, "config": {"db_path": str(db)}}}
+    first = {
+        "factory": SINK_FACTORY,
+        "config": _config(
+            {
+                "audit": {"delivery": "sync", "retention_sec": _YEAR},
+                "verdict": {"delivery": "sync", "retention_sec": _YEAR},
+            },
+            storages,
+            default="main",
+        ),
+    }
+    second = {
+        "factory": SINK_FACTORY,
+        "config": _config(
+            {
+                "audit": {"delivery": "sync", "retention_sec": float("inf")},
+                "verdict": {"delivery": "sync", "retention_sec": 10 * _YEAR},
+            },
+            storages,
+            default="main",
+        ),
+    }
+    assert _bounded(lambda: policy.publish_policy(first))["published"] == ["main"]
+    process = build(second["config"])
+    assert process.record("audit", "set", ts=_NOW) > 0
+    assert process.record("verdict", "set", ts=_NOW) > 0
+
+    assert _bounded(lambda: policy.publish_policy(second)) == {"published": ["main"], "failed": {}, "bad_routes": []}
+    assert _stored_policy(db)["journals"] == {
+        "audit": {"retention_sec": None, "cap_rows": None},
+        "verdict": {"retention_sec": 315360000.0, "cap_rows": None},
+    }
+    assert _bounded(lambda: process.purge_expired(now=_NOW + 2 * _YEAR)) == 0
+    assert (_count(db, "audit"), _count(db, "verdict")) == (1, 1)
+
+
+def test_old_form_recipe_explicit_passport_keeps_recipe_retention():
+    """Явный паспорт рецепта без срока не отменяет ``retention_sec.<имя>`` того же рецепта (поправка 72)."""
+    l1 = {
+        "factory": SINK_FACTORY,
+        "config": {
+            "default_storage": "main",
+            "storages": {"main": {"factory": SQL_FACTORY, "config": {"db_path": "m.db"}}},
+            "journals": {"audit": {"storage": "main", "delivery": "sync", "retention_sec": _YEAR, "title": "Аудит"}},
+        },
+    }
+
+    recipe = {"config": {"retention_sec": {"audit": 63072000}, "journals": {"audit": {"cap_rows": 1000}}}}
+    journals = policy.resolve_journal_config(l1, recipe)["config"]["journals"]
+    assert journals == {
+        "audit": {
+            "storage": "main",
+            "delivery": "sync",
+            "retention_sec": 63072000.0,
+            "cap_rows": 1000,
+            "title": "Аудит",
+        },
+    }
+
+    # Явный паспорт сам задаёт срок — действует он.
+    recipe = {"config": {"retention_sec": {"audit": 63072000}, "journals": {"audit": {"retention_sec": 100}}}}
+    journals = policy.resolve_journal_config(l1, recipe)["config"]["journals"]
+    assert journals["audit"] == {"storage": "main", "delivery": "sync", "retention_sec": 100, "title": "Аудит"}
+
+    # Имени нет в L1 — явный паспорт заменяет порождённый, как раньше.
+    recipe = {"config": {"retention_sec": {"newkind": 50}, "journals": {"newkind": {"cap_rows": 5}}}}
+    journals = policy.resolve_journal_config(l1, recipe)["config"]["journals"]
+    assert journals["newkind"] == {"cap_rows": 5}
+
+
+def test_old_form_recipe_over_app_without_storages_is_whole(build):
+    """L1 без ``storages`` после перевода — «пуст»: рецепт старой формы переводится целиком (поправка 72)."""
+    l1 = {"factory": SINK_FACTORY, "config": {"node": "line1"}}
+    recipe = {"config": {"retention_sec": {"audit": _YEAR}}}
+
+    resolved = policy.resolve_journal_config(l1, recipe)
+
+    assert resolved == {
+        "factory": SINK_FACTORY,
+        "config": {
+            "node": "line1",
+            "default_storage": "main",
+            "storages": {"main": {"factory": SQL_FACTORY, "config": {}}},
+            "journals": {"audit": {"storage": "main", "delivery": "sync", "retention_sec": 31536000.0}},
+        },
+    }
+    journal = build(resolved["config"])  # cwd — временный каталог теста: путь по умолчанию data/documents.db там
+    assert journal.passport("audit")["storage"] == "main"
+    assert journal.record("audit", "set", ts=_NOW) > 0
+    assert _count("data/documents.db", "audit") == 1
+
+
+def test_old_form_recipe_over_app_without_main_storage():
+    """L1 без ``storages.main``: ключи SQL рецепта добавляют ``main`` целиком; один ``retention_sec`` — нет."""
+    l1 = {
+        "factory": SINK_FACTORY,
+        "config": {
+            "default_storage": "hot",
+            "storages": {"hot": {"factory": SQL_FACTORY, "config": {"db_path": "hot.db"}}},
+            "journals": {"device_command": {"storage": "hot", "delivery": "queued"}},
+        },
+    }
+
+    config = policy.resolve_journal_config(l1, {"config": {"db_path": "x.db"}})["config"]
+    assert config["storages"] == {
+        "hot": {"factory": SQL_FACTORY, "config": {"db_path": "hot.db"}},
+        "main": {"factory": SQL_FACTORY, "config": {"db_path": "x.db"}},
+    }
+    assert config["default_storage"] == "hot"
+
+    config = policy.resolve_journal_config(l1, {"config": {"retention_sec": {"newkind": 50}}})["config"]
+    assert config["storages"] == {"hot": {"factory": SQL_FACTORY, "config": {"db_path": "hot.db"}}}
+    assert config["default_storage"] == "hot"
+    assert config["journals"]["newkind"] == {"storage": "main", "delivery": "sync", "retention_sec": 50.0}
