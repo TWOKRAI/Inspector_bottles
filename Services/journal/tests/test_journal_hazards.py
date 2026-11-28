@@ -74,6 +74,12 @@ class HazardStorage:
     def purge(self, journal: str, *, older_than_ts: float | None = None, keep_last: int | None = None) -> int:
         return 0
 
+    def policy(self) -> dict:
+        return {}
+
+    def set_policy(self, policy: dict, /) -> None:
+        return None
+
     def close(self) -> None:
         self.closed = True
         self.release.set()
@@ -402,8 +408,8 @@ def test_after_and_limit_pagination(build):
         ({"journal": "p", "after": 5}, "bad_query"),
         ({"journal": ["p"]}, "unsupported"),
         ({"journal": "p", "fields": ["ts"]}, "unsupported"),
-        ({"journal": "p", "where": {"subject": "x"}}, "unsupported"),
-        ({"journal": "p", "order": [["ts", "desc"]]}, "unsupported"),
+        ({"journal": "p", "where": {"data": 1}}, "unsupported"),
+        ({"journal": "p", "order": [["data", "asc"]]}, "unsupported"),
     ],
 )
 def test_read_errors(build, query, code):

@@ -63,6 +63,12 @@ class ProbeStorage:
     def purge(self, journal: str, *, older_than_ts: float | None = None, keep_last: int | None = None) -> int:
         return 0
 
+    def policy(self) -> dict:
+        return {}
+
+    def set_policy(self, policy: dict, /) -> None:
+        return None
+
     def close(self) -> None:
         return None
 
