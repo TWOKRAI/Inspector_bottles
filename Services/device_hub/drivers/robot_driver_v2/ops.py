@@ -48,6 +48,7 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
 )
 from Services.device_hub.drivers.robot_driver_v2.tlm import _parse_tlm
 from Services.device_hub.robot_data_ops import TEXT_BAD_ARGS
+from Services.robot_comm.core.client_v2 import SessionChanged
 from Services.robot_comm.core.protocol_v2 import STOP_LEVEL
 from Services.robot_comm.errors import RobotTimeout
 from Services.robot_comm.programs import Point
@@ -153,6 +154,9 @@ class OpsMixin:
             on = _bool_arg(args, "on")
         except _BadArgs:
             return {"status": "error", "message": TEXT_BAD_ARGS}
+        # Идёт connect или связи нет: замок серво не ждём — его держит участок connect с вводом-выводом (ADR-DH-017)
+        if not self.is_connected:
+            return dict(_NOT_CONNECTED)
         generation = self._state.conn_generation()  # ДО замка: подключение, на котором нажали «ВКЛ»
         # R2-S1 (Д3): по очереди с отложенным «ВЫКЛ» тика и с connect — «ВКЛ» оператора выигрывает у «ВЫКЛ» тика
         with self._servo_lock:
@@ -168,7 +172,10 @@ class OpsMixin:
             return refusal
         if not self.is_connected:
             return dict(_NOT_CONNECTED)
-        self._client.servo(True)
+        try:
+            self._client.servo(True)
+        except SessionChanged:
+            return stale  # связь оборвалась после допуска (R2-S1a): на провод ничего не ушло
         # Связь прервалась, пока шла команда (connect ждёт этот замок и выключит серво): успехом не отвечаем
         if not self.is_connected or not self._state.servo_on_done(generation):
             return stale

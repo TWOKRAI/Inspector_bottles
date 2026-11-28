@@ -304,3 +304,41 @@ def test_repeated_device_connect_while_moving_succeeds_without_servo_and_stop_wr
         assert reply["status"] == "ok", reply
         time.sleep(0.3)
         assert _levels(sim.server.frames(mark)) == [2]
+
+
+def test_servo_on_during_reconnect_answers_not_connected_without_waiting_servo_lock() -> None:
+    """Ревью a45c84682, 1: «ВКЛ», нажатое, пока переподключение держит замок серво (сервер держит SERVO 0 участка
+    connect), отвечает «нет связи с роботом» за 1 с, а не после конца действий при подключении."""
+    with _rig() as (sim, drv, _rec):
+        assert _call(drv, "servo", {"on": True}) == {"status": "ok"}
+        _wait(lambda: sim.reg(_TLM_SERVO) == 1, 5.0, "TLM_SERVO = 1 после «ВКЛ»")
+        _drop_on_get_telemetry(sim, drv, "fin")
+        held = sim.server.on_next(
+            lambda f: f.fc == 16 and f.addr == _CMD_SEQ and f.values[1:2] == (_OP_SERVO,), "ok", hold=True
+        )
+        ticking = Call(lambda: _reconnect(drv))
+        try:
+            assert held.entered.wait(15.0), "SERVO 0 переподключения не дошёл до сервера"
+            pressed = Call(lambda: drv.call("servo", {"on": True}))
+            pressed._thread.join(1.0)
+            answered_in_time = not pressed.alive()
+        finally:
+            held.release.set()
+        ticking.join(30.0)
+        assert answered_in_time, "«ВКЛ» ждало замок серво участка connect дольше 1 с"
+        assert pressed.result(30.0) == {"status": "error", "message": "нет связи с роботом"}
+
+
+@pytest.mark.parametrize("kind", ["fin", "rst"])
+def test_servo_on_admitted_before_drop_answers_stale_text(kind: str) -> None:
+    """Ревью a45c84682, 3: запись «ВКЛ», отклонённая сверкой сеанса R2-S1a, отвечает текстом ADR-DH-017."""
+    from Services.device_hub.tests.test_r2s1a_link_drop_acceptance import _v2
+
+    with _v2() as rig:
+        rig.wait_robot_idle()
+        mark, pending = rig.admitted_then_drop(lambda: rig.drv.call("servo", {"on": True}), kind)
+        assert pending.result(30.0) == {
+            "status": "error",
+            "message": "связь с роботом прерывалась: включите серво ещё раз",
+        }
+        assert _commands(rig.srv.frames(mark), _OP_SERVO) == []

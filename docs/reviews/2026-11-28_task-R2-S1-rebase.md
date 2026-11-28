@@ -179,3 +179,27 @@ heavy выдал координатор до ~19:08 (первые две поп�
 - Решение лида: путь (б) и второй одноразовый сбой пробы для переподключения тиком; помощник ждёт
   `connect_failures >= 2`, дальше — порог 2 с, как `_drop_noticed_by_tick`. Проверки и шаги A1 / A9 не менялись.
 - Прогона нет (окна нет): правку проверит прогон каталога у лида.
+
+## Дополнение 2: ревью ветки a45c84682 (CHANGES REQUESTED, 4 замечания) — правки без прогона
+
+1. `ops.py::_op_servo`: не подключён — «нет связи с роботом» до замка серво. Остаточная цена — в ADR-DH-017. Тест
+   `test_servo_on_during_reconnect_answers_not_connected_without_waiting_servo_lock` (граница 1,0 с). Ожидание
+   `test_r2s1_hazards::test_on_waiting_for_lock_during_new_connect_is_not_written`: текст stale -> «нет связи с
+   роботом» (тот же случай; проверка `servo_values == [0]` не менялась).
+2. A1 / A9 R2-S1d: посылка — `on_connect {servo: false, do: {1: true}}`, помощник снимает бит DO1 в регистрах sim;
+   повторный connect получает NAK `E_BUSY` на DO_SET, транспорт остаётся подключённым; переподключение тиком — тот же
+   NAK. Сбои пробы сняты, ожидание `>= 1`. Проверки и шаги A1 / A9 не менялись.
+3. `_servo_enable`: `SessionChanged` -> текст stale. Тест `test_servo_on_admitted_before_drop_answers_stale_text`.
+4. `_connect_locked`: сеанс берётся до `_servo_lock`.
+
+Прогоны (окно лида, `machine_gate.sh heavy inspector-bottles-be`):
+
+- (A) `test_r2s1_real_transport.py`, `test_r2s1_hazards.py`, `test_r2s1_servo_intent_acceptance.py`, A1 + A9 R2-S1d,
+  A11 R2-S1a: первый прогон — 1 failed, 78 passed. Красный —
+  `test_r2s1_hazards::test_tick_connect_postponed_by_busy_lock_is_not_a_failed_attempt`: «ВКЛ» запускалось при
+  неподключённом драйвере и после правки 1 замок не брало. Посылка теста изменена: «ВКЛ» проходит проверку связи до
+  обрыва и ждёт перед замком, а замок берёт уже внутри `connect` тика. Проверки теста не менялись. Повтор: hazards +
+  сторож — 30 passed; (A) целиком — **79 passed**.
+- (B) A9 с инъекцией `_drop_link()` -> `self._transport.disconnect()` в `_connect_locked`: **2 failed** (`robot_stop`,
+  `robot_abort`): `стоп не доставлен: ModbusConnectionError: Клиент не подключён`. Инъекция снята Edit-ом; без неё
+  A9 зелёный в (A).

@@ -340,7 +340,8 @@ def test_on_written_while_new_connect_waits_does_not_leave_drive_enabled(make_ri
 
 
 def test_on_waiting_for_lock_during_new_connect_is_not_written(make_rig: Callable[..., _Rig]) -> None:
-    """«ВКЛ» нажато, пока новое подключение пишет SERVO 0: после подключения роботу оно не уходит."""
+    """«ВКЛ» нажато, пока новое подключение пишет SERVO 0: ответ «нет связи» сразу, замок серво не ждёт (ревью
+    a45c84682, 1); после подключения роботу оно не уходит."""
     rig = make_rig()
     rig.connect()
     rig.servo(True)
@@ -354,7 +355,7 @@ def test_on_waiting_for_lock_during_new_connect_is_not_written(make_rig: Callabl
     _on_servo_write(rig, 0, operator_presses_on)
     since = rig.mark()
     assert _in_thread(rig.drv.connect).value() is True
-    assert operator and operator[0].value() == _STALE_REPLY
+    assert operator and operator[0].value() == {"status": "error", "message": "нет связи с роботом"}
     assert rig.servo_values(since) == [0]
     assert rig.reg("TLM_SERVO") == 0
     assert rig.call("enqueue_job", _JOB) == JOB_REFUSED
@@ -391,11 +392,19 @@ def test_tick_connect_postponed_by_busy_lock_is_not_a_failed_attempt(make_rig: C
     """Замок серво занят уже внутри ``connect`` тика: подключение отложено, лимит попыток не тратится."""
     rig = make_rig(max_reconnect_attempts=1)
     rig.connect()
-    rig.drop_seen_by_tick()
     holding, release = threading.Event(), threading.Event()
+    parked, proceed = threading.Event(), threading.Event()
     original_refusal = rig.drv.state.motion_refusal
     original_begin = rig.drv.state.connect_begin
+    original_generation = rig.drv.state.conn_generation
     operator: list[_Thread] = []
+
+    def conn_generation() -> int:
+        # «ВКЛ» прошло проверку связи (ревью a45c84682, 1: без связи замок не берётся) и стоит до замка серво
+        rig.drv.state.conn_generation = original_generation  # type: ignore[method-assign]
+        parked.set()
+        proceed.wait(_JOIN_S)
+        return original_generation()
 
     def motion_refusal(syncing: bool = False) -> dict | None:
         holding.set()
@@ -404,9 +413,14 @@ def test_tick_connect_postponed_by_busy_lock_is_not_a_failed_attempt(make_rig: C
 
     def connect_begin() -> tuple[str, bool]:
         rig.drv.state.motion_refusal = motion_refusal  # type: ignore[method-assign]
-        operator.append(_in_thread(lambda: rig.drv.call("servo", {"on": True})))
+        proceed.set()  # «ВКЛ» берёт замок серво уже внутри connect тика
         assert holding.wait(_JOIN_S)
         return original_begin()
+
+    rig.drv.state.conn_generation = conn_generation  # type: ignore[method-assign]
+    operator.append(_in_thread(lambda: rig.drv.call("servo", {"on": True})))
+    assert parked.wait(_JOIN_S)
+    rig.drop_seen_by_tick()
 
     rig.drv.state.connect_begin = connect_begin  # type: ignore[method-assign]
     rig.drv.desired_connected = True

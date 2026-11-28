@@ -415,12 +415,14 @@ class _RobotDriverCore(BaseDeviceDriver):
                     if not self._state.connect_restore(not new):  # новое без синхронизации — не готов
                         return False
                     return self.is_connected
+                # Сеанс — ДО замка серво: ручной connect, ждавший замок, не пишет по соединению, поднятому без него
+                session = self._session_now()
                 # «ВКЛ», начатое на прошлом подключении, не ложится между чтением TLM и готовностью
                 if not self._servo_lock.acquire(blocking=still_desired is None):  # None — ручной connect
                     self._connect_postponed = True
                     return False
                 servo_held = True
-                with self._admitted_as(self._session_now()):  # SERVO / DO — только по этому соединению
+                with self._admitted_as(session):  # SERVO / DO — только по соединению этой пробы
                     servo_off_deferred = self._run_on_connect(client, new)
                 if servo_off_deferred is None:
                     return False
