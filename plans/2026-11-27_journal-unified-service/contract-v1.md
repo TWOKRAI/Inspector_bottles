@@ -1286,3 +1286,65 @@ journals:
 - Строки об отказах — в stderr: для `failed` имя и класс, для `bad_routes` имя цели, для отброшенного
   `processes[x].documents` имя процесса.
 - Базы только в `tmp_path`; ни один тест не открывает `data/`.
+
+## Дополнения поправки 66 (стадия 0): защита, `reconfigure`, шов фреймворка (1.5a, 1.5d, 1.5b)
+
+### Защита при разрешении и сборке (1.5a)
+
+- `JournalSinkConfig` += `allow_protected_lowering: bool = False`, `protected_floor: dict = {}`, `commands_floor: dict = {}`,
+  `rejected_overrides: list = []`; `make_journal_sink` передаёт их все четыре.
+- `resolve_journal_config` кладёт ключи в `result["config"]` и только когда они непусты. `protected_floor` — значения L1 (не
+  рецепта) для каждого `protected: true`. `commands_floor` — `commands.routes` из L1. Одноимённые ключи из `recipe_l2`
+  отбрасываются; `allow_protected_lowering` из `recipe_l2` даёт строку `{"journal": "", "field":
+  "allow_protected_lowering", "layer": "recipe", "kind": "invalid"}`.
+- Пока в L1 есть защищённый журнал: не-dict на месте `documents`, `config`, `journals`, паспорта этого журнала и замена
+  `factory` из `recipe_l2` отбрасываются (остаётся L1), строка `kind="invalid"`; не-bool в `enabled`/`protected` и негодное
+  число — `kind="invalid"`. У защищённого журнала `recipe_l2` не меняет и `storage` (`kind="invalid"`).
+- Маршрут отказов: если `tag` команды — защищённый журнал, маршрут из `commands.routes` действует только когда имя команды есть
+  в `commands_floor` (то есть задан в L1); иначе действует `tag`. Пример: рецепт добавил `routes: {"x": ""}` команде с тегом
+  `device_command` → отказ всё равно пишется в `device_command`.
+- `policy_rejected` = длина `rejected_overrides` при сборке; на каждый отказ — строка лога без значения.
+
+### `reconfigure` (1.5d)
+
+- `section` — это `documents.config`; проходит ту же подготовку, что в фабрике (ленивый импорт из `wiring` внутри метода:
+  иначе цикл). `applied` — отличия от действующего состояния; `needs_restart` — отличия холодных полей и полей политики от
+  конфига сборки; неизменённый ключ не попадает никуда. `unknown_field` — только ключ не из схемы и не из сборки; изменённый
+  `purge_interval_sec` → `needs_restart`. Коды и порядок: `reserved`, `unknown_field`, `invalid`, `protected`, затем
+  `needs_restart`. Не-dict → пустой ответ с текущей `config_rev`. `config_rev = config_revision(переданная секция)`, даже если
+  часть отвергнута. Повторный вызов с секцией сборки возвращает паспорта и `config_rev` к значениям сборки.
+- `protected_floor`, `commands_floor`, `allow_protected_lowering` берутся только из конфига сборки; эти ключи и
+  `rejected_overrides` в `section` не действуют; отличие от сборки → `rejected[ключ] = "invalid"`.
+- Горячий ключ `commands`: таблица заменяется одним присваиванием; под `_stats_lock`: `command_route_bad` += негодные,
+  набор предупреждённых целей очищается (и при добавлении журнала тоже); путь `commands` в `applied`. Слой выше L1 не уводит
+  команду из защищённой цели L1 (`routes[c]`, иначе `default`): остаётся L1, `rejected[путь] = "protected"`.
+- `reconfigure` — целиком под `_reconf_lock` (порядок: `_reconf_lock` → `state.lock` → `_stats_lock`) и внутри
+  `_enter()/_leave()`; после `close` ничего не меняет и потоков не создаёт; строки лога — вне замков; очередь не ждёт.
+- Объявленный журнал: одно присваивание `state.passport = state.passport.model_copy(update=<горячие поля>)`; холодные поля,
+  срок, потолок, замок, воркер и счётчики прежние. Включение `queued`-журнала без воркера: воркер раньше паспорта. Новый
+  журнал: `worker` → `delivery` → `passport` → `known=True` последним; объект состояния не заменяется.
+- `collapse_events` проходит `_drop_never_collapsed`. При `enabled → false` и смене `collapse_events`/`collapse_sec` серии
+  закрываются со сводкой под `state.lock`; писатель серии перечитывает паспорт под замком. Записи, прошедшие проверку
+  `enabled` до замены, дописываются; очередь выключенного журнала сливается.
+- `reconfigure_applied`, `reconfigure_rejected` растут на число путей; вместе с `policy_rejected` — в `STATS_KEYS`.
+
+### Шов фреймворка (1.5b)
+
+- `wire_document_sink` строит сток из `documents` слоя app (L1); если разрешённая секция отличается — зовёт
+  `reconfigure(разрешённая)`. Так спутник и L3 идут через один запрет; холодные поля спутника — `needs_restart`.
+- Есть `reconfigure` → `layers.documents_apply = <замыкание>`; «прошлая секция» засевается тем же `dict(config)`, что отдан
+  фабрике. Сравнивается только `documents.config`; `factory` холодный. Зовёт его общая воронка
+  `observability_reload._rebuild_and_apply` под `layers.lock` (дорог четыре: `config.reload`, возврат L3, watcher файла и
+  спутника, сброс PM при switch). Исключение не выходит наружу: предупреждение только с именем класса, «прошлая» не
+  обновляется, ответ несёт `journal={"error": <класс>}`. `ObservabilityLayers.__getstate__` снимает `documents_apply`.
+- Ответ `config.reload` получает ключ `journal` (результат `reconfigure`), только когда он вызывался; `success` команды от
+  `rejected` не зависит. При `expanded["journal"]` на дороге `config.reload` — одна запись `_journal_audit("config.reload",
+  "documents", reason)`; возврат по сроку и watcher новой записи не пишут.
+- `documents.config.commands.routes` добавляется в `OPAQUE_LAYER_PATHS`: имена команд с точками иначе не истекают. Следствие:
+  верхний слой заменяет таблицу маршрутов целиком.
+
+### Ограничения 1.0
+
+- Процесс, переживший смену топологии, получает секцию `documents` нового рецепта неразрешённой (конверт собирает
+  `process_manager_process.py`, файл чужой полосы); срок и потолок всё равно берутся из политики хранилища.
+- Временный слой L3 не переживает перезапуск процесса: перезапущенный поднимется без него.
