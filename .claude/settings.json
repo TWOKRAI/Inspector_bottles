@@ -246,6 +246,15 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=\"${CLAUDE_PROJECT_DIR}\"/.claude/plugins/memory/bin/memory.py; py=$(command -v python || command -v python3); \"$py\" -I -S \"$p\" hook 2>/dev/null; exit 0",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -305,6 +314,16 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PROJECT_DIR}\"/.claude/plugins/dev/hooks/lint-brief.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=\"${CLAUDE_PROJECT_DIR}\"/.claude/plugins/memory/bin/memory.py; py=$(command -v python || command -v python3); \"$py\" -I -S \"$p\" hook 2>/dev/null; exit 0",
             "timeout": 10
           }
         ]

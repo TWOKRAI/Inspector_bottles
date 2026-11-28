@@ -193,3 +193,8 @@ plugins:
   agent-teams:
     enabled: true
     hooks: true
+  # Memory lessons (plan memory-tidy, task 2.2): `bin/memory.py search` over active + archived
+  # lessons and a PreToolUse/SessionStart hint hook driven by a lesson's trap:/trigger:.
+  # Its two hook entries are written into settings.json BY HAND — do not run recompose/upgrade/sync
+  # (today a rebuild would drop dev's machine-gate-guard.sh and lint-result.sh).
+  memory: {}

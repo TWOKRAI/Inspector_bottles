@@ -1,6 +1,9 @@
 ---
 name: feedback-commit-takes-the-whole-index
 description: "git commit забирает ВЕСЬ индекс (index) — ранний git rm уезжает в чужой коммит; сорванный pre-commit прячет несохранённые правки в свой патч и при откате auto-fix молча теряет незастейдженные правки; ruff-format в hook → re-stage и новый commit (не amend); commit-msg trailer: хук терпит перенос"
+trap: "git commit берёт весь индекс: ставь только свои пути (git add <файлы>), без add -A / add . и commit -a"
+trigger:
+  commands: ['\bgit\b[^|;&\n]*\badd\s+(-A\b|--all\b|\.(\s|$))', '\bgit\b[^|;&\n]*\bcommit(?![\w-])[^|;&\n]*\s(-[a-zA-Z]*a|--all\b)']
 mechanism: [git, hooks]
 merged_from: [feedback_commit_msg_format, feedback_precommit_rollback_drops_unstaged_edits]
 metadata:

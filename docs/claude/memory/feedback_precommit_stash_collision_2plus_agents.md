@@ -1,6 +1,9 @@
 ---
 name: feedback-precommit-stash-collision-2plus-agents
 description: "pre-commit's staged_files_only isolation (its own patch-based stash, not git stash) collides when 2+ agents commit concurrently in the same non-worktree checkout — reverts unrelated unstaged files tree-wide, blast radius grows with each retry; также: хук session-log, параллельные агенты, гонка коммитов (race, stash)"
+trap: "два агента коммитят в одном дереве: stash pre-commit откатит чужие правки — коммить по одному"
+trigger:
+  commands: ['\bgit\b[^|;&\n]*\bcommit(?![\w-])']
 mechanism: [git, hooks]
 merged_from: [feedback_a_hook_that_writes_a_shared_file_deadlocks_two_writers, feedback_parallel_agents_commit_race]
 metadata:

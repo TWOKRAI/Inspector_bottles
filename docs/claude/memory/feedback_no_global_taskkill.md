@@ -1,6 +1,9 @@
 ---
 name: feedback-no-global-taskkill
 description: "Запрещено убивать процессы по имени образа (taskkill /IM python.exe, pkill python) — это убьёт сторонние процессы на машине. Только TaskStop или kill по конкретному PID. (process kill, PID, shell)"
+trap: "не убивай процессы по имени образа (taskkill /IM): заденешь чужие сессии — только TaskStop или PID"
+trigger:
+  commands: ['(?i)\btaskkill\b[^|;&\n]*\s[/-]/?im\b']
 mechanism: [windows-env, agents]
 metadata:
   type: feedback

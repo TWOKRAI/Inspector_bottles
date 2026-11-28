@@ -1,6 +1,9 @@
 ---
 name: feedback-protect-branch-blocks-worktree-subagents
 description: "protect-branch hook denies git commit for subagents working in sibling worktrees — brief them to stage + write the message file; the lead commits and checks ruff (хук / hook, субагенты, коммит)"
+trap: "субагенту в worktree protect-branch запретит git commit: пусть стейджит и пишет файл сообщения, коммитит лид"
+trigger:
+  commands: ['\bgit\b[^|;&\n]*\bworktree\s+add\b']
 mechanism: [hooks, agents]
 metadata:
   type: feedback
