@@ -1,6 +1,6 @@
 ---
 name: agent-models-sonnet-impl-opus-review
-description: "Owner's standing choice of subagent models — implementation on Sonnet 5.5, review on Opus 5.5; the lead does not write the code itself / модели субагентов: реализация на Sonnet, ревью на Opus, model явно"
+description: "УСТАРЕЛО (см. feedback_sonnet_implements_opus_designs_and_reviews): Owner's standing choice of subagent models — implementation on Sonnet 5.5, review on Opus 5.5; the lead does not write the code itself / модели субагентов: реализация на Sonnet, ревью на Opus, model явно"
 mechanism: [owner-decision, agents]
 metadata:
   type: feedback

@@ -1,6 +1,6 @@
 ---
 name: feedback_global_rollback_breaks_import_time_state
-description: "Общий откат глобального синглтона в корневом conftest ломает состояние, созданное импортом; чинить фикстуру-нарушителя, и любой «одно место на всех» мерить против базы main / global singleton rollback in root conftest breaks import-time plugin registry"
+description: "Общий откат глобального синглтона в корневом conftest ломает состояние, созданное импортом; чинить фикстуру-нарушителя, и любой «одно место на всех» мерить против базы main / global singleton rollback in root conftest breaks import-time plugin registry, PluginRegistry.clear autouse blueprint"
 mechanism: [test-infra, lifecycle]
 role: [tester]
 metadata:

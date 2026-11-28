@@ -2,7 +2,7 @@
 name: node-page-harness-blind-to-browser-defaults
 description: "page_offline.mjs (node:vm) cannot see browser default actions — focus, Space pressing a focused button, scroll; a live Chrome pass via Claude in Chrome found B1 that 35 green tests and 3 reviews missed (1.3h-b, 2026-09-29) / харнесс страницы в node не видит действий браузера по умолчанию, фокус и пробел"
 module: [plugins/sim]
-mechanism: [live-stand, test-doubles]
+mechanism: [test-doubles, live-stand]
 role: [tester]
 metadata:
   type: feedback

@@ -1,6 +1,6 @@
 ---
 name: windows-cpu-psutil-tick-sampled
-description: "psutil CPU on Windows is tick-sampled (15.6 ms) and hides phase-locked work by 10-100x; measure with QueryProcessCycleTime / замер CPU на Windows: psutil квантуется тиком, нужны счётчики циклов"
+description: "psutil CPU on Windows is tick-sampled (15.6 ms) and hides phase-locked work by 10-100x; measure with QueryProcessCycleTime / замер CPU на Windows: psutil квантуется тиком, нужны счётчики циклов, cpu_times regression timer pacing"
 mechanism: [measurement, windows-env]
 metadata:
   type: feedback

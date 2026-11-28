@@ -1,6 +1,6 @@
 ---
 name: cto-spawn-explicit-fable
-description: "Review on reviewer+opus, merge gate on reviewer+sonnet, cto (Fable) only for heavy cases; always pass model explicitly / ревью на Opus, merge gate на Sonnet, cto (Fable) только в тяжёлых случаях"
+description: "УСТАРЕЛО (см. feedback_sonnet_implements_opus_designs_and_reviews): Review on reviewer+opus, merge gate on reviewer+sonnet, cto (Fable) only for heavy cases; always pass model explicitly / ревью на Opus, merge gate на Sonnet, cto (Fable) только в тяжёлых случаях"
 mechanism: [owner-decision, agents]
 metadata:
   node_type: memory

@@ -304,7 +304,7 @@
 - [project_plugin_paused_is_a_label](project_plugin_paused_is_a_label.md)
 - [project_switch_delivers_layer](project_switch_delivers_layer.md)
 
-## live-stand (25)
+## live-stand (24)
 
 - [feedback_a_recipe_test_must_run_the_same_check_as_the_launcher](feedback_a_recipe_test_must_run_the_same_check_as_the_launcher.md)
 - [feedback_a_shortened_interval_waits_out_the_old_deadline](feedback_a_shortened_interval_waits_out_the_old_deadline.md)
@@ -319,7 +319,6 @@
 - [feedback_gui_stand_in_worktree_needs_user_and_recipe_by_name](feedback_gui_stand_in_worktree_needs_user_and_recipe_by_name.md)
 - [feedback_line_sim_stand_preset_from_worktree](feedback_line_sim_stand_preset_from_worktree.md)
 - [feedback_live_harness_tests](feedback_live_harness_tests.md)
-- [feedback_node_page_harness_blind_to_browser_defaults](feedback_node_page_harness_blind_to_browser_defaults.md)
 - [feedback_probe_liveness_is_not_render](feedback_probe_liveness_is_not_render.md)
 - [feedback_qt_mcp_flag_value_is_compared_verbatim](feedback_qt_mcp_flag_value_is_compared_verbatim.md)
 - [feedback_worktree_lacks_untracked_stand_assets](feedback_worktree_lacks_untracked_stand_assets.md)
@@ -359,12 +358,10 @@
 - [project_stdlib_hybrid_experiment_2_2](project_stdlib_hybrid_experiment_2_2.md)
 - [project_telemetry_gate_off_is_not_zero_ipc](project_telemetry_gate_off_is_not_zero_ipc.md)
 
-## owner-decision (31)
+## owner-decision (29)
 
-- [feedback_agent_models_sonnet_impl_opus_review](feedback_agent_models_sonnet_impl_opus_review.md)
 - [feedback_always_latest_models](feedback_always_latest_models.md)
 - [feedback_build_from_framework_as_constructor](feedback_build_from_framework_as_constructor.md)
-- [feedback_cto_spawn_explicit_fable](feedback_cto_spawn_explicit_fable.md)
 - [feedback_dialog_conventions](feedback_dialog_conventions.md)
 - [feedback_explicit_model_per_agent_role](feedback_explicit_model_per_agent_role.md)
 - [feedback_flags_must_not_become_crutches](feedback_flags_must_not_become_crutches.md)
@@ -503,7 +500,7 @@
 - [feedback_test_raising_the_error_itself_guards_the_branch](feedback_test_raising_the_error_itself_guards_the_branch.md)
 - [project_fencing_test_race](project_fencing_test_race.md)
 
-## test-doubles (14)
+## test-doubles (15)
 
 - [feedback_a_faithful_fake_still_lacks_the_protocol](feedback_a_faithful_fake_still_lacks_the_protocol.md)
 - [feedback_a_fake_that_restarts_counters_hides_a_post_reconnect_baseline](feedback_a_fake_that_restarts_counters_hides_a_post_reconnect_baseline.md)
@@ -514,6 +511,7 @@
 - [feedback_fake_missing_attribute_vacuous_test](feedback_fake_missing_attribute_vacuous_test.md)
 - [feedback_fakes_feed_config_flat_so_key_address_defects_are_invisible](feedback_fakes_feed_config_flat_so_key_address_defects_are_invisible.md)
 - [feedback_macos_port_listener_is_a_spawn_child_fakes_hide_it](feedback_macos_port_listener_is_a_spawn_child_fakes_hide_it.md)
+- [feedback_node_page_harness_blind_to_browser_defaults](feedback_node_page_harness_blind_to_browser_defaults.md)
 - [feedback_positional_call_hides_parameter_name_drift](feedback_positional_call_hides_parameter_name_drift.md)
 - [feedback_test_live_telemetry_gate_without_full_boot](feedback_test_live_telemetry_gate_without_full_boot.md)
 - [feedback_test_the_door_the_production_caller_uses](feedback_test_the_door_the_production_caller_uses.md)
