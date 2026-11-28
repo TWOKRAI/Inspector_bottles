@@ -514,3 +514,68 @@ def test_f6_reader_sees_none_or_all_of_a_batch_in_flight(storage):
     reader.join(_DEADLINE_S)
     assert not writer.is_alive() and not reader.is_alive()
     assert len(box["page"]["records"]) in (0, 3), _labels(box["page"])
+
+
+# -- ревью 2 задачи 1.2 -------------------------------------------------------
+
+
+def test_r2_reader_sorts_its_snapshot_not_a_batch_written_meanwhile(storage, monkeypatch):
+    storage.write_batch([_envelope(f"r{i}", ts=float(i)) for i in range(5)])
+    reader_in, reader_go, writer_in, writer_go = (threading.Event() for _ in range(4))
+    real = memory_storage._matches
+
+    def slow_matches(row, plan):
+        if not reader_in.is_set():
+            reader_in.set()
+            reader_go.wait(5.0)
+        return real(row, plan)
+
+    class _SlowRows(dict):
+        calls = 0
+
+        def setdefault(self, key, default=None):
+            _SlowRows.calls += 1
+            if _SlowRows.calls == 2:  # первая запись пачки уже в списке, вторая ждёт
+                writer_in.set()
+                writer_go.wait(5.0)
+            return super().setdefault(key, default)
+
+    monkeypatch.setattr(memory_storage, "_matches", slow_matches)
+    storage._rows = _SlowRows(storage._rows)
+    box: dict = {}
+    reader = threading.Thread(
+        target=lambda: box.update(page=storage.read({"journal": "j", "order": [["ts", "asc"]]})), daemon=True
+    )
+    writer = threading.Thread(
+        target=lambda: storage.write_batch([_envelope(f"w{i}", ts=10.0 + i) for i in range(3)]), daemon=True
+    )
+    try:
+        reader.start()
+        assert reader_in.wait(5.0), "чтение не дошло до отбора"
+        writer.start()
+        assert writer_in.wait(5.0), "запись не дошла до второй записи пачки"
+        reader_go.set()
+        reader.join(_DEADLINE_S)
+    finally:
+        reader_go.set()
+        writer_go.set()
+    writer.join(_DEADLINE_S)
+    assert not reader.is_alive() and not writer.is_alive()
+    assert _labels(box["page"]) == ["r0", "r1", "r2", "r3", "r4"]
+
+
+class _UnhashableStr(str):
+    __hash__ = None  # type: ignore[assignment]
+
+
+def test_r2_unhashable_str_in_where_list_does_not_raise(storage):
+    storage.write_batch([_envelope("a", event="e"), _envelope("b", event="x")])
+    page = storage.read({"journal": "j", "where": {"event": [_UnhashableStr("e")]}})
+    assert (page["error"], _labels(page)) == (None, ["a"])
+
+
+def test_r2_unhashable_str_stored_value_does_not_break_membership(storage):
+    storage.write_batch([_envelope("a", event=_UnhashableStr("e")), _envelope("b", event="x")])
+    page = storage.read({"journal": "j", "where": {"event": ["e", "y"]}})
+    assert (page["error"], _labels(page)) == (None, ["a"])
+    assert type(page["records"][0]["event"]) is str  # читателю — обычная строка, не объект писателя

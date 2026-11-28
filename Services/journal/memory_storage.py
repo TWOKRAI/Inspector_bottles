@@ -348,11 +348,24 @@ def _stored_row(record: Any) -> dict:
         if name not in record:
             row[name] = ENVELOPE_V1_FIELDS[name]
         elif _stored_fits(kind, record[name]):
-            row[name] = record[name]
+            row[name] = _exact(record[name])
         else:
             raise ValueError(f"MemoryStorage.write_batch: поле {name!r} не своего типа")
     row["data"] = json.dumps(data, ensure_ascii=False, allow_nan=False)
     return row
+
+
+def _exact(value: Any) -> Any:
+    """Скаляр — точным встроенным типом: подкласс писателя (свои ``__hash__``, ``__eq__``) не уходит дальше."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return str.__str__(value)
+    if isinstance(value, int):
+        return int.__index__(value)
+    if isinstance(value, float):
+        return float.__float__(value)
+    return value
 
 
 def _stored_fits(kind: str, value: Any) -> bool:
@@ -428,13 +441,13 @@ def _parse_where(where: Any) -> list[tuple[str, Callable[[Any], bool]]]:
                 raise _BadQuery(ERROR_BAD_QUERY, f"операции порядка над bool-полем {_name(field)!r}")
             if not all(_fits(kind, value) for value in cond.values()):
                 raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {_name(field)!r}")
-            conditions.append((field, _ops_test([(_OPS[op], value) for op, value in cond.items()])))
+            conditions.append((field, _ops_test([(_OPS[op], _exact(value)) for op, value in cond.items()])))
         elif isinstance(cond, list):
             if not all(_fits(kind, value) for value in cond):
                 raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {_name(field)!r}")
-            conditions.append((field, _in_test(list(cond))))
+            conditions.append((field, _in_test([_exact(value) for value in cond])))
         elif _fits(kind, cond):
-            conditions.append((field, _eq_test(cond)))
+            conditions.append((field, _eq_test(_exact(cond))))
         else:
             raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {_name(field)!r}")
     return conditions
@@ -445,7 +458,7 @@ def _eq_test(expected: Any) -> Callable[[Any], bool]:
 
 
 def _in_test(allowed: list) -> Callable[[Any], bool]:
-    members = frozenset(allowed)  # значения — скаляры поля (проверены _fits): хешируемы
+    members = frozenset(allowed)  # точные str/int/float/bool (_exact): хешируемы
     return lambda value: value in members
 
 
