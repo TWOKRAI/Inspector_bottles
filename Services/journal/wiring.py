@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import threading
 from typing import Any
 
@@ -24,10 +25,18 @@ _log = FallbackLogger(__name__)
 
 DOCUMENT_SINK_ATTR = "document_sink"
 
+# Строка, а не импорт: сшивка журнала не тянет Services.documents (поправка 35).
+_SQL_FACTORY = "Services.documents.wiring:make_journal_storage"
+# Ключи старой формы, которые читает фабрика SQL-хранилища (поправка 48).
+_SQL_KEYS = ("db_path", "url", "dialect", "busy_timeout_sec")
+# Ключи старой формы, которые на верхний уровень новой не переносятся (поправка 61).
+_OLD_ONLY_KEYS = (*_SQL_KEYS, "retention_sec", "purge_interval_sec")
+
 
 def make_journal_sink(config: dict[str, Any]) -> Journal:
     """Фабрика шва: собрать журнал процесса из конфига формы Д6.
 
+    Старая форма ``{db_path, retention_sec}`` переводится в форму Д6 (``_from_old_form``).
     Бросает ``ValueError`` только если ``storages`` пуст или ``default_storage`` не из
     него; исключение фабрики default-хранилища тоже выходит наружу (contract-v1.md).
     Прочие ключи конфига (``purge_interval_sec`` фреймворка) не мешают сборке.
@@ -36,7 +45,8 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         config = config.model_dump()
     if not isinstance(config, dict):
         raise ValueError(f"конфиг журнала не dict ({type(config).__name__})")
-    config_rev = config_revision(config)
+    config_rev = config_revision(config)  # по переданному dict, до перевода старой формы (поправка 51)
+    config = _from_old_form(config)
     storages_raw = config.get("storages")
     if not isinstance(storages_raw, dict) or not storages_raw:
         raise ValueError("конфиг журнала: 'storages' пуст")
@@ -78,6 +88,60 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         return Journal(sink_config, storages, config_rev=config_rev)
     verifier = _build_verifier(verifier_raw)
     return Journal(sink_config, storages, verifier=verifier, no_verifier=verifier is None, config_rev=config_rev)
+
+
+def _from_old_form(config: dict[str, Any]) -> dict[str, Any]:
+    """Старая форма ``{db_path, retention_sec: {род: с}}`` → форма Д6 (1.4b); прочий вход — как есть.
+
+    Признак старой формы: нет ключа ``storages``, есть ``db_path`` или ``retention_sec``.
+    Хранилище ``main`` — SQL-файл, на каждый род ``retention_sec`` — ``sync``-журнал в нём; явный
+    паспорт ``journals`` с тем же именем заменяет порождённый целиком. Ключи старой формы
+    (``_OLD_ONLY_KEYS``) не переносятся, прочие (``node``, ``author_verifier``) — как есть (поправка 61).
+    Вход не меняется.
+    """
+    if "storages" in config or not ("db_path" in config or "retention_sec" in config):
+        return config
+    retention = config.get("retention_sec")
+    if not isinstance(retention, dict):
+        if retention is not None:
+            _log.warning("конфиг журнала: 'retention_sec' не dict (%s) — журналов нет", type(retention).__name__)
+        retention = {}
+    journals: dict[Any, Any] = {
+        kind: {"storage": "main", "delivery": "sync", "retention_sec": _old_retention(kind, value)}
+        for kind, value in retention.items()
+    }
+    explicit = config.get("journals")
+    if isinstance(explicit, dict):
+        journals.update(explicit)
+    elif explicit is not None:
+        _log.warning("конфиг журнала: 'journals' не dict (%s) — только журналы retention_sec", type(explicit).__name__)
+    return {
+        **{key: value for key, value in config.items() if key not in _OLD_ONLY_KEYS},
+        "default_storage": "main",
+        "storages": {"main": {"factory": _SQL_FACTORY, "config": {k: config[k] for k in _SQL_KEYS if k in config}}},
+        "journals": journals,
+    }
+
+
+def _old_retention(kind: Any, value: Any) -> float | None:
+    """Срок старой формы, разбор как у старого стора (``float(v)``); без срока → ``None``.
+
+    ``None`` и ``<= 0`` — ``None`` молча: старый стор понимал 0 как «не удалять никогда», паспорт
+    понимает 0 как «удалить всё». ``bool``, не разобранное и не конечное — ``None`` и строка лога
+    с именем рода и типом, без значения (поправка 61).
+    """
+    if value is None:
+        return None
+    seconds = math.nan
+    if isinstance(value, int | float | str) and not isinstance(value, bool):
+        try:
+            seconds = float(value)
+        except (ValueError, OverflowError):
+            pass
+    if not math.isfinite(seconds):
+        _log.warning("конфиг журнала: срок рода %r негоден (%s) — без срока", kind, type(value).__name__)
+        return None
+    return seconds if seconds > 0 else None
 
 
 def config_revision(config: dict[str, Any]) -> str:

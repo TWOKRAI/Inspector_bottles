@@ -103,7 +103,7 @@ feed = j.read({"journal": ["verdict", "audit", "device_command"], "order": [["ts
 | Хранилище | Где | shared | durable | filter / sort | filter_ops | text | Состояние |
 |---|---|---|---|---|---|---|---|
 | память | `memory_storage.py`, фабрика `Services.journal.memory_storage:make` | нет | нет | поля конверта без `data` / они же и `pos` | `gte`, `lte`, `gt`, `lt` | нет | готово (1.2) |
-| SQL | `Services.documents.wiring:make_journal_storage` | да | да | поля конверта без `data` / они же и `pos` | `gte`, `lte`, `gt`, `lt` | нет | задача 1.4 |
+| SQL | `Services.documents.wiring:make_journal_storage` | да | да | поля конверта без `data` / они же и `pos` | `gte`, `lte`, `gt`, `lt` | нет | готово (1.4) |
 | наблюдаемость | адаптер | да | да | `ts`, `pos` | порог `level_no` | если есть FTS5 | задача 5.1 |
 
 У памяти всегда: `data_filter = false`, `count = false`, `cap = true`, `retention = true`. Память видит только свой процесс;
@@ -119,6 +119,10 @@ feed = j.read({"journal": ["verdict", "audit", "device_command"], "order": [["ts
 
 Политика срока и потолка — метаданные хранилища: `set_policy(dict)` заменяет её целиком, `policy()` отдаёт копию или `{}`.
 Записей в журнал `_policy` никто не пишет.
+
+**Старая форма конфига** `{db_path, retention_sec: {род: с}}` (без ключа `storages`) принимается: хранилище `main` — SQL-файл,
+на каждый род — `sync`-журнал; срок читается как `float(v)`, `<= 0` и негодное значение — без срока (негодное пишет WARNING).
+`node`, `author_verifier`, `journals` рядом сохраняются, явный паспорт заменяет порождённый целиком. Уборки по сроку до 1.5 нет.
 
 ## Сервис
 
