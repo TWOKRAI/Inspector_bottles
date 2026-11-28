@@ -111,6 +111,8 @@ _SEAMS = {
     # C-101: ``plugin_mod._clock`` — часы МОДУЛЯ плагина хаба (test_readiness_pause_v2), не поле драйвера;
     # имя совпало с ``base.py``
     "_clock": 1,
+    # R2-S1 (ревью a45c84682, 4): test_r2s1_real_transport держит замок серво, пока ручной connect его ждёт
+    "_servo_lock": 2,
 }
 
 # Переходы RobotState с общими именами: вне пакета ловятся только через ``<…>.state.<имя>(``

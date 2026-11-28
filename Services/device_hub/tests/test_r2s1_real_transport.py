@@ -66,6 +66,7 @@ class _Sim:
         self.core = RobotSimCoreV2()
         self.server = LoopbackServer(self.core)
         self.errors: list[BaseException] = []
+        self.frozen = threading.Event()  # ядро не тикает: команды не исполняются, ACK не приходит
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._tick, name="r2s1-real-sim", daemon=True)
         self._thread.start()
@@ -75,6 +76,9 @@ class _Sim:
         while not self._stop.is_set():
             time.sleep(0.01)
             now = time.perf_counter()
+            if self.frozen.is_set():
+                last = now
+                continue
             with self.server.store_lock:
                 try:
                     self.core.tick(min(now - last, 0.1))
@@ -111,7 +115,7 @@ class _Rec:
 
 
 @contextmanager
-def _rig() -> Iterator[tuple[_Sim, RobotDriverV2, _Rec]]:
+def _rig(params: dict | None = None) -> Iterator[tuple[_Sim, RobotDriverV2, _Rec]]:
     """Драйвер с параметрами по умолчанию (``on_connect.servo: false``); транспорт строит сам драйвер."""
     sim = _Sim()
     scope = open_scope("r2s1-real", budget_s=6.0)
@@ -129,7 +133,7 @@ def _rig() -> Iterator[tuple[_Sim, RobotDriverV2, _Rec]]:
             "timeout_sec": 4.0,
             "retries": 1,
         },
-        params={},
+        params=dict(params or {}),
     )
     drv = RobotDriverV2(entry, None, publish=rec, spawn=scope.spawn)
     try:
@@ -342,3 +346,85 @@ def test_servo_on_admitted_before_drop_answers_stale_text(kind: str) -> None:
             "message": "связь с роботом прерывалась: включите серво ещё раз",
         }
         assert _commands(rig.srv.frames(mark), _OP_SERVO) == []
+
+
+_OP_DO_SET = 0x42
+_TLM_DO_MASK = 0x104B
+
+
+def test_repeated_device_connect_on_idle_robot_keeps_drive_on(tmp_path: Any) -> None:
+    """Д4 через плагин хаба, робот стоит: ``servo: false``, «ВКЛ», повторный ``device_connect`` не пишет SERVO и ничего
+    не откладывает — после 1 с тиков серво включено (матрица N3: при едущем роботе снятая Д4 не видна — отложенное
+    «ВЫКЛ» повторного подключения отбрасывается, на проводе ничего; виден только этот случай)."""
+    from Services.device_hub.tests.test_r2s1d_stop_gate_acceptance import _PROBE_PARAM_ADDR, _connected
+
+    with _connected(tmp_path, params={"on_connect": {"servo": False}}) as (hub, sim):
+        assert hub.command("robot_servo", on=True) == {"status": "ok"}
+        _wait(lambda: sim.core.regs[_TLM_SERVO] == 1, 5.0, "TLM_SERVO = 1 после «ВКЛ»")
+        mark = sim.server.mark()
+        errors_mark = hub.pub.mark()
+        assert hub.command("device_connect")["status"] == "ok"
+        _wait(
+            lambda: any(f.addr == _PROBE_PARAM_ADDR for f in sim.server.frames(mark)), 10.0, "проба повторного connect"
+        )
+        _wait(lambda: hub.driver().is_connected, 10.0, "повторный connect кончился")
+        time.sleep(1.0)  # тики хаба (0,1 с): отложенного «ВЫКЛ» нет
+        assert hub.connect_failures(errors_mark) == 0
+        assert _commands(sim.server.frames(mark), _OP_SERVO) == []
+        assert sim.core.regs[_TLM_SERVO] == 1
+
+
+@pytest.mark.parametrize(
+    ("op", "args"), [("stop", {"level": "HARD"}), ("abort", {"mode": 2})], ids=["robot_stop", "robot_abort"]
+)
+def test_operator_stop_reaches_wire_while_connect_holds_servo_lock(op: str, args: dict) -> None:
+    """Матрица N5: участок ``connect`` держит замок серво (SERVO 0 переподключения ждёт ACK: ядро sim заморожено на
+    этой записи), стоп оператора доходит до провода не позже 1,0 с."""
+
+    def freeze_on_servo_write(f: Frame) -> bool:
+        if f.fc == 16 and f.addr == _CMD_SEQ and f.values[1:2] == (_OP_SERVO,):
+            sim.frozen.set()  # до записи в регистры: ядро команду не увидит, ACK не придёт
+            return True
+        return False
+
+    with _rig() as (sim, drv, _rec):
+        assert _call(drv, "servo", {"on": True}) == {"status": "ok"}
+        _wait(lambda: sim.reg(_TLM_SERVO) == 1, 5.0, "TLM_SERVO = 1 после «ВКЛ»")
+        _drop_on_get_telemetry(sim, drv, "fin")
+        rule = sim.server.on_next(freeze_on_servo_write, "ok")
+        ticking = Call(lambda: _reconnect(drv))
+        try:
+            assert rule.entered.wait(15.0), "SERVO 0 переподключения не дошёл до сервера"
+            time.sleep(0.1)  # connect ждёт ACK под замком серво
+            mark = sim.server.mark()
+            pressed = Call(lambda: drv.call(op, dict(args)))
+            _wait(lambda: _stop_frames(sim, mark) != [], 1.0, "STOP_REQ на проводе")
+        finally:
+            sim.frozen.clear()
+        assert pressed.result(30.0)["status"] == "ok"
+        ticking.join(30.0)
+
+
+def test_connect_waiting_servo_lock_writes_nothing_on_newer_session() -> None:
+    """Ревью a45c84682, 4 (матрица R4): ручной ``connect`` прошёл пробу и ждёт замок серво; за это время связь
+    снята и поднята заново (новый сеанс транспорта). DO_SET этого ``connect`` на новом соединении не уходит, connect
+    отвечает неудачей."""
+    from Services.device_hub.tests.test_r2s1d_stop_gate_acceptance import _PROBE_PARAM_ADDR
+
+    with _rig({"on_connect": {"servo": None, "do": {"1": True}}}) as (sim, drv, _rec):
+        with sim.server.store_lock:
+            sim.core.regs[_TLM_DO_MASK] &= ~1  # DO1 снят: повторный connect пишет DO_SET
+        drv._servo_lock.acquire()
+        try:
+            mark = sim.server.mark()
+            connecting = Call(drv.connect)
+            _wait(lambda: any(f.addr == _PROBE_PARAM_ADDR for f in sim.server.frames(mark)), 10.0, "проба connect")
+            time.sleep(1.0)  # проба и синхронизация кончились: connect ждёт замок серво
+            assert connecting.alive(), "connect кончился, не дождавшись замка серво"
+            run(drv.transport.disconnect, 10.0)
+            assert run(drv.transport.connect, 10.0) is True
+            changed = sim.server.mark()
+        finally:
+            drv._servo_lock.release()
+        assert connecting.result(30.0) is False
+        assert _commands(sim.server.frames(changed), _OP_DO_SET) == []
