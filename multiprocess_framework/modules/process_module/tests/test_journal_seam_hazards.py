@@ -146,7 +146,13 @@ def test_sink_is_resolved_on_every_call() -> None:
     setattr(svc, DOCUMENT_SINK_ATTR, second)
     assert handler({"journal": "verdict"})["records"] == [{"seq": 2}]
     setattr(svc, DOCUMENT_SINK_ATTR, None)  # так делает teardown плоскости
-    assert handler({"journal": "verdict"}) == {"status": "error", "reason": "journal_not_wired"}
+    assert handler({"journal": "verdict"}) == {
+        "status": "error",
+        "reason": "journal_not_wired",
+        "process": "mock",
+        "boot": "",
+        "config_rev": "",
+    }
     assert len(first.queries) == 1
     assert len(second.queries) == 1
 
@@ -202,7 +208,7 @@ def test_unconvertible_page_is_named_refusal(case: str) -> None:
 
     response = handler({"journal": "verdict"})
 
-    assert response == {"status": "error", "reason": "journal_failed"}
+    assert response == {"status": "error", "reason": "journal_failed", "process": "mock", "boot": "", "config_rev": ""}
     assert any(entry["level"] == "WARNING" for entry in svc.logs), svc.logs
 
 
@@ -317,3 +323,90 @@ def test_introspect_observability_carries_journal_section() -> None:
     response = svc.command_manager.commands["introspect.observability"]({})
 
     assert response["documents"]["journal"] == {"process": "camera_proc"}, response
+
+
+# ---------------------------------------------------------------------------
+# 1.3a: управление журналом
+# ---------------------------------------------------------------------------
+
+
+class _Admin(_Reader):
+    """Сток с ``journals`` / ``record`` / ``purge_expired``; помнит вызовы."""
+
+    def __init__(self) -> None:
+        super().__init__(_page())
+        self.recorded: list[str] = []
+        self.info: Any = {"declared": True, "passport": {"protected": False}}
+        self.removed: Any = 0
+
+    def journals(self) -> dict:
+        return {"journals": {"alpha": self.info}}
+
+    def record(self, journal: str, event: str, /, **fields: Any) -> int:
+        self.recorded.append(journal)
+        return 1
+
+    def purge_expired(self, now: float | None = None, *, journal: str | None = None) -> Any:
+        return self.removed
+
+
+def _admin(sink: Any) -> tuple[MockProcessServices, dict]:
+    svc = MockProcessServices()
+    svc._log_debug = svc.log_debug
+    BuiltinCommands(svc)._register_journal_commands()
+    setattr(svc, DOCUMENT_SINK_ATTR, sink)
+    return svc, svc.command_manager.commands
+
+
+@pytest.mark.parametrize("info", [{"declared": True}, {"declared": True, "passport": {}}, {}, "alpha"])
+def test_record_with_unreadable_catalog_entry_writes_nothing(info: Any) -> None:
+    """Защищённость не читается из чужого каталога — записи нет, а не запись по умолчанию."""
+    sink = _Admin()
+    sink.info = info
+    svc, commands = _admin(sink)
+
+    response = commands["journal.record"]({"journal": "alpha"})
+
+    assert response["status"] == "error", response
+    assert response["reason"] == "journal_failed", response
+    assert sink.recorded == []
+    [entry] = process_observability_layers(svc).audit.entries(action="journal")
+    assert (entry["ok"], entry["error"]) == (False, "journal_failed")
+
+
+@pytest.mark.parametrize("removed", [None, "много", object()])
+def test_purge_with_non_number_result_is_named_refusal(removed: Any) -> None:
+    sink = _Admin()
+    sink.removed = removed
+    _svc, commands = _admin(sink)
+
+    response = commands["journal.purge"]({"journal": "alpha"})
+
+    assert (response["status"], response["reason"]) == ("error", "journal_failed"), response
+
+
+def test_journal_entries_do_not_collapse_other_actions_still_do() -> None:
+    """Отмена схлопывания касается только ``journal``: повторы прочих действий склеиваются."""
+    audit = process_observability_layers(MockProcessServices()).audit
+
+    for _ in range(3):
+        audit.record("journal", origin="command:journal.purge", key="alpha", op="journal.purge")
+        audit.record("journal", origin="command:journal.purge", key="alpha", op="journal.purge")
+    for _ in range(3):
+        audit.record("rebuild", origin="test")
+
+    assert len(audit.entries(action="journal")) == 6
+    [rebuild] = audit.entries(action="rebuild")
+    assert rebuild["repeats"] == 3
+
+
+def test_flush_timeout_wrong_type_message_names_float() -> None:
+    """Строгий тип не должен называться в отказе служебным ``Annotated``."""
+    svc = MockProcessServices()
+    svc._log_debug = svc.log_debug
+    BuiltinCommands(svc)._register_journal_commands()
+
+    refused = svc.command_manager.commands["journal.flush"]({"timeout": "2"})
+
+    assert refused["success"] is False, refused
+    assert "ожидается float" in refused["reason"], refused

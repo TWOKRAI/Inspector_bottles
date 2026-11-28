@@ -217,6 +217,10 @@ OBSERVABILITY_TYPED_COMMANDS = frozenset(
         "observability.tail.subscribe",
         "observability.tail.unsubscribe",
         "journal.read",
+        # journal.journals параметров не имеет и в охват не входит.
+        "journal.flush",
+        "journal.purge",
+        "journal.record",
     }
 )
 
@@ -228,7 +232,7 @@ _BOUNDARY_SCALARS = (str, int, float, bool, type(None))
 #: рекурсия по чужим данным дороже пользы.
 _BOUNDARY_MAX_DEPTH = 4
 
-#: Предел для страницы ``journal.read``: ``data`` журнала сама вложена до 32 уровней,
+#: Предел для страницы ``journal.read`` и каталога ``journal.journals``: ``data`` журнала сама вложена до 32 уровней,
 #: плюс обёртка страницы. Прочим командам он не нужен — у них предел выше не меняется.
 _JOURNAL_PAGE_MAX_DEPTH = 40
 
@@ -723,7 +727,7 @@ class BuiltinCommands:
         )
 
     def _register_journal_commands(self) -> None:
-        """Зарегистрировать journal.read — чтение журнала процесса через сток документов.
+        """Зарегистрировать journal.* — чтение и управление журналом через сток документов.
 
         Свой метод, а не строка в таблице introspect.*: тот словарь держит сторож.
         """
@@ -737,12 +741,77 @@ class BuiltinCommands:
                 self._cmd_journal_read,
                 "Страница журнала процесса: фильтры, курсор, лимит",
             ),
+            ("journal.journals", self._cmd_journal_journals, "Каталог журналов и хранилищ процесса"),
+            ("journal.flush", self._cmd_journal_flush, "Дожать очереди журналов процесса (timeout до 5 с)"),
+            ("journal.purge", self._cmd_journal_purge, "Уборка одного журнала по сроку и потолку паспорта"),
+            ("journal.record", self._cmd_journal_record, "Пробная запись в объявленный незащищённый журнал"),
         ]
         for name, handler, desc in specs:
             cm.register_command(name, self._typed(name, handler), metadata={"description": desc}, tags=["system"])
         self._services._log_debug(
             "Встроенные команды journal.* зарегистрированы",
             module="lifecycle",
+        )
+
+    def _journal_sink(self) -> Any:
+        """Сток документов процесса или ``None``; берётся на каждый вызов, не запоминается."""
+        from ..managers.observability_wiring import DOCUMENT_SINK_ATTR
+
+        return getattr(self._services, DOCUMENT_SINK_ATTR, None)
+
+    def _journal_reply(self, sink: Any, response: dict) -> dict:
+        """Дописать в ответ ``journal.*`` ключи ``process`` / ``boot`` / ``config_rev``.
+
+        Значения — из ``sink.stats()``. Стока или ``stats`` нет, он бросил, вернул не dict,
+        значение не ``str`` — по этому ключу умолчание: имя процесса, ``""``, ``""``.
+        Сбой ``stats`` статуса ответа не меняет.
+        """
+        from ..managers.observability_wiring import _process_warn
+
+        found: dict = {}
+        stats = getattr(sink, "stats", None)
+        if callable(stats):
+            try:
+                result = stats()
+                if isinstance(result, dict):
+                    found = result
+            except Exception as exc:  # noqa: BLE001 — ответ команды важнее подписи под ним
+                _process_warn(self._services, f"[journal] stats стока не отдал process/boot/config_rev: {exc!r}")
+        for key, default in (("process", self._services.name), ("boot", ""), ("config_rev", "")):
+            value = found.get(key)
+            response[key] = value if isinstance(value, str) else default
+        return response
+
+    def _journal_refusal(self, sink: Any, reason: str) -> dict:
+        return self._journal_reply(sink, {"status": "error", "reason": reason})
+
+    def _journal_failed(self, sink: Any, command: str, exc: Exception) -> dict:
+        """Метод стока бросил: WARNING и именованный отказ ``journal_failed``."""
+        from ..managers.observability_wiring import _process_warn
+
+        _process_warn(self._services, f"[journal] {command} не выполнен: {exc!r}")
+        return self._journal_refusal(sink, "journal_failed")
+
+    def _journal_unavailable(self, sink: Any, *methods: str) -> str:
+        """Причина отказа до разбора аргументов или ``""``: нет стока, нет метода."""
+        if sink is None:
+            return "journal_not_wired"
+        if not all(callable(getattr(sink, method, None)) for method in methods):
+            return "unsupported"
+        return ""
+
+    def _journal_audit(self, command: str, journal: str, reason: str = "") -> None:
+        """След изменяющей команды в аудите наблюдаемости; ``reason`` пуст — успех."""
+        from ..configs.observability_audit import ACTION_JOURNAL
+        from ..configs.observability_layers import process_observability_layers
+
+        process_observability_layers(self._services).audit.record(
+            ACTION_JOURNAL,
+            origin=f"command:{command}",
+            key=journal,
+            ok=not reason,
+            error=reason or None,
+            op=command,
         )
 
     def _cmd_journal_read(self, data: dict | None = None, **kwargs: Any) -> dict:
@@ -753,24 +822,119 @@ class BuiltinCommands:
         неизвестный отклоняет сам журнал (``bad_query``).
 
         Успех — ``{**page, "status": "ok"}``, и при ``page["error"]`` тоже. Отказ —
-        ``status="error"`` с ``reason``: ``journal_not_wired`` / ``journal_failed`` /
-        ``bad_page``.
+        ``status="error"`` с ``reason``: ``journal_not_wired`` (в том числе сток без
+        ``read``) / ``journal_failed`` / ``bad_page``. Любой ответ несёт
+        ``process`` / ``boot`` / ``config_rev``.
         """
-        from ..managers.observability_wiring import DOCUMENT_SINK_ATTR, _process_warn
-
         query = {key: value for key, value in self._merge_args(data, kwargs).items() if key != "correlation_id"}
-        read = getattr(getattr(self._services, DOCUMENT_SINK_ATTR, None), "read", None)
+        sink = self._journal_sink()
+        read = getattr(sink, "read", None)
         if not callable(read):
-            return {"status": "error", "reason": "journal_not_wired"}
+            return self._journal_refusal(sink, "journal_not_wired")
         try:
             page = read(query)
             if not isinstance(page, dict):
-                return {"status": "error", "reason": "bad_page"}
+                return self._journal_refusal(sink, "bad_page")
             # Приведение к переносимому виду — тоже под try: чужой ``repr`` вправе бросить.
-            return {**_boundary_safe(page, max_depth=_JOURNAL_PAGE_MAX_DEPTH), "status": "ok"}
+            response = {**_boundary_safe(page, max_depth=_JOURNAL_PAGE_MAX_DEPTH), "status": "ok"}
         except Exception as exc:  # noqa: BLE001 — отказ чтения называется, а не роняет команду
-            _process_warn(self._services, f"[journal] journal.read не выполнен: {exc!r}")
-            return {"status": "error", "reason": "journal_failed"}
+            return self._journal_failed(sink, "journal.read", exc)
+        return self._journal_reply(sink, response)
+
+    def _cmd_journal_journals(self, data: dict | None = None, **kwargs: Any) -> dict:
+        """``journal.journals``: каталог ``sink.journals()`` плюс ``status="ok"``.
+
+        Отказы: ``journal_not_wired`` / ``unsupported`` / ``journal_failed`` (бросил или не dict).
+        """
+        sink = self._journal_sink()
+        reason = self._journal_unavailable(sink, "journals")
+        if reason:
+            return self._journal_refusal(sink, reason)
+        try:
+            catalog = sink.journals()
+            if not isinstance(catalog, dict):
+                raise TypeError(f"journals вернул {type(catalog).__name__}")
+            response = {**_boundary_safe(catalog, max_depth=_JOURNAL_PAGE_MAX_DEPTH), "status": "ok"}
+        except Exception as exc:  # noqa: BLE001 — отказ называется, а не роняет команду
+            return self._journal_failed(sink, "journal.journals", exc)
+        return self._journal_reply(sink, response)
+
+    def _cmd_journal_flush(self, data: dict | None = None, **kwargs: Any) -> dict:
+        """``journal.flush {"timeout": 0<t≤5, умолч. 2.0}`` → ``written`` / ``lost`` / ``pending``.
+
+        Верхняя граница обязательна: команда ждёт на потоке, который её исполняет.
+        Отказы: ``journal_not_wired`` / ``unsupported`` / ``bad_params`` / ``journal_failed``.
+        """
+        sink = self._journal_sink()
+        reason = self._journal_unavailable(sink, "flush")
+        if reason:
+            return self._journal_refusal(sink, reason)
+        timeout = self._merge_args(data, kwargs).get("timeout", 2.0)
+        # NaN не проходит ни одно сравнение, поэтому условие записано через ``not``.
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout <= 5:
+            return self._journal_refusal(sink, "bad_params")
+        try:
+            outcome = sink.flush(timeout=timeout)
+            counts = {key: _boundary_safe(outcome[key]) for key in ("written", "lost", "pending")}
+        except Exception as exc:  # noqa: BLE001 — отказ называется, а не роняет команду
+            return self._journal_failed(sink, "journal.flush", exc)
+        return self._journal_reply(sink, {"status": "ok", **counts})
+
+    def _cmd_journal_purge(self, data: dict | None = None, **kwargs: Any) -> dict:
+        """``journal.purge {"journal": имя}`` → ``purge_expired(journal=имя)``, ``removed``.
+
+        Без непустого имени — ``bad_params``: вызов уборки без имени убрал бы все
+        журналы, а опечатка в ключе или ``null`` дали бы ровно такой вызов.
+        Прочие отказы: ``journal_not_wired`` / ``unsupported`` / ``journal_failed``.
+        """
+        sink = self._journal_sink()
+        reason = self._journal_unavailable(sink, "purge_expired")
+        if reason:
+            return self._journal_refusal(sink, reason)
+        journal = self._merge_args(data, kwargs).get("journal")
+        if not isinstance(journal, str) or not journal:
+            return self._journal_refusal(sink, "bad_params")
+        try:
+            removed = int(sink.purge_expired(journal=journal))
+        except Exception as exc:  # noqa: BLE001 — отказ называется, а не роняет команду
+            self._journal_audit("journal.purge", journal, "journal_failed")
+            return self._journal_failed(sink, "journal.purge", exc)
+        self._journal_audit("journal.purge", journal)
+        return self._journal_reply(sink, {"status": "ok", "journal": journal, "removed": removed})
+
+    def _cmd_journal_record(self, data: dict | None = None, **kwargs: Any) -> dict:
+        """``journal.record {"journal", "event"="diag", "summary"=""}`` → ``seq``.
+
+        Пишет только в объявленный паспортом незащищённый журнал; ``origin`` всегда
+        ``backend_ctl`` — ``origin`` / ``author`` из запроса не читаются. Отказы:
+        ``journal_not_wired`` / ``unsupported`` / ``bad_params`` / ``undeclared`` /
+        ``protected`` / ``not_written`` (``record`` вернул 0) / ``journal_failed``.
+        """
+        sink = self._journal_sink()
+        reason = self._journal_unavailable(sink, "journals", "record")
+        if reason:
+            return self._journal_refusal(sink, reason)
+        args = self._merge_args(data, kwargs)
+        journal, event, summary = args.get("journal"), args.get("event", "diag"), args.get("summary", "")
+        if not isinstance(journal, str) or not journal or not isinstance(event, str) or not isinstance(summary, str):
+            return self._journal_refusal(sink, "bad_params")
+        seq = 0
+        try:
+            info = sink.journals()["journals"].get(journal)
+            if info is None or not info["declared"]:
+                reason = "undeclared"
+            elif info["passport"]["protected"]:
+                reason = "protected"
+            else:
+                seq = int(sink.record(journal, event, summary=summary, origin="backend_ctl"))
+                reason = "" if seq else "not_written"
+        except Exception as exc:  # noqa: BLE001 — отказ называется, а не роняет команду
+            self._journal_audit("journal.record", journal, "journal_failed")
+            return self._journal_failed(sink, "journal.record", exc)
+        self._journal_audit("journal.record", journal, reason)
+        if reason:
+            return self._journal_refusal(sink, reason)
+        return self._journal_reply(sink, {"status": "ok", "journal": journal, "seq": seq})
 
     def _register_catalog_commands(self) -> None:
         """Зарегистрировать catalog.plugins — каталог для удалённого GUI (gui-service 1b.2a).

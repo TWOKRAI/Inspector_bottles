@@ -4619,3 +4619,36 @@ Free-threaded Python — пересмотреть.
 **Не покрыто.** Bypass circuit breaker (`PipelineExecutor`) метку не ставит; путь выпуска item мимо `process()` переноса не имеет. При исключении плагина (`PluginOperationStep`) входные items идут дальше с `inspection_status="not_inspected"`: этот путь метку не добавляет; уже стоящая сохраняется.
 
 **Refs:** `plans/2026-10-27_system-run-state/plan.md`, `process_module/tests/test_paused_by_blind.py`, `process_module/tests/test_paused_by_hazards.py`.
+
+---
+
+### ADR-PM-067 — Каждая операция журнала доступна командой роутера; изменяющие оставляют след в `audit` (2026-11-28, Task 1.3a journal-unified-service)
+
+**Статус:** принято.
+
+**Контекст.** Из команд журнала была только `journal.read` (1.3). Каталог, дожим очередей, уборку и пробную запись
+вызвать снаружи процесса было нечем.
+
+**Решение.**
+1. Встроенные команды `journal.journals`, `journal.flush`, `journal.purge`, `journal.record` рядом с `journal.read`.
+   Сток читается структурно (`getattr`), импорта реализации во фреймворке нет. Формы и отказы — README,
+   «Команды `journal.*`».
+2. Все ответы `journal.*`, включая отказы, несут `process`, `boot`, `config_rev`: свод по процессам должен знать, кто
+   и с каким конфигом отвечал.
+3. `journal.purge` без непустого имени — `bad_params`. `validated_params` пропускает опечатку в ключе и `null`, и `{}`
+   стало бы уборкой всех журналов.
+4. Действие аудита `journal` не схлопывается: второй `purge` обязан оставить след. Прочие действия схлопываются
+   как раньше (ADR-PM-025).
+5. `journal.journals` получает `NoParams` и не входит в `OBSERVABILITY_TYPED_COMMANDS`: параметров для проверки типов
+   у неё нет. `flush.timeout` объявлен `StrictFloat`, чтобы строка `"2"` не приводилась к числу.
+
+**Отвергнуто.** Своя команда настройки (второй канал рядом с `config.reload`); операции «хвост» (это `journal.read` с
+`after`) и «пробная запись» отдельной командой помимо `journal.record`.
+
+**Последствия.** Строгий режим (`FW_CONTRACTS_STRICT=1`) молча отбрасывает негодные аргументы built-in команд, в том
+числе этих. Явный `null` в `journal.read` судит журнал (`limit: null` → `bad_query`), в остальных командах это
+`bad_params`: клиенту незаполненное поле не слать. Повторные `purge` / `record` занимают места в кольце аудита.
+
+**Reversible:** да.
+**Refs:** `plans/2026-11-27_journal-unified-service/tasks/1.3a.md`, `tests/test_journal_admin_commands.py`,
+`tests/test_journal_seam_hazards.py`.

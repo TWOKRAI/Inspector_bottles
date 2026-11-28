@@ -64,6 +64,7 @@ ACTION_EXPIRE = "expire"  # авто-возврат по истечении ср
 ACTION_PERSIST = "persist"  # ключи переехали из L3 в L2 (срок снят)
 ACTION_LAYER = "layer"  # заменён слой L1/L2 (файл, рецепт)
 ACTION_REBUILD = "rebuild"  # конфиг пересобран из слоёв и применён
+ACTION_JOURNAL = "journal"  # изменяющая команда journal.* (purge, record)
 
 #: «Аргумент не передан» — отдельно от ``None``. Значение ``None`` в слое
 #: осмысленно (маркер снятия правила у троттла), и запись обязана отличать его от
@@ -79,6 +80,7 @@ ACTIONS = (
     ACTION_PERSIST,
     ACTION_LAYER,
     ACTION_REBUILD,
+    ACTION_JOURNAL,
 )
 
 
@@ -243,7 +245,9 @@ class ObservabilityAudit:
 
         with self._lock:
             last = self.ring[-1] if self.ring else None
-            if last is not None and _same_condition(last, entry):
+            # ``journal`` не схлопывается: это не длящееся условие, а отдельное действие
+            # вызывающего — второй ``journal.purge`` обязан оставить свой след.
+            if last is not None and entry["action"] != ACTION_JOURNAL and _same_condition(last, entry):
                 # Схлопывание ПОДРЯД идущих одинаковых записей (A-A6-1). Повтор —
                 # не новая смена, а то же условие, всё ещё длящееся: подметальщик
                 # повторяет попытку каждый такт, и сотня отказов выедала кольцо за
@@ -481,6 +485,7 @@ __all__ = [
     "ACTION_PERSIST",
     "ACTION_LAYER",
     "ACTION_REBUILD",
+    "ACTION_JOURNAL",
     "format_entry",
     "make_audit_log",
 ]
