@@ -2792,3 +2792,8 @@ Windows. Поймать — повторы с `--tb=long -rf` до первог�
 - `journal_admin flush` отвечает `success true` и при `pending > 0` или `lost > 0` (числа видны в ответе).
 - Сжатый `journals` (без `full`) не показывает `storages.<имя>.status == "failed"`.
 - `purge` с опечаткой в имени журнала: `success true, removed 0` (поведение команды фреймворка).
+
+## Журнал, ревью 1.3c и перенос задач (2026-11-28)
+
+- `introspect.observability` отдаёт `effective.command = None`: `builtin_commands.py` не передаёт `command=`. Долг вне 1.3c.
+- 4.3 перенесена за 1.0 (владелец). Вопрос о согласии Р2 закрыт.
