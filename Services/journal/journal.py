@@ -26,6 +26,7 @@ import enum
 import json
 import math
 import numbers
+import os
 import threading
 import time
 import uuid
@@ -370,6 +371,10 @@ class Journal:
         self._verifier_failed = 0
         self._default = config.default_storage
         self._storages: dict[str, IJournalStorage | None] = dict(storages)
+        # stats()["storages"][имя]["path"]: путь файла на сборке (относительный — от cwd открытия); url — никогда.
+        self._storage_paths: dict[str, str] = {name: _spec_path(spec) for name, spec in config.storages.items()}
+        self._sweep_without_policy = 0  # такты уборки общего хранилища без политики (на хранилище за вызов, 1.5)
+        self._policy_warned: set[str] = set()  # хранилища, о политике которых уже сказана строка лога
         self._boot = uuid.uuid4().hex
         self._process = ""
         node = getattr(config, "node", "")
@@ -1142,6 +1147,11 @@ class Journal:
 
         Суженный вызов — фильтр того же цикла, не вторая копия правила: удаляет ровно то, что такт
         удалил бы у этого журнала, соседей не трогает и ``last_sweep_ts`` не меняет (не полный такт).
+
+        Срок и потолок (Д7, задача 1.5): хранилище в памяти — свой паспорт; общее — только
+        ``storage.policy()["journals"][имя]`` (свой паспорт не читается вовсе), журнала нет в политике —
+        не удаляется; ``policy()`` дал ``{}`` или бросил — без удаления, ``sweep_without_policy`` +1 на
+        хранилище за вызов, строка лога раз на хранилище; ``retention=False`` не убирается.
         """
         try:
             moment = time.time() if now is None else float(now)
@@ -1151,23 +1161,33 @@ class Journal:
                     self._close_expired_series(journal)
                 finally:
                     self._leave()
-            purgeable: dict[str, bool] = {}
+            modes: dict[str, str] = {}
+            policies: dict[str, dict | None] = {}  # политика общего хранилища: одно чтение за вызов
             total = 0
             for state in list(self._states.values()):
                 if journal is not None and state.name != journal:
                     continue
-                passport = state.passport
                 if not state.known or state.storage is None:
                     continue
-                if passport.retention_sec is None and passport.cap_rows is None:
+                if state.storage_name not in modes:
+                    modes[state.storage_name] = _purge_mode(state.storage)
+                mode = modes[state.storage_name]
+                if mode == _PURGE_BY_PASSPORT:
+                    retention, cap = state.passport.retention_sec, state.passport.cap_rows
+                elif mode == _PURGE_BY_POLICY:
+                    if state.storage_name not in policies:
+                        policies[state.storage_name] = self._sweep_policy(state.storage_name, state.storage)
+                    limits = _policy_limits(policies[state.storage_name], state.name)
+                    if limits is None:
+                        continue  # политики нет или журнала в ней нет — не удаляется
+                    retention, cap = limits
+                else:
+                    continue  # retention=False или способности не получены — не убирается
+                if retention is None and cap is None:
                     continue
-                if state.storage_name not in purgeable:
-                    purgeable[state.storage_name] = _by_passport(state.storage)
-                if not purgeable[state.storage_name]:
-                    continue  # общее хранилище: срок из записи _policy — задача 1.5
-                older = moment - passport.retention_sec if passport.retention_sec is not None else None
+                older = moment - retention if retention is not None else None
                 try:
-                    removed = state.storage.purge(state.name, older_than_ts=older, keep_last=passport.cap_rows)
+                    removed = state.storage.purge(state.name, older_than_ts=older, keep_last=cap)
                 except Exception as exc:  # noqa: BLE001 — уборка одного журнала не роняет остальные
                     _log.warning("журнал %r: уборка не удалась: %s", state.name, type(exc).__name__)
                     continue
@@ -1178,6 +1198,40 @@ class Journal:
         except Exception:  # noqa: BLE001
             _log.resolve().exception("уборка журнала не удалась")
             return 0
+
+    def _sweep_policy(self, storage_name: str, storage: IJournalStorage) -> dict | None:
+        """Политика общего хранилища для такта; нет её — ``None``, ``sweep_without_policy`` +1."""
+        why = "политики нет"
+        try:
+            policy = storage.policy()
+        except Exception as exc:  # noqa: BLE001 — сообщение может нести путь; уборка не бросает
+            policy, why = None, type(exc).__name__
+        if isinstance(policy, dict) and isinstance(policy.get("journals"), dict):
+            return policy
+        with self._stats_lock:
+            self._sweep_without_policy += 1
+        self._warn_policy_once(storage_name, f"{why} — общее хранилище не убирается")
+        return None
+
+    def _policy_rev(self, storage_name: str, storage: IJournalStorage | None) -> str:
+        """``policy()["rev"]`` хранилища или ``""`` (нет хранилища, политики, ревизии; ``policy()`` бросил)."""
+        if storage is None:
+            return ""
+        try:
+            policy = storage.policy()
+        except Exception as exc:  # noqa: BLE001 — stats не бросает
+            self._warn_policy_once(storage_name, f"{type(exc).__name__} — policy_rev пуст")
+            return ""
+        rev = policy.get("rev") if isinstance(policy, dict) else None
+        return str.__str__(rev) if isinstance(rev, str) else ""
+
+    def _warn_policy_once(self, storage_name: str, what: str) -> None:
+        """Строка лога о политике — раз на хранилище за жизнь журнала; только имя и класс, без путей."""
+        with self._stats_lock:
+            first = storage_name not in self._policy_warned
+            self._policy_warned.add(storage_name)
+        if first:
+            _log.warning("хранилище журнала %r: политика срока не прочитана (%s)", storage_name, what)
 
     # -- очереди и закрытие -------------------------------------------------
 
@@ -1288,12 +1342,17 @@ class Journal:
                     "command_untagged": self._command_untagged,
                     "command_route_off": self._command_route_off,
                     "command_route_bad": self._command_route_bad,
+                    "sweep_without_policy": self._sweep_without_policy,
                 }
+            storages = {  # policy() — вне _stats_lock: вызов хранилища
+                name: {"path": self._storage_paths.get(name, ""), "policy_rev": self._policy_rev(name, storage)}
+                for name, storage in list(self._storages.items())
+            }
             return {
                 "process": self._process,
                 "boot": self._boot,
                 "journals": journals,
-                "storages": {name: {"path": "", "policy_rev": None} for name in self._storages},
+                "storages": storages,
                 **counters,
                 "last_sweep_ts": self._last_sweep_ts,
                 "config_rev": self._config_rev,
@@ -1425,13 +1484,54 @@ def _record_bytes(record: Any) -> int:
         return PAGE_MAX_BYTES
 
 
-def _by_passport(storage: IJournalStorage) -> bool:
-    """Убирать по своему паспорту можно только хранилище в памяти: не общее и с уборкой."""
+_PURGE_BY_PASSPORT = "passport"
+_PURGE_BY_POLICY = "policy"
+_PURGE_NONE = "none"
+
+
+def _purge_mode(storage: IJournalStorage) -> str:
+    """По чему убирать: память (``shared is False``) — свой паспорт; иное с уборкой — политика хранилища.
+
+    ``retention`` ложно, способности не dict или бросили — не убирается (как до 1.5).
+    """
     try:
         caps = storage.capabilities()
     except Exception:  # noqa: BLE001
-        return False
-    return isinstance(caps, dict) and caps.get("shared") is False and bool(caps.get("retention"))
+        return _PURGE_NONE
+    if not isinstance(caps, dict) or not caps.get("retention"):
+        return _PURGE_NONE
+    return _PURGE_BY_PASSPORT if caps.get("shared") is False else _PURGE_BY_POLICY
+
+
+def _policy_limits(policy: dict | None, journal: str) -> tuple[float | None, int | None] | None:
+    """Срок и потолок журнала из политики хранилища; нет политики или журнала в ней — ``None``.
+
+    Негодное значение (не число, ``bool``, < 0, не конечное) — «без срока» / «без потолка»:
+    в эту сторону ошибка удаляет меньше, а не больше.
+    """
+    if policy is None:
+        return None
+    entry = policy["journals"].get(journal)
+    if not isinstance(entry, dict):
+        return None
+    retention = entry.get("retention_sec")
+    cap = entry.get("cap_rows")
+    retention = float(retention) if _is_number(retention) and retention >= 0 else None
+    cap = int(cap) if isinstance(cap, int) and not isinstance(cap, bool) and cap >= 0 else None
+    return retention, cap
+
+
+def _spec_path(spec: Any) -> str:
+    """``os.path.abspath(config["db_path"])`` спецификации хранилища; нет ``db_path`` или не путь — ``""``."""
+    config = spec.get("config") if isinstance(spec, dict) else None
+    path = config.get("db_path") if isinstance(config, dict) else None
+    if not isinstance(path, str | os.PathLike):
+        return ""
+    try:
+        absolute = os.path.abspath(path)
+    except Exception:  # noqa: BLE001 — stats не бросает
+        return ""
+    return absolute if isinstance(absolute, str) else ""
 
 
 class _TooDeep(Exception):
