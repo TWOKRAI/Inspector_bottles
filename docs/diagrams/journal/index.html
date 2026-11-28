@@ -67,7 +67,7 @@ flowchart TB
   CORE -.-> DB
   CORE -.-> EXT
   CORE --> CMD --> MCP
-  MCP -.-> LIVE
+  MCP --> LIVE
   DB -.-> WIN
 
   classDef done stroke:#2f8a4c,stroke-width:3px
@@ -75,8 +75,8 @@ flowchart TB
   classDef none stroke:#c0452e,stroke-width:2px,stroke-dasharray:7 4
   classDef later stroke:#888888,stroke-dasharray:2 4
   class AUD,CORE,MEM,MCP done
-  class REF,CMD part
-  class ROB,CFG,DB,LIVE,WIN none
+  class REF,CMD,LIVE part
+  class ROB,CFG,DB,WIN none
   class EXT later
 </pre></div>
 <p class="note">Зелёная рамка: принято. Жёлтая: код есть, но не принят или пока не на чем работает. Красный пунктир: кода нет, в плане 1.0. Серый: после 1.0. Всё зелёное проверено тестами и ревью, но не на живом стенде.</p>
@@ -84,10 +84,11 @@ flowchart TB
 <tr><th>Часть</th><th>Состояние</th></tr>
 <tr><td>Формат записи, паспорт журнала, запись, потери, порт проверки автора (1.1, 1.1a, 1.1b, 1.1d)</td><td><span class="good">принято</span></td></tr>
 <tr><td>Отказы команд попадают в журнал (1.3c), инструменты <code>backend_ctl</code> (1.3b)</td><td><span class="good">принято</span></td></tr>
+<tr><td>Живой поток новых записей в событиях <code>backend_ctl</code> (1.3d)</td><td><span class="good">принято; в приложении пока нечего читать, живая проверка в 2.6</span></td></tr>
 <tr><td>Крючок в <code>command_manager</code> (1.7)</td><td><span class="warn">код есть, не замерена цена</span></td></tr>
 <tr><td>Команды <code>journal.*</code> и шов фреймворка (1.3, 1.3a)</td><td><span class="warn">код есть, не проверен на стенде</span></td></tr>
 <tr><td>Отбор и сортировка записей, общий набор проверок хранилища (1.2)</td><td><span class="good">принято: отбор по общим полям и сортировка в памяти</span></td></tr>
-<tr><td>База на диске (1.4), настройка из <code>system.yaml</code> (1.5, 1.5a, 1.5b), замер нагрузки (1.6), живой поток (1.3d)</td><td><span class="bad">кода нет</span></td></tr>
+<tr><td>База на диске (1.4), настройка из <code>system.yaml</code> (1.5, 1.5a, 1.5b), замер нагрузки (1.6)</td><td><span class="bad">кода нет</span></td></tr>
 <tr><td>Окно (фаза 2), команды робота и ПЧ (фаза 4)</td><td><span class="bad">кода нет; фаза 4 ждёт полосу робота</span></td></tr>
 </table></div>
 
@@ -307,9 +308,9 @@ sequenceDiagram
 <p>Настройка, изменённая на ходу, временная: по умолчанию 5 минут. Постоянной она становится отдельной командой сохранения или правкой <code>system.yaml</code> и рецепта. Из списка выше пока не построены живое слежение (1.3d) и смена настроек журнала на ходу (1.5a, 1.5b).</p>
 
 <h2 id="plan">Порядок работ до 1.0</h2>
-<p>Список из плана (поправка 37): <b>28 задач в 1.0</b>, принято 7. Оценка всего 1.0 <b>около 15,3 млн токенов</b>.</p>
+<p>Список из плана (поправка 37): <b>28 задач в 1.0</b>, принято 8. Оценка всего 1.0 <b>около 15,3 млн токенов</b>.</p>
 
-<h3>Фаза 1. Сервис, крючок команд и backend_ctl (21 задача, принято 7)</h3>
+<h3>Фаза 1. Сервис, крючок команд и backend_ctl (21 задача, принято 8)</h3>
 <div class="scroll"><table>
 <tr><th>Задача</th><th>Что делает</th><th>Состояние</th></tr>
 <tr><td class="n">1.1</td><td>Первый сквозной путь: аудит в журнал и обратно</td><td><span class="good">принята</span></td></tr>
@@ -319,14 +320,14 @@ sequenceDiagram
 <tr><td class="n">1.1c</td><td>Склейка повторов, отдельно по каждой команде</td><td>впереди, новая в фазе 1</td></tr>
 <tr><td class="n">1.1f</td><td>Место под права чтения</td><td>впереди, новая</td></tr>
 <tr><td class="n">1.2</td><td>Общие проверки хранилищ, правила срока в хранилище</td><td><span class="good">принята</span></td></tr>
-<tr><td class="n">1.2a</td><td>Регистрация журнала как сервиса, записи о решениях</td><td>впереди, новая</td></tr>
+<tr><td class="n">1.2a</td><td>Регистрация журнала как сервиса, записи о решениях</td><td><span class="warn">код есть, идёт ревью</span></td></tr>
 <tr><td class="n">1.3</td><td>Шов фреймворка и команда чтения журнала</td><td><span class="warn">код есть, ждёт проверки на стенде</span></td></tr>
 <tr><td class="n">1.3a</td><td>Остальные команды журнала, их след в аудите</td><td><span class="warn">код есть, ждёт проверки на стенде</span></td></tr>
 <tr><td class="n">1.3c</td><td>Журнал подписывается на крючок команд</td><td><span class="good">принята</span></td></tr>
 <tr><td class="n">1.3b</td><td>Инструменты MCP и подсказки в сводке системы</td><td><span class="good">принята</span></td></tr>
-<tr><td class="n">1.3d</td><td>Живой поток журнала в событиях backend_ctl</td><td>впереди, новая</td></tr>
+<tr><td class="n">1.3d</td><td>Живой поток журнала в событиях backend_ctl</td><td><span class="good">принята</span></td></tr>
 <tr><td class="n">1.3e</td><td>Отказы всех команд пишутся; настройкой задаётся, какая куда</td><td>впереди, новая</td></tr>
-<tr><td class="n">1.4</td><td>Хранение в базе</td><td>впереди</td></tr>
+<tr><td class="n">1.4</td><td>Хранение в базе</td><td>пишется</td></tr>
 <tr><td class="n">1.4b</td><td>Старая форма настроек журнала читается как раньше</td><td>впереди, новая</td></tr>
 <tr><td class="n">1.5</td><td>Один расчёт срока на всю систему, настройки из system.yaml</td><td>впереди</td></tr>
 <tr><td class="n">1.5a</td><td>Защищённые журналы нельзя укоротить</td><td>впереди</td></tr>

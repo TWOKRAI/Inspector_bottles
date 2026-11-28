@@ -70,7 +70,7 @@
 - Task 1.3a: Команды `journal.*`, след в `audit` [PENDING] (после 1.3, 1.1b; шаг стенда у лида)
 - Task 1.3c: Журнал подписан на наблюдатель команд [DONE] `b7de9e2a3` (после 1.7, 1.3a, 1.1b)
 - Task 1.3b: MCP `backend_ctl`: `journal`, `journal_admin`, подсказки обзора [DONE] `0247ceffc` (после 1.3c)
-- Task 1.3d: Плоскость `journal` в событиях `backend_ctl` [PENDING] (после 1.3b)
+- Task 1.3d: Плоскость `journal` в событиях `backend_ctl` [DONE] `1046b6c23` (после 1.3b)
 - Task 1.3e: Маршрут отказов всех команд в журнал [PENDING] (после 1.4, 1.1f)
 - Task 1.4: `DocumentStore` как SQL-хранилище: миграция, `pos`, политика в `journal_meta` [PENDING] (после 1.2a)
 - Task 1.4b: Старая форма конфига журнала [PENDING] (после 1.4)
