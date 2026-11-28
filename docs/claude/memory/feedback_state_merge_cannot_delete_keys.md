@@ -4,7 +4,7 @@ description: state.merge не удаляет ключи и отвергает н
 metadata:
   type: feedback
   module: [state_store_module]
-  mechanism: [state, ipc]
+  mechanism: [ipc-routing]
 ---
 
 `state.merge` with a non-dict value is rejected; `merge(path, {})` deletes nothing. To clear or replace a value use `set` / `delete`. `set` on a node does not notify leaf or glob subscribers below it.

@@ -98,7 +98,7 @@
 - [project_seqlock_contention_semantics](project_seqlock_contention_semantics.md)
 - [project_state_topology_gate](project_state_topology_gate.md)
 
-## config (27)
+## config (28)
 
 - [feedback_a_degenerate_value_is_not_zero_it_is_unknown](feedback_a_degenerate_value_is_not_zero_it_is_unknown.md)
 - [feedback_a_knob_can_be_applied_and_unverifiable](feedback_a_knob_can_be_applied_and_unverifiable.md)
@@ -118,6 +118,7 @@
 - [feedback_readback_confirms_faster_than_the_mechanism_reapplies](feedback_readback_confirms_faster_than_the_mechanism_reapplies.md)
 - [feedback_recipe_knob_must_be_named_in_from_recipe](feedback_recipe_knob_must_be_named_in_from_recipe.md)
 - [feedback_refusal_after_the_write_poisons_the_neighbour](feedback_refusal_after_the_write_poisons_the_neighbour.md)
+- [feedback_robot_v2_params_need_a_config_epoch_change](feedback_robot_v2_params_need_a_config_epoch_change.md)
 - [feedback_switching_off_a_writer_promotes_its_placeholder_to_a_claim](feedback_switching_off_a_writer_promotes_its_placeholder_to_a_claim.md)
 - [feedback_upper_layer_default_disables_the_guard_below](feedback_upper_layer_default_disables_the_guard_below.md)
 - [project_backend_ctl_full_flag_schema_gap](project_backend_ctl_full_flag_schema_gap.md)
@@ -256,13 +257,14 @@
 - [feedback_seed_mirror_vs_host_formatter](feedback_seed_mirror_vs_host_formatter.md)
 - [reference_commit_layer_whitelist_source](reference_commit_layer_whitelist_source.md)
 
-## ipc-routing (12)
+## ipc-routing (13)
 
 - [feedback_dedup_by_name_loses_content](feedback_dedup_by_name_loses_content.md)
 - [feedback_idempotent_is_not_monotonic](feedback_idempotent_is_not_monotonic.md)
 - [feedback_port_wire_is_not_a_process_route](feedback_port_wire_is_not_a_process_route.md)
 - [feedback_priority_belongs_to_the_receiver](feedback_priority_belongs_to_the_receiver.md)
 - [feedback_register_routing_hang](feedback_register_routing_hang.md)
+- [feedback_state_merge_cannot_delete_keys](feedback_state_merge_cannot_delete_keys.md)
 - [feedback_transport_arbitrates_what_it_cannot_understand](feedback_transport_arbitrates_what_it_cannot_understand.md)
 - [project_backend_ctl_socket_bypasses_mw](project_backend_ctl_socket_bypasses_mw.md)
 - [project_backend_ctl_state_transport_path](project_backend_ctl_state_transport_path.md)
@@ -271,12 +273,13 @@
 - [project_state_gate_vs_fence_confusion](project_state_gate_vs_fence_confusion.md)
 - [project_switch_routing_stale](project_switch_routing_stale.md)
 
-## lifecycle (13)
+## lifecycle (14)
 
 - [feedback_blocking_first_lifo_entry_steals_segment_budget](feedback_blocking_first_lifo_entry_steals_segment_budget.md)
 - [feedback_cleanup_must_survive_abnormal_disconnect](feedback_cleanup_must_survive_abnormal_disconnect.md)
 - [feedback_do_shutdown_on_unbooted_plugin_is_a_silent_noop](feedback_do_shutdown_on_unbooted_plugin_is_a_silent_noop.md)
 - [feedback_idempotence_flag_on_the_success_result](feedback_idempotence_flag_on_the_success_result.md)
+- [feedback_operator_stop_is_tested_while_the_robot_moves](feedback_operator_stop_is_tested_while_the_robot_moves.md)
 - [feedback_ready_signal_meant_less_than_read](feedback_ready_signal_meant_less_than_read.md)
 - [feedback_second_consumer_reveals_the_defect](feedback_second_consumer_reveals_the_defect.md)
 - [feedback_spawn_child_inherits_parent_sys_path](feedback_spawn_child_inherits_parent_sys_path.md)
@@ -368,9 +371,10 @@
 - [feedback_hot_path_hook_must_be_priced](feedback_hot_path_hook_must_be_priced.md)
 - [project_strokes_points_perf](project_strokes_points_perf.md)
 
-## persistence (5)
+## persistence (6)
 
 - [feedback_ruamel_emitter_no_newline_glues_lines](feedback_ruamel_emitter_no_newline_glues_lines.md)
+- [feedback_shared_store_row_cap_evicts_rare_kinds](feedback_shared_store_row_cap_evicts_rare_kinds.md)
 - [feedback_sqlite_pragma_fails_silently](feedback_sqlite_pragma_fails_silently.md)
 - [project_sql_insert_many_debt](project_sql_insert_many_debt.md)
 - [project_storage_stack_verdict](project_storage_stack_verdict.md)
@@ -484,15 +488,19 @@
 - [feedback_wired_harness_missing_introspect_commands](feedback_wired_harness_missing_introspect_commands.md)
 - [project_backend_ctl_fake_fidelity_gap](project_backend_ctl_fake_fidelity_gap.md)
 
-## test-infra (12)
+## test-infra (16)
 
 - [feedback_a_background_chain_does_not_see_the_coordinator_pause](feedback_a_background_chain_does_not_see_the_coordinator_pause.md)
+- [feedback_a_late_test_edit_needs_the_whole_test_dir](feedback_a_late_test_edit_needs_the_whole_test_dir.md)
 - [feedback_a_plugin_in_addopts_runs_before_conftest_and_needs_pythonpath](feedback_a_plugin_in_addopts_runs_before_conftest_and_needs_pythonpath.md)
 - [feedback_a_process_wide_throttle_turns_neighbours_vacuous](feedback_a_process_wide_throttle_turns_neighbours_vacuous.md)
 - [feedback_coverage_holds_settrace_not_setprofile](feedback_coverage_holds_settrace_not_setprofile.md)
+- [feedback_gate_extend_adds_minutes](feedback_gate_extend_adds_minutes.md)
 - [feedback_pytest_import_order_hides_a_cycle](feedback_pytest_import_order_hides_a_cycle.md)
 - [feedback_pytest_owns_threading_excepthook_for_the_session](feedback_pytest_owns_threading_excepthook_for_the_session.md)
 - [feedback_pytest_shows_captured_output_only_for_failures](feedback_pytest_shows_captured_output_only_for_failures.md)
+- [feedback_save_the_full_test_log_of_a_gate_run](feedback_save_the_full_test_log_of_a_gate_run.md)
+- [feedback_taskstop_may_leave_a_gate_waiter_alive](feedback_taskstop_may_leave_a_gate_waiter_alive.md)
 - [feedback_tests_of_process_global_state_run_in_own_process](feedback_tests_of_process_global_state_run_in_own_process.md)
 - [feedback_two_green_gates_can_hide_a_red_pair](feedback_two_green_gates_can_hide_a_red_pair.md)
 - [feedback_windowed_voice_is_a_process_wide_singleton](feedback_windowed_voice_is_a_process_wide_singleton.md)

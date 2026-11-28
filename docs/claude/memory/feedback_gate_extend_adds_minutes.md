@@ -4,7 +4,7 @@ description: "machine_gate.sh extend N прибавляет N минут к ос
 metadata:
   type: feedback
   module: [scripts]
-  mechanism: [test-infra, coordination]
+  mechanism: [test-infra, agents]
 ---
 
 **Trap.** A runner script called `extend <session> 30` before each step, as a keep-alive. `extend` adds minutes to what is left (`plan_extend`: `total=$((base + MINUTES))`), so the window grew with every step.

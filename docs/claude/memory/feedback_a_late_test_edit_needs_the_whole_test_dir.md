@@ -3,7 +3,7 @@ name: feedback-a-late-test-edit-needs-the-whole-test-dir
 description: "Поправил один тестовый файл и прогнал только его — сторож всего каталога покраснел позже / after a late test edit run the whole test directory, directory-wide guards do not live in the edited file"
 metadata:
   type: feedback
-  module: [services]
+  module: [services/device_hub]
   mechanism: [test-infra]
 ---
 
