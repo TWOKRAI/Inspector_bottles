@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 
@@ -310,5 +311,98 @@ def test_storage_failure_log_line_after_series_lock(build, caplog):
                 logger.removeHandler(handler)
         assert handler.results == [2], "строка лога вышла под замком серий"
         assert journal.record("d", "refuse", subject="a") == 0  # повтор неудавшейся первой
+
+    _run(body, 20.0)
+
+
+# --- ревью стадии 5: вытеснение, пустая таблица у close, огромный срок ----------------------
+
+
+def _summaries(journal) -> list[tuple]:
+    page = journal.read({"journal": "d", "limit": 1000})
+    assert page["error"] is None, page["error"]
+    return [(r["seq"], r["subject"], r["repeats"]) for r in page["records"] if "collapse" in r["data"]]
+
+
+def test_eviction_summary_writing_same_key_keeps_its_repeats(build):
+    """Замечание 2: хранилище изнутри сводки вытеснения пишет тот же ключ — повтор не регистрируется поверх."""
+
+    def body():
+        journal, probe = build()
+        nested: list = []
+
+        def after(records: list[dict]) -> None:
+            if _summary(records) and not nested:
+                nested.extend(journal.record("d", "refuse", subject="x") for _ in range(3))
+
+        probe.after = after
+        assert [journal.record("d", "refuse", subject=f"k{n}") for n in range(64)] == list(range(1, 65))
+        assert journal.record("d", "refuse", subject="k0") == 1
+        # x вытесняет k0; сводка k0 (seq 65) изнутри открывает серию x (seq 66) и два её повтора
+        assert journal.record("d", "refuse", subject="x") == 66
+        assert nested == [66, 66, 66]
+        journal.flush(timeout=2.0)
+        assert _summaries(journal) == [(65, "k0", 1), (67, "x", 3)]
+        assert journal.stats()["journals"]["d"]["collapsed"] == 4
+
+    _run(body, 30.0)
+
+
+def test_eviction_summary_opening_other_series_keeps_table_at_limit(build):
+    """Замечание 2: серия, открытая изнутри сводки вытеснения, не выводит таблицу за 64."""
+
+    def body():
+        journal, probe = build()
+        nested: list = []
+
+        def after(records: list[dict]) -> None:
+            if _summary(records) and not nested:
+                nested.extend(journal.record("d", "refuse", subject="n") for _ in range(2))
+
+        probe.after = after
+        for n in range(64):  # 64 серии, у каждой повтор
+            assert [journal.record("d", "refuse", subject=f"k{n}") for _ in range(2)] == [n + 1, n + 1]
+        journal.record("d", "refuse", subject="x")  # вытесняет k0; сводка k0 изнутри открывает серию n
+        journal.record("d", "refuse", subject="x")
+        before = len(_summaries(journal))
+        journal.flush(timeout=2.0)
+        assert len(_summaries(journal)) - before <= 64, "открытых серий больше COLLAPSE_MAX_SERIES"
+        journal.close(timeout=2.0)
+        assert journal.stats()["journals"]["d"]["collapsed"] == sum(r[2] for r in _summaries(journal))
+
+    _run(body, 30.0)
+
+
+def test_close_logs_when_series_lock_busy_and_table_empty(build, caplog):
+    """Замечание 3: замок занят записью сводки, таблица в это время пуста — close пишет строку лога."""
+
+    def body():
+        journal, probe = build({"collapse_sec": 0.05})
+        assert [journal.record("d", "refuse", subject="a") for _ in range(2)] == [1, 1]
+        time.sleep(0.15)  # серия a истекла
+        probe.hang = _summary  # сводку a пишет следующая запись; серия a уже снята, b ещё не открыта
+        writer, _ = _background(lambda: journal.record("d", "refuse", subject="b"))
+        assert probe.entered.wait(5.0), "сводка a не дошла до хранилища"
+        with caplog.at_level(logging.WARNING, logger="Services.journal"):
+            journal.close(timeout=0.3)
+        lines = [r.getMessage() for r in caplog.records if "замок серий не взят" in r.getMessage()]
+        assert len(lines) == 1 and "close" in lines[0], [r.getMessage() for r in caplog.records]
+        probe.release.set()
+        writer.join(5.0)
+        assert not writer.is_alive()
+
+    _run(body, 20.0)
+
+
+@pytest.mark.parametrize("timeout", [math.inf, 1e7])
+@pytest.mark.parametrize("call", ["flush", "close"])
+def test_huge_timeout_still_writes_summaries(build, call, timeout):
+    """Замечание 4: срок больше ``threading.TIMEOUT_MAX`` не роняет ожидание замка серий."""
+
+    def body():
+        journal, _probe = build()
+        assert [journal.record("d", "refuse", subject="a") for _ in range(2)] == [1, 1]
+        getattr(journal, call)(timeout=timeout)
+        assert _brief(journal) == [(1, "a", 1), (2, "a", 1)]
 
     _run(body, 20.0)

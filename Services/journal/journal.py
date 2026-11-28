@@ -647,18 +647,24 @@ class Journal:
         """Шаги 2.1–2.4 «Запись в журнал со схлопыванием» (поправка 54); зовётся под ``state.lock``."""
         self._close_series(state, _expired(state), deferred)  # 2.1: срок — раньше сравнения ключа
         key = tuple(envelope[field] for field in _SERIES_KEY) if collapsing else None
+        full = False
         if key is not None:
             series = state.series.get(key)
+            if series is None and len(state.series) >= COLLAPSE_MAX_SERIES:  # 2.3: закрыть открытую раньше всех
+                self._close_series(state, [next(iter(state.series.items()))], deferred)
+                # Хранилище могло писать в журнал изнутри write_batch сводки: таблица читается заново
+                # (ревью стадии 5, п. 2). Повтор не регистрируется поверх открытой серии; таблица, снова
+                # полная, — запись идёт без серии (второго вытеснения нет: обход без границы).
+                series = state.series.get(key)
+                full = series is None and len(state.series) >= COLLAPSE_MAX_SERIES
             if series is not None:  # 2.2: повтор — ни seq, ни accepted, ни хранилища, ни очереди
                 series.repeats += 1
                 series.last_ts = envelope["ts"]
                 with self._stats_lock:
                     state.collapsed += 1
                 return series.result
-            if len(state.series) >= COLLAPSE_MAX_SERIES:  # 2.3: закрыть открытую раньше всех
-                self._close_series(state, [next(iter(state.series.items()))], deferred)
         self._admit(state, envelope)  # 2.4: обычный путь
-        if key is None:
+        if key is None or full:
             return self._send(state, envelope, deferred)
         series = _Series(envelope)
         state.series[key] = series  # до записи: хранилище, пишущее в журнал изнутри write_batch, видит серию
@@ -689,15 +695,22 @@ class Journal:
         self._admit(state, envelope)
         self._send(state, envelope, deferred)
 
-    def _sweep_series(self, state: _JournalState, *, timeout: float | None, expired_only: bool = False) -> bool:
+    def _sweep_series(
+        self, state: _JournalState, *, timeout: float | None, expired_only: bool = False, always: bool = False
+    ) -> bool:
         """Закрыть серии журнала под его замком: ``timeout`` ``None`` — ждать, иначе срок; ``False`` — не взят.
 
         Закрываются серии, открытые к моменту взятия замка: серия, которую хранилище открыло изнутри
-        ``write_batch`` сводки, остаётся до следующего закрытия (иначе обход без конца).
+        ``write_batch`` сводки, остаётся до следующего закрытия (иначе обход без конца). ``always`` — брать
+        замок и при пустой таблице: пишущий под замком мог снять серию и ещё писать её сводку (``close``).
+        Срок ожидания ограничен сверху ``threading.TIMEOUT_MAX`` (``math.inf`` и 1e7 — не ``OverflowError``).
         """
-        if not state.series:
+        if not state.series and not always:
             return True
-        locked = state.lock.acquire() if timeout is None else state.lock.acquire(timeout=max(0.0, timeout))
+        if timeout is None:
+            locked = state.lock.acquire()
+        else:
+            locked = state.lock.acquire(timeout=min(max(0.0, timeout), threading.TIMEOUT_MAX))
         if not locked:
             return False
         deferred: list[str] = []
@@ -712,8 +725,10 @@ class Journal:
     def _close_all_series(self, deadline: float, what: str) -> None:
         """``flush`` и ``close``: все открытые серии всех журналов, замок — с остатком срока (поправка 54)."""
         for state in list(self._states.values()):
+            # close берёт замок и при пустой таблице у журнала со схлопыванием (ревью стадии 5, п. 3)
+            always = what == "close" and bool(state.passport.collapse_events)
             try:
-                if not self._sweep_series(state, timeout=deadline - time.monotonic()):
+                if not self._sweep_series(state, timeout=deadline - time.monotonic(), always=always):
                     _log.warning(
                         "журнал %r: %s — замок серий не взят в срок, не сведено серий: %d",
                         state.name,
@@ -735,6 +750,8 @@ class Journal:
 
     def _close_batch_series(self, records: list) -> None:
         """``append_records``: у журналов пачки — все серии, по одному замку за раз (поправка 54)."""
+        if not any(state.series for state in list(self._states.values())):
+            return  # серий нет ни у одного журнала: пачка не платит за разбор имён (ревью стадии 5, п. 6)
         names = dict.fromkeys(name for name in map(_record_name, records) if name is not None)
         for name in names:
             state = self._states.get(name)
