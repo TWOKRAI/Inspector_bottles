@@ -456,6 +456,9 @@ def _two_threads_with_mirror(journal, second) -> tuple[list[str], list[str]]:
     finally:
         root.removeHandler(handler)
         root.setLevel(old_level)
+        # При регрессии зависший поток держит замок обработчика, и logging.shutdown на выходе
+        # процесса ждёт его без срока: прогон не краснеет, а висит. Новый замок это снимает.
+        handler.createLock()
 
 
 def test_log_handler_writing_same_queued_journal_does_not_block_writers(build):
