@@ -525,3 +525,21 @@ error=<reason при отказе>, op=<команда>)`. Действие `"jo
 - Сток без метода `read` → `journal.read` отвечает `journal_not_wired` (1.3, не меняется); `unsupported` — у `journals`,
   `flush`, `purge`, `record`.
 - Проверки на настоящем `Journal` живут в `Services/journal/tests`: тесты фреймворка `Services` не загружают.
+
+## Дополнения поправки 27 (1.3c; стадия 0, 2026-11-28)
+
+**Выключатель.** Действует с запуска: `wire_document_sink` зовёт `command_manager.set_observers_enabled(...)` по слоям
+(`commands.observe`) ДО выхода по пустой фабрике; отсутствие метода у `command_manager` — не сбой. Дальше — `config.reload`
+и истечение срока (`sweep_session_ttl` передаёт `command=`; тем же исправляется возврат `log_success`). Readback —
+`command.observe`. Ограничение 1.0: горячая правка файла и смена рецепта значение выключателя на лету не переносят.
+
+**Подписка.** Зовётся, только если `sink.command_observer` вызываем и у `command_manager` есть `add_observer`; сбой
+`add_observer` → WARNING, плоскость поднята.
+
+**Поля записи.** `subject` берётся, только если `data` — `dict` и `data["subject"]` — `str`; берутся первые 256 символов.
+Иначе `subject` пуст. Счётчик `command_untagged` (в `stats()` и `STATS_KEYS`) растёт на каждую фазу `refused` с пустым
+`tag`.
+
+**Ограничения 1.0.** `ProcessManager` не кладёт `sender` → `origin="system"`. Неизвестное имя команды фаз не даёт и в журнал
+не попадает. Тормоза повторов до подписки нет: объявителей `observe_tag` сегодня 0; нужен до первой периодически
+отказывающей команды (4.1). Callback, пришедший после `remove_observer` или `close`, допустим и не бросает.
