@@ -433,3 +433,52 @@ default=str).encode("utf-8", "replace")).hexdigest()[:12]`. `Journal` получ
   (произвольный объект ответа в `ctx` строкой не переводится).
 - Из наблюдателя ловится только `Exception`. Текст исключения не идёт ни в один слот лога или ошибок.
 - `observe` и `observe_tag` читаются один раз на вызов `handle_command`: у всех фаз команды один режим.
+
+## Дополнения поправки 18 (1.3a; стадия 0, 2026-11-28)
+
+Уточнение раздела «Команды и `backend_ctl`». `purge_expired(journal=)` делает 1.1b; суженный вызов `last_sweep_ts` не меняет.
+
+**Три ключа.** Каждый ответ `journal.*`, включая `journal.read` и все отказы, несёт `process`, `boot`, `config_rev`.
+Значения — из `sink.stats()`; недоступны (стока или `stats` нет, бросил, не `dict`, значение не `str`) → `process` = имя
+процесса, `boot` и `config_rev` = `""`. Сбой `stats` не меняет `status`.
+
+**Порядок отказов** (`{"status": "error", "reason": …}` + три ключа): стока нет → `journal_not_wired`; у стока нет метода →
+`unsupported`; негодные аргументы → `bad_params` (метод не зовётся); затем `undeclared`, `protected`; исключение →
+`journal_failed` + `_process_warn`.
+
+**Формы.**
+- `journal.journals {}` → `{**sink.journals(), "status": "ok"}` с тремя ключами; глубина границы — как у страницы
+  (`_JOURNAL_PAGE_MAX_DEPTH`); ответ метода не `dict` → `journal_failed`.
+- `journal.flush`: ключа `timeout` нет → 2.0; значение не `int`/`float`, `bool` или вне `0 < t ≤ 5` (в том числе `null`) →
+  `bad_params`. Успех: `{"status": "ok", "written", "lost", "pending"}`.
+- `journal.purge`: `journal` — непустая `str`, иначе `bad_params` (без имени уборка не зовётся никогда). Успех:
+  `{"status": "ok", "journal": имя, "removed": int}`.
+- `journal.record`: `journal` — непустая `str`; `event` (умолч. `"diag"`) и `summary` (умолч. `""`) — `str`; иначе `bad_params`.
+  `info = sink.journals()["journals"].get(journal)`; `info is None` или `not info["declared"]` → `undeclared`;
+  `info["passport"]["protected"]` → `protected`. Вызов: `record(journal, event, summary=summary, origin="backend_ctl")`;
+  вернул 0 → `not_written`; иначе `{"status": "ok", "journal": имя, "seq": int}`. `origin`/`author` из запроса игнорируются.
+
+**След в `audit`** (заменяет строку «След» для двух команд). Пишут `journal.purge` и `journal.record` на исходах: успех,
+`undeclared`, `protected`, `not_written`, `journal_failed`. Не пишут на `journal_not_wired`, `unsupported`, `bad_params`.
+Вызов: `process_observability_layers(svc).audit.record("journal", origin="command:<команда>", key=<журнал>, ok=…,
+error=<reason при отказе>, op=<команда>)`. Действие `"journal"` входит в `ACTIONS`, и такие записи **не схлопываются**: два
+одинаковых вызова — две записи кольца и два документа `kind="audit"`.
+
+## Дополнения поправки 19 (1.1d; стадия 0, 2026-11-28)
+
+Уточнение разделов «Разбор входа» и «Схема конверта и шкала важности».
+
+- Конверт — 27 полей: имена «Констант» плюс `repeats` = 1 и `node` = `""`. Порядок схемы и `order`: `v, journal, ts,
+  process, source, boot, seq, event, level, level_no, repeats, node, summary, origin, author, author_check, author_verified,
+  subject, subject_kind, op, job_id, ref_seq, outcome, reason_code, reason, dur_ms, data`.
+- `journals()["envelope"]` — по элементу на каждое из 27 полей (без `pos`, `cursor`), ровно ключи `field, title, type,
+  order`; `type` ∈ `"int","float","str","bool","dict"`; `title` — непустое описание `FieldMeta`; `order` — уникальные целые,
+  список по возрастанию.
+- `repeats` и `node` писателя перекрываются молча, как `process`: не в поле и не в `data`. `JournalSinkConfig.node` не `str`
+  (в том числе `None` из пустого `node:` в YAML) → `""` и строка лога без значения; сборка не бросает.
+- `level_no` — исключение из «Разбор входа»: нет или `None` → `severity_of(level)`, без счётчика; `int` (не `bool`) в 0…24 —
+  как есть; прочее → `severity_of(level)` и `bad_field_values` +1. Незнакомое имя уровня (в том числе `WARN`, `FATAL`) → 0.
+- `str()` поля бросил: поле берёт умолчание, у `source` умолчание — `process`; то же для позиционного `event` у `record`.
+- Ключ с бросающим `str()` (заменяет прежнюю фразу про `data["extra.None"]`): `{k: 1}` → `data == {"None": 1}`,
+  `data_normalized` +1 (как сегодня); тот же `k` и на верхнем уровне, и в `data` (`{k: 1, "data": {k: 2}}`) → запись есть,
+  `data == {"None": 2, "extra.None": 1}`, `data_normalized` +2.
