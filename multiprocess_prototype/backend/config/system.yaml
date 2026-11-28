@@ -66,15 +66,34 @@ observability:
   # Пустая `factory` → плоскости нет, аудит живёт кольцом и строками журнала.
   # Файл БД — НЕ в каталоге логов намеренно: у логов свой ретеншен (7 дней /
   # 200 МБ), и документ, положенный рядом, однажды уедет вместе с ними.
+  #
+  # Журнал (задача 1.5c, design.md Д6): одна секция на систему. Запускатель
+  # разрешает её с рецептом ОДИН раз (L1 ⊕ рецепт) и до старта процессов
+  # публикует срок и потолок каждого журнала в метаданные хранилища (`policy()`);
+  # уборка любого процесса берёт срок оттуда. Журнала, которого нет в политике,
+  # уборка не трогает никогда: молчание конфига не разрешает потерять запись.
+  # `main` — редкие документы (`sync`), `hot` — частые записи (`queued`).
   documents:
-    factory: "Services.documents.wiring:make_document_sink"
+    factory: "Services.journal.wiring:make_journal_sink"
     config:
-      db_path: data/documents.db
-      # Срок per-kind, ПО ВРЕМЕНИ. Рода, которого здесь нет, уборка не трогает
-      # никогда: молчание конфига не является разрешением потерять документ.
-      retention_sec:
-        audit: 31536000      # год — смены настроек спрашивают при разборе инцидента
-        verdict: 315360000   # десять лет — вердикт о качестве изделия
+      default_storage: main
+      storages:
+        main: {factory: "Services.documents.wiring:make_journal_storage", config: {db_path: data/documents.db}}
+        hot:  {factory: "Services.documents.wiring:make_journal_storage", config: {db_path: data/journal_hot.db}}
+      journals:
+        verdict:        {title: Вердикты, storage: main, delivery: sync, retention_sec: 315360000, protected: true}
+        audit:          {title: Аудит наблюдаемости, storage: main, delivery: sync, retention_sec: 31536000, protected: true}
+        auth_audit:     {title: Аудит входа, storage: main, delivery: sync, retention_sec: 31536000, protected: true}
+        device_command: {title: Команды приборов, storage: hot, delivery: queued, queue: 4096,
+                         retention_sec: 7776000, cap_rows: 500000, protected: true, exclude_ops: [get_telemetry, jog_hold],
+                         collapse_events: [refuse],
+                         columns: [ts, event, subject, op, origin, author, outcome, reason_code, reason, repeats]}
+        user_action:    {title: Действия пользователя, storage: hot, delivery: queued, queue: 1024, retention_sec: 7776000, cap_rows: 500000}
+        # Отказы команд (поправка 49): цель `commands.default`.
+        command_refusal: {title: Отказы команд, storage: hot, delivery: queued, queue: 1024,
+                          retention_sec: 2592000, cap_rows: 100000, collapse_events: [refuse],
+                          columns: [ts, process, op, reason_code, origin, subject, repeats]}
+      commands: {default: command_refusal}
       purge_interval_sec: 3600   # такт уборки (исполняет heartbeat процесса)
 
   # --- Раскладка логов по файлам (Ф2.6) --------------------------------------

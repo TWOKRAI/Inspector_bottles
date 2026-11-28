@@ -166,8 +166,34 @@ def _prototype_launcher_factory(
             file=sys.stderr,
         )
     if splash:
-        return _build_with_splash(app, pipeline_override, headless=headless, autostart=autostart)
-    return build_launcher(app, pipeline_override, include_presentation=not headless, run_autostart=autostart)
+        launcher = _build_with_splash(app, pipeline_override, headless=headless, autostart=autostart)
+    else:
+        launcher = build_launcher(app, pipeline_override, include_presentation=not headless, run_autostart=autostart)
+    _publish_journal_policy(launcher)
+    return launcher
+
+
+def _publish_journal_policy(launcher) -> None:
+    """Опубликовать политику срока журнала до старта процессов (задача 1.5c, design.md Д7).
+
+    ``build()`` кладёт разрешённую секцию ``documents`` на launcher (``journal_documents``) и файлов
+    не трогает; публикует её только эта фабрика — один раз на запуск, до ``launcher.run()``.
+    Не ``dict`` (тесты подменяют ``build()`` своим объектом) — публикации нет. Отказ хранилища и
+    плохая цель маршрута отказов — по строке в stderr; старт идёт дальше.
+
+    ``from Services.journal import policy`` внутри функции и вызов ``policy.publish_policy`` —
+    точка подмены для тестов (contract-v1 «Дополнения поправки 65»).
+    """
+    documents = getattr(launcher, "journal_documents", None)
+    if not isinstance(documents, dict):
+        return
+    from Services.journal import policy
+
+    report = policy.publish_policy(documents)
+    for name, cls in sorted((report.get("failed") or {}).items()):
+        print(f"[run] журнал: хранилище {name!r} не получило политику срока ({cls})", file=sys.stderr)
+    for target in report.get("bad_routes") or []:
+        print(f"[run] журнал: цель отказов команд {target!r} не объявлена или не queued", file=sys.stderr)
 
 
 def main(pipeline_override: str | None = None, *, headless: bool | None = None, autostart: bool | None = None) -> int:
