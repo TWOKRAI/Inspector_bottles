@@ -25,35 +25,53 @@ from multiprocess_framework.modules.data_schema_module import FieldMeta, SchemaB
 # Конверт записи v1 (design.md Д3)
 # ---------------------------------------------------------------------------
 
-# Поле конверта → умолчание. Изменяемые умолчания (``data``) копируются на каждую
-# запись. ``pos`` и ``cursor`` сюда не входят: их ставит хранилище на чтении.
-# Библиотека пишет ``v`` = 1.
+
+class EnvelopeV1(SchemaBase):
+    """Конверт записи журнала v1 — единственное описание его полей (1.1d).
+
+    У каждого поля тип, заголовок колонки окна (``FieldMeta.description``) и порядок
+    (``FieldMeta.ui_order``). Из схемы выводятся ``ENVELOPE_V1_FIELDS`` и
+    ``IJournal.journals()["envelope"]``; второго списка полей нет.
+
+    Схема — описание, а не фильтр: журнал на записи её не зовёт, негодное значение запись
+    не роняет (правила «Разбор входа» contract-v1). ``pos`` и ``cursor`` сюда не входят: их
+    ставит хранилище на чтении. ``v``, ``process``, ``boot``, ``repeats``, ``node``
+    ставит библиотека; писатель их не перекрывает.
+    """
+
+    v: Annotated[int, FieldMeta("Версия конверта", ui_order=1)] = 0
+    journal: Annotated[str, FieldMeta("Журнал", ui_order=2)] = ""
+    ts: Annotated[float, FieldMeta("Время, epoch-с", ui_order=3)] = 0.0
+    process: Annotated[str, FieldMeta("Процесс", ui_order=4)] = ""
+    source: Annotated[str, FieldMeta("Источник", ui_order=5)] = ""
+    boot: Annotated[str, FieldMeta("Запуск процесса", ui_order=6)] = ""
+    seq: Annotated[int, FieldMeta("Номер записи", ui_order=7)] = 0
+    event: Annotated[str, FieldMeta("Событие", ui_order=8)] = ""
+    level: Annotated[str, FieldMeta("Уровень", ui_order=9)] = ""
+    level_no: Annotated[int, FieldMeta("Важность (шкала 0…24)", ui_order=10)] = 0
+    repeats: Annotated[int, FieldMeta("Повторов", ui_order=11)] = 1
+    node: Annotated[str, FieldMeta("Линия или узел", ui_order=12)] = ""
+    summary: Annotated[str, FieldMeta("Сводка", ui_order=13)] = ""
+    origin: Annotated[str, FieldMeta("Откуда пришло", ui_order=14)] = ""
+    author: Annotated[str, FieldMeta("Автор", ui_order=15)] = ""
+    author_check: Annotated[str, FieldMeta("Проверка автора", ui_order=16)] = ""
+    author_verified: Annotated[bool, FieldMeta("Автор подтверждён", ui_order=17)] = False
+    subject: Annotated[str, FieldMeta("Объект", ui_order=18)] = ""
+    subject_kind: Annotated[str, FieldMeta("Вид объекта", ui_order=19)] = ""
+    op: Annotated[str, FieldMeta("Операция", ui_order=20)] = ""
+    job_id: Annotated[str, FieldMeta("Задание", ui_order=21)] = ""
+    ref_seq: Annotated[int, FieldMeta("Ссылка на запись", ui_order=22)] = 0
+    outcome: Annotated[str, FieldMeta("Исход", ui_order=23)] = ""
+    reason_code: Annotated[str, FieldMeta("Код причины", ui_order=24)] = ""
+    reason: Annotated[str, FieldMeta("Причина", ui_order=25)] = ""
+    dur_ms: Annotated[float, FieldMeta("Длительность, мс", ui_order=26)] = 0.0
+    data: Annotated[dict[str, Any], Field(default_factory=dict), FieldMeta("Данные", ui_order=27)]
+
+
+# Поле конверта → умолчание, выведено из ``EnvelopeV1`` (второго списка нет). Изменяемые
+# умолчания (``data``) журнал заменяет своей копией на каждой записи. Библиотека пишет ``v`` = 1.
 ENVELOPE_V1_FIELDS: dict[str, object] = {
-    "v": 0,
-    "journal": "",
-    "ts": 0.0,
-    "process": "",
-    "source": "",
-    "boot": "",
-    "seq": 0,
-    "event": "",
-    "level": "",
-    "level_no": 0,
-    "summary": "",
-    "origin": "",
-    "author": "",
-    "author_check": "",
-    "author_verified": False,
-    "subject": "",
-    "subject_kind": "",
-    "op": "",
-    "job_id": "",
-    "ref_seq": 0,
-    "outcome": "",
-    "reason_code": "",
-    "reason": "",
-    "dur_ms": 0.0,
-    "data": {},
+    name: field.get_default(call_default_factory=True) for name, field in EnvelopeV1.model_fields.items()
 }
 
 # ---------------------------------------------------------------------------
@@ -243,12 +261,14 @@ class JournalSinkConfig(SchemaBase):
     неизвестный ключ паспорта можно было сосчитать (``passport_unknown_keys``).
     ``author_verifier`` = ``{"factory": "модуль:атрибут", "config": {...}}`` — проверяющий автора
     (``IAuthorVerifier``); ``{}`` — проверяющего нет (1.1a).
+    ``node`` — линия или узел; журнал ставит его в поле ``node`` каждой записи (1.1d).
     """
 
     default_storage: str = ""
     storages: dict[str, dict[str, Any]] = Field(default_factory=dict)
     journals: dict[str, dict[str, Any]] = Field(default_factory=dict)
     author_verifier: dict[str, Any] = Field(default_factory=dict)
+    node: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -480,10 +500,11 @@ class IJournal(Protocol):
         """Каталог журналов и хранилищ процесса (1.1b); не бросает.
 
         Pre: нет.
-        Post: ``{"v": 1, "process", "boot", "config_rev", "default_storage", "journals": {имя:
+        Post: ``{"v": 1, "process", "boot", "config_rev", "default_storage", "envelope", "journals": {имя:
             {"declared", "passport", "storage", "capabilities", "unknown_keys"}}, "storages": {имя:
             {"factory", "status", "shared"}}}``. ``journals`` — объявленные паспортом и увиденные на
-            записи; ``""`` и ни разу не виденное имя не входят.
+            записи; ``""`` и ни разу не виденное имя не входят. ``envelope`` — по элементу
+            ``{"field", "title", "type", "order"}`` на каждое поле ``EnvelopeV1`` в порядке схемы (1.1d).
         """
         ...
 

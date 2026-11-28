@@ -25,9 +25,10 @@ import numbers
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, get_origin
 
 from multiprocess_framework.modules._fallback import FallbackLogger
+from multiprocess_framework.modules.channel_routing_module.levels import severity_of
 from multiprocess_framework.modules.channel_routing_module.observability.batch_drain import BatchDrainWorker
 from multiprocess_framework.modules.channel_routing_module.observability.bounded_channel import DROP_OLDEST
 
@@ -52,6 +53,7 @@ from .interfaces import (
     PAGE_MAX_BYTES,
     QUERY_KEYS,
     RESERVED_PREFIX,
+    EnvelopeV1,
     IAuthorVerifier,
     IJournalStorage,
     JournalPassport,
@@ -59,13 +61,16 @@ from .interfaces import (
 )
 
 # Вид наблюдаемости, а не голый logging: строки идут в лог процесса. У handle нет exception —
-# отсюда _log.resolve().exception(...)
+# отсюда _log.resolve().exception(...); на путях записи — только имя класса (поправка 23).
 _log = FallbackLogger(__name__)
 
 _RETRY_PAUSES_SEC = (0.05, 0.2, 0.8)
 _DATA_HEAD_CHARS = 1024
 _DATA_MAX_DEPTH = 32  # уровни вложенности data (сама data — 1); константа, не предел рекурсии
 _DROPPED_QUEUE = "dropped_queue"
+# Шкала level_no — SeverityNumber OTel (channel_routing_module/levels.py): 0 — «уровня нет», 1…24.
+_LEVEL_NO_MIN = 0
+_LEVEL_NO_MAX = 24
 
 # Строковые поля конверта: None → "", не str → str(value).
 _STRING_FIELDS = frozenset(
@@ -85,9 +90,12 @@ _STRING_FIELDS = frozenset(
     }
 )
 # Ключи, которые писатель не может перекрыть и которые не уходят в data: поля библиотеки
-# (v, process, boot, author_check/author_verified — их ставит проверка автора), уже разобранное
-# имя журнала и ключи только входа (cursor; credential снимается отдельно — для проверяющего).
-_SILENT_KEYS = frozenset({"v", "process", "boot", "author_check", "author_verified", "journal", "kind", "cursor"})
+# (v, process, boot, node — из конфига стока, repeats — схлопывание 1.1c, author_check/author_verified —
+# их ставит проверка автора), уже разобранное имя журнала и ключи только входа (cursor; credential
+# снимается отдельно — для проверяющего).
+_SILENT_KEYS = frozenset(
+    {"v", "process", "boot", "node", "repeats", "author_check", "author_verified", "journal", "kind", "cursor"}
+)
 _RECORD_CONSUMED = ("journal", "event", "kind")
 _CREDENTIAL = "credential"
 # Ответы проверяющего, которые журнал пишет как есть; прочее — verifier_failed (contract-v1).
@@ -160,6 +168,53 @@ def _as_str(value: Any) -> str:
     if value is None:
         return ""
     return value if isinstance(value, str) else str(value)
+
+
+def _field_str(value: Any, default: str, lossy: list[int]) -> str:
+    """Строковое поле конверта; ``str()`` писателя бросил → умолчание поля, ``lossy[0]`` +1 (поправка 19)."""
+    try:
+        return _as_str(value)
+    except Exception:  # noqa: BLE001 — любое исключение str(): запись не теряется
+        lossy[0] += 1
+        return default
+
+
+def _scale_level_no(value: Any) -> int | None:
+    """Явный ``level_no`` писателя: целое (не ``bool``) в 0…24 → оно; иначе ``None``."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        number = int.__index__(value)  # подкласс int (IntEnum) → обычное целое, без его методов
+        if _LEVEL_NO_MIN <= number <= _LEVEL_NO_MAX:
+            return number
+    return None
+
+
+def _severity(level: Any) -> int:
+    """``level_no`` из исходного объекта ``level`` (поправка 25): незнакомое имя, -1 или исключение → 0."""
+    if level is None:
+        return 0
+    try:
+        number = severity_of(level)
+    except Exception:  # noqa: BLE001 — str()/value уровня писателя бросил
+        return 0
+    if isinstance(number, int) and not isinstance(number, bool) and _LEVEL_NO_MIN <= number <= _LEVEL_NO_MAX:
+        return number
+    return 0
+
+
+def _envelope_catalog() -> tuple[dict[str, Any], ...]:
+    """Описание колонок конверта из ``EnvelopeV1``: поле, заголовок, тип, порядок (поправка 19)."""
+    meta = EnvelopeV1.get_all_fields_meta()
+    out = []
+    for name, field in EnvelopeV1.model_fields.items():
+        kind = get_origin(field.annotation) or field.annotation
+        out.append(
+            {"field": name, "title": meta[name].description, "type": kind.__name__, "order": meta[name].ui_order}
+        )
+    return tuple(out)
+
+
+# Схема неизменна: каталог строится один раз, каждый вызов journals() получает свои копии.
+_ENVELOPE_CATALOG = _envelope_catalog()
 
 
 def _written_count(value: Any) -> int:
@@ -252,6 +307,8 @@ class Journal:
         self._storages: dict[str, IJournalStorage | None] = dict(storages)
         self._boot = uuid.uuid4().hex
         self._process = ""
+        node = getattr(config, "node", "")
+        self._node = _clean_str(str.__str__(node)) if isinstance(node, str) else ""  # поле node каждой записи (1.1d)
         self._gate = threading.Condition()
         self._inflight = 0
         self._closed = False
@@ -377,8 +434,9 @@ class Journal:
         try:
             groups = self._accept_batch(records)
             return sum(self._write_group(items) for items in groups.values())
-        except Exception:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
-            _log.resolve().exception("пачка журнала не разобрана")
+        except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
+            # только имя класса: текст и трассировка исключения могут нести значения записей (поправка 23)
+            _log.error("пачка журнала не разобрана (%s)", type(exc).__name__)
             return 0
         finally:
             self._leave()
@@ -413,8 +471,8 @@ class Journal:
                         state.disabled += 1
                     continue
                 envelope = self._accept(state, record, None, from_record=False)
-            except Exception:  # noqa: BLE001 — негодный элемент не роняет пачку
-                _log.resolve().exception("журнал %r: запись пачки не разобрана", name)
+            except Exception as exc:  # noqa: BLE001 — негодный элемент не роняет пачку
+                _log.error("журнал %r: запись пачки не разобрана (%s)", name, type(exc).__name__)  # поправка 23
                 self._count_bad_record()
                 continue
             if state.storage is None:
@@ -485,8 +543,8 @@ class Journal:
             return 0
         try:
             return self._submit_open(name, fields, event, from_record)
-        except Exception:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
-            _log.resolve().exception("журнал %r: запись не разобрана", name)
+        except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
+            _log.error("журнал %r: запись не разобрана (%s)", name, type(exc).__name__)  # поправка 23
             self._count_bad_record()
             return 0
         finally:
@@ -638,26 +696,26 @@ class Journal:
         envelope["journal"] = str(name)
         envelope["process"] = process
         envelope["boot"] = self._boot
+        envelope["node"] = self._node
         bad = 0
+        lossy = [0]  # str() поля или ключа писателя бросил → data_normalized (поправка 19)
         ts: Any = None
         source: Any = None
+        level: Any = None
+        level_no: Any = None
         data_in: Any = None
         extras: dict[Any, Any] = {}
         for key, value in _pairs(fields):  # запись писателя — со снимка (поправка 6)
             if key in _STRING_FIELDS:
-                envelope[key] = _as_str(value)
+                envelope[key] = _field_str(value, ENVELOPE_V1_FIELDS[key], lossy)
+                if key == "level":
+                    level = value  # level_no считается по исходному объекту (поправка 25)
             elif key == "ts":
                 ts = value
             elif key == "source":
                 source = value
             elif key == "level_no":
-                if value is None:
-                    envelope[key] = 0
-                elif isinstance(value, int) and not isinstance(value, bool):
-                    envelope[key] = value
-                else:
-                    envelope[key] = 0
-                    bad += 1
+                level_no = value
             elif key in ("ref_seq", "dur_ms"):
                 if value is None:
                     envelope[key] = ENVELOPE_V1_FIELDS[key]
@@ -675,7 +733,13 @@ class Journal:
             else:
                 extras[key] = value  # в том числе свой seq писателя
         if from_record:
-            envelope["event"] = _as_str(event)
+            envelope["event"] = _field_str(event, "", lossy)
+        # level_no (поправка 19): нет или None → из level без счётчика; целое в 0…24 — как есть;
+        # прочее → из level и bad_field_values +1
+        explicit = _scale_level_no(level_no)
+        if explicit is None and level_no is not None:
+            bad += 1
+        envelope["level_no"] = explicit if explicit is not None else _severity(level)
         if ts is None:
             envelope["ts"] = time.time()
         elif _is_number(ts):
@@ -683,11 +747,13 @@ class Journal:
         else:
             envelope["ts"] = time.time()
             bad += 1
-        envelope["source"] = process if source is None or source == "" else _as_str(source)
+        envelope["source"] = process if source is None or source == "" else _field_str(source, process, lossy)
         data = {} if data_in is None else dict(_pairs(data_in)) if isinstance(data_in, dict) else {"value": data_in}
         for key, value in extras.items():
-            data[f"extra.{key}" if key in data else key] = value
+            # занятый ключ: имя через _norm_key — его str() бросил → "extra.None" и lossy +1 (поправка 19)
+            data[f"extra.{_norm_key(key, lossy)}" if key in data else key] = value
         envelope["data"], normalized = _normalized(data)
+        normalized += lossy[0]
         if bad or normalized:
             with self._stats_lock:
                 self._bad_field_values += bad
@@ -952,6 +1018,7 @@ class Journal:
             "boot": self._boot,
             "config_rev": self._config_rev,
             "default_storage": self._default,
+            "envelope": [dict(item) for item in _ENVELOPE_CATALOG],  # заголовки колонок окна (1.1d)
         }
         try:
             with self._states_lock:  # снимок: запись нового имени идёт параллельно

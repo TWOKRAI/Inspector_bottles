@@ -1403,9 +1403,15 @@ def test_page_measure_survives_surrogate_and_huge_int(build):
     assert journal.record(
         "a", "login", author="PRIVATE-AUTHOR", data={"pin": "PRIVATE-PIN-4711"}, summary=secret_summary
     )
-    assert journal.record("a", "huge", level_no=10**5000) == 2  # мера записи не берётся: dumps бросает
+    assert journal.record("a", "huge", level_no=10**5000) == 2
     assert journal.record("a", "op", op="o\udcff", subject="x\udcff") == 3
     assert journal.record("a", "tail") == 4
+    # 1.1d (поправка 19): запись вне шкалы не пишет 10**5000 — level_no из level (нет → 0), счётчик +1
+    assert [r["level_no"] for r in _all_records(journal, "a")][1] == 0
+    assert journal.stats()["bad_field_values"] == 1
+    # такое значение может вернуть только чужое хранилище: кладём его в строку хранилища напрямую
+    (huge_row,) = [r for r in journal._storages["mem"]._rows["a"] if r["event"] == "huge"]
+    huge_row["level_no"] = 10**5000  # мера записи не берётся: dumps бросает
 
     pages = _pages(journal, "a")
     assert [r["event"] for p in pages for r in p["records"]] == ["login", "huge", "op", "tail"]
@@ -1485,3 +1491,117 @@ def test_catalog_keys_are_plain_str(build):
     catalog = _run_with_deadline(journal.journals)
     assert [type(key) for key in catalog["journals"]] == [str]
     assert [type(key) for key in journal.stats()["journals"]] == [str]
+
+
+# --- 1.1d: строки лога путей записи, шкала важности, node, каталог конверта ----------------
+
+
+def test_write_path_failure_logs_class_name_only(build, monkeypatch, caplog):
+    """Поправка 23: сбой разбора на append, record и в пачке — строка с именем класса, без трассировки."""
+    journal = build({"mem": MEMORY}, {"a": {}})
+
+    def accept_raises(*args, **kwargs):
+        raise KeyError("SECRET-WRITE-5150")
+
+    def group_raises(items):
+        raise LookupError("SECRET-BATCH-6060")
+
+    with caplog.at_level(logging.DEBUG, logger="Services.journal"):
+        monkeypatch.setattr(journal, "_accept", accept_raises)
+        assert _run_with_deadline(lambda: journal.append({"kind": "a"})) is False  # _submit
+        assert _run_with_deadline(lambda: journal.record("a", "e")) == 0  # _submit
+        assert _run_with_deadline(lambda: journal.append_records([{"kind": "a"}])) == 0  # _accept_batch
+        monkeypatch.undo()
+        monkeypatch.setattr(journal, "_write_group", group_raises)
+        assert _run_with_deadline(lambda: journal.append_records([{"kind": "a"}])) == 0  # append_records
+
+    messages = [r.getMessage() for r in caplog.records]
+    assert sum("KeyError" in m for m in messages) == 3
+    assert sum("LookupError" in m for m in messages) == 1
+    assert "SECRET-" not in caplog.text
+    assert [r for r in caplog.records if r.exc_info] == []
+    assert journal.stats()["bad_records"] == 3  # append, record, элемент пачки; сбой пачки целиком — не «плохая запись»
+
+
+def test_level_no_from_enum_level_and_int_subclass(build):
+    """Поправка 25: level_no — по исходному объекту level; подкласс int в шкале пишется обычным целым."""
+    from multiprocess_framework.modules.logger_module.log_enums import LogLevel
+
+    class Sev(enum.IntEnum):
+        HIGH = 20
+
+    class ValueRaises:
+        @property
+        def value(self):
+            raise RuntimeError("щуп: value бросил")
+
+    journal = build({"mem": MEMORY}, {"a": {}})
+    assert journal.record("a", "enum", level=LogLevel.ERROR) == 1
+    assert journal.record("a", "intenum", level_no=Sev.HIGH) == 2
+    assert journal.record("a", "value_raises", level=ValueRaises()) == 3
+    rows = _all_records(journal, "a")
+    assert [(r["level"], r["level_no"], type(r["level_no"])) for r in rows[:2]] == [
+        ("LogLevel.ERROR", 17, int),
+        ("", 20, int),
+    ]
+    assert rows[2]["level_no"] == 0  # severity_of бросил → 0, запись есть
+    assert journal.stats()["bad_field_values"] == 0
+
+
+def test_node_from_schema_object_and_writer_cannot_override(build):
+    """``make_journal_sink(JournalSinkConfig(...))`` тоже несёт node; ключ писателя node молча снят."""
+    from Services.journal.interfaces import JournalSinkConfig
+
+    config = JournalSinkConfig(default_storage="mem", storages={"mem": MEMORY}, journals={"a": {}}, node="L-7")
+    journal = _run_with_deadline(lambda: make_journal_sink(config))
+    try:
+        assert journal.append({"kind": "a", "node": "forged", "repeats": 99}) is True
+        (row,) = _all_records(journal, "a")
+        assert (row["node"], row["repeats"], row["data"]) == ("L-7", 1, {})
+    finally:
+        _run_with_deadline(journal.close)
+
+
+def test_node_with_surrogate_is_cleaned(build):
+    """``node`` с одиночным суррогатом (так его отдаёт YAML) не доходит до записи: она обязана кодироваться в UTF-8."""
+    from Services.journal.interfaces import JournalSinkConfig
+
+    node = "line" + chr(0xDCFF)
+    config = JournalSinkConfig(default_storage="mem", storages={"mem": MEMORY}, journals={"a": {}}, node=node)
+    journal = _run_with_deadline(lambda: make_journal_sink(config))
+    try:
+        assert journal.append({"kind": "a"}) is True
+        (row,) = _all_records(journal, "a")
+        assert row["node"] == "line?"
+    finally:
+        _run_with_deadline(journal.close)
+
+
+def test_envelope_catalog_is_a_fresh_copy_per_call(build):
+    """Каталог конверта неизменен: правка ответа вызывающим не портит следующий ответ, в том числе из потоков."""
+    journal = build({"mem": MEMORY}, {})
+    first = _run_with_deadline(journal.journals)["envelope"]
+    first[0]["title"] = "испорчено"
+    first.pop()
+    errors: list = []
+
+    def reader() -> None:
+        for _ in range(200):
+            envelope = journal.journals()["envelope"]
+            if len(envelope) != 27 or envelope[0]["title"] == "испорчено":
+                errors.append(envelope[0])
+                return
+
+    threads = [threading.Thread(target=reader, daemon=True) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(10.0)
+    assert [t for t in threads if t.is_alive()] == []
+    assert errors == []
+    assert _run_with_deadline(journal.journals)["envelope"][0] == {
+        "field": "v",
+        "title": "Версия конверта",
+        "type": "int",
+        "order": 1,
+    }
