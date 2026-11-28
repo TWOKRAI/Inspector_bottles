@@ -1716,3 +1716,11 @@ journals:
   с `time`, `monotonic`, `sleep`.
 - `test_retention_policy.py:352`: `failed["b_garbage"] == "DatabaseError SQLITE_NOTADB"` (было `isidentifier()`; новое значение
   из двух слов его не проходит).
+
+## Дополнения поправки 76 (2.1; догадки слепого тестера приняты лидом)
+
+- Таблица панели — `QTableView` с `objectName` `journal_table_<name>`; строка состояния — `QLabel` `journal_status_<name>` с
+  тем же текстом, что `status_text()`; при `""` метка пуста или скрыта.
+- Тексты кнопок: `btn_refresh` — «Обновить», `btn_next` — «Дальше».
+- Конструктор панели и `ObservabilityTabs` не зовёт у журнала ничего: ни `read`, ни `passport`, ни `journals`.
+- Ячейка `ts` без числового значения → `""`; `repeats` у записи без этого поля или с `None` → `"1"`.
