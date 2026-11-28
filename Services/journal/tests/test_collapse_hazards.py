@@ -18,6 +18,7 @@ import pytest
 from Services.journal import make_journal_sink
 from Services.journal.memory_storage import make as make_memory
 from Services.journal.wiring import reset_current_journal
+from multiprocess_framework.modules.logger_module.core.windowed_voice import reset_process_voices
 
 FACTORY = "Services.journal.tests.test_collapse_hazards:make_probe"
 _PROBES: dict[str, Probe] = {}
@@ -406,3 +407,93 @@ def test_huge_timeout_still_writes_summaries(build, call, timeout):
         assert _brief(journal) == [(1, "a", 1), (2, "a", 1)]
 
     _run(body, 20.0)
+
+
+# --- поправка 57: обработчик логов пишет в тот же queued-журнал -------------------------
+
+
+class _MirrorToJournal(logging.Handler):
+    """Настоящий обработчик логов (свой ``RLock`` в ``handle``): зеркалит строки в тот же журнал."""
+
+    def __init__(self, journal, slow_thread: str) -> None:
+        super().__init__(logging.WARNING)
+        self.journal = journal
+        self.slow_thread = slow_thread
+        self.in_handler = threading.Event()
+        self.messages: list[str] = []
+        self._local = threading.local()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if getattr(self._local, "busy", False):
+            return  # своя запись в журнал вернулась строкой лога — без рекурсии
+        self._local.busy = True
+        try:
+            self.messages.append(record.getMessage())
+            if threading.current_thread().name == self.slow_thread:
+                self.in_handler.set()
+                time.sleep(0.5)  # окно: второй поток берёт замок серий и доходит до голоса очереди
+            self.journal.record("d", "refuse", subject="from-log")
+        finally:
+            self._local.busy = False
+
+
+def _two_threads_with_mirror(journal, second) -> tuple[list[str], list[str]]:
+    """T1 — строка лога в обработчик (он ждёт), T2 — ``second()``; вернуть (живые потоки, строки обработчика)."""
+    handler = _MirrorToJournal(journal, "T1")
+    root = logging.getLogger()
+    old_level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.WARNING)
+    try:
+        t1 = threading.Thread(target=lambda: logging.getLogger("app.journal57").warning("x"), name="T1", daemon=True)
+        t2 = threading.Thread(target=second, name="T2", daemon=True)
+        t1.start()
+        assert handler.in_handler.wait(5.0), "обработчик не начал строку"
+        t2.start()
+        t1.join(8.0)
+        t2.join(8.0)
+        return [t.name for t in (t1, t2) if t.is_alive()], list(handler.messages)
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(old_level)
+
+
+def test_log_handler_writing_same_queued_journal_does_not_block_writers(build):
+    """Поправка 57: голос вытеснения очереди — после замка серий; иначе ABBA с замком обработчика."""
+
+    def body():
+        reset_process_voices()  # окно голоса — 5 с на процесс
+        journal, probe = build({"delivery": "queued", "queue": 1})
+        probe.hang = lambda records: True  # сток стоит: первая пачка висит
+        try:
+            assert journal.record("d", "refuse", subject="a") == 1
+            assert probe.entered.wait(5.0), "дренаж не дошёл до хранилища"
+            assert journal.record("d", "refuse", subject="b") == 2  # очередь полна, вытеснения нет
+            alive, messages = _two_threads_with_mirror(journal, lambda: journal.record("d", "refuse", subject="c"))
+        finally:
+            probe.release.set()
+        assert alive == [], f"взаимная блокировка: живы {alive}"
+        assert any("переполнена" in m for m in messages), messages
+
+    _run(body, 30.0)
+
+
+def test_log_handler_writing_same_queued_journal_flush_path(build):
+    """Поправка 57, путь ``flush``: сводка под замком серий вытесняет запись очереди, голос — после замка."""
+
+    def body():
+        reset_process_voices()
+        journal, probe = build({"delivery": "queued", "queue": 8})
+        probe.hang = lambda records: True
+        try:
+            assert journal.record("d", "refuse", subject="a") == 1
+            assert probe.entered.wait(5.0), "дренаж не дошёл до хранилища"
+            assert [journal.record("d", "refuse", subject=f"s{n}") for n in range(8)] == list(range(2, 10))
+            assert journal.record("d", "refuse", subject="a") == 1  # повтор: сводке a есть что сводить
+            alive, messages = _two_threads_with_mirror(journal, lambda: journal.flush(timeout=1.0))
+        finally:
+            probe.release.set()
+        assert alive == [], f"взаимная блокировка: живы {alive}"
+        assert any("переполнена" in m for m in messages), messages
+
+    _run(body, 30.0)

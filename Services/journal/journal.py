@@ -130,6 +130,8 @@ _SERIES_KEY = (
 _NEVER_COLLAPSED = frozenset({"admit", "outcome"})
 # Поля сводки с умолчанием конверта, а не значением первой записи.
 _SUMMARY_DEFAULTS = ("job_id", "ref_seq", "dur_ms")
+# Метка в отложенных строках лога: очередь вытеснила запись — голос воркера после замка (поправка 57).
+_QUEUE_OVERFLOW = "\x00queue_overflow"
 
 # ---------------------------------------------------------------------------
 # Журнал процесса для current_journal() (Д5). Здесь, а не в wiring.py: bind_process
@@ -763,8 +765,13 @@ class Journal:
                 _log.warning("журнал %r: сводки перед пачкой не записаны (%s)", name, type(exc).__name__)
 
     def _warn_deferred(self, state: _JournalState, deferred: list[str]) -> None:
+        """Отложенные строки лога — после замка серий; метка вытеснения — голос очереди (поправка 57)."""
         for message in deferred:
-            self._warn_once(state, message)
+            if message == _QUEUE_OVERFLOW:
+                if state.worker is not None:
+                    state.worker.voice_overflow()
+            else:
+                self._warn_once(state, message)
 
     def _accept(self, state: _JournalState, fields: dict, event: Any, from_record: bool) -> dict:
         """Разбор входа и проверка автора (``append``, ``record``, пачка); ``seq`` и ``accepted`` — ``_admit``.
@@ -791,7 +798,11 @@ class Journal:
                 state.lost_sink += 1
             return 0
         if state.worker is not None:
-            result = state.worker.write(envelope)
+            # Голос о вытеснении — не здесь: _send идёт и под замком серий, а обработчик логов вправе
+            # писать в этот журнал и ждать замок (поправка 57). Метка → голос после замка (_warn_deferred).
+            result = state.worker.write(envelope, voice=False)
+            if result.get("overflowed"):
+                deferred.append(_QUEUE_OVERFLOW)
             if result.get("closed"):
                 with self._stats_lock:
                     state.accepted -= 1
