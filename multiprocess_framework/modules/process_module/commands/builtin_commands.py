@@ -232,6 +232,9 @@ _BOUNDARY_SCALARS = (str, int, float, bool, type(None))
 #: рекурсия по чужим данным дороже пользы.
 _BOUNDARY_MAX_DEPTH = 4
 
+#: Имя журнала от вызывающего в ключе аудита режется: кольцо уходит в ``introspect.observability`` целиком.
+_JOURNAL_AUDIT_KEY_CHARS = 256
+
 #: Предел для страницы ``journal.read`` и каталога ``journal.journals``: ``data`` журнала сама вложена до 32 уровней,
 #: плюс обёртка страницы. Прочим командам он не нужен — у них предел выше не меняется.
 _JOURNAL_PAGE_MAX_DEPTH = 40
@@ -808,7 +811,7 @@ class BuiltinCommands:
         process_observability_layers(self._services).audit.record(
             ACTION_JOURNAL,
             origin=f"command:{command}",
-            key=journal,
+            key=journal[:_JOURNAL_AUDIT_KEY_CHARS],
             ok=not reason,
             error=reason or None,
             op=command,

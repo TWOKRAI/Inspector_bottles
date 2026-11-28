@@ -410,3 +410,13 @@ def test_flush_timeout_wrong_type_message_names_float() -> None:
 
     assert refused["success"] is False, refused
     assert "ожидается float" in refused["reason"], refused
+
+
+def test_journal_audit_key_is_bounded() -> None:
+    """Имя журнала от вызывающего не раздувает кольцо аудита: ключ — первые 256 символов."""
+    svc, commands = _admin(_Admin())
+
+    commands["journal.purge"]({"journal": "x" * 900_000})
+
+    [entry] = process_observability_layers(svc).audit.entries(action="journal")
+    assert entry["key"] == "x" * 256
