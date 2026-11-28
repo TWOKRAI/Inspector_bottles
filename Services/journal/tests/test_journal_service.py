@@ -216,3 +216,26 @@ def test_start_without_journal():
         assert _status(service)["writing"] is False
         assert current_journal().record("a", "e") == 0  # start журнал не построил
         assert _deadline(service.stop) is True
+
+
+def test_status_empty_stats(wire, monkeypatch):
+    """``stats()`` вернул ``{}`` (поправка 47): счётчики 0, имени процесса в строке нет, исключения нет."""
+    with _scanned_entry() as entry:
+        journal = wire()
+        service = entry.cls()
+        assert _deadline(lambda: journal.record("a", "e")) > 0  # настоящий счётчик не нулевой
+        monkeypatch.setattr(journal, "stats", lambda: {})
+        zeros = {
+            "name": "journal",
+            "process": "",
+            "boot": "",
+            "config_rev": "",
+            "journals": 0,
+            "written": 0,
+            "lost": 0,
+        }
+
+        assert _status(service) == {**zeros, "writing": True, "summary": "пишет: счётчики недоступны"}
+
+        _deadline(journal.close)
+        assert _status(service) == {**zeros, "writing": False, "summary": "не пишет: журнал процесса закрыт"}

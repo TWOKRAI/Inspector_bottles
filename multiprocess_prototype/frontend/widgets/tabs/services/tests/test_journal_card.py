@@ -9,7 +9,7 @@ from __future__ import annotations
 import faulthandler
 import sys
 from contextlib import contextmanager
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QLabel
@@ -19,6 +19,7 @@ from multiprocess_framework.modules.service_module.registry import ServiceEntry,
 from multiprocess_prototype.adapters import ServiceManagerFromRegistry
 from multiprocess_prototype.domain.tests._fakes import FakeAuthFacade, FakeConfigStore
 from multiprocess_prototype.domain.tests.conftest import make_test_app_services
+from multiprocess_prototype.frontend.widgets.tabs.services import _sections
 from multiprocess_prototype.frontend.widgets.tabs.services._sections import _ServiceSection
 from multiprocess_prototype.frontend.widgets.tabs.services.presenter import ServicesPresenter
 from Services.journal.wiring import make_journal_sink, reset_current_journal
@@ -142,3 +143,48 @@ def test_card_refreshes_on_activated(qtbot, wire):
         section.on_activated()
 
         assert text() == _WRITING
+
+
+def test_card_survives_resolve_failure(qtbot, monkeypatch):
+    """``resolve`` бросает: карточка остаётся с lifecycle, кнопки работают (ревью стадии 5)."""
+    warnings: list = []
+    monkeypatch.setattr(_sections, "logger", SimpleNamespace(warning=lambda *args: warnings.append(args)))
+
+    def broken_resolve(self, service_id):
+        raise _ProbeBrokenError("resolve")
+
+    monkeypatch.setattr(ServiceManagerFromRegistry, "resolve", broken_resolve)
+
+    with _card(qtbot, _META) as (section, _manager, text):
+        assert text() == "<b>Статус:</b> ready"
+        start, stop, _restart = section.action_buttons()
+
+        section._on_start_click()
+        assert text() == "<b>Статус:</b> running"
+        assert (start.isEnabled(), stop.isEnabled()) == (False, True)
+
+        section._on_stop_click()
+        section.on_activated()
+        assert text() == "<b>Статус:</b> stopped"
+        assert (start.isEnabled(), stop.isEnabled()) == (True, False)
+
+    assert warnings[0][1:] == (_NAME, "_ProbeBrokenError")
+
+
+def test_card_shows_summary_markup_literally(qtbot, monkeypatch):
+    """Разметка и ``&`` в summary видны дословно: лейбл несёт экранированный текст."""
+    module = ModuleType("_journal_card_markup_probe")
+    module.report = lambda: {"summary": "gui<b>x&amp;"}
+    monkeypatch.setitem(sys.modules, "_journal_card_markup_probe", module)
+
+    with _card(qtbot, {"status_probe": "_journal_card_markup_probe:report"}) as (_section, _manager, text):
+        assert text() == "<b>Статус:</b> gui&lt;b&gt;x&amp;amp;"
+
+
+@pytest.mark.parametrize("probe", [5, ["Services.journal.wiring:status_report"]])
+def test_card_ignores_non_string_probe(qtbot, probe):
+    """``status_probe`` не строка — карточка как без пробы."""
+    with _card(qtbot, {"status_probe": probe}) as (section, _manager, text):
+        assert text() == "<b>Статус:</b> ready"
+        section.on_activated()
+        assert text() == "<b>Статус:</b> ready"

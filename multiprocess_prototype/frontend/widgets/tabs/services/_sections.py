@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import html
 import importlib
 from typing import Callable
 
@@ -77,8 +78,8 @@ class _ServiceInfoCard(QWidget):
         self.set_status_text(lifecycle.value)
 
     def set_status_text(self, text: str) -> None:
-        """Показать в статус-лейбле произвольный текст (ответ пробы ``status_probe``)."""
-        self._status_label.setText(f"<b>Статус:</b> {text}")
+        """Показать в статус-лейбле текст дословно: лейбл rich-text, поэтому разметка экранируется."""
+        self._status_label.setText(f"<b>Статус:</b> {html.escape(text)}")
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +163,11 @@ class _ServiceSection:
         """Заменить статус карточки на ответ ``status_probe``; без пробы ничего не менять."""
         if self._card is None:
             return
-        spec = self._services.services.resolve(self._key)
+        try:
+            spec = self._services.services.resolve(self._key)
+        except Exception as exc:  # noqa: BLE001 — без метаданных карточка остаётся с lifecycle
+            logger.warning("Сервис %s: метаданные не прочитаны (%s)", self._key, type(exc).__name__)
+            return
         probe = spec.metadata.get("status_probe") if spec is not None else None
         if not isinstance(probe, str):
             return
