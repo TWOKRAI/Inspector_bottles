@@ -165,6 +165,7 @@ STATS_KEYS: tuple[str, ...] = (
     "verifier_failed",  # 1.1a: записи с author_check == "verifier_failed"
     "config_rev",  # 1.1b: ревизия действующего конфига (12 hex sha256)
     "passport_bad_values",  # 1.1b: негодные значения полей паспорта (поле — к умолчанию)
+    "command_untagged",  # 1.3c: отказы команд без observe_tag (записи нет)
 )
 
 # ---------------------------------------------------------------------------
@@ -518,7 +519,7 @@ class IJournal(Protocol):
         ...
 
     def command_observer(self, phase: str, ctx: dict, /) -> None:
-        """Наблюдатель ``CommandManager`` (зовёт только фреймворк; тело — 1.3c); не бросает.
+        """Наблюдатель ``CommandManager`` (зовёт только фреймворк); не бросает.
 
         Pre: ``phase`` — фаза команды; ``ctx`` — dict наблюдателя (contract-v1, «Наблюдатель команд»).
         Post: вызван ``Services.journal.command_events.observe(self, phase, ctx)``; его исключение

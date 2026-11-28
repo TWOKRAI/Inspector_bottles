@@ -519,9 +519,14 @@ def observability_effective(
     # публичного геттера (только `set_log_success_enabled`), тем же приёмом, что
     # `include_stacktrace` строкой выше.
     if command is not None:
-        log_success = getattr(command, "_log_success_enabled", None)
-        if log_success is not None:
-            out["command"] = {"log_success": bool(log_success)}
+        knobs: Dict[str, Any] = {}
+        # `observe` — та же дорога: выключатель наблюдателей читается из `_observers_enabled`.
+        for key, attr in (("log_success", "_log_success_enabled"), ("observe", "_observers_enabled")):
+            value = getattr(command, attr, None)
+            if value is not None:
+                knobs[key] = bool(value)
+        if knobs:
+            out["command"] = knobs
     # Ф2 (2.2, критерий 3): `session_ttl_sec` (Task 5.8) не раскладывается
     # `expand_observability` (получатель — бухгалтерия слоя L3, не менеджер), и
     # без этой ветки правка исчезала из вердикта ЦЕЛИКОМ — не `mismatch`, не
@@ -1579,6 +1584,10 @@ def _rebuild_and_apply(
         set_log_success_fn = getattr(command, "set_log_success_enabled", None)
         if callable(set_log_success_fn):
             set_log_success_fn(bool(expanded["command"].get("log_success", False)))
+        # `observability.commands.observe` — тем же получателем и той же дорогой.
+        set_observers_fn = getattr(command, "set_observers_enabled", None)
+        if callable(set_observers_fn):
+            set_observers_fn(bool(expanded["command"].get("observe", True)))
 
     # Ф4 (4.1), третья точка дороги ручки: живой селектор перенастраивается ИЗ
     # ТЕХ ЖЕ разрешённых слоёв, что прочитала сшивка на старте. Без этой ветки
