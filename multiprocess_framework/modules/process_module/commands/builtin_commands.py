@@ -826,13 +826,14 @@ class BuiltinCommands:
 
         Успех — ``{**page, "status": "ok"}``, и при ``page["error"]`` тоже. Отказ —
         ``status="error"`` с ``reason``: ``journal_not_wired`` (в том числе сток без
-        ``read``) / ``journal_failed`` / ``bad_page``. Любой ответ несёт
+        ``read`` или без ``journals``: голое хранилище читать мимо журнала нельзя) /
+        ``journal_failed`` / ``bad_page``. Любой ответ несёт
         ``process`` / ``boot`` / ``config_rev``.
         """
         query = {key: value for key, value in self._merge_args(data, kwargs).items() if key != "correlation_id"}
         sink = self._journal_sink()
         read = getattr(sink, "read", None)
-        if not callable(read):
+        if not callable(read) or not callable(getattr(sink, "journals", None)):
             return self._journal_refusal(sink, "journal_not_wired")
         try:
             page = read(query)
@@ -888,7 +889,8 @@ class BuiltinCommands:
 
         Без непустого имени — ``bad_params``: вызов уборки без имени убрал бы все
         журналы, а опечатка в ключе или ``null`` дали бы ровно такой вызов.
-        Прочие отказы: ``journal_not_wired`` / ``unsupported`` / ``journal_failed``.
+        Прочие отказы: ``journal_not_wired`` / ``unsupported`` (у стока нет ``journals``
+        или ``purge_expired``) / ``journal_failed``.
         """
         sink = self._journal_sink()
         # ``journals`` отличает журнал от голого стока документов: у того есть свой

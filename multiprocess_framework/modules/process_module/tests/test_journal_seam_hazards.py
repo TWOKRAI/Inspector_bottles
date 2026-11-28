@@ -42,6 +42,9 @@ class _Reader:
     def append(self, document: dict) -> bool:
         return True
 
+    def journals(self) -> dict:  # признак журнала: голое хранилище не читается (поправка 60)
+        return {}
+
     def read(self, q: dict) -> Any:
         self.queries.append(q)
         return self.page

@@ -9,7 +9,7 @@
 | Проверка | Вход → выход |
 |---|---|
 | Приложение без включённого журнала | 9 процессов `running`, camera_0 `effective_hz` 15.3 → 14.2, traceback нет; без прогона без команд для сравнения |
-| Без журнала команды отвечают честно | `journals`, `flush`, `record` → `unsupported`; `read {journal: audit}` → записи из `data/documents.db` |
+| Без журнала команды отвечают отказом | `journals`, `flush`, `record` → `unsupported`; `read {journal: audit}` → на стенде отдавал записи из `data/documents.db` мимо журнала, исправлено после ревью (`journal_not_wired`) |
 | Запись и чтение | 27 полей конверта + `pos`, `cursor`, `node`; фильтры `where`, `since`, `until`, `order`; `data`, `text` → `unsupported` |
 | Курсор | 11 записей, `limit 3`, три порядка → 4 страницы, 11 из 11 без дублей |
 | 9 процессов в один файл | `ops` 1361 = 1361, `fast` 1350 = 1350; потерь, отказов и дублей 0 |
