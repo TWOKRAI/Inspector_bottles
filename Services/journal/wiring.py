@@ -63,12 +63,17 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
     if not isinstance(node, str):  # пустой `node:` в YAML — None: плоскость не падает (поправка 19)
         _log.warning("конфиг журнала: 'node' не строка (%s) — пусто", type(node).__name__)  # без значения
         node = ""
+    commands = config.get("commands", {})  # после перевода старой формы: он ключ переносит (поправка 61)
+    if not isinstance(commands, dict):
+        _log.warning("конфиг журнала: 'commands' не dict (%s) — пусто", type(commands).__name__)  # без значения
+        commands = {}
     sink_config = JournalSinkConfig(
         default_storage=default,
         storages=specs,
         journals=journals,
         author_verifier=verifier_spec,
         node=str.__str__(node),
+        commands=commands,  # как есть, без _str_keys: ключ не str — брак, а не имя команды
     )
 
     storages: dict[str, IJournalStorage | None] = {}

@@ -454,6 +454,8 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "config_rev",
         "passport_bad_values",
         "command_untagged",
+        "command_route_off",
+        "command_route_bad",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top

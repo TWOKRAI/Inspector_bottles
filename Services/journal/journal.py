@@ -12,7 +12,8 @@
   решение «повтор», регистрация серии, запись первой и до 64 сводок. Разбор входа, ``verify`` и
   строки лога — вне его; запись без схлопывания в журнал без открытых серий его не берёт.
 - ``_seq_lock`` — только инкремент ``seq``, никогда вокруг вызова хранилища (Д8).
-- ``_stats_lock`` — только счётчики.
+- ``_stats_lock`` — только счётчики и множество целей отказа, о которых уже предупредили (1.3e).
+- Таблица маршрута отказов (``_routes``) читается без замка: объект неизменяем, ссылка заменяется целиком.
 
 ``queued``: на журнал свой ``BatchDrainWorker`` (``DROP_OLDEST``, ёмкость ``queue``); его сток —
 обёртка с повтором (``retry`` повторов, паузы 0.05/0.2/0.8 с) на потоке слива.
@@ -380,6 +381,10 @@ class Journal:
         self._passport_bad_values = 0
         self._bad_records = 0
         self._command_untagged = 0
+        self._routes = command_events.build_routes(config.commands)  # маршрут отказов команд (1.3e)
+        self._command_route_off = 0
+        self._command_route_bad = self._routes.bad
+        self._warned_targets: set[str] = set()  # негодные цели: имя или имя типа, под _stats_lock
         self._bad_field_values = 0
         self._data_normalized = 0
         self._last_sweep_ts: float | None = None
@@ -586,9 +591,43 @@ class Journal:
             self._bad_records += 1
 
     def _count_command_untagged(self) -> None:
-        """Отказ команды без ``observe_tag``: писать некуда (зовёт ``command_events``)."""
+        """Отказ команды, для которой нет цели: писать некуда (зовёт ``command_events``)."""
         with self._stats_lock:
             self._command_untagged += 1
+
+    def _count_command_route_off(self) -> None:
+        """Отказ команды с маршрутом «не писать» (зовёт ``command_events``)."""
+        with self._stats_lock:
+            self._command_route_off += 1
+
+    def _command_target(self, target: Any) -> str | None:
+        """Имя журнала, куда писать отказ, или ``None`` (зовёт ``command_events`` на потоке команды).
+
+        Годна объявленная паспортом ``queued``-цель: ``sync`` держала бы отказывающий поток на время записи
+        (поправка 34). Негодная (не ``str``, имя на ``_``, не объявлена, не ``queued``) → ``command_route_bad``
+        +1 и WARNING раз на цель; выключенная годная → ``None`` без счётчиков. Только чтение состояния:
+        ``journals()`` и ``passport()`` не зовутся.
+        """
+        if isinstance(target, str):  # раньше обращения к dict: цель из tag бывает нехешируемой
+            name = str.__str__(target)
+            state = None if name.startswith(RESERVED_PREFIX) else self._states.get(name)
+            if state is not None and state.known and state.delivery == DELIVERY_QUEUED:
+                return name if state.passport.enabled else None
+            key, shown = name, repr(name)
+        else:
+            key = type(target).__name__
+            shown = f"типа {key}"  # значение чужого объекта в лог не идёт
+        with self._stats_lock:
+            self._command_route_bad += 1
+            first = key not in self._warned_targets
+            self._warned_targets.add(key)
+        if first:  # вне замка: обработчик логов вправе писать в журнал и звать stats()
+            _log.warning(
+                "отказы команд: цель %s негодна (нужен объявленный queued-журнал) — записи нет,"
+                " дальше только счётчик command_route_bad",
+                shown,
+            )
+        return None
 
     def _count_reserved(self) -> None:
         with self._stats_lock:
@@ -1236,6 +1275,8 @@ class Journal:
                     "data_normalized": self._data_normalized,
                     "verifier_failed": self._verifier_failed,
                     "command_untagged": self._command_untagged,
+                    "command_route_off": self._command_route_off,
+                    "command_route_bad": self._command_route_bad,
                 }
             return {
                 "process": self._process,
@@ -1260,6 +1301,7 @@ class Journal:
         ``capabilities()`` хранилища зовётся на каждый вызов заново (кэша между вызовами нет: он
         запомнил бы и отказ), в пределах одного вызова — один раз на хранилище.
         """
+        routes = self._routes
         head = {
             "v": 1,
             "process": self._process,
@@ -1267,6 +1309,8 @@ class Journal:
             "config_rev": self._config_rev,
             "default_storage": self._default,
             "envelope": [dict(item) for item in _ENVELOPE_CATALOG],  # заголовки колонок окна (1.1d)
+            # действующая таблица отказов (1.3e): в head — есть и при сбое сборки; dict, не proxy (IPC)
+            "commands": {"default": routes.default, "routes": dict(routes.routes)},
         }
         try:
             with self._states_lock:  # снимок: запись нового имени идёт параллельно
