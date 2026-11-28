@@ -30,6 +30,9 @@ OPS: dict[str, tuple[str, str]] = {
 READ_TOOL_OPS: tuple[str, ...] = ("journals", "read", "stats")
 ADMIN_TOOL_OPS: tuple[str, ...] = ("flush", "purge", "record")
 
+#: Процесс, чья карточка ``introspect.capabilities`` несёт список процессов системы.
+_PM_NAME = "ProcessManager"
+
 #: ``limit`` чтения, когда вызывающий его не дал.
 READ_DEFAULT_LIMIT = 20
 
@@ -61,6 +64,11 @@ def run_journal_admin(drv: Any, args: dict[str, Any]) -> dict[str, Any]:
 
 def _refuse(error: str) -> dict[str, Any]:
     return {"success": False, "error": error}
+
+
+def _no_fan_out(error: str) -> dict[str, Any]:
+    """Отказ свода целиком: ни одной команды не отправлено."""
+    return {"success": False, "error": error, "by_process": {}, "missing": []}
 
 
 def _is_seconds(value: Any) -> bool:
@@ -112,15 +120,22 @@ def _run(drv: Any, tool: str, allowed: tuple[str, ...], args: dict[str, Any]) ->
         wait = drv._default_timeout if timeout is None else timeout  # noqa: SLF001 — свой пакет
         timeout = max(wait, flush_timeout + _FLUSH_WAIT_MARGIN)
 
-    # ``capabilities()`` идёт со своим сроком: короткий ``timeout`` вызова сузил бы список
-    # ожидаемых до ответивших и свод стал бы ложно успешным.
-    known = list(drv.capabilities().processes)
+    if process == []:  # отказ без единого обращения к бэкенду
+        return _no_fan_out("список процессов пуст")
+    # ``capabilities()`` идёт со своим сроком: короткий ``timeout`` вызова оставил бы список
+    # процессов неполученным.
+    caps = drv.capabilities()
+    card = caps.processes.get(_PM_NAME)
+    # Без карточки PM или топологии в ``processes`` остаётся один PM: свод по нему был бы ложно успешным.
+    if (card is not None and not card.ok) or (caps.processes and not caps.topology):
+        return _no_fan_out("топология не получена")
+    known = list(caps.processes)
     if process is None or process == "all":
         names = known
     else:
         names = [process] if isinstance(process, str) else list(dict.fromkeys(process))
     if not names:
-        return {"success": False, "error": "список процессов пуст", "by_process": {}, "missing": []}
+        return _no_fan_out("список процессов пуст")
 
     if OPS[op][1] == "storage":
         return _ask_until_answered(drv, names, set(known), command, data, timeout)
@@ -133,12 +148,20 @@ def _ask(
     """``(ответ по каждому имени, имена с неуспехом транспорта или конверта)``.
 
     Имя вне ``capabilities()`` не отправляется; вне живой топологии — не отправляется
-    драйвером. Оба получают запись ``not_in_topology``, а не выпадают.
+    драйвером. Оба получают запись ``not_in_topology``, а не выпадают. Если сам запрос
+    топологии внутри раздачи не удался (``batch["topology"]`` пуст), запись —
+    ``topology_unavailable``: про имя ничего не известно.
     """
     addressed = [name for name in names if name in known]
     batch = drv.send_command_many(addressed, command, data, timeout=timeout) if addressed else {}
     answers = batch.get("processes", {})
-    by_process = {name: answers.get(name, {"success": False, "error": "not_in_topology"}) for name in names}
+    unread = set(addressed) if addressed and not batch.get("topology") else set()
+    by_process = {
+        name: answers[name]
+        if name in answers
+        else {"success": False, "error": "topology_unavailable" if name in unread else "not_in_topology"}
+        for name in names
+    }
     refused = {*batch.get("failed", ()), *batch.get("not_ok", ())}
     return by_process, refused | {name for name in names if name not in answers}
 
@@ -202,7 +225,7 @@ def _cannot_serve(entry: dict[str, Any]) -> bool:
     """Ответ, после которого спрашивают следующий процесс."""
     reason = entry.get("reason")
     return (
-        entry.get("error") in ("timeout", "not_in_topology")
+        entry.get("error") in ("timeout", "not_in_topology", "topology_unavailable")
         or reason in ("journal_not_wired", "unsupported")
         or str(reason).startswith("No handler for key")
     )

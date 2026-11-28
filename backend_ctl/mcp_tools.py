@@ -597,6 +597,7 @@ TOOLS: List[ToolSpec] = [
         "Читающие команды журнала. op=journals — каталог по процессам (без full — объявленные имена); "
         "op=stats — счётчики стока (без full — без нулей); op=read — страница ОДНОГО процесса "
         "(process обязателен; limit по умолчанию 20; хвост — after из next прошлой страницы). "
+        "Если ответ read пришёл с _truncated, по next не идти: повторить с меньшим limit или full=true. "
         "journals/stats отвечают сводом {success, by_process, missing} без суммы по процессам.",
         _obj(
             {

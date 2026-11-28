@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from backend_ctl.dispatch import dispatch_tool
+from backend_ctl.driver import BackendDriver
 from backend_ctl.journal_ops import overview_hints
 from backend_ctl.mcp_driver_session import DriverSession
 from backend_ctl.tests.test_journal_tools import _call, _documents, _fake, _observability, _ok
@@ -124,6 +125,115 @@ def test_stats_with_empty_journal_section_is_missing(monkeypatch: pytest.MonkeyP
     res = _call(drv, "journal", {"op": "stats"})
 
     assert (res["success"], res["missing"]) == (False, ["alpha"])
+
+
+# ---------------------------------------------------------------------------
+# Поправка 33: настоящий драйвер, подменён только ``request`` (провод)
+# ---------------------------------------------------------------------------
+
+_ALL = ["ProcessManager", "camera_0", "processor", "storage_db"]
+_NO_TOPOLOGY = {"success": False, "error": "топология не получена", "by_process": {}, "missing": []}
+_ADMIN_AND_READ_FAN_OUT = [
+    ("journal", {"op": "journals"}),
+    ("journal", {"op": "stats"}),
+    ("journal_admin", {"op": "flush"}),
+    ("journal_admin", {"op": "record", "journal": "ops", "process": "all"}),
+    ("journal_admin", {"op": "purge", "journal": "ops"}),
+]
+
+
+def _wired_driver(
+    monkeypatch: pytest.MonkeyPatch, *, pm_card: str = "ok", topology_timeouts: int = 0
+) -> tuple[BackendDriver, list[tuple[str, str]]]:
+    """``pm_card``: ``ok`` | ``timeout`` | ``no_processes``; первые ``topology_timeouts`` запросов дерева молчат."""
+    drv = BackendDriver()
+    sent: list[tuple[str, str]] = []
+    left = [topology_timeouts]
+    lock = threading.Lock()
+    timeout_reply = {"success": False, "error": "timeout", "request_id": "r-1"}
+
+    def request(message: dict, timeout: float | None = None) -> dict:
+        command, target = message["command"], message["targets"][0]
+        if command == "state.get_subtree":
+            with lock:
+                silent, left[0] = left[0] > 0, left[0] - 1
+            if silent:
+                return dict(timeout_reply)
+            return {"success": True, "result": {"subtree": {name: {} for name in _ALL}}}
+        if command == "introspect.capabilities":
+            card = {"success": True, "process": target, "commands": [], "router_handlers": [], "registers": {}}
+            if target == "ProcessManager":
+                if pm_card == "timeout":
+                    return dict(timeout_reply)
+                if pm_card == "ok":
+                    card["processes"] = {name: {"class": "x.Y"} for name in _ALL[1:]}
+                    card["channels"] = []
+            return {"success": True, "result": card}
+        sent.append((target, command))
+        return {
+            "success": True,
+            "result": _ok(target, journals={}, journal="ops", removed=1, seq=1, records=[])["result"],
+        }
+
+    monkeypatch.setattr(drv, "request", request)
+    return drv, sent
+
+
+@pytest.mark.parametrize("pm_card", ["timeout", "no_processes"])
+@pytest.mark.parametrize(("tool", "args"), _ADMIN_AND_READ_FAN_OUT)
+def test_without_process_list_nothing_is_sent(
+    monkeypatch: pytest.MonkeyPatch, tool: str, args: dict, pm_card: str
+) -> None:
+    drv, sent = _wired_driver(monkeypatch, pm_card=pm_card)
+
+    assert _call(drv, tool, args) == _NO_TOPOLOGY
+    assert sent == []
+
+    # ``read`` списка процессов не спрашивает.
+    page = _call(drv, "journal", {"op": "read", "process": "camera_0"})
+    assert (page["status"], sent) == ("ok", [("camera_0", "journal.read")])
+
+
+def test_with_process_list_the_wired_driver_reaches_everyone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Контроль к двум соседним тестам: тот же провод без поломок даёт полный свод."""
+    drv, sent = _wired_driver(monkeypatch)
+
+    res = _call(drv, "journal_admin", {"op": "flush"})
+
+    assert (res["success"], res["missing"], list(res["by_process"])) == (True, [], _ALL)
+    assert sorted(target for target, _ in sent) == _ALL
+
+
+def test_failed_topology_request_is_not_called_not_in_topology(monkeypatch: pytest.MonkeyPatch) -> None:
+    drv, sent = _wired_driver(monkeypatch, topology_timeouts=1)
+
+    res = _call(drv, "journal_admin", {"op": "flush"})
+
+    assert (res["success"], res["missing"]) == (False, _ALL)
+    assert [entry["error"] for entry in res["by_process"].values()] == ["topology_unavailable"] * 4
+    assert sent == []
+
+
+def test_purge_walks_past_failed_topology_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    drv, sent = _wired_driver(monkeypatch, topology_timeouts=1)
+
+    res = _call(drv, "journal_admin", {"op": "purge", "journal": "ops"})
+
+    assert (res["success"], res["missing"], list(res["by_process"])) == (True, [], ["ProcessManager", "camera_0"])
+    assert res["by_process"]["ProcessManager"] == {"success": False, "error": "topology_unavailable"}
+    assert sent == [("camera_0", "journal.purge")]
+
+
+@pytest.mark.parametrize(("tool", "args"), _ADMIN_AND_READ_FAN_OUT)
+def test_empty_process_list_argument_costs_no_backend_call(
+    monkeypatch: pytest.MonkeyPatch, tool: str, args: dict
+) -> None:
+    drv, wire = _fake(monkeypatch, ["alpha"], lambda t, c, d: _ok(t))
+
+    res = _call(drv, tool, {**args, "process": []})
+
+    assert res == {"success": False, "error": "список процессов пуст", "by_process": {}, "missing": []}
+    assert wire.sent == [] and wire.catalog_calls == 0
 
 
 def test_real_commands_and_journal_behind_the_wire(monkeypatch: pytest.MonkeyPatch) -> None:
