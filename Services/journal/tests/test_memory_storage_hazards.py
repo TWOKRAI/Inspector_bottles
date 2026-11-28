@@ -13,6 +13,7 @@ import threading
 
 import pytest
 
+from Services.journal import make_journal_sink, memory_storage
 from Services.journal.interfaces import ENVELOPE_V1_FIELDS
 from Services.journal.memory_storage import make
 
@@ -334,3 +335,182 @@ def test_policy_given_dict_is_not_kept_by_reference(storage):
     assert json.dumps(storage.policy(), sort_keys=True) == (
         '{"journals": {"j": {"cap_rows": 5, "retention_sec": null}}, "rev": "r1"}'
     )
+
+
+# -- ревью 1 задачи 1.2 (F1–F4, F6) -----------------------------------------
+
+_PAIR = "\ud83d" + "\ude00"  # два отдельных суррогата: ensure_ascii склеил бы их в один символ
+
+
+def _chain(read, query: dict, pages: int = 10) -> list:
+    """Все страницы по ``next``; потолок страниц — зацикленный курсор не вешает тест."""
+    out: list = []
+    for _ in range(pages):
+        page = read(query)
+        assert page["error"] is None, page["error"]
+        out.extend(page["records"])
+        if not page["has_more"]:
+            return out
+        query = {**query, "after": page["next"]}
+    pytest.fail(f"страницы не кончаются: {[r['seq'] for r in out]}")
+
+
+@pytest.mark.parametrize("direction", ["desc", "asc"])
+def test_f1_cursor_keeps_separate_surrogates_storage(storage, direction):
+    for seq, subject in ((1, "a"), (2, _PAIR), (3, "")):
+        storage.write_batch([_envelope(f"s{seq}", seq=seq, subject=subject)])
+    records = _chain(storage.read, {"journal": "j", "order": [["subject", direction]], "limit": 1})
+    expected = [2, 1, 3] if direction == "desc" else [3, 1, 2]
+    assert [r["seq"] for r in records] == expected
+
+
+def test_f1_cursor_keeps_separate_surrogates_journal():
+    journal = make_journal_sink(
+        {
+            "default_storage": "s",
+            "storages": {"s": {"factory": "Services.journal.memory_storage:make", "config": {}}},
+            "journals": {"j": {}},
+        }
+    )
+    try:
+        for subject in ("a", _PAIR, ""):
+            assert journal.record("j", "e", subject=subject) > 0
+        records = _chain(journal.read, {"journal": "j", "order": [["subject", "desc"]], "limit": 1})
+        assert [r["seq"] for r in records] == [2, 1, 3]
+        assert records[0]["subject"] == _PAIR
+    finally:
+        journal.close(timeout=1)
+
+
+def test_f2_writer_to_other_journal_does_not_wait_for_filtering(storage, monkeypatch):
+    storage.write_batch([_envelope(f"r{i}") for i in range(5)])
+    entered, release = threading.Event(), threading.Event()
+    real = memory_storage._matches
+
+    def slow_matches(row, plan):
+        if not entered.is_set():
+            entered.set()
+            release.wait(5.0)
+        return real(row, plan)
+
+    monkeypatch.setattr(memory_storage, "_matches", slow_matches)
+    reader = threading.Thread(target=lambda: storage.read({"journal": "j", "where": {"subject": ""}}), daemon=True)
+    reader.start()
+    try:
+        assert entered.wait(5.0), "чтение не дошло до отбора"
+        writer = threading.Thread(target=lambda: storage.write_batch([_envelope("x", journal="other")]), daemon=True)
+        writer.start()
+        writer.join(2.0)
+        assert not writer.is_alive(), "запись в другой журнал ждёт отбора чужого чтения"
+    finally:
+        release.set()
+        reader.join(_DEADLINE_S)
+    assert not reader.is_alive()
+
+
+def test_f2_large_membership_list_is_not_quadratic(storage):
+    storage.write_batch([_envelope(f"r{i}", seq=i) for i in range(20000)])
+    box: dict = {}
+    values = list(range(100000, 160000)) + [7, 19999]
+    reader = threading.Thread(
+        target=lambda: box.update(page=storage.read({"journal": "j", "where": {"seq": values}})), daemon=True
+    )
+    reader.start()
+    reader.join(3.0)
+    assert not reader.is_alive(), "вхождение в список из 60002 значений по 20000 записям дольше 3 с"
+    assert [r["seq"] for r in box["page"]["records"]] == [7, 19999]
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("ts", float("nan")),
+        ("ts", float("inf")),
+        ("dur_ms", float("-inf")),
+        ("ts", "100"),
+        ("ts", True),
+        ("level_no", 10**400),
+        ("level_no", True),
+        ("seq", None),
+        ("subject", 5),
+        ("subject", None),
+        ("author_verified", 1),
+        ("author_verified", "true"),
+    ],
+    ids=[
+        "ts_nan",
+        "ts_inf",
+        "dur_ms_minus_inf",
+        "ts_str",
+        "ts_bool",
+        "level_no_huge",
+        "level_no_bool",
+        "seq_none",
+        "subject_int",
+        "subject_none",
+        "verified_int",
+        "verified_str",
+    ],
+)
+def test_f3_wrong_typed_envelope_field_rejects_whole_batch(storage, field, value):
+    with pytest.raises((TypeError, ValueError)):
+        storage.write_batch([_envelope("good"), _envelope("bad", **{field: value})])
+    assert _ok(storage)["records"] == []
+
+
+def test_f3_numeric_fields_take_int_and_large_finite(storage):
+    storage.write_batch([_envelope("a", ts=5, level_no=10**300, dur_ms=1, seq=2.0)])
+    (record,) = _ok(storage)["records"]
+    assert (record["ts"], record["level_no"], record["dur_ms"], record["seq"]) == (5, 10**300, 1, 2.0)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        {"k" * 1000: 1},
+        {f"{i:03d}" + "k" * 1000: 1 for i in range(100)},
+        {"where": {"f" * 1000: 1}},
+        {"where": {"subject": {"o" * 1000: 1}}},
+        {"order": [["o" * 1000, "asc"]]},
+        {"where": {"subject": {}}, "x": 1},
+    ],
+    ids=["unknown_key", "many_unknown_keys", "where_field", "where_op", "order_field", "mixed"],
+)
+def test_f4_detail_cuts_echoed_names(storage, query):
+    page = storage.read({"journal": "j", **query})
+    detail = page["error"]["detail"]
+    assert len(detail) <= 1000, len(detail)
+    for letter in "kfo":
+        assert letter * 65 not in detail
+
+
+def test_f6_reader_sees_none_or_all_of_a_batch_in_flight(storage):
+    entered, release = threading.Event(), threading.Event()
+
+    class _SlowRows(dict):
+        calls = 0
+
+        def setdefault(self, key, default=None):
+            _SlowRows.calls += 1
+            if _SlowRows.calls == 2:  # вторая запись пачки из трёх
+                entered.set()
+                release.wait(5.0)
+            return super().setdefault(key, default)
+
+    storage._rows = _SlowRows()
+    box: dict = {}
+    writer = threading.Thread(
+        target=lambda: storage.write_batch([_envelope("a"), _envelope("b"), _envelope("c")]), daemon=True
+    )
+    writer.start()
+    try:
+        assert entered.wait(5.0), "запись не дошла до второй записи пачки"
+        reader = threading.Thread(target=lambda: box.update(page=storage.read({"journal": "j"})), daemon=True)
+        reader.start()
+        reader.join(0.3)
+    finally:
+        release.set()
+    writer.join(_DEADLINE_S)
+    reader.join(_DEADLINE_S)
+    assert not writer.is_alive() and not reader.is_alive()
+    assert len(box["page"]["records"]) in (0, 3), _labels(box["page"])

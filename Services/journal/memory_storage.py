@@ -7,15 +7,15 @@
 ``order`` / ``after`` / ``limit``, ``lost``, уборку, политику. ``text``, ``fields`` и список
 журналов → ``unsupported``.
 
-Данные видит только свой процесс. Все операции — под одним замком экземпляра. Писатель и
-читатель объектов с хранилищем не делят: ``data`` хранится текстом JSON, прочие не скалярные
-значения копируются на записи и на чтении.
+Данные видит только свой процесс. Изменения — под одним замком экземпляра; чтение берёт под
+замком только снимок списка строк и отметку уборки, отбор и сортировка идут без замка (строку
+после вставки никто не меняет). Писатель и читатель объектов с хранилищем не делят: ``data``
+хранится текстом JSON, поля конверта — скаляры своего типа (иное — отказ всей пачки).
 """
 
 from __future__ import annotations
 
 import bisect
-import copy
 import functools
 import json
 import math
@@ -38,7 +38,8 @@ from .interfaces import (
 
 # Ключи, которые ставит хранилище; на записи их значения писателя отбрасываются.
 _OUTPUT_KEYS = ("pos", "cursor")
-_SCALARS = (str, int, float, bool, type(None))
+_NAME_MAX = 64  # имя поля или ключа в ``detail`` — не длиннее
+_NAMES_MAX = 10  # неизвестных ключей в ``detail`` — не больше
 _OPS: dict[str, Callable[[Any, Any], bool]] = {
     "gte": operator.ge,
     "lte": operator.le,
@@ -118,7 +119,9 @@ class MemoryStorage:
         ``data`` сериализуется строго (``ensure_ascii=False``, ``allow_nan=False``, без ``default``):
         не-JSON, NaN, цикл → исключение, не записано ничего. Отсутствующее поле конверта получает
         умолчание ``ENVELOPE_V1_FIELDS``; ключ вне конверта (кроме ``pos``, ``cursor``) уходит в
-        ``data`` (поправки 35 и 39).
+        ``data`` (поправки 35 и 39). Поле конверта не своего типа (число — конечное ``int``/``float``,
+        представимое ``float``, не ``bool``; строка — ``str``; ``bool`` — ``bool``) → ``ValueError``,
+        пачка не записана (ревью 1 задачи 1.2).
         """
         rows = [_stored_row(record) for record in list(records)]
         with self._lock:
@@ -139,24 +142,25 @@ class MemoryStorage:
             plan = self._plan(q)
         except _BadQuery as bad:
             return _page([], echo, False, False, {"code": bad.code, "detail": bad.detail})
+        # Под замком — только снимок списка и отметки уборки: строку после вставки никто не меняет
+        # (``purge`` заменяет список, а не правит строки), отбор и сортировка идут без замка.
         with self._lock:
-            rows = self._rows.get(plan.journal, [])
-            chosen: list[dict] = []
-            has_more = False
-            for row in self._ordered(rows, plan):
-                if len(chosen) == plan.limit:
-                    has_more = True
-                    break
-                chosen.append(row)
-            out = [self._export(row, plan.fields) for row in chosen]
-            lost = plan.foreign_epoch or (
-                plan.pos_asc and plan.cursor_pos is not None and plan.cursor_pos < self._purged.get(plan.journal, 0)
-            )
+            rows = list(self._rows.get(plan.journal, ()))
+            purged = self._purged.get(plan.journal, 0)
+        chosen: list[dict] = []
+        has_more = False
+        for row in self._ordered(rows, plan):
+            if len(chosen) == plan.limit:
+                has_more = True
+                break
+            chosen.append(row)
+        out = [self._export(row, plan.fields) for row in chosen]
+        lost = plan.foreign_epoch or (plan.pos_asc and plan.cursor_pos is not None and plan.cursor_pos < purged)
         next_cursor = out[-1]["cursor"] if out else echo
         return _page(out, next_cursor, has_more, lost, None)
 
     def _ordered(self, rows: list[dict], plan: _Plan) -> Iterator[dict]:
-        """Подходящие записи строго после курсора, в порядке ``order``. Зовётся под замком."""
+        """Подходящие записи строго после курсора, в порядке ``order``. Работает по снимку, без замка."""
         if not plan.fields:  # порядок по pos: записи уже лежат по возрастанию pos
             if plan.desc[0]:
                 end = len(rows) if plan.cursor_pos is None else bisect.bisect_left(rows, plan.cursor_pos, key=_pos_of)
@@ -176,9 +180,10 @@ class MemoryStorage:
         """Разобрать запрос; негодный → ``_BadQuery``. Проверки — в порядке ключей ниже."""
         if not isinstance(q, dict):
             raise _BadQuery(ERROR_BAD_QUERY, "запрос не dict")
-        unknown = sorted(str(k) for k in q if k not in QUERY_KEYS)
+        unknown = sorted(_name(k) for k in q if k not in QUERY_KEYS)
         if unknown:
-            raise _BadQuery(ERROR_BAD_QUERY, f"неизвестные ключи запроса: {unknown}")
+            more = f" и ещё {len(unknown) - _NAMES_MAX}" if len(unknown) > _NAMES_MAX else ""
+            raise _BadQuery(ERROR_BAD_QUERY, f"неизвестные ключи запроса: {unknown[:_NAMES_MAX]}{more}")
         journal = q.get("journal")
         if isinstance(journal, list):
             raise _BadQuery(ERROR_UNSUPPORTED, "список журналов — задача 2.5")
@@ -234,20 +239,19 @@ class MemoryStorage:
         if not fields:
             return [], pos, False
         key = cursor.get("key")
-        if (
-            not isinstance(key, list)
-            or len(key) != len(fields)
-            or not all(_fits(_SORT_KINDS[name], value) for name, value in zip(fields, key, strict=True))
-        ):
+        if not isinstance(key, list) or len(key) != len(fields):
             raise _BadQuery(ERROR_BAD_QUERY, "курсор 'after' другой формы, чем 'order'")
-        return key, pos, False
+        decoded = [_cursor_value_in(_SORT_KINDS[name], value) for name, value in zip(fields, key, strict=True)]
+        if any(value is _MISFIT for value in decoded):
+            raise _BadQuery(ERROR_BAD_QUERY, "курсор 'after' другой формы, чем 'order'")
+        return decoded, pos, False
 
     def _export(self, row: dict, fields: list[str]) -> dict:
-        """Копия записи для читателя и её курсор в порядке запроса. Зовётся под замком."""
-        out = {name: _detached(value) for name, value in row.items() if name != "data"}
+        """Копия записи для читателя и её курсор в порядке запроса (поля конверта — скаляры)."""
+        out = {name: value for name, value in row.items() if name != "data"}
         out["data"] = json.loads(row["data"])  # каждому читателю — своя копия
         pos = row["pos"]
-        key = [row[name] for name in fields] if fields else [pos]
+        key = [_cursor_value_out(row[name]) for name in fields] if fields else [pos]
         out["cursor"] = json.dumps({"epoch": self._epoch, "key": key, "pos": pos}, separators=(",", ":"))
         return out
 
@@ -339,20 +343,55 @@ def _stored_row(record: Any) -> dict:
             while name in data:  # занято — приставка «extra.» ещё раз (поправка 39)
                 name = f"extra.{name}"
             data[name] = value
-    row = {name: _frozen(record.get(name, default)) for name, default in ENVELOPE_V1_FIELDS.items() if name != "data"}
+    row = {}
+    for name, kind in _FILTER_KINDS.items():
+        if name not in record:
+            row[name] = ENVELOPE_V1_FIELDS[name]
+        elif _stored_fits(kind, record[name]):
+            row[name] = record[name]
+        else:
+            raise ValueError(f"MemoryStorage.write_batch: поле {name!r} не своего типа")
     row["data"] = json.dumps(data, ensure_ascii=False, allow_nan=False)
     return row
 
 
-def _frozen(value: Any) -> Any:
-    """Скаляр как есть; иное — своя копия через строгий JSON (не-JSON → исключение)."""
-    if isinstance(value, _SCALARS):
-        return value
-    return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
+def _stored_fits(kind: str, value: Any) -> bool:
+    """Значение поля конверта на записи: число — конечное int/float, представимое float, без bool."""
+    if kind == "bool":
+        return isinstance(value, bool)
+    if kind == "str":
+        return isinstance(value, str)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # целое больше float (10**400)
+        return False
 
 
-def _detached(value: Any) -> Any:
-    return value if isinstance(value, _SCALARS) else copy.deepcopy(value)
+# -- курсор: ключ без потерь ----------------------------------------------
+
+_MISFIT = object()  # значение ключа курсора не подходит полю
+
+
+def _cursor_value_out(value: Any) -> Any:
+    """Строка ключа — списком кодовых точек: JSON-слой с экранированием ``ensure_ascii`` не склеит два суррогата."""
+    return [ord(char) for char in value] if isinstance(value, str) else value
+
+
+def _cursor_value_in(kind: str, value: Any) -> Any:
+    if kind != "str":
+        return value if _fits(kind, value) else _MISFIT
+    if not isinstance(value, list) or not all(
+        isinstance(point, int) and not isinstance(point, bool) and 0 <= point <= 0x10FFFF for point in value
+    ):
+        return _MISFIT
+    return "".join(map(chr, value))
+
+
+def _name(value: Any) -> str:
+    """Имя из запроса для ``detail``: строка — не длиннее ``_NAME_MAX``, иное — имя типа."""
+    return value[:_NAME_MAX] if isinstance(value, str) else f"<{type(value).__name__}>"
 
 
 # -- чтение: разбор запроса -----------------------------------------------
@@ -378,26 +417,26 @@ def _parse_where(where: Any) -> list[tuple[str, Callable[[Any], bool]]]:
         if kind is None:
             raise _BadQuery(
                 ERROR_UNSUPPORTED,
-                f"поле отбора вне filter: {field!r}" if isinstance(field, str) else "поле отбора не строка",
+                f"поле отбора вне filter: {_name(field)!r}" if isinstance(field, str) else "поле отбора не строка",
             )
         if isinstance(cond, dict):
             if not cond:
-                raise _BadQuery(ERROR_BAD_QUERY, f"пустой dict операций у поля {field!r}")
+                raise _BadQuery(ERROR_BAD_QUERY, f"пустой dict операций у поля {_name(field)!r}")
             if any(op not in _OPS for op in cond):
-                raise _BadQuery(ERROR_UNSUPPORTED, f"операция вне filter_ops у поля {field!r}")
+                raise _BadQuery(ERROR_UNSUPPORTED, f"операция вне filter_ops у поля {_name(field)!r}")
             if kind == "bool":
-                raise _BadQuery(ERROR_BAD_QUERY, f"операции порядка над bool-полем {field!r}")
+                raise _BadQuery(ERROR_BAD_QUERY, f"операции порядка над bool-полем {_name(field)!r}")
             if not all(_fits(kind, value) for value in cond.values()):
-                raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {field!r}")
+                raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {_name(field)!r}")
             conditions.append((field, _ops_test([(_OPS[op], value) for op, value in cond.items()])))
         elif isinstance(cond, list):
             if not all(_fits(kind, value) for value in cond):
-                raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {field!r}")
+                raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {_name(field)!r}")
             conditions.append((field, _in_test(list(cond))))
         elif _fits(kind, cond):
             conditions.append((field, _eq_test(cond)))
         else:
-            raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {field!r}")
+            raise _BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {_name(field)!r}")
     return conditions
 
 
@@ -406,7 +445,8 @@ def _eq_test(expected: Any) -> Callable[[Any], bool]:
 
 
 def _in_test(allowed: list) -> Callable[[Any], bool]:
-    return lambda value: value in allowed
+    members = frozenset(allowed)  # значения — скаляры поля (проверены _fits): хешируемы
+    return lambda value: value in members
 
 
 def _ops_test(tests: list[tuple[Callable[[Any, Any], bool], Any]]) -> Callable[[Any], bool]:
@@ -443,7 +483,7 @@ def _parse_order(order: Any) -> list[tuple[str, bool]]:
         ):
             raise _BadQuery(ERROR_BAD_QUERY, "'order' — непустой список пар [поле, 'asc'|'desc']")
         if pair[0] not in _SORT_KINDS:
-            raise _BadQuery(ERROR_UNSUPPORTED, f"поле порядка вне sort: {pair[0]!r}")
+            raise _BadQuery(ERROR_UNSUPPORTED, f"поле порядка вне sort: {_name(pair[0])!r}")
         pairs.append((pair[0], pair[1] == "desc"))
     return pairs
 
