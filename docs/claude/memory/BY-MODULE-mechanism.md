@@ -581,7 +581,7 @@
 - [project_telemetry_gate_off_is_not_zero_ipc](project_telemetry_gate_off_is_not_zero_ipc.md)
 - [reference_camera_jumbo_packet_size_black_frame](reference_camera_jumbo_packet_size_black_frame.md)
 
-## owner-decision (24)
+## owner-decision (25)
 
 - [feedback_always_latest_models](feedback_always_latest_models.md)
 - [feedback_dialog_conventions](feedback_dialog_conventions.md)
@@ -604,6 +604,7 @@
 - [project_industrial_standards_packml](project_industrial_standards_packml.md)
 - [project_journal_final_fresh_fable_review](project_journal_final_fresh_fable_review.md)
 - [project_journal_gui_actions_and_undo](project_journal_gui_actions_and_undo.md)
+- [project_journal_read_access](project_journal_read_access.md)
 - [project_owner_push_and_tools_decisions](project_owner_push_and_tools_decisions.md)
 - [project_priority_engine_first](project_priority_engine_first.md)
 - [project_universal_lifecycle_decision](project_universal_lifecycle_decision.md)

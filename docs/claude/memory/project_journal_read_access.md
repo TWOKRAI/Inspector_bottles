@@ -1,7 +1,7 @@
 ---
 name: project-journal-read-access
 description: "Journal reading must depend on the user: configurable access, only admin-developer sees everything — журнал: права чтения по пользователю, роли, доступ"
-module: [services/journal, Services/auth]
+module: [services/journal, services/auth]
 mechanism: [owner-decision]
 metadata:
   type: project

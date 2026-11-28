@@ -5,7 +5,7 @@
 | слой | файл | модулей | уроков |
 |---|---|---|---|
 | framework | [BY-MODULE-framework.md](BY-MODULE-framework.md) | 27 | 167 |
-| services | [BY-MODULE-services.md](BY-MODULE-services.md) | 16 | 45 |
+| services | [BY-MODULE-services.md](BY-MODULE-services.md) | 17 | 46 |
 | plugins | [BY-MODULE-plugins.md](BY-MODULE-plugins.md) | 8 | 12 |
 | prototype | [BY-MODULE-prototype.md](BY-MODULE-prototype.md) | 10 | 28 |
 | tools | [BY-MODULE-tools.md](BY-MODULE-tools.md) | 3 | 52 |
