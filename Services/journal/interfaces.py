@@ -146,10 +146,13 @@ DATA_CAP_BYTES = 8192
 PAGE_MAX_BYTES = 1048576
 POLICY_JOURNAL = "_policy"
 RESERVED_PREFIX = "_"
+# Открытых серий схлопывания на журнал (1.1c, поправка 54): полна — самая старая закрывается.
+COLLAPSE_MAX_SERIES = 64
 
 # Ключи верхнего уровня ``IJournal.stats()``. Ключи ``journals.<имя>``: ``delivery``,
 # ``accepted``, ``written``, ``dropped_queue``, ``lost_sink``, ``retried``,
-# ``queue_depth``, ``disabled``, ``rejected_closed`` (contract-v1.md).
+# ``queue_depth``, ``disabled``, ``rejected_closed``, ``collapsed`` (contract-v1.md; ``collapsed`` —
+# повторы, сведённые схлопыванием 1.1c).
 STATS_KEYS: tuple[str, ...] = (
     "process",
     "boot",
@@ -205,7 +208,15 @@ JOURNAL_COMMAND_SCOPES: dict[str, str] = {
 }
 
 # Режим правки полей паспорта (``FieldMeta.apply``): каждое поле — ровно в одном списке.
-PASSPORT_LIVE_FIELDS: tuple[str, ...] = ("title", "columns", "events", "enabled", "exclude_ops")
+PASSPORT_LIVE_FIELDS: tuple[str, ...] = (
+    "title",
+    "columns",
+    "events",
+    "enabled",
+    "exclude_ops",
+    "collapse_events",
+    "collapse_sec",
+)
 PASSPORT_POLICY_FIELDS: tuple[str, ...] = ("retention_sec", "cap_rows")
 PASSPORT_RESTART_FIELDS: tuple[str, ...] = ("storage", "delivery", "queue", "retry", "protected")
 
@@ -251,6 +262,16 @@ class JournalPassport(SchemaBase):
     exclude_ops: Annotated[
         list[str], Field(default_factory=list), FieldMeta("Операции, которые писатель не пишет", apply="live")
     ]
+    # Схлопывание повторов (1.1c, поправка 54). ``admit`` и ``outcome`` журнал выбрасывает из списка сам
+    # (+1 ``passport_bad_values`` на имя): на них ссылается ``ref_seq``. ``collapse_sec`` = 0 — выключено.
+    collapse_events: Annotated[
+        list[str], Field(default_factory=list), FieldMeta("События, повторы которых сводятся", apply="live")
+    ]
+    collapse_sec: Annotated[
+        float,
+        Field(ge=0, strict=True, allow_inf_nan=False),
+        FieldMeta("Срок серии схлопывания, с; 0 — схлопывание выключено", apply="live"),
+    ] = 60.0
 
 
 class JournalSinkConfig(SchemaBase):

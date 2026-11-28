@@ -350,6 +350,8 @@ def test_passport_with_unknown_storage_goes_to_default(build, caplog):
         "protected": False,
         "enabled": True,
         "exclude_ops": [],
+        "collapse_events": [],
+        "collapse_sec": 60.0,
     }
 
 
@@ -466,6 +468,7 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "queue_depth",
         "disabled",
         "rejected_closed",
+        "collapsed",
     }
     assert stats["storages"] == {"mem": {"path": "", "policy_rev": None}}
 
