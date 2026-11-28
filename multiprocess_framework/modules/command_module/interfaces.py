@@ -198,6 +198,48 @@ class ICommandManager(IBaseManager, ABC):
         """
         pass
 
+    @abstractmethod
+    def add_observer(self, name: str, callback: Callable[[str, dict], None], /) -> None:
+        """Подписать наблюдателя команд (задача 1.7, ADR-CMD-008).
+
+        ``callback(phase, ctx)`` зовётся синхронно, без замка, в порядке подписки, на потоке
+        события. Фазы: ``refused`` — обработчик не запускался (``key_missing`` или отказ
+        исполнителя), у любой команды, кроме ``metadata["observe"] == "off"``; ``received``
+        (до ``dispatch``) и ``finished`` (после учёта исхода) — только при
+        ``metadata["observe"] == "full"``. ``ctx`` — всегда 9 ключей: ``command``, ``phase``,
+        ``refused_by``, ``tag``, ``sender``, ``data`` (по ссылке), ``result``, ``ok``, ``dur_ms``.
+        Callback обязан быть потокобезопасным, не блокировать, не менять ``data`` и ``result``.
+        Исключение callback (``Exception``) ловится: ответ и ``reply`` не меняются.
+
+        Args:
+            name: Имя подписчика; то же имя заменяет прежнего и сохраняет его место в порядке.
+            callback: ``callback(phase: str, ctx: dict) -> None``.
+        """
+        pass
+
+    @abstractmethod
+    def remove_observer(self, name: str, /) -> bool:
+        """Снять наблюдателя команд по имени; идущих вызовов не ждёт.
+
+        Args:
+            name: Имя подписчика.
+
+        Returns:
+            bool: ``True`` — подписчик был и снят; ``False`` — такого имени нет.
+        """
+        pass
+
+    @abstractmethod
+    def set_observers_enabled(self, enabled: bool, /) -> None:
+        """Включить или выключить вызовы всех наблюдателей; умолчание — включено.
+
+        При выключателе — одна проверка на фазу, ``ctx`` не собирается; подписки сохраняются.
+
+        Args:
+            enabled: ``True`` — наблюдатели зовутся, ``False`` — нет.
+        """
+        pass
+
 
 # Публичный контракт модуля (Ф8 H.1 / NEW-10): перечислен явно, чтобы
 # случайный top-level импорт не становился частью API.

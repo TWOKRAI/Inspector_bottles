@@ -125,6 +125,42 @@ manager.shutdown()
 - Зависимость однонаправленная: `command_module` знает только протокол `worker_module.interfaces.IExecutorRegistry`
   (под `TYPE_CHECKING`).
 
+### Наблюдатели (задача 1.7, ADR-CMD-008)
+
+Подписчик видит отказ команды до её обработчика, а у объявленной команды — приход и исход. Один механизм для всех
+плагинов; фреймворк имён подписчиков не знает.
+
+```python
+def observer(phase: str, ctx: dict) -> None:  # потокобезопасный, не блокирует, data/result не меняет
+    ...
+
+cm.add_observer("my-sink", observer)      # то же имя заменяет прежнего, место в порядке сохраняется
+cm.set_observers_enabled(False)           # ни одного вызова, ctx не собирается; подписки остаются
+cm.remove_observer("my-sink")             # True — снят; False — такого имени нет
+```
+
+| Фаза | Когда | Какие команды |
+|---|---|---|
+| `refused` | обработчик не запускался: `key_missing` или отказ исполнителя | любая, кроме `metadata["observe"] == "off"` |
+| `received` | перед `dispatch` | только `metadata["observe"] == "full"` |
+| `finished` | после учёта исхода, до `reply`; и когда `dispatch` бросил | только `metadata["observe"] == "full"` |
+
+`ctx` — всегда 9 ключей: `command`, `phase`, `refused_by` (`"key_missing"`, поле `error` ответа исполнителя или
+`"unknown"`; вне `refused` — `""`), `tag` (`metadata["observe_tag"]` как есть или `""`), `sender` (`str` или `""`),
+`data` (по ссылке), `result` (ответ-`dict` в `finished`, иначе `None`), `ok`, `dur_ms` (только `dispatch`, мс; вне
+`finished` — `0.0`). Каждому подписчику своя копия `ctx`.
+
+- Зовётся синхронно, без замка, в порядке подписки, на потоке события: `received`/`finished` с исполнителем — на его
+  потоке; отказ исполнителя — на потоке `submit` или `request_stop`. Неизвестная команда — ни одной фазы.
+- Режим (`observe`, `observe_tag`) читается один раз на вызов; снимок набора и выключатель — на каждую фазу.
+  `add_observer`/`remove_observer` из callback разрешены; `remove_observer` не ждёт идущих вызовов.
+- Исключение наблюдателя (`Exception`) ловится: ответ и `reply` не меняются. Метрика `command_manager.observer.errors`
+  (`tags={"observer": имя}`) на каждый сбой; WARNING `Command observer '<имя>' failed: <тип>` раз на имя, без текста
+  исключения. `BaseException` идёт дальше (`reply` уже ушёл).
+- Без подписчиков или при выключателе — одна проверка на фазу. От рекурсии (`handle_command` из callback) защиты нет.
+- Учёт исхода: ответ `{"success": False}` — ошибка, как `status == "error"` (метрика `errors`, WARNING
+  `Command '<имя>' failed: <текст>`; текст — первое непустое из `reason`, `error`, `message`, иначе `no reason`).
+
 ### Запросы
 
 | Метод | Описание |

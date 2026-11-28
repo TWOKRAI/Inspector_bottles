@@ -6,6 +6,7 @@
 """
 
 from typing import Dict, Any, Callable, Optional, List, TYPE_CHECKING
+import threading
 import time
 
 if TYPE_CHECKING:
@@ -39,6 +40,14 @@ DEFERRED = _Deferred()
 
 #: Допустимые значения ``targets`` в ``register_command``.
 _TARGETS_ALLOWED = (None, "all")
+
+#: Задача 1.7 (ADR-CMD-008): режим наблюдения вызова ещё не прочитан. Режим (``metadata["observe"]``
+#: и ``metadata["observe_tag"]``) читается один раз на вызов ``handle_command`` — в первой фазе,
+#: заставшей подписчиков; без подписчиков не читается вовсе.
+_UNREAD = object()
+
+#: Метрика сбоя наблюдателя команд: одна на каждый сбой, ``tags={"observer": имя}``.
+_OBSERVER_ERRORS = "command_manager.observer.errors"
 
 
 class CommandManager(BaseManager, ObservableMixin, ICommandManager):
@@ -143,6 +152,18 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         # Имена команд, о внеочередном исполнении которых (вызов без reply) уже
         # сказан WARNING: один на имя за жизнь менеджера.
         self._out_of_queue_warned: set[str] = set()
+
+        # Задача 1.7 (ADR-CMD-008): наблюдатели команд. Набор — неизменяемый кортеж пар
+        # (имя, callback), заменяется целиком под замком (копия при записи); путь команды
+        # замок не берёт и обходит снимок. ``_live_observers`` — тот же кортеж при включённом
+        # выключателе и ``()`` при выключенном: путь команды делает одну проверку на фазу.
+        self._observers_lock = threading.Lock()
+        self._observers: tuple[tuple[str, Callable[[str, dict], None]], ...] = ()
+        self._observers_enabled = True
+        self._live_observers: tuple[tuple[str, Callable[[str, dict], None]], ...] = ()
+        # Имена наблюдателей, о сбое которых уже сказан WARNING: один на имя за жизнь менеджера.
+        # dict, а не set: ``setdefault`` — атомарная проверка-и-запись без замка на пути команды.
+        self._observer_warned: dict[str, object] = {}
 
         # НЕ вызываем initialize() здесь - это делается явно после создания
 
@@ -402,14 +423,6 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             }
             result = manager.handle_command(message)
         """
-        # 2.2 (Р2.2-10): часы длительности — ``perf_counter``, а не ``time``.
-        # Одна команда на этом пути живёт десятки-сотни микросекунд, а шаг
-        # ``time.time()``/``monotonic`` на Windows ≈ 15.6 мс: все замеры короче
-        # шага давали ровно 0.0 либо ровно 0.0156, то есть по бакетам
-        # длительностей раскладывались бы двумя столбиками вместо распределения.
-        # Значение используется ТОЛЬКО как разность — эпоха ``perf_counter``
-        # (произвольная точка отсчёта) роли не играет.
-        start_time = time.perf_counter()
         command_name = message.get("command", "unknown")
 
         self._log_debug(f"Handling command: {command_name}", module=LOG_SOURCE, command=command_name)
@@ -431,6 +444,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                         module=LOG_SOURCE,
                     )
                     self._record_metric("command_manager.command.execution.errors", tags={"command": command_name})
+                    if observers := self._live_observers:
+                        self._notify(observers, "refused", _UNREAD, command_name, message, refused_by="key_missing")
                     return {"success": False, "error": "key_missing", "command": command_name}
                 key = frozenset({value})
 
@@ -441,12 +456,27 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                     # Блок после диспетчеризации (лог, метрики, длительность) — ПОСЛЕ
                     # исполнения, на потоке исполнителя: метрика меряет исполнение, не подачу.
                     ran[0] = True
+                    plan = _UNREAD
+                    if observers := self._live_observers:
+                        plan = self._notify(observers, "received", plan, command_name, message)
                     t0 = time.perf_counter()
                     try:
                         res = self.dispatcher.dispatch(message, key_field="command", data_field="data")
                     except Exception as exc:  # noqa: BLE001 — тот же конверт, что у роутера
                         res = {"status": "error", "reason": str(exc)}
-                    self._finish_command(command_name, res, time.perf_counter() - t0)
+                    duration = time.perf_counter() - t0
+                    ok = self._finish_command(command_name, res, duration)
+                    if observers := self._live_observers:
+                        self._notify(
+                            observers,
+                            "finished",
+                            plan,
+                            command_name,
+                            message,
+                            result=res,
+                            ok=ok,
+                            dur_ms=duration * 1000.0,
+                        )
                     return res
 
                 def counted_reply(r: Any) -> None:
@@ -459,6 +489,10 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                         if not ran[0]:
                             error = r.get("error") if isinstance(r, dict) else r
                             self._finish_command(command_name, {"status": "error", "reason": error}, None)
+                            if observers := self._live_observers:
+                                # Произвольный объект ответа строкой в ctx не переводится (поправка 17).
+                                code = error if isinstance(r, dict) and isinstance(error, str) and error else "unknown"
+                                self._notify(observers, "refused", _UNREAD, command_name, message, refused_by=code)
                     finally:
                         reply(r)
 
@@ -474,20 +508,51 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                     module=LOG_SOURCE,
                 )
 
-        result = self.dispatcher.dispatch(message, key_field="command", data_field="data")
-        self._finish_command(command_name, result, time.perf_counter() - start_time)
+        plan = _UNREAD
+        if observers := self._live_observers:
+            plan = self._notify(observers, "received", plan, command_name, message)
+        # 2.2 (Р2.2-10): часы длительности — ``perf_counter``, а не ``time``.
+        # Одна команда на этом пути живёт десятки-сотни микросекунд, а шаг
+        # ``time.time()``/``monotonic`` на Windows ≈ 15.6 мс: все замеры короче
+        # шага давали ровно 0.0 либо ровно 0.0156, то есть по бакетам
+        # длительностей раскладывались бы двумя столбиками вместо распределения.
+        # Значение используется ТОЛЬКО как разность — эпоха ``perf_counter``
+        # (произвольная точка отсчёта) роли не играет.
+        # Задача 1.7: отсчёт — сразу перед ``dispatch``, как у пути с исполнителем: время фазы
+        # ``received`` и подачи в метрику исполнения не входит, ``dur_ms`` — только ``dispatch``.
+        start_time = time.perf_counter()
+        try:
+            result = self.dispatcher.dispatch(message, key_field="command", data_field="data")
+        except Exception:
+            # Исключение идёт дальше, как до 1.7; наблюдатель получает исход без ответа.
+            if observers := self._live_observers:
+                dur_ms = (time.perf_counter() - start_time) * 1000.0
+                self._notify(observers, "finished", plan, command_name, message, dur_ms=dur_ms)
+            raise
+        duration = time.perf_counter() - start_time
+        ok = self._finish_command(command_name, result, duration)
+        if observers := self._live_observers:
+            self._notify(
+                observers, "finished", plan, command_name, message, result=result, ok=ok, dur_ms=duration * 1000.0
+            )
         return result
 
-    def _finish_command(self, command_name: str, result: Any, duration: float | None) -> None:
+    def _finish_command(self, command_name: str, result: Any, duration: float | None) -> bool:
         """Блок после диспетчеризации: лог ошибки/успеха, метрики, длительность исполнения.
 
-        ``duration=None`` — исполнения не было (отказ исполнителя): длительность не пишется."""
-        if isinstance(result, dict) and result.get("status") == "error":
-            self._log_warning(
-                f"Command '{command_name}' failed: {result.get('reason') or result.get('error')}",
-                module=LOG_SOURCE,
-            )
+        ``duration=None`` — исполнения не было (отказ исполнителя): длительность не пишется.
+
+        Задача 1.7: ошибка — ``dict`` с ``status == "error"`` или ``success is False``. Текст WARNING
+        одним правилом: первое непустое из ``reason``, ``error``, ``message``, иначе ``no reason``.
+
+        Returns:
+            bool: ``True`` — исход успешный (это ``ok`` фазы ``finished``), ``False`` — ошибка.
+        """
+        if isinstance(result, dict) and (result.get("status") == "error" or result.get("success") is False):
+            reason = result.get("reason") or result.get("error") or result.get("message") or "no reason"
+            self._log_warning(f"Command '{command_name}' failed: {reason}", module=LOG_SOURCE)
             self._record_metric("command_manager.command.execution.errors", tags={"command": command_name})
+            ok = False
         else:
             # Рутинный успех — не INFO-событие: на hot-path (тысячи команд/сек,
             # напр. state.merge) именно эта строка топила ротацию логов
@@ -501,9 +566,11 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                     module=LOG_SOURCE,
                 )
             self._record_metric("command_manager.command.execution.success", tags={"command": command_name})
+            ok = True
 
         if duration is not None:
             self._record_timing("command_manager.command.execution.duration", duration, tags={"command": command_name})
+        return ok
 
     def set_log_success_enabled(self, enabled: bool) -> None:
         """Включить/выключить лог рутинного успеха команд (observability control plane).
@@ -514,6 +581,132 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         логирует их всегда, независимо от значения этого флага.
         """
         self._log_success_enabled = bool(enabled)
+
+    # ========================================================================
+    # НАБЛЮДАТЕЛИ КОМАНД (задача 1.7, ADR-CMD-008)
+    # ========================================================================
+
+    def add_observer(self, name: str, callback: Callable[[str, dict], None], /) -> None:
+        """Подписать наблюдателя команд под именем ``name``.
+
+        То же имя заменяет прежнего подписчика и сохраняет его место в порядке вызова.
+        Набор заменяется целиком под замком: идущий обход видит прежний снимок.
+        Вызов из callback разрешён.
+
+        Args:
+            name: Имя подписчика (ключ замены и тег метрики сбоя).
+            callback: ``callback(phase, ctx)``; фазы и ключи ``ctx`` — в README, раздел «Наблюдатели».
+        """
+        with self._observers_lock:
+            entries = list(self._observers)
+            for index, (current, _old) in enumerate(entries):
+                if current == name:
+                    entries[index] = (name, callback)
+                    break
+            else:
+                entries.append((name, callback))
+            self._publish_observers(tuple(entries))
+
+    def remove_observer(self, name: str, /) -> bool:
+        """Снять наблюдателя по имени.
+
+        Идущих вызовов не ждёт: callback может прийти и после возврата. Вызов из callback разрешён.
+
+        Args:
+            name: Имя подписчика.
+
+        Returns:
+            bool: ``True`` — подписчик был и снят; ``False`` — такого имени нет.
+        """
+        with self._observers_lock:
+            entries = tuple(entry for entry in self._observers if entry[0] != name)
+            if len(entries) == len(self._observers):
+                return False
+            self._publish_observers(entries)
+            return True
+
+    def set_observers_enabled(self, enabled: bool, /) -> None:
+        """Включить или выключить вызовы всех наблюдателей (умолчание — включено).
+
+        Выключатель берётся на каждую фазу: выключение из callback фазы ``received``
+        снимает ``finished`` той же команды. Подписки не теряются.
+
+        Args:
+            enabled: ``True`` — наблюдатели зовутся; ``False`` — ни одного вызова, ``ctx`` не собирается.
+        """
+        with self._observers_lock:
+            self._observers_enabled = bool(enabled)
+            self._publish_observers(self._observers)
+
+    def _publish_observers(self, entries: tuple[tuple[str, Callable[[str, dict], None]], ...]) -> None:
+        """Записать новый набор и снимок для пути команды. Зовётся только под ``_observers_lock``."""
+        self._observers = entries
+        self._live_observers = entries if self._observers_enabled else ()
+
+    def _observe_plan(self, command_name: Any) -> tuple[Any, Any] | None:
+        """Режим наблюдения команды: ``(observe, tag)`` или ``None`` для неизвестной команды."""
+        info = self.dispatcher.get_handler_info(command_name)
+        if info is None:
+            return None
+        metadata = info.get("metadata")
+        if not isinstance(metadata, dict):
+            return None, ""
+        return metadata.get("observe"), metadata.get("observe_tag", "")
+
+    def _notify(
+        self,
+        observers: tuple[tuple[str, Callable[[str, dict], None]], ...],
+        phase: str,
+        plan: Any,
+        command_name: Any,
+        message: Dict,
+        *,
+        refused_by: str = "",
+        result: Any = None,
+        ok: bool = False,
+        dur_ms: float = 0.0,
+    ) -> Any:
+        """Вызвать наблюдателей одной фазы по снимку ``observers``; вернуть режим вызова для следующих фаз.
+
+        ``refused`` — у любой команды, кроме ``observe == "off"``; ``received`` и ``finished`` — только
+        при ``observe == "full"``; неизвестная команда — ни одной фазы. Каждый подписчик получает
+        свою копию ``ctx``; ``data`` — по ссылке. Исключение подписчика ловится (только ``Exception``).
+        """
+        if plan is _UNREAD:
+            plan = self._observe_plan(command_name)
+        if plan is None:
+            return plan
+        mode, tag = plan
+        if mode == "off" or (phase != "refused" and mode != "full"):
+            return plan
+        sender = message.get("sender")
+        ctx = {
+            "command": command_name,
+            "phase": phase,
+            "refused_by": refused_by,
+            "tag": tag,
+            "sender": sender if isinstance(sender, str) else "",
+            "data": message.get("data"),
+            "result": result if isinstance(result, dict) else None,
+            "ok": ok,
+            "dur_ms": dur_ms,
+        }
+        for name, callback in observers:
+            try:
+                callback(phase, dict(ctx))
+            except Exception as exc:  # noqa: BLE001 — чужой сбой не отнимает ответ (ADR-CMD-008)
+                self._observer_failed(name, exc)
+        return plan
+
+    def _observer_failed(self, name: str, exc: Exception) -> None:
+        """Учесть сбой наблюдателя: метрика на каждый сбой, WARNING раз на имя за жизнь менеджера.
+
+        Текст исключения, ``ctx`` и ``data`` в лог не идут — только имя типа исключения.
+        """
+        self._record_metric(_OBSERVER_ERRORS, tags={"observer": name})
+        token = object()
+        if self._observer_warned.setdefault(name, token) is token:  # первый сбой этого имени
+            self._log_warning(f"Command observer '{name}' failed: {type(exc).__name__}", module=LOG_SOURCE)
 
     def get_commands(self) -> List[Dict]:
         """
