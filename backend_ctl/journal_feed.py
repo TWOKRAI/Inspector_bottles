@@ -74,6 +74,7 @@ class JournalFeed:
         self._intake: set[_CursorKey] = set()  # история ещё дочитывается без записей
         self._cursors: dict[_CursorKey, Any] = {}
         self._failed: set[tuple[str, str]] = set()
+        self._lost_reported: set[_CursorKey] = set()  # ``journal_lost`` по текущему курсору уже положен
 
         self._stopped = threading.Event()
         self._tick_lock = threading.Lock()  # такт из чужого потока не идёт поверх такта своего
@@ -197,14 +198,18 @@ class JournalFeed:
             self._failed.discard(pair)
 
             if key not in self._intake:
-                if page.get("lost"):
+                # Неподвижный курсор с ``lost`` (рестарт процесса, purge) отдаёт его каждый такт.
+                if page.get("lost") and key not in self._lost_reported:
                     self._push({"kind": "journal_lost", "process": process, "journal": journal})
+                    self._lost_reported.add(key)
                     pushed += 1
                 for record in page["records"]:
                     if isinstance(record, dict):
                         self._push({"kind": "journal_record", **{name: record.get(name) for name in _RECORD_KEYS}})
                         pushed += 1
             self._cursors[key] = page.get("next")
+            if (page.get("next") or None) != args.get("after"):  # курсор сдвинулся
+                self._lost_reported.discard(key)
             if not page.get("has_more"):
                 self._intake.discard(key)
                 break

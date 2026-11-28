@@ -103,3 +103,32 @@ def test_two_concurrent_ticks_do_not_duplicate(monkeypatch: pytest.MonkeyPatch) 
 
     assert not any(tick.is_alive() for tick in ticks)
     assert _seqs(hub) == [1]
+
+
+@pytest.mark.parametrize("stuck", ["c1", ""], ids=["cursor", "no_cursor"])
+def test_stuck_lost_page_reports_once_per_cursor(monkeypatch: pytest.MonkeyPatch, stuck: str) -> None:
+    """Поправка 52: ``lost`` при неподвижном курсоре — одна запись, сдвиг курсора даёт право на новую."""
+    journal = _Journal(monkeypatch)
+    hub = EventHub()
+    feed = journal_feed.JournalFeed(object(), hub)
+
+    def lost_page(next_cursor: str) -> Callable[[], dict]:
+        return lambda: {"status": "ok", "records": [], "next": next_cursor, "has_more": False, "lost": True}
+
+    def lost_count() -> int:
+        return sum(item["event"]["kind"] == "journal_lost" for item in hub.page("journal")["items"])
+
+    journal.on_read = lambda: {"status": "ok", "records": [], "next": stuck, "has_more": False, "lost": False}
+    feed.poll_once()  # приём: курсор пары = stuck
+
+    journal.on_read = lost_page(stuck)
+    for _ in range(5):
+        feed.poll_once()
+    assert lost_count() == 1
+
+    journal.on_read = lost_page("c7")  # курсор сдвинулся этой страницей: тот же отправленный after, тишина
+    feed.poll_once()
+    assert lost_count() == 1
+    for _ in range(3):  # новое значение after = c7: одна новая запись на все такты
+        feed.poll_once()
+    assert lost_count() == 2
