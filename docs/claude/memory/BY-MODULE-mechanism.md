@@ -469,8 +469,9 @@
 - [project_state_gate_vs_fence_confusion](project_state_gate_vs_fence_confusion.md)
 - [project_switch_routing_stale](project_switch_routing_stale.md)
 
-## lifecycle (24)
+## lifecycle (25)
 
+- [feedback_a_registry_scanner_test_needs_a_clean_singleton](feedback_a_registry_scanner_test_needs_a_clean_singleton.md)
 - [feedback_blocking_first_lifo_entry_steals_segment_budget](feedback_blocking_first_lifo_entry_steals_segment_budget.md)
 - [feedback_born_wrong_then_fixed_looks_like_working](feedback_born_wrong_then_fixed_looks_like_working.md)
 - [feedback_cleanup_must_survive_abnormal_disconnect](feedback_cleanup_must_survive_abnormal_disconnect.md)
@@ -818,11 +819,12 @@
 - [project_backend_ctl_fake_fidelity_gap](project_backend_ctl_fake_fidelity_gap.md)
 - [project_orchestrator_stub_contract_s29](project_orchestrator_stub_contract_s29.md)
 
-## test-infra (37)
+## test-infra (38)
 
 - [feedback_a_background_chain_does_not_see_the_coordinator_pause](feedback_a_background_chain_does_not_see_the_coordinator_pause.md)
 - [feedback_a_plugin_in_addopts_runs_before_conftest_and_needs_pythonpath](feedback_a_plugin_in_addopts_runs_before_conftest_and_needs_pythonpath.md)
 - [feedback_a_process_wide_throttle_turns_neighbours_vacuous](feedback_a_process_wide_throttle_turns_neighbours_vacuous.md)
+- [feedback_a_registry_scanner_test_needs_a_clean_singleton](feedback_a_registry_scanner_test_needs_a_clean_singleton.md)
 - [feedback_an_avoidance_rule_can_be_a_false_safety_catch](feedback_an_avoidance_rule_can_be_a_false_safety_catch.md)
 - [feedback_check_red_on_main_first](feedback_check_red_on_main_first.md)
 - [feedback_control_script_tmp_inside_repo_defeats_confinement](feedback_control_script_tmp_inside_repo_defeats_confinement.md)
