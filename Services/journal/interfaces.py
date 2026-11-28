@@ -171,7 +171,9 @@ STATS_KEYS: tuple[str, ...] = (
     "verifier_failed",  # 1.1a: записи с author_check == "verifier_failed"
     "config_rev",  # 1.1b: ревизия действующего конфига (12 hex sha256)
     "passport_bad_values",  # 1.1b: негодные значения полей паспорта (поле — к умолчанию)
-    "command_untagged",  # 1.3c: отказы команд без observe_tag (записи нет)
+    "command_untagged",  # 1.3c/1.3e: отказы команд, для которых нет цели (записи нет)
+    "command_route_off",  # 1.3e: отказы с маршрутом «не писать»
+    "command_route_bad",  # 1.3e: выброшенные строки секции commands и отказы с негодной целью
 )
 
 # ---------------------------------------------------------------------------
@@ -287,6 +289,8 @@ class JournalSinkConfig(SchemaBase):
     ``author_verifier`` = ``{"factory": "модуль:атрибут", "config": {...}}`` — проверяющий автора
     (``IAuthorVerifier``); ``{}`` — проверяющего нет (1.1a).
     ``node`` — линия или узел; журнал ставит его в поле ``node`` каждой записи (1.1d).
+    ``commands`` — маршрут отказов команд (1.3e): ``{"default": str, "routes": {команда: журнал | "" | False}}``;
+    разбирает журнал по строке (``command_events.build_routes``), битая строка выбрасывается одна.
     """
 
     default_storage: str = ""
@@ -294,6 +298,7 @@ class JournalSinkConfig(SchemaBase):
     journals: dict[str, dict[str, Any]] = Field(default_factory=dict)
     author_verifier: dict[str, Any] = Field(default_factory=dict)
     node: str = ""
+    commands: dict[Any, Any] = Field(default_factory=dict)  # ключи любые: брак считает журнал
 
 
 # ---------------------------------------------------------------------------
@@ -584,6 +589,9 @@ class IJournal(Protocol):
             {"factory", "status", "shared"}}}``. ``journals`` — объявленные паспортом и увиденные на
             записи; ``""`` и ни разу не виденное имя не входят. ``envelope`` — по элементу
             ``{"field", "title", "type", "order"}`` на каждое поле ``EnvelopeV1`` в порядке схемы (1.1d).
+            ``"commands"`` (1.3e) — есть всегда, и при сбое сборки каталога: ``{"default": str, "routes":
+            {команда: журнал | ""}}`` — таблица после разбора, ``""`` — «не писать»; свежие обычные ``dict``.
+            Цели показаны как разобраны, в том числе негодные.
         """
         ...
 
@@ -601,6 +609,7 @@ class IJournal(Protocol):
 
         Pre: ``phase`` — фаза команды; ``ctx`` — dict наблюдателя (contract-v1, «Наблюдатель команд»).
         Post: вызван ``Services.journal.command_events.observe(self, phase, ctx)``; его исключение
-            наружу не выходит.
+            наружу не выходит. Маршрут отказа (1.3e): ``commands.routes[command]`` → непустой ``observe_tag``
+            → ``commands.default`` → нет. Запись — только в объявленный паспортом ``queued``-журнал.
         """
         ...

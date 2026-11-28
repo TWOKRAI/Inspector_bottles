@@ -365,6 +365,7 @@ def test_f1_cursor_keeps_separate_surrogates_storage(storage, direction):
 
 
 def test_f1_cursor_keeps_separate_surrogates_journal():
+    """Через ``record`` суррогаты теперь ``?``: тест держит курсор для строк, уже лежащих в хранилище."""
     journal = make_journal_sink(
         {
             "default_storage": "s",
@@ -373,8 +374,8 @@ def test_f1_cursor_keeps_separate_surrogates_journal():
         }
     )
     try:
-        for subject in ("a", _PAIR, ""):
-            assert journal.record("j", "e", subject=subject) > 0
+        for seq, subject in enumerate(("a", _PAIR, ""), start=1):
+            journal._storages["s"].write_batch([_envelope(f"s{seq}", seq=seq, subject=subject)])
         records = _chain(journal.read, {"journal": "j", "order": [["subject", "desc"]], "limit": 1})
         assert [r["seq"] for r in records] == [2, 1, 3]
         assert records[0]["subject"] == _PAIR
