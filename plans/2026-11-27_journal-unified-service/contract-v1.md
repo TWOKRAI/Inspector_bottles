@@ -665,3 +665,8 @@ error=<reason при отказе>, op=<команда>)`. Действие `"jo
 `from a import b`, относительный) модулей `Services.journal.memory_storage`, `Services.journal.observability_storage`,
 `Services.documents.store`. Строки-фабрики — не нарушение. Сам сканер проверяется на `tmp_path`; просканированных
 файлов > 0.
+
+## Дополнения поправки 37 (1.2; вопрос слепого тестера, 2026-11-28; уточняет «Сторож границ»)
+
+- Не нарушение: `__init__.py` пакета, которому принадлежит модуль хранилища (`Services/documents/__init__.py` реэкспортирует
+  `DocumentStore`; то же для `Services/journal/__init__.py`). Прочие файлы этих пакетов сторож проверяет.
