@@ -74,8 +74,9 @@
 - Task 1.3e: Маршрут отказов всех команд в журнал [PENDING] (после 1.4, 1.1f)
 - Task 1.4: `DocumentStore` как SQL-хранилище: миграция, `pos`, политика в `journal_meta` [DONE] `29112a3f9` (после 1.2a)
 - Task 1.4b: Старая форма конфига журнала [DONE] `7e0006b84` (после 1.4)
-- Task 1.5: Одно разрешение срока на систему, `set_policy`, `system.yaml` [PENDING] (после 1.3, 1.4, 1.1c, 1.3e)
-- Task 1.5a: Запрет укорачивать защищённые, `reconfigure` [PENDING] (после 1.5)
+- Task 1.5: Разрешение срока, `set_policy`, уборка по `policy()` [PENDING] (после 1.3, 1.4, 1.1c, 1.3e)
+- Task 1.5c: Включение в `system.yaml`, запуск и смена топологии [PENDING] (после 1.5)
+- Task 1.5a: Запрет укорачивать защищённые, `reconfigure` [PENDING] (после 1.5c)
 - Task 1.5b: `reconfigure` на каждую смену секции: `config.reload`, истечение L3 [PENDING] (после 1.5a, 1.3c)
 - Task 1.6: Замер: вердикт `sync` под горячей нагрузкой, потери [PENDING] (после 1.5)
 - Task 1.7: Наблюдатель команд в `CommandManager` (Ф1) [PENDING] (сразу, цепочка C)
@@ -157,7 +158,7 @@
 
 ## Открытые вопросы
 
-- [ ] 1.5, стадия 0: `test_run_app_prototype.py:28-36` зовёт настоящий `_prototype_launcher_factory` (политика в настоящий
+- [x] 1.5, стадия 0 (разобрано в 1.5c): `test_run_app_prototype.py:28-36` зовёт настоящий `_prototype_launcher_factory` (политика в настоящий
   `data/documents.db`); `splash/tests/test_hazards_author.py` подменяют `build()`; пробный `TopologyManager.diff`
   (`topology_manager.py:290`) — публиковать только на `apply_topology`; L2 и спутник поверх секции L1.
 - [ ] Фаза 2: окно показывает «допуск без исхода, `boot` сменился» (условие переноса 4.3) — ни в одной задаче окна
