@@ -161,7 +161,7 @@ python3 scripts/plans_ledger.py close <plan>      # archive-on-done (git mv + с
 | [camera-device-service](2026-10-18_camera-device-service/plan.md) | feat/camera-device-service | — | 19/47 | SUPERSEDED -> device-common-base | 2026-11-26 |
 | [multicam-observability](2026-11-25_multicam-observability/plan.md) | integ/multicam-obs | — | 8/18 | SUPERSEDED -> device-common-base | 2026-11-26 |
 | [device-common-base](2026-11-26_device-common-base/plan.md) | docs/camera-plan-merge | phase 1 | 0/58 | DRAFT | 2026-11-26 |
-| [journal-unified-service](2026-11-27_journal-unified-service/plan.md) | feat/journal-unified-service | phase 1 | 15/46 | DRAFT | 2026-11-28 |
+| [journal-unified-service](2026-11-27_journal-unified-service/plan.md) | feat/journal-unified-service | phase 1 | 16/47 | DRAFT | 2026-11-28 |
 
 ## Архив
 
