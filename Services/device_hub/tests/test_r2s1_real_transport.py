@@ -267,3 +267,40 @@ def test_operator_stop_after_repeated_connect_while_robot_moves_is_not_refused()
         assert len(_stop_frames(sim, mark)) == 1
         # повторное «Подключить» привод не трогает (Д4)
         assert _commands(sim.server.frames(before_connect), _OP_SERVO) == []
+
+
+@pytest.mark.parametrize("command", ["robot_stop", "robot_abort"])
+def test_repeated_device_connect_while_moving_succeeds_without_servo_and_stop_writes_once(
+    tmp_path: Any, command: str
+) -> None:
+    """Через плагин хаба (стенд R2-S1d): ``servo: false``, робот едет, повторный ``device_connect`` удаётся без SERVO;
+    затем ``robot_stop`` / ``robot_abort`` отвечают ``ok`` и пишут ровно один ``STOP_REQ`` уровня HARD (2)."""
+    from Services.device_hub.tests.test_r2s1d_stop_gate_acceptance import (
+        _PRESS,
+        _PROBE_PARAM_ADDR,
+        _connected,
+        _levels,
+        _moving,
+        _start_motion,
+    )
+
+    with _connected(tmp_path, params={"on_connect": {"servo": False}}) as (hub, sim):
+        assert hub.command("robot_servo", on=True) == {"status": "ok"}
+        _start_motion(hub, sim)
+        mark = sim.server.mark()
+        errors_mark = hub.pub.mark()
+        assert hub.command("device_connect")["status"] == "ok"
+        _wait(
+            lambda: any(f.addr == _PROBE_PARAM_ADDR for f in sim.server.frames(mark)), 10.0, "проба повторного connect"
+        )
+        _wait(lambda: hub.driver().is_connected, 10.0, "повторный connect кончился")
+        time.sleep(0.3)
+        assert hub.connect_failures(errors_mark) == 0
+        assert hub.driver().is_connected is True
+        assert _commands(sim.server.frames(mark), _OP_SERVO) == []
+        assert _moving(sim), "предпосылка: робот ещё едет"
+        mark = sim.server.mark()
+        reply = hub.command(command, **_PRESS[command])
+        assert reply["status"] == "ok", reply
+        time.sleep(0.3)
+        assert _levels(sim.server.frames(mark)) == [2]
