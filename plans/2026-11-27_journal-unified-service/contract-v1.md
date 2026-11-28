@@ -844,3 +844,87 @@ events_page>}` сразу, без `timed_out` и без ожидания; так
 - Ветка «статус недоступен (<Класс>)» проверяется внутри `test_card_shows_summary_not_lifecycle` (второй случай).
 - `stats()` вернул `{}`: счётчики 0, остальные ключи — по состоянию журнала; исключений нет.
 - В `DECISIONS.md` ограничения `design.md` Д13 — отдельный раздел «Ограничения пакета», а не часть ADR-JRN-004.
+
+## Дополнения поправки 48 (1.4, 1.4b; стадия 0, 2026-11-28; ревью `docs/reviews/2026-11-28_task-1.4-stage0.md`)
+
+Уточняет «Хранилище в памяти» (способности SQL), поправки 13, 35, 39, 42
+для SQL-хранилища. Поправки 35, 39, 42 действуют для SQL целиком; ниже — только то, чем SQL отличается или что они не задают.
+
+**Таблица.** `documents` из 1.4 = старая таблица `DocumentRow` (6 колонок, не меняется) плюс 23 колонки конверта, добавленные
+`ALTER TABLE documents ADD COLUMN`. Свежий файл проходит тот же путь (старый `CREATE TABLE`, затем те же `ADD COLUMN`): у свежего
+и мигрированного файла одна схема. Отображение: `journal` → `kind`, `data` → `payload_json`, `ts`, `source`, `summary` — свои
+колонки; `doc_id` = `uuid4().hex`.
+- Колонки (имя вид умолчание): `v` int 0, `process` text '', `boot` text '', `seq` int 0, `event` text '', `level` text '',
+  `level_no` int 0, `repeats` int 1, `node` text '', `origin` text '', `author` text '', `author_check` text '',
+  `author_verified` int 0, `subject` text '', `subject_kind` text '', `op` text '', `job_id` text '', `ref_seq` int 0,
+  `outcome` text '', `reason_code` text '', `reason` text '', `dur_ms` real 0.0, `pos` int 0. Каждая `NOT NULL DEFAULT <умолч.>`.
+- Тип по виду: `sqlite` — `TEXT`/`INTEGER`/`REAL`; `postgresql` — `TEXT`/`BIGINT`/`DOUBLE PRECISION` (не проверено, Д13).
+- Новые индексы — только после всех `ADD COLUMN`: `ix_documents_kind_pos (kind, pos)`, `ix_documents_kind_subject_ts`,
+  `ix_documents_kind_event_ts`, `ix_documents_kind_job_id`. Старые `ix_documents_ts`, `ix_documents_kind_ts` остаются.
+- Старый DDL (до 1.4, `1b3e29b48`), литерал для фикстуры миграции (`''` — пустая строка SQL):
+```
+CREATE TABLE IF NOT EXISTS "documents" ("doc_id" TEXT PRIMARY KEY, "kind" TEXT NOT NULL, "ts" REAL NOT NULL,
+  "source" TEXT DEFAULT '', "summary" TEXT DEFAULT '', "payload_json" TEXT DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS "ix_documents_ts" ON "documents" ("ts");
+CREATE INDEX IF NOT EXISTS "ix_documents_kind_ts" ON "documents" ("kind", "ts");
+```
+
+**`journal_meta(key TEXT PRIMARY KEY, value TEXT)`.** Ключи: `epoch` (uuid4 hex), `pos` (счётчик, целое текстом), `policy`
+(JSON), `purged:<журнал>` (наибольшая `pos`, удалённая `purge`). `epoch` и `pos` заводятся `INSERT … ON CONFLICT(key) DO NOTHING`;
+`epoch` хранилище читает из таблицы после вставки, свой uuid не берёт (у соседа мог быть свой).
+
+**Нумерация.** Открытие хранилища одной транзакцией нумерует строки с `pos = 0` (старые строки и строки, дописанные старой версией
+после отката): `pos = <счётчик до> + ROW_NUMBER() OVER (ORDER BY ts, rowid)`, счётчик растёт на их число. Нет строк `pos = 0` —
+счётчик не меняется. Каждая запись в таблицу (`write_batch` и старый `append`) берёт `pos` из счётчика в своей транзакции.
+
+**Транзакции.** pysqlite открывает транзакцию только перед изменяющим оператором: `SELECT` первым не держит замок, и соседняя
+запись между ним и `UPDATE` теряется (проба: счётчик 1 вместо 11). Поэтому первый оператор каждой пишущей транзакции — изменяющий:
+- `write_batch`: `UPDATE journal_meta SET value = CAST(value AS INTEGER) + :n WHERE key = 'pos'` → чтение `value` → `INSERT`
+  пачки с `pos` от `value - n + 1` до `value` в порядке входа. Всё или ничего.
+- старый `append`: тот же путь с одной строкой.
+- `purge`: `INSERT` отметки `purged:<журнал>` со значением `'0'` `ON CONFLICT DO NOTHING` → выбор удаляемых и их наибольшей `pos`
+  → `DELETE` → отметка = `max(старая, наибольшая удалённая)`. Отметка не убывает. Убирать может каждый процесс.
+- `read`: сначала строки, затем отметка `purged:<журнал>` (отдельные чтения). Уборка между ними даёт лишний `lost=true`,
+  пропуска молча не даёт.
+- старый `purge_expired` не меняется и отметок не пишет.
+
+**Ограничение 1.0 (в Д13).** Строки, удалённые старым `purge_expired`, отметку `purged:<журнал>` не двигают: курсор порта
+по такому журналу получит `lost=false` при потере. После 1.5 старый `purge_expired` зовёт только `make_document_sink` (система на
+нём не работает); риск — смешанный конфиг или откат, где старый сток и читатель порта открыли один файл.
+
+**Способности SQL.** `shared`=True, `durable`=True, `filter` — 26 полей конверта без `data`, `filter_ops` = `FILTER_OPS`,
+`sort` — те же поля и `pos`, `text`=False, `data_filter`=False, `count`=False, `cap`=True, `retention`=True.
+
+**Значения.** `author_verified` на чтении — `bool`. Целое вне `[-2**63, 2**63-1]` в поле конверта → `write_batch` бросает
+`ValueError`, пачка не записана; такое же целое в `where`/`since`/`until` → `bad_query`. Строка с одиночным суррогатом в поле
+конверта или в `data` → `ValueError`, пачка не записана (pysqlite кодирует UTF-8 строго: проба `UnicodeEncodeError`). Строки
+сравниваются по кодовым точкам (SQLite BINARY по UTF-8; PostgreSQL потребовал бы `COLLATE "C"`, вне объёма).
+Ключи записи `doc_id`, `kind`, `payload_json` — не поля конверта: идут в `data` по правилу лишнего ключа (поправки 35, 39).
+
+**Строка до 1.4 на чтении порта** (у неё `v = 0` и колонки конверта по умолчанию). Поля конверта — из колонок; ключи `payload_json`
+наверх не поднимаются, `data` = разобранный `payload_json` как есть. Пример: payload `{"origin": "gui", "subject": "x", "n": 1}` →
+`v=0`, `origin=""`, `subject=""`, `data={"origin": "gui", "subject": "x", "n": 1}`, `source` и `summary` из своих колонок, `NULL`
+в них → `""`. Битый `payload_json` → `data={"_payload_error": "invalid_json", "_raw": <первые 200 символов>}`; JSON не объект →
+`"_payload_error": "not_a_dict"` (форма `from_document_row`). Строка с `_truncated` от старого `append` (`_original_len`) отдаётся
+как есть.
+
+**Старый `query` по строкам `write_batch`** — форма прежняя: `{doc_id, kind, ts, source, summary, **data}`; колонки конверта
+наверх не выходят; ключ `data` с именем `doc_id`, `kind`, `ts`, `source`, `summary` перекрывает колонку (как сегодня).
+
+**`close`.** Флаг: `write_batch`, `set_policy`, старый `append` (→ `False`, `dropped` +1) после него отказывают; `read` и `policy`
+работают (при нужде заново `adapter.setup()`); повторный `close` — не ошибка. Адаптер отпускается (`dispose`), как сегодня.
+
+**Отказы.** `error.detail`, строки лога и текст исключений хранилища несут только имя класса исключения SQLAlchemy, не
+`str(exc)` (в нём параметры запроса). Любой отказ открытия и миграции, кроме гонки `ADD COLUMN` (колонка есть после повторного
+осмотра новым инспектором), выходит из `make_journal_storage` исключением.
+
+**Фабрика.** `Services.documents.wiring:make_journal_storage(config) -> DocumentStore`. Ключи `config`: `db_path` (умолч.
+`data/documents.db`), `url`, `dialect` (умолч. `sqlite`), `busy_timeout_sec` (умолч. 5.0); прочие ключи не читаются. Режима
+только для чтения нет: потребителя в 1.0 нет (адаптер 5.1 открывает свой файл сам).
+
+**Старая форма конфига журнала (1.4b).** Признак: в `config` нет ключа `storages`, есть
+`db_path` или `retention_sec`. Результат: `default_storage = "main"`, `storages.main = {"factory":
+"Services.documents.wiring:make_journal_storage", "config": {db_path, busy_timeout_sec, dialect, url — какие есть}}`; на каждый
+род из `retention_sec` журнал `{"storage": "main", "delivery": "sync", "retention_sec": v}`, где `None`, `<= 0` и не число →
+`None` (старый стор так понимал 0: «не удалять никогда»; паспорт понимает 0 как «удалить всё»). `protected` — умолчание `False`.
+До 1.5 `Journal.purge_expired` общее хранилище не убирает: удалений не ждать.
