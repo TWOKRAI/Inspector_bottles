@@ -206,7 +206,7 @@
 - [feedback_windowed_voice_throttle_collides_with_sibling_tests](feedback_windowed_voice_throttle_collides_with_sibling_tests.md)
 - [project_state_store_lazy_prune_flake](project_state_store_lazy_prune_flake.md)
 
-## git (15)
+## git (16)
 
 - [feedback_a_diff_based_rescue_omits_untracked_files](feedback_a_diff_based_rescue_omits_untracked_files.md)
 - [feedback_a_lost_gitignored_asset_may_survive_in_a_sibling_worktree](feedback_a_lost_gitignored_asset_may_survive_in_a_sibling_worktree.md)
@@ -219,6 +219,7 @@
 - [feedback_parallel_commit_sweep](feedback_parallel_commit_sweep.md)
 - [feedback_precommit_collision_recovery](feedback_precommit_collision_recovery.md)
 - [feedback_precommit_stash_collision_2plus_agents](feedback_precommit_stash_collision_2plus_agents.md)
+- [feedback_scratchpad_lies_inside_a_home_git_repo](feedback_scratchpad_lies_inside_a_home_git_repo.md)
 - [feedback_walk_skips_worktrees](feedback_walk_skips_worktrees.md)
 - [feedback_worktree_base_drift](feedback_worktree_base_drift.md)
 - [feedback_worktree_stale_base](feedback_worktree_stale_base.md)
