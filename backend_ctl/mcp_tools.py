@@ -1158,7 +1158,9 @@ TOOLS: List[ToolSpec] = [
         "Курсорное НЕдеструктивное чтение push-событий по плоскостям (B.1): state (state.changed) / "
         "logs (log.record + observability kind=log) / errors / stats / telemetry (per-delta зеркало "
         "state.changed) / ui (ui.event) / other (вне классификации) / all (всё в порядке прихода). "
-        "Несколько читателей не мешают друг другу. Ответ: items [{seq, event}], next_cursor (передай "
+        "journal — новые записи журналов процессов (в all не входит): первый вызов с plane=journal "
+        "запускает опрос journal.read и обычно возвращает пустую страницу. "
+        "Несколько читателей не мешают друг другу.Ответ: items [{seq, event}], next_cursor (передай "
         "в следующий вызов), dropped (сколько событий вытеснено из кольца между курсором и первым "
         "возвращённым — видимая потеря), bookmark (курсор «хвост сейчас» — начать только с нового). "
         "reset_required=true — курсор прежнего соединения: начни заново с cursor=null.",
