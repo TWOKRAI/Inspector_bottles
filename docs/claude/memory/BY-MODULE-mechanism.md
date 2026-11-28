@@ -141,11 +141,12 @@
 - [feedback_yaml_safe_load_raises_more_than_yamlerror](feedback_yaml_safe_load_raises_more_than_yamlerror.md)
 - [project_metrics_freeze_s27](project_metrics_freeze_s27.md)
 
-## concurrency (29)
+## concurrency (30)
 
 - [feedback_barrier_at_entry_does_not_reproduce_the_race](feedback_barrier_at_entry_does_not_reproduce_the_race.md)
 - [feedback_blocking_first_lifo_entry_steals_segment_budget](feedback_blocking_first_lifo_entry_steals_segment_budget.md)
 - [feedback_ctrl_c_does_not_wake_thread_join_on_windows](feedback_ctrl_c_does_not_wake_thread_join_on_windows.md)
+- [feedback_deadlock_test_records_wait_inside_blocked_call](feedback_deadlock_test_records_wait_inside_blocked_call.md)
 - [feedback_dedup_by_name_loses_content](feedback_dedup_by_name_loses_content.md)
 - [feedback_drop_oldest_reports_success](feedback_drop_oldest_reports_success.md)
 - [feedback_gc_finalizer_test_needs_gen0_pin](feedback_gc_finalizer_test_needs_gen0_pin.md)
@@ -580,13 +581,14 @@
 - [project_telemetry_gate_off_is_not_zero_ipc](project_telemetry_gate_off_is_not_zero_ipc.md)
 - [reference_camera_jumbo_packet_size_black_frame](reference_camera_jumbo_packet_size_black_frame.md)
 
-## owner-decision (21)
+## owner-decision (24)
 
 - [feedback_always_latest_models](feedback_always_latest_models.md)
 - [feedback_dialog_conventions](feedback_dialog_conventions.md)
 - [feedback_explicit_model_per_agent_role](feedback_explicit_model_per_agent_role.md)
 - [feedback_flags_must_not_become_crutches](feedback_flags_must_not_become_crutches.md)
 - [feedback_framework_first](feedback_framework_first.md)
+- [feedback_journal_page_must_match_plan](feedback_journal_page_must_match_plan.md)
 - [feedback_mvp_pattern](feedback_mvp_pattern.md)
 - [feedback_no_qt_popups_offscreen](feedback_no_qt_popups_offscreen.md)
 - [feedback_no_shm_hacks](feedback_no_shm_hacks.md)
@@ -600,6 +602,8 @@
 - [project_control_core_vision](project_control_core_vision.md)
 - [project_gui_constructor_layers_2026_09_26](project_gui_constructor_layers_2026_09_26.md)
 - [project_industrial_standards_packml](project_industrial_standards_packml.md)
+- [project_journal_final_fresh_fable_review](project_journal_final_fresh_fable_review.md)
+- [project_journal_gui_actions_and_undo](project_journal_gui_actions_and_undo.md)
 - [project_owner_push_and_tools_decisions](project_owner_push_and_tools_decisions.md)
 - [project_priority_engine_first](project_priority_engine_first.md)
 - [project_universal_lifecycle_decision](project_universal_lifecycle_decision.md)
@@ -725,7 +729,7 @@
 - [project_storage_stack_verdict](project_storage_stack_verdict.md)
 - [reference_tech_stack_2026](reference_tech_stack_2026.md)
 
-## test-assertions (63)
+## test-assertions (64)
 
 - [feedback_a_criterion_that_transforms_observes_the_library](feedback_a_criterion_that_transforms_observes_the_library.md)
 - [feedback_a_recipe_test_must_run_the_same_check_as_the_launcher](feedback_a_recipe_test_must_run_the_same_check_as_the_launcher.md)
@@ -744,6 +748,7 @@
 - [feedback_config_update_dead_with_handler](feedback_config_update_dead_with_handler.md)
 - [feedback_count_minus_self_reported_log_blinds_the_guard](feedback_count_minus_self_reported_log_blinds_the_guard.md)
 - [feedback_cyrillic_numeral_word_substring_collision](feedback_cyrillic_numeral_word_substring_collision.md)
+- [feedback_deadlock_test_records_wait_inside_blocked_call](feedback_deadlock_test_records_wait_inside_blocked_call.md)
 - [feedback_dedicated_breaker_threshold_avoids_confound](feedback_dedicated_breaker_threshold_avoids_confound.md)
 - [feedback_do_shutdown_on_unbooted_plugin_is_a_silent_noop](feedback_do_shutdown_on_unbooted_plugin_is_a_silent_noop.md)
 - [feedback_docs_assert_what_registration_never_set](feedback_docs_assert_what_registration_never_set.md)

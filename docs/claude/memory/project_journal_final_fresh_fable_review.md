@@ -1,7 +1,7 @@
 ---
 name: project-journal-final-fresh-fable-review
 description: "Journal: after it is assembled a fresh Fable redesigns it from ready services and modules — журнал: пересмотр свежим Fable"
-module: [journal]
+module: [services/journal]
 mechanism: [owner-decision]
 metadata:
   type: project

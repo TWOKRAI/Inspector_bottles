@@ -1,7 +1,7 @@
 ---
 name: project-journal-gui-actions-and-undo
 description: "Journal must later record GUI actions (who, which button, what changed) and allow undo like Ctrl+Z — журнал: действия пользователя в GUI, откат"
-module: [journal, actions_module, frontend]
+module: [services/journal, actions_module, frontend_module]
 mechanism: [owner-decision]
 metadata:
   type: project

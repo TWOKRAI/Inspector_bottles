@@ -1,13 +1,10 @@
 ---
 name: feedback-journal-page-must-match-plan
 description: "Owner's HTML page of the journal track must match the plan — HTML-страница журнала должна совпадать с планом"
+module: [services/journal]
+mechanism: [owner-decision]
 metadata:
   node_type: memory
-  module:
-    - journal
-    - plans
-  mechanism:
-    - owner-decision
   type: feedback
   originSessionId: 91b3f63b-982f-47c2-950e-1e333ec5a52f
   modified: 2026-11-27T17:38:25.827Z
