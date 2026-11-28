@@ -13,6 +13,10 @@
 - Порт `IJournalStorage` с `policy` и `set_policy` (1.2).
 - Общий набор контрактных тестов порта `tests/storage_contract.py`; память его проходит.
 - Сервис `journal` во вкладке «Сервисы» (`service.py`) и ADR пакета (`DECISIONS.md`), задача 1.2a.
+- Схлопывание повторов (задача 1.1c): паспорт `collapse_events` и `collapse_sec`, до `COLLAPSE_MAX_SERIES` (64) открытых
+  серий на журнал, повтор — только счётчик `journals.<имя>.collapsed`, сводка с `repeats` и `data.collapse` при сроке,
+  полной таблице, `flush`, `purge_expired`, `close` и перед пачкой. В приложении не включено: `collapse_events` в
+  `system.yaml` — задача 1.5.
 
 ## Не готово
 

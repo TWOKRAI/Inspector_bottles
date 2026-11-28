@@ -8,6 +8,9 @@
   пару строк, никогда вокруг хранилища. ``close`` ждёт на нём, пока пишущие выйдут.
 - замок имени журнала (``_JournalState.lock``, ``RLock``) — вокруг ``write_batch`` у ``sync``.
   ``RLock``: хранилище, которое на своём потоке пишет обратно в тот же журнал, не вешает его.
+  Он же замок серий схлопывания (1.1c, поправка 54; у ``queued`` служит только сериям): под ним
+  решение «повтор», регистрация серии, запись первой и до 64 сводок. Разбор входа, ``verify`` и
+  строки лога — вне его; запись без схлопывания в журнал без открытых серий его не берёт.
 - ``_seq_lock`` — только инкремент ``seq``, никогда вокруг вызова хранилища (Д8).
 - ``_stats_lock`` — только счётчики.
 
@@ -41,6 +44,7 @@ from .interfaces import (
     AUTHOR_CHECK_NONE,
     AUTHOR_CHECK_OK,
     AUTHOR_CHECK_VERIFIER_FAILED,
+    COLLAPSE_MAX_SERIES,
     DATA_CAP_BYTES,
     DELIVERY_QUEUED,
     DELIVERY_SYNC,
@@ -109,6 +113,25 @@ _ACCEPTED_CHECKS = frozenset(
         AUTHOR_CHECK_NO_VERIFIER,
     }
 )
+# Схлопывание (1.1c, поправка 54). Ключ серии — значения конверта после разбора входа и проверки автора.
+_SERIES_KEY = (
+    "journal",
+    "event",
+    "subject",
+    "op",
+    "reason_code",
+    "reason",
+    "origin",
+    "author",
+    "outcome",
+    "author_check",
+)
+# На эти события ссылается ref_seq: не схлопываются никогда, имя выбрасывается из collapse_events.
+_NEVER_COLLAPSED = frozenset({"admit", "outcome"})
+# Поля сводки с умолчанием конверта, а не значением первой записи.
+_SUMMARY_DEFAULTS = ("job_id", "ref_seq", "dur_ms")
+# Метка в отложенных строках лога: очередь вытеснила запись — голос воркера после замка (поправка 57).
+_QUEUE_OVERFLOW = "\x00queue_overflow"
 
 # ---------------------------------------------------------------------------
 # Журнал процесса для current_journal() (Д5). Здесь, а не в wiring.py: bind_process
@@ -222,8 +245,37 @@ def _written_count(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+class _Series:
+    """Открытая серия схлопывания: первая запись и счёт её повторов (поправка 54)."""
+
+    __slots__ = ("first", "first_seq", "first_ts", "opened", "repeats", "last_ts", "result")
+
+    def __init__(self, envelope: dict) -> None:
+        # Копия первой без data: сводке data первой не нужна, а хранилище вправе менять свою запись.
+        self.first = {key: value for key, value in envelope.items() if key != "data"}
+        self.first_seq = envelope["seq"]
+        self.first_ts = envelope["ts"]
+        self.opened = time.monotonic()  # срок — только часы процесса: ts писателя бывает 0.0
+        self.repeats = 0
+        self.last_ts = envelope["ts"]
+        # Возврат повтора; до конца записи первой — её seq (повтор изнутри write_batch того же потока).
+        self.result = envelope["seq"]
+
+
+def _expired(state: _JournalState) -> list[tuple[tuple, _Series]]:
+    """Серии с истёкшим сроком по порядку открытия; зовётся под ``state.lock``."""
+    limit = state.passport.collapse_sec
+    now = time.monotonic()
+    out: list[tuple[tuple, _Series]] = []
+    for key, series in state.series.items():
+        if now - series.opened < limit:
+            break  # порядок таблицы — порядок открытия: дальше только моложе
+        out.append((key, series))
+    return out
+
+
 class _JournalState:
-    """Состояние одного журнала: паспорт, хранилище, замок имени, счётчики."""
+    """Состояние одного журнала: паспорт, хранилище, замок имени, счётчики, серии схлопывания."""
 
     __slots__ = (
         "name",
@@ -244,6 +296,8 @@ class _JournalState:
         "warned",
         "verifier_warned",
         "unknown_keys",
+        "series",
+        "collapsed",
     )
 
     def __init__(
@@ -273,6 +327,9 @@ class _JournalState:
         self.warned = False
         self.verifier_warned = False  # строка лога об отказе проверяющего — раз на журнал
         self.unknown_keys: list[str] = []  # неизвестные ключи паспорта (для journals())
+        # Открытые серии: ключ → серия, в порядке открытия (dict); меняется только под self.lock.
+        self.series: dict[tuple, _Series] = {}
+        self.collapsed = 0  # повторы, сведённые в серию (journals.<имя>.collapsed)
 
 
 class Journal:
@@ -357,6 +414,7 @@ class Journal:
         except Exception:  # noqa: BLE001 — поля годны по одному; страховка
             _log.warning("паспорт %s не собран — умолчания", name)
             passport = JournalPassport()
+        passport = self._drop_never_collapsed(name, passport)
         storage_name = passport.storage or self._default
         if storage_name not in self._storages:
             _log.warning("журнал %r: хранилища %r нет в storages — пишется в %r", name, storage_name, self._default)
@@ -375,6 +433,16 @@ class Journal:
                 name=f"journal.{name}",
             )
         return state
+
+    def _drop_never_collapsed(self, name: str, passport: JournalPassport) -> JournalPassport:
+        """``admit`` и ``outcome`` из ``collapse_events`` — вон, +1 ``passport_bad_values`` на имя (поправка 54)."""
+        events = passport.collapse_events
+        kept = [event for event in events if event not in _NEVER_COLLAPSED]
+        if len(kept) == len(events):
+            return passport
+        self._passport_bad_values += len(events) - len(kept)
+        _log.warning("паспорт %s.collapse_events: admit и outcome не схлопываются — выброшены", name)
+        return passport.model_copy(update={"collapse_events": kept})
 
     def _warn_mixed_delivery(self) -> None:
         by_storage: dict[str, set[str]] = {}
@@ -433,6 +501,7 @@ class Journal:
             self._reject_closed_batch(records)
             return 0
         try:
+            self._close_batch_series(records)  # сводки — раньше разбора пачки и замков групп (поправка 54)
             groups = self._accept_batch(records)
             return sum(self._write_group(items) for items in groups.values())
         except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
@@ -472,6 +541,7 @@ class Journal:
                         state.disabled += 1
                     continue
                 envelope = self._accept(state, record, None, from_record=False)
+                self._admit(state, envelope)
             except Exception as exc:  # noqa: BLE001 — негодный элемент не роняет пачку
                 _log.error("журнал %r: запись пачки не разобрана (%s)", name, type(exc).__name__)  # поправка 23
                 self._count_bad_record()
@@ -558,18 +628,181 @@ class Journal:
 
     def _submit_open(self, name: str, fields: dict, event: Any, from_record: bool) -> int:
         state = self._state(name)
-        if not state.passport.enabled:
+        passport = state.passport
+        if not passport.enabled:
             with self._stats_lock:
                 state.disabled += 1
             return 0
-        envelope = self._accept(state, fields, event, from_record)
+        envelope = self._accept(state, fields, event, from_record)  # разбор и verify — вне замка серий
+        collapsing = passport.collapse_sec > 0 and envelope["event"] in passport.collapse_events
+        deferred: list[str] = []
+        try:
+            if not collapsing and not state.series:  # сегодняшний путь: замок серий не берётся
+                self._admit(state, envelope)
+                return self._send(state, envelope, deferred)
+            with state.lock:
+                return self._submit_series(state, envelope, collapsing, deferred)
+        finally:
+            self._warn_deferred(state, deferred)  # строки лога — после выхода из замка (поправка 54)
+
+    def _submit_series(self, state: _JournalState, envelope: dict, collapsing: bool, deferred: list[str]) -> int:
+        """Шаги 2.1–2.4 «Запись в журнал со схлопыванием» (поправка 54); зовётся под ``state.lock``."""
+        self._close_series(state, _expired(state), deferred)  # 2.1: срок — раньше сравнения ключа
+        key = tuple(envelope[field] for field in _SERIES_KEY) if collapsing else None
+        full = False
+        if key is not None:
+            series = state.series.get(key)
+            if series is None and len(state.series) >= COLLAPSE_MAX_SERIES:  # 2.3: закрыть открытую раньше всех
+                self._close_series(state, [next(iter(state.series.items()))], deferred)
+                # Хранилище могло писать в журнал изнутри write_batch сводки: таблица читается заново
+                # (ревью стадии 5, п. 2). Повтор не регистрируется поверх открытой серии; таблица, снова
+                # полная, — запись идёт без серии (второго вытеснения нет: обход без границы).
+                series = state.series.get(key)
+                full = series is None and len(state.series) >= COLLAPSE_MAX_SERIES
+            if series is not None:  # 2.2: повтор — ни seq, ни accepted, ни хранилища, ни очереди
+                series.repeats += 1
+                series.last_ts = envelope["ts"]
+                with self._stats_lock:
+                    state.collapsed += 1
+                return series.result
+        self._admit(state, envelope)  # 2.4: обычный путь
+        if key is None or full:
+            return self._send(state, envelope, deferred)
+        series = _Series(envelope)
+        state.series[key] = series  # до записи: хранилище, пишущее в журнал изнутри write_batch, видит серию
+        series.result = self._send(state, envelope, deferred)
+        return series.result
+
+    def _close_series(self, state: _JournalState, items: list[tuple[tuple, _Series]], deferred: list[str]) -> None:
+        """Закрыть серии: снять из таблицы, затем сводка при ``repeats >= 1``; зовётся под ``state.lock``."""
+        for key, series in items:
+            if state.series.get(key) is not series:
+                continue  # уже закрыта вложенным вызовом (хранилище писало в журнал изнутри write_batch)
+            del state.series[key]
+            if series.repeats >= 1:
+                self._write_summary(state, series, deferred)
+
+    def _write_summary(self, state: _JournalState, series: _Series, deferred: list[str]) -> None:
+        """Сводка серии мимо ``_envelope`` и ``verify``: свой ``seq``, путь записи журнала (поправка 54)."""
+        envelope = dict(series.first)
+        for field in _SUMMARY_DEFAULTS:
+            envelope[field] = ENVELOPE_V1_FIELDS[field]
+        envelope["v"] = 1
+        envelope["process"] = self._process
+        envelope["boot"] = self._boot
+        envelope["node"] = self._node
+        envelope["ts"] = series.last_ts
+        envelope["repeats"] = series.repeats
+        envelope["data"] = {"collapse": {"first_ts": series.first_ts, "first_seq": series.first_seq}}
+        self._admit(state, envelope)
+        self._send(state, envelope, deferred)
+
+    def _sweep_series(
+        self, state: _JournalState, *, timeout: float | None, expired_only: bool = False, always: bool = False
+    ) -> bool:
+        """Закрыть серии журнала под его замком: ``timeout`` ``None`` — ждать, иначе срок; ``False`` — не взят.
+
+        Закрываются серии, открытые к моменту взятия замка: серия, которую хранилище открыло изнутри
+        ``write_batch`` сводки, остаётся до следующего закрытия (иначе обход без конца). ``always`` — брать
+        замок и при пустой таблице: пишущий под замком мог снять серию и ещё писать её сводку (``close``).
+        Срок ожидания ограничен сверху ``threading.TIMEOUT_MAX`` (``math.inf`` и 1e7 — не ``OverflowError``).
+        """
+        if not state.series and not always:
+            return True
+        if timeout is None:
+            locked = state.lock.acquire()
+        else:
+            locked = state.lock.acquire(timeout=min(max(0.0, timeout), threading.TIMEOUT_MAX))
+        if not locked:
+            return False
+        deferred: list[str] = []
+        try:
+            items = _expired(state) if expired_only else list(state.series.items())
+            self._close_series(state, items, deferred)
+        finally:
+            state.lock.release()
+            self._warn_deferred(state, deferred)
+        return True
+
+    def _close_all_series(self, deadline: float, what: str) -> None:
+        """``flush`` и ``close``: все открытые серии всех журналов, замок — с остатком срока (поправка 54)."""
+        for state in list(self._states.values()):
+            # close берёт замок и при пустой таблице у журнала со схлопыванием (ревью стадии 5, п. 3)
+            always = what == "close" and bool(state.passport.collapse_events)
+            try:
+                if not self._sweep_series(state, timeout=deadline - time.monotonic(), always=always):
+                    _log.warning(
+                        "журнал %r: %s — замок серий не взят в срок, не сведено серий: %d",
+                        state.name,
+                        what,
+                        len(state.series),
+                    )
+            except Exception as exc:  # noqa: BLE001 — сбой одного журнала не роняет соседей
+                _log.warning("журнал %r: %s — сводки не записаны (%s)", state.name, what, type(exc).__name__)
+
+    def _close_expired_series(self, journal: str | None) -> None:
+        """``purge_expired``: истёкшие серии; замок не ждётся — занят, сводки до следующего такта."""
+        for state in list(self._states.values()):
+            if journal is not None and state.name != journal:
+                continue
+            try:
+                self._sweep_series(state, timeout=0.0, expired_only=True)
+            except Exception as exc:  # noqa: BLE001 — сбой одного журнала не роняет соседей
+                _log.warning("журнал %r: сводки уборки не записаны (%s)", state.name, type(exc).__name__)
+
+    def _close_batch_series(self, records: list) -> None:
+        """``append_records``: у журналов пачки — все серии, по одному замку за раз (поправка 54)."""
+        if not any(state.series for state in list(self._states.values())):
+            return  # серий нет ни у одного журнала: пачка не платит за разбор имён (ревью стадии 5, п. 6)
+        names = dict.fromkeys(name for name in map(_record_name, records) if name is not None)
+        for name in names:
+            state = self._states.get(name)
+            if state is None:
+                continue
+            try:
+                self._sweep_series(state, timeout=None)
+            except Exception as exc:  # noqa: BLE001 — сбой сводок не роняет пачку
+                _log.warning("журнал %r: сводки перед пачкой не записаны (%s)", name, type(exc).__name__)
+
+    def _warn_deferred(self, state: _JournalState, deferred: list[str]) -> None:
+        """Отложенные строки лога — после замка серий; метка вытеснения — голос очереди (поправка 57)."""
+        for message in deferred:
+            if message == _QUEUE_OVERFLOW:
+                if state.worker is not None:
+                    state.worker.voice_overflow()
+            else:
+                self._warn_once(state, message)
+
+    def _accept(self, state: _JournalState, fields: dict, event: Any, from_record: bool) -> dict:
+        """Разбор входа и проверка автора (``append``, ``record``, пачка); ``seq`` и ``accepted`` — ``_admit``.
+
+        Раздельно с 1.1c: повтор серии проходит разбор и ``verify``, но ``seq`` не расходует (поправка 54).
+        """
+        envelope, credential = self._envelope(state.name, fields, event, from_record, self._process)
+        self._check_author(state, envelope, credential)
+        return envelope
+
+    def _admit(self, state: _JournalState, envelope: dict) -> None:
+        """Запись принята журналом: ``seq`` на ``(process, journal)`` конверта и ``accepted`` +1."""
+        envelope["seq"] = self._next_seq(envelope["process"], state.name)
+        with self._stats_lock:
+            state.accepted += 1
+            if not state.known:
+                self._unknown_writes += 1
+
+    def _send(self, state: _JournalState, envelope: dict, deferred: list[str]) -> int:
+        """Доставка принятой записи: её ``seq`` или 0; строки лога — в ``deferred``, вывод после замка."""
         seq = envelope["seq"]
         if state.storage is None:
             with self._stats_lock:
                 state.lost_sink += 1
             return 0
         if state.worker is not None:
-            result = state.worker.write(envelope)
+            # Голос о вытеснении — не здесь: _send идёт и под замком серий, а обработчик логов вправе
+            # писать в этот журнал и ждать замок (поправка 57). Метка → голос после замка (_warn_deferred).
+            result = state.worker.write(envelope, voice=False)
+            if result.get("overflowed"):
+                deferred.append(_QUEUE_OVERFLOW)
             if result.get("closed"):
                 with self._stats_lock:
                     state.accepted -= 1
@@ -577,19 +810,7 @@ class Journal:
                     state.closed_drops += 1
                 return 0
             return seq
-        return seq if self._write_sync(state, envelope) else 0
-
-    def _accept(self, state: _JournalState, fields: dict, event: Any, from_record: bool) -> dict:
-        """Принятая запись: разбор входа, проверка автора, ``seq``, ``accepted`` +1."""
-        process = self._process
-        envelope, credential = self._envelope(state.name, fields, event, from_record, process)
-        self._check_author(state, envelope, credential)
-        envelope["seq"] = self._next_seq(process, state.name)
-        with self._stats_lock:
-            state.accepted += 1
-            if not state.known:
-                self._unknown_writes += 1
-        return envelope
+        return seq if self._store(state, envelope, deferred) else 0
 
     def _check_author(self, state: _JournalState, envelope: dict, credential: Any) -> None:
         """``author_check`` / ``author_verified`` ставит только библиотека (contract-v1, 1.1a).
@@ -649,8 +870,8 @@ class Journal:
             self._seq[key] = value
         return value
 
-    def _write_sync(self, state: _JournalState, envelope: dict) -> bool:
-        storage = state.storage  # не None: проверено в _submit_open
+    def _store(self, state: _JournalState, envelope: dict, deferred: list[str]) -> bool:
+        storage = state.storage  # не None: проверено в _send
         failure: Exception | None = None
         with state.lock:
             try:
@@ -659,8 +880,8 @@ class Journal:
                 written = 0
                 failure = exc
         if failure is not None:
-            # строка лога — вне замка имени: обработчик логов вправе писать в этот же журнал
-            self._warn_once(state, f"запись не удалась: {type(failure).__name__}")
+            # строка лога — вне замка имени (её выводит зовущий): обработчик логов вправе писать в этот журнал
+            deferred.append(f"запись не удалась: {type(failure).__name__}")
         with self._stats_lock:
             if written >= 1:
                 state.written += 1
@@ -871,6 +1092,12 @@ class Journal:
         """
         try:
             moment = time.time() if now is None else float(now)
+            # Сводки истёкших серий: любой журнал, вид хранилища и паспорт срока не важны; после close — нет.
+            if self._enter():
+                try:
+                    self._close_expired_series(journal)
+                finally:
+                    self._leave()
             purgeable: dict[str, bool] = {}
             total = 0
             for state in list(self._states.values()):
@@ -904,6 +1131,11 @@ class Journal:
     def flush(self, timeout: float = 2.0) -> dict:
         try:
             deadline = time.monotonic() + max(0.0, float(timeout))
+            if self._enter():  # сводки всех серий — до слива очередей; после close — нет (поправка 54)
+                try:
+                    self._close_all_series(deadline, "flush")
+                finally:
+                    self._leave()
             for state in list(self._states.values()):
                 if state.worker is not None:
                     state.worker.flush(max(0.0, deadline - time.monotonic()))
@@ -923,6 +1155,8 @@ class Journal:
                     if remaining <= 0:
                         break
                     self._gate.wait(remaining)
+            # сводки открытых серий — мимо проверки «открыт», до закрытия очередей и хранилищ (поправка 54)
+            self._close_all_series(deadline, "close")
             for state in list(self._states.values()):
                 if state.worker is not None:
                     state.worker.close(max(0.0, deadline - time.monotonic()))
@@ -964,6 +1198,7 @@ class Journal:
             accepted, retried = state.accepted, state.retried
             written, lost_sink = state.written, state.lost_sink
             disabled, rejected_closed, closed_drops = state.disabled, state.rejected_closed, state.closed_drops
+            collapsed = state.collapsed
         dropped_queue = depth = 0
         if state.worker is not None:
             worker = state.worker.counters()
@@ -981,6 +1216,7 @@ class Journal:
             "queue_depth": depth,
             "disabled": disabled,
             "rejected_closed": rejected_closed,
+            "collapsed": collapsed,
         }
 
     def stats(self) -> dict:

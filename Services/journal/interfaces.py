@@ -146,10 +146,13 @@ DATA_CAP_BYTES = 8192
 PAGE_MAX_BYTES = 1048576
 POLICY_JOURNAL = "_policy"
 RESERVED_PREFIX = "_"
+# Открытых серий схлопывания на журнал (1.1c, поправка 54): полна — самая старая закрывается.
+COLLAPSE_MAX_SERIES = 64
 
 # Ключи верхнего уровня ``IJournal.stats()``. Ключи ``journals.<имя>``: ``delivery``,
 # ``accepted``, ``written``, ``dropped_queue``, ``lost_sink``, ``retried``,
-# ``queue_depth``, ``disabled``, ``rejected_closed`` (contract-v1.md).
+# ``queue_depth``, ``disabled``, ``rejected_closed``, ``collapsed`` (contract-v1.md; ``collapsed`` —
+# повторы, сведённые схлопыванием 1.1c).
 STATS_KEYS: tuple[str, ...] = (
     "process",
     "boot",
@@ -205,7 +208,15 @@ JOURNAL_COMMAND_SCOPES: dict[str, str] = {
 }
 
 # Режим правки полей паспорта (``FieldMeta.apply``): каждое поле — ровно в одном списке.
-PASSPORT_LIVE_FIELDS: tuple[str, ...] = ("title", "columns", "events", "enabled", "exclude_ops")
+PASSPORT_LIVE_FIELDS: tuple[str, ...] = (
+    "title",
+    "columns",
+    "events",
+    "enabled",
+    "exclude_ops",
+    "collapse_events",
+    "collapse_sec",
+)
 PASSPORT_POLICY_FIELDS: tuple[str, ...] = ("retention_sec", "cap_rows")
 PASSPORT_RESTART_FIELDS: tuple[str, ...] = ("storage", "delivery", "queue", "retry", "protected")
 
@@ -251,6 +262,16 @@ class JournalPassport(SchemaBase):
     exclude_ops: Annotated[
         list[str], Field(default_factory=list), FieldMeta("Операции, которые писатель не пишет", apply="live")
     ]
+    # Схлопывание повторов (1.1c, поправка 54). ``admit`` и ``outcome`` журнал выбрасывает из списка сам
+    # (+1 ``passport_bad_values`` на имя): на них ссылается ``ref_seq``. ``collapse_sec`` = 0 — выключено.
+    collapse_events: Annotated[
+        list[str], Field(default_factory=list), FieldMeta("События, повторы которых сводятся", apply="live")
+    ]
+    collapse_sec: Annotated[
+        float,
+        Field(ge=0, strict=True, allow_inf_nan=False),
+        FieldMeta("Срок серии схлопывания, с; 0 — схлопывание выключено", apply="live"),
+    ] = 60.0
 
 
 class JournalSinkConfig(SchemaBase):
@@ -436,6 +457,10 @@ class IJournal(Protocol):
         Post: ``seq`` принятой записи (с 1 без пропусков на
             ``(process, boot, journal)``); 0 — не принята или (``sync``) не записана.
             Позиционные ``journal`` и ``event`` сильнее одноимённых ключей ``fields``.
+            Схлопывание (1.1c): событие из ``collapse_events`` при ``collapse_sec > 0`` с ключом открытой серии —
+            повтор: не пишется, ``seq`` не расходует, ``collapsed`` +1, возврат — тот же, что у первой серии.
+            Запись в журнал закрывает серии с истёкшим сроком и при полной таблице самую старую: их сводки
+            (``repeats``, ``data.collapse``) пишутся на этой записи, раньше неё.
         """
         ...
 
@@ -450,6 +475,9 @@ class IJournal(Protocol):
             имён ``sync``-журналов берутся в порядке сортировки имён и только вокруг
             ``write_batch``. Негодный элемент, имя на ``_``, выключенный журнал
             пропускаются со своим счётчиком; не ``list`` → 0.
+            Схлопывание (1.1c): раньше пачки у каждого её журнала закрываются все открытые серии, сводки
+            пишутся отдельно и в возврат не входят (их ``seq`` меньше ``seq`` пачки). Пачка не схлопывается
+            и серий не открывает.
         """
         ...
 
@@ -487,6 +515,9 @@ class IJournal(Protocol):
             ``pos``; возвращено число удалённых. Неизвестный журнал не тронут. С ``journal`` —
             тот же такт, суженный до одного журнала: соседние не тронуты, ``last_sweep_ts`` не
             меняется; неизвестное имя, ``""``, журнал без срока и потолка → 0.
+            Схлопывание (1.1c): до уборки закрываются серии с истёкшим сроком (по ``time.monotonic()``, ``now`` в
+            сроке не участвует) у каждого журнала, в том числе без срока и потолка и в общем хранилище. Замок
+            серий занят — сводки журнала до следующего такта. Сводки в возврат не входят; после ``close`` их нет.
         """
         ...
 
@@ -496,6 +527,10 @@ class IJournal(Protocol):
         Pre: ``timeout`` — секунды ожидания (> 0).
         Post: ``{"written", "lost", "pending"}`` накопительно по ``queued``-журналам:
             ``lost = dropped_queue + lost_sink``, ``pending = accepted - written - lost``.
+            Схлопывание (1.1c): до слива очередей закрываются все открытые серии всех журналов, сводки пишутся
+            (после ``close`` — нет). ``timeout`` ограничивает ожидание замка серий и слив очередей, а не саму
+            запись сводки: сводка под взятым замком пишется до конца. Замок не взят в срок — сводок журнала
+            нет, строка лога с числом серий.
         """
         ...
 
@@ -506,6 +541,10 @@ class IJournal(Protocol):
         Post: ``{"written", "lost", "pending"}`` как у ``flush``; брошенное на
             ``close`` входит в ``lost_sink``. Дальше ``append`` → ``False``,
             ``record`` → 0, ``rejected_closed`` +1; ``read`` из памяти работает.
+            Схлопывание (1.1c): после ожидания пишущих — сводки всех открытых серий, затем закрытие очередей и
+            хранилищ. ``timeout`` ограничивает ожидание пишущих, замка серий и очередей, а не саму запись
+            сводки. Замок не взят в срок (у журнала с ``collapse_events`` — и при пустой таблице) — сводок
+            журнала нет, строка лога с числом серий. Запись после ``close`` серий не открывает.
         """
         ...
 
