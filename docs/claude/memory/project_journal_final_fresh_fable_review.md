@@ -35,3 +35,15 @@ Check the responding model in the agent transcript and tell the owner. The final
 **Done 2026-11-27** (all 65 responses `claude-fable-5-2`): `docs/reports/2026-11-27_journal-architecture-fable.md`, branch
 `feat/journal-unified-service`. Verdict ACCEPT WITH CONDITIONS; plan amendment 13 follows it. Open owner question: retention
 of protected journals only in `system.yaml`, not in the recipe.
+
+## Third request, 2026-11-28: review of everything built so far
+
+Verbatim: «сделай fable ревью всего что есть и дай оценку сервису журнала и советы по улучшению», then: «скажи пусть
+атлас с карточками использует и графы чтоб система более видна была нужна лучшая архитектура и надежная».
+
+**How to apply:** a Fable review of the journal uses the atlas module cards and dependency graphs, and returns a target
+architecture with diagrams plus a failure table, not only findings. On 2026-11-28 the stored graphify graph (11-26) did
+not contain `Services/journal`: check graph freshness before pointing an agent at it.
+
+**Done 2026-11-28** (90 responses `claude-fable-5-2`): `docs/reports/2026-11-28_journal-fable-review.md`, score 6.5/10;
+page https://claude.ai/artifact/G3sZAJcZqCb1mdA9TEDWiC. The final review after assembly (first section) still stands.

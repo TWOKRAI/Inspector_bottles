@@ -1286,3 +1286,300 @@ journals:
 - Строки об отказах — в stderr: для `failed` имя и класс, для `bad_routes` имя цели, для отброшенного
   `processes[x].documents` имя процесса.
 - Базы только в `tmp_path`; ни один тест не открывает `data/`.
+
+## Дополнения поправки 66 (стадия 0): защита, `reconfigure`, шов фреймворка (1.5a, 1.5d, 1.5b)
+
+### Защита при разрешении и сборке (1.5a)
+
+- `JournalSinkConfig` += `allow_protected_lowering: bool = False`, `protected_floor: dict = {}`, `commands_floor: dict = {}`,
+  `rejected_overrides: list = []`; `make_journal_sink` передаёт их все четыре.
+- `resolve_journal_config` кладёт ключи в `result["config"]` и только когда они непусты. `protected_floor` — значения L1 (не
+  рецепта) для каждого `protected: true`. `commands_floor` — `commands.routes` из L1. Одноимённые ключи из `recipe_l2`
+  отбрасываются; `allow_protected_lowering` из `recipe_l2` даёт строку `{"journal": "", "field":
+  "allow_protected_lowering", "layer": "recipe", "kind": "invalid"}`.
+- Пока в L1 есть защищённый журнал: не-dict на месте `documents`, `config`, `journals`, паспорта этого журнала и замена
+  `factory` из `recipe_l2` отбрасываются (остаётся L1), строка `kind="invalid"`; не-bool в `enabled`/`protected` и негодное
+  число — `kind="invalid"`. У защищённого журнала `recipe_l2` не меняет и `storage` (`kind="invalid"`).
+- Маршрут отказов: «защищённый» — имя есть в `protected_floor` конфига сборки. Если `tag` команды защищённый, действует
+  `commands_floor[команда]`, когда он есть, иначе `tag`; `commands.routes` слоя выше L1 для такой команды не читается. Нет
+  `protected_floor` — порядок 1.3e.
+- Слой выше L1 не меняет `commands.default` и `commands.routes[c]`, чьё значение в L1 — защищённый журнал: остаётся L1,
+  строка `{"journal": <защищённый>, "field": "commands.default" | "commands.routes.<c>", "layer": "recipe", "kind":
+  "disable"}`.
+- Строки отказа — по одной на отвергнутое поле. Вид → поле: `lower` → `retention_sec` | `cap_rows`; `unprotect` →
+  `protected`; `disable` → `enabled`; смена `storage` → поле `storage`, вид `invalid`. Паспорт не-dict → `{"journal": <имя>,
+  "field": "", "kind": "invalid"}`. Не-dict `documents`/`config`/`journals` и чужая `factory` → `{"journal": "", "field":
+  "documents" | "config" | "journals" | "factory", "kind": "invalid"}`. `recipe_l2 is None` — слоя нет, строки нет.
+- `allow_protected_lowering: true` в L1 разрешает только понижение `retention_sec`/`cap_rows`; `protected`, `enabled`,
+  `storage`, структура и маршруты запрещены по-прежнему.
+- `policy_rejected` = длина `rejected_overrides` при сборке; на каждый отказ — строка лога без значения.
+
+### `reconfigure` (1.5d)
+
+- `section` — это `documents.config`; проходит ту же подготовку, что в фабрике (ленивый импорт из `wiring` внутри метода:
+  иначе цикл). `applied` — отличия от действующего состояния; `needs_restart` — отличия холодных полей и полей политики от
+  конфига сборки; неизменённый ключ не попадает никуда. `unknown_field` — только ключ не из схемы и не из сборки; изменённый
+  `purge_interval_sec` → `needs_restart`. Коды и порядок: `reserved`, `unknown_field`, `invalid`, `protected`, затем
+  `needs_restart`. Не-dict → пустой ответ с текущей `config_rev`. `config_rev = config_revision(переданная секция)`, даже если
+  часть отвергнута. Повторный вызов с секцией сборки возвращает паспорта и `config_rev` к значениям сборки.
+- `protected_floor`, `commands_floor`, `allow_protected_lowering` берутся только из конфига сборки; эти ключи и
+  `rejected_overrides` в `section` не действуют; отличие от сборки → `rejected[ключ] = "invalid"`. Отсутствие этих ключей
+  в `section` — не отличие.
+- Пути: `journals.<имя>.<поле>`; новый журнал в `applied` — `journals.<имя>`. У защищённого понижение, `protected: false`,
+  `enabled: false`, смена `storage` → `protected`; паспорт не-dict → `rejected["journals.<имя>"] = "invalid"`. Команды:
+  принятая смена — `commands` в `applied`; увод из защищённой цели → `rejected["commands.default" | "commands.routes.<c>"]
+  = "protected"`, в том числе когда секция убрала маршрут L1.
+- Горячий ключ `commands`: таблица заменяется одним присваиванием; под `_stats_lock`: `command_route_bad` += негодные,
+  набор предупреждённых целей очищается (и при добавлении журнала тоже); путь `commands` в `applied`. Слой выше L1 не уводит
+  команду из защищённой цели L1 (`routes[c]`, иначе `default`): остаётся L1, `rejected[путь] = "protected"`.
+- `_states_lock` берётся только на вставку состояния, других замков внутри нет.
+- `reconfigure` — целиком под `_reconf_lock` (порядок: `_reconf_lock` → `state.lock` → `_stats_lock`) и внутри
+  `_enter()/_leave()`; после `close` ничего не меняет и потоков не создаёт; строки лога — вне замков; очередь не ждёт.
+- Объявленный журнал: одно присваивание `state.passport = state.passport.model_copy(update=<горячие поля>)`; холодные поля,
+  срок, потолок, замок, воркер и счётчики прежние. Включение `queued`-журнала без воркера: воркер раньше паспорта. Новый
+  журнал: `worker` → `delivery` → `passport` → `known=True` последним; объект состояния не заменяется.
+- `collapse_events` проходит `_drop_never_collapsed`. При `enabled → false` и смене `collapse_events`/`collapse_sec` серии
+  закрываются со сводкой под `state.lock`; писатель серии перечитывает паспорт под замком. Записи, прошедшие проверку
+  `enabled` до замены, дописываются; очередь выключенного журнала сливается.
+- `reconfigure_applied`, `reconfigure_rejected` растут на число путей; вместе с `policy_rejected` — в `STATS_KEYS`.
+
+### Шов фреймворка (1.5b)
+
+- `wire_document_sink`. Базовая секция — `documents` слоя app (`layers.app`), если это dict с непустой `factory`; иначе
+  разрешённая (как сегодня). Сток строится из базовой. Если у построенного стока нет вызываемого `reconfigure`, а
+  разрешённая секция отличается от базовой, этот сток закрывается (`close`, если есть; отказ `close` — предупреждение с
+  именем класса), и сток строится из разрешённой; хука нет. Так чужая фабрика получает слои выше L1, как сегодня (в этом
+  случае она вызывается дважды). `purge_interval_sec` фреймворк берёт, как сегодня, из разрешённой секции.
+- Есть `reconfigure` → после `bind_process` ставится `layers.documents_apply = <замыкание>`. Аргумент замыкания —
+  `documents.config` (нет — `{}`). «Прошлая» засевается копией `config`, отданного фабрике. Равна прошлой — `reconfigure` не
+  вызывается, замыкание возвращает `None`. Иначе вызывается `sink.reconfigure`, атрибут берётся в момент вызова; при успехе
+  «прошлая» = переданная. После установки замыкание один раз вызывается с разрешённой секцией (старт идёт тем же путём;
+  отказ — предупреждение, старт не падает). Сравнивается только `documents.config`; `factory` холодный. Зовёт его общая воронка
+  `observability_reload._rebuild_and_apply` под `layers.lock` (дорог четыре: `config.reload`, возврат L3, watcher файла и
+  спутника, сброс PM при switch). Исключение не выходит наружу: предупреждение только с именем класса, «прошлая» не
+  обновляется, ответ несёт `journal={"error": <класс>}`. `ObservabilityLayers.__getstate__` снимает `documents_apply`.
+- Ответ `config.reload` получает ключ `journal` (результат `reconfigure`), только когда он вызывался; `success` команды от
+  `rejected` не зависит. При `expanded["journal"]` на дороге `config.reload` — одна запись `_journal_audit("config.reload",
+  "documents", reason)`; возврат по сроку и watcher новой записи не пишут. `reason` — `"journal_failed"`, если в `journal`
+  есть ключ `error`, иначе `""`; непустой `rejected` запись неуспешной не делает.
+- `documents.config.commands.routes` добавляется в `OPAQUE_LAYER_PATHS`: имена команд с точками иначе не истекают. Следствие:
+  верхний слой заменяет таблицу маршрутов целиком (это слои фреймворка на процессе; `resolve_journal_config` сливает
+  `routes` рекурсивно, 1.5 п. 1).
+
+### Ограничения 1.0
+
+- Процесс, переживший смену топологии, получает секцию `documents` нового рецепта неразрешённой (конверт собирает
+  `process_manager_process.py`, файл чужой полосы); срок и потолок всё равно берутся из политики хранилища.
+- Временный слой L3 не переживает перезапуск процесса: перезапущенный поднимется без него.
+- Холодные поля и поля политики из спутника (в том числе после `observability.persist`) не действуют и после перезапуска;
+  `needs_restart` для них не значит, что перезапуск их применит. Менять — в `system.yaml` или рецепте.
+
+### Точки подмены и наблюдения для тестов (1.5b)
+
+- Сток — результат `wire_document_sink(svc)`; стек — `process_observability_layers(svc)`. L1 — ключ конфига процесса
+  `observability_app`; «спутник» в тесте — слой L2, ключ `observability_override`.
+- Команда — настоящий обработчик `config.reload` из `BuiltinCommands`; возврат — `sweep_session_ttl(svc)` со сдвинутым
+  `layers.clock`.
+- Watcher — `make_observability_on_reload(layers=layers)(cfg)`, где `cfg.get(ключ, умолчание)` отдаёт секцию
+  `observability`; сброс PM — прямой `apply_observability_layers(layers, origin="switch")`.
+- Шпион и бросающая подмена — заменой `sink.reconfigure` после сшивки (стартовый вызов в счёт не входит). Предупреждение
+  идёт через `log_warning`/`_log_warning` процесса. Маршрут — `sink.journals()["commands"]["routes"]`.
+## Дополнения поправки 69 (1.6, стадия 0)
+
+- Плечи: `quiet` (только вердикт), `load` (боевое), `same-file` (та же нагрузка, горячий журнал в `documents.db`), `storm`.
+  Порядок плеч чередуется по повторам. A/A: `quiet` идёт дважды, разница их p99 — шум. Разброс p99 `quiet` больше 10 мс — серия
+  негодна. `same-file` не хуже `load` сверх шума — вывод «отдельный файл защищает» не доказан, так и записать.
+- Нагрузка `load`/`same-file`: 6 процессов по 50 записей/с и 1 по 200 в `device_command`; 1 процесс пишет вердикт
+  `journal.append({"kind": "verdict", ...})` 20 раз в секунду.
+- Прогон 33 с, выборки первых 3 с отбрасываются; в счёт — 30 с, около 600 вердиктов (3000 в пуле). Меньше 570 вердиктов в
+  счёте — прогон негоден. p50/p99/max — по сырым выборкам пула; перцентили процессов и повторов не усредняются.
+- Длительности — только `time.perf_counter_ns()` (шаг `monotonic` на Windows 15.6 мс). Темп — по расписанию `t0 + i/rate`.
+  Отчёт печатает достигнутую частоту каждого писателя; меньше 95 % номинала — прогон негоден. Старт — общий `Event` после того,
+  как все процессы построили `Journal`. На каждый прогон новые файлы.
+- Оракул — прямой `sqlite3` по файлам после `flush(timeout=10)` и `close`: для каждого `(process, boot, journal)`, кроме
+  `command_refusal`, строк = вызовов с `seq > 0` минус `dropped_queue + lost_sink`; `queue_depth == 0`; вердиктов в файле
+  столько, сколько вызовов вернуло `True`. Равенство только по счётчикам журнала не доказательство (`pending` — их разность).
+- `storm`: настоящий `journal.command_observer("refused", ctx)`, 1000 вызовов/с, журнал `command_refusal` (`queued`,
+  `collapse_events: [refuse]`, `collapse_sec: 60`), вердикты параллельно. (а) одна команда и причина → 2 строки, сводка
+  `repeats` = число вызовов − 1; (б) две чередующиеся команды → 4 строки, `repeats` каждой = число её вызовов − 1. Цена вызова
+  p50/p99/max; цель p99 ≤ 0.2 мс (назначена лидом). Расхождение с этими числами — находка, а не повод править ожидание.
+- `--dir` — временный каталог на томе боевого `data/` (диск `D:`; `tempfile` по умолчанию даёт `C:`). Отчёт печатает путь,
+  `PRAGMA journal_mode` и `synchronous`, версию SQLite, число ядер, sha и `Services.journal.__file__`.
+- Окно `quiet`, не `heavy`: в окне `heavy` чужие `light` и `medium` продолжают работать.
+
+## Дополнения поправки 70 (2.1, стадия 0)
+
+- Колонки паспортов задаёт `system.yaml` в 1.5c: `device_command` — `columns: [ts, event, subject, op, origin, author, outcome,
+  reason_code, reason, repeats]`; `command_refusal` — `columns: [ts, process, op, reason_code, origin, subject, repeats]`. У
+  остальных паспортов `columns` в 1.0 нет.
+- `JournalModel(columns: list[str], titles: dict[str, str], parent=None)`, `set_records(records)` заменяет содержимое. Заголовок —
+  `titles.get(поле, поле)`; для `ts` — «Время». Ячейка: `ts` → `datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")`;
+  прочее — `str(значение)`; поля нет или `None` → `""`; `repeats` всегда числом.
+- `JournalPanel(journal: IJournal, name: str, default_columns=("ts", "event", "subject", "summary"), parent=None)`. Члены: `model`,
+  `refresh()`, `next_page()`, `status_text() -> str`, `action_buttons() -> [btn_refresh, btn_next]`. `objectName`:
+  `journal_panel_<name>`, `journal_table_<name>`, `journal_status_<name>`.
+- `refresh()`: `columns = journal.passport(name).get("columns") or default_columns`; `titles = {e["field"]: e["title"] for e in
+  journal.journals().get("envelope", [])}`; `journal.read({"journal": name, "order": [["pos", "desc"]], "limit": 100})`.
+  `next_page()` — тот же запрос плюс `after = next` прошлой страницы; страница заменяет таблицу; `btn_next` активна только при
+  `has_more`. «Обновить» возвращает первую страницу.
+- Строка состояния, первое подходящее: `not_wired` → «журнал не настроен в процессе GUI»; `denied` → «нет доступа»;
+  `unsupported` → «хранилище не умеет: <detail>»; другой `error.code` → «ошибка чтения журнала: <code>»; `lost` → «часть записей
+  потеряна»; записей нет → «записей нет»; иначе `""`. При `error` таблица пуста, `btn_next` выключена.
+- Разделы: ключ — имя журнала (`device_command` «Команды приборов», `command_refusal` «Отказы команд»); открывается
+  `ObservabilityTabs.select_tree_key(<имя>)`.
+- Рецепт теста. Настоящий журнал — `make_journal_sink(cfg)`, `cfg` = `observability.documents.config` из `system.yaml`, где
+  **каждое** хранилище заменено на `{"factory": "Services.journal.memory_storage:make", "config": {}}` (иначе откроются и
+  мигрируют настоящие `data/*.db`). Писать `j.record(<журнал>, <событие>, …)`, затем `j.flush()`, в конце `j.close()`.
+  `ObservabilityTabs(source=<фейк RecordSource>, journal=j)`. Тест `NullJournal` сначала зовёт `reset_current_journal()`.
+- Ожидания (литералами): порядок заголовков равен `columns`; без `columns` — ровно `ts, event, subject, summary`; `reason_code` →
+  «Код причины»; 150 записей `r0…r149`: первая страница 100 строк, сверху `r149`, после `next_page` 50 строк, сверху `r49`,
+  кнопка выключена; все строки состояния — на фейковых страницах; после конструктора вызовов `read` 0, после активации раздела
+  один с `limit=100`.
+
+## Дополнения поправки 71 (1.5; проба лида): рецепт старой формы поверх приложения
+
+- Проба: L1 новой формы, `device_command` — `hot`, `queued`; рецепт `config: {retention_sec: {device_command: 100}}` дал
+  `storage: main`, `delivery: sync`, то есть запись команд на потоке вызывающего в файл вердиктов.
+- Если слой приложения после перевода непуст, слой рецепта старой формы меняет только названное в нём:
+  `retention_sec.<имя>` → `journals.<имя>.retention_sec` для журнала, объявленного в L1 (прочие поля паспорта не трогаются);
+  имени нет в L1 → паспорт, как при переводе (`main`, `sync`). `db_path` и прочие ключи SQL → только
+  `storages.main.config.<ключ>` (фабрика прежняя; `main` нет в L1 → хранилище целиком). `default_storage` рецепт старой формы
+  не задаёт, пока он есть в L1. Явные `journals` рецепта сливаются как обычно. Пустой L1 — перевод, как раньше.
+
+## Дополнения поправки 72 (1.5; ревью стадии 5): публикация и рецепт старой формы
+
+- `publish_policy`: не конечный `retention_sec` (`.inf`, `nan`) уходит в политику как `null` («без срока»). Иначе `set_policy`
+  отвергает всю политику, остаётся прежняя, и уборка удаляет по ней то, что велено хранить.
+- Рецепт старой формы: у имени, объявленного в L1, явный паспорт `journals.<имя>` без `retention_sec` не отменяет срок из
+  `retention_sec.<имя>` того же рецепта.
+- Уточнение поправки 71: «слой приложения пуст» — в нём после перевода нет `storages`; тогда рецепт переводится целиком.
+- Рецепт только с `retention_sec` поверх L1 без хранилища `main` хранилище не добавляет: новое имя пишется в `default_storage`
+  L1 со строкой предупреждения.
+- Негодный срок в рецепте старой формы заменяет срок L1 на «без срока» (ошибка в сторону хранения) — как в поправке 61.
+
+## Дополнения поправки 73 (решение владельца после ревью Fable, 2026-11-28; задачи 1.5e, 1.5f, 1.5g, 1.5a)
+
+Основание — `docs/reports/2026-11-28_journal-fable-review.md` (В1–В4, С1, С3, С5) и
+решение владельца в `decisions.md` («на все да»). Номер 72 занят исправлениями 1.5.
+
+### Диагностика (1.5e)
+
+- `StorageFailure(RuntimeError)`: `StorageFailure(message: str, *, action: str, failure_cause: str, failure_code: str = "")`.
+  `str()` — `message` как есть. `DocumentStore._failure(action, exc)` отдаёт его с прежним текстом
+  `DocumentStore.<action>: отказ хранилища (<класс>)`; `failure_cause` — имя класса `getattr(exc, "orig", exc)`;
+  `failure_code` — `sqlite_errorname` того же объекта. Закрытое хранилище: `failure_cause = "StoreClosed"`, `failure_code = ""`.
+- Образцы: `failure_cause` — `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; `failure_code` — `^[A-Z][A-Z0-9_]{0,63}$`. Не совпало — `""`.
+- `describe_failure(exc) -> tuple[str, str]`, по порядку: (1) у `exc` строковые `failure_cause`/`failure_code` по образцам →
+  они; (2) первый из `[exc, exc.orig, exc.__cause__, exc.__context__]` со строкой `sqlite_errorname` по образцу →
+  (имя его класса, `sqlite_errorname`); (3) иначе `(type(exc).__name__, "")`. Текст исключения не читается никогда.
+- Проба 2026-11-28 (Python 3.12.12, sqlite3 напрямую): запертый файл → `OperationalError`, `SQLITE_BUSY`; мусорный файл →
+  `DatabaseError`, `SQLITE_NOTADB`. Затёртый на ходу заголовок не пробовался: код может быть `SQLITE_CORRUPT`.
+- `last_error` = `None` или `{"op": "write"|"read"|"purge"|"policy", "cause": str, "code": str, "ts": float}` (`ts` —
+  `time.time()` отказа). Место: `stats()["journals"][имя]["last_error"]` и `stats()["storages"][имя]["last_error"]`.
+  Успех `last_error` не сбрасывает (это «последняя ошибка», а не «состояние»).
+- Строка лога об отказе — когда пара `(cause, code)` отличается от пары прошлой строки этого журнала (у хранилища — своя
+  пара). Форма: `журнал %r: <op> не удалась: <cause> <code>`. Ограничения частоты по времени нет: две чередующиеся причины
+  дают строку на каждую смену (риск записан).
+- `read` с отказом хранилища: `error.detail = f"{cause} {code}".strip()`.
+- `stats()["journals"][имя]["purged"]` — сумма возвратов `storage.purge` этого журнала с начала жизни журнала.
+- Фреймворк: `note_unwired_journal_write(count: int = 1) -> None` в `observability_wiring.py`, счётчик на процесс под
+  замком. `document_plane_report(svc)["documents"]`: `"unwired_writes": int` — только когда больше 0; `"sink_error"` —
+  только после отказа: `{"stage": "factory" | "shape", "class": str, "cause": str, "code": str, "ts": float}`; `class` — имя
+  класса исключения (`stage="shape"` — `"NoAppend"`), `cause`/`code` — атрибуты `failure_cause`/`failure_code` по
+  образцам, иначе `""`. Без отказа ключей нет: прежние сверки отчёта литералом не меняются.
+
+### Предохранитель уборки (1.5f)
+
+Ключи `documents.config` (умолчание библиотеки → значение `system.yaml`): `clock_skew_max_sec` 3600 → 3600;
+`clock_gap_max_sec` 5 184 000 (60 сут) → 5 184 000; `ts_past_max_sec` `None` → 604 800; `ts_future_max_sec` `None` → 300.
+`None` у любого ключа — правило выключено. Число не конечное, `bool`, < 0 → умолчание и строка лога.
+
+- **П1, часы процесса.** При сборке `Journal` запоминает `(wall0, mono0) = (time.time(), time.monotonic())`. Такт с
+  `now is None`: `skew = (time.time() - wall0) - (time.monotonic() - mono0)`; `skew > clock_skew_max_sec` → в этом такте
+  `older_than_ts = None` у всех журналов; `keep_last` (потолок) действует. Отрицательный `skew` (часы назад) — не отказ.
+- **П2, часы хранилища.** `ISweepClock` (runtime_checkable): `sweep_clock() -> float | None`, `raise_sweep_clock(ts: float,
+  /) -> None` (хранится `max(старое, ts)`, одним `UPDATE`; `journal_meta`, ключ `sweep_clock`). Такт с `now is None`, общее
+  хранилище с `ISweepClock`: `c = sweep_clock()`; `c is None` → принять; `now - c > clock_gap_max_sec` → у журналов этого
+  хранилища `older_than_ts = None`; `sweep_clock()` бросил → так же. Принятый такт и П1 не отказал → после уборки
+  хранилища `raise_sweep_clock(now)`. Хранилище без `ISweepClock` — только П1; `stats()["storages"][имя]["sweep_clock"]` — `None`.
+- **Явный `now`.** `purge_expired(now=X)` — часы вызывающего: П1 и П2 не проверяются, `sweep_clock` не меняется.
+- **П3, политика своей ревизии.** Ревизия сборки — `config_rev`, отданная фабрикой при сборке; хранится отдельно и не
+  меняется после сборки. `policy()["rev"] ==` ревизии сборки → срок и потолок из политики (как в 1.5). Иначе на журнал:
+  `retention = None`, если `None` хоть у одного из (политика, свой паспорт сборки), иначе больший; `cap_rows` — так же.
+  Журнала нет в политике — не удаляется (как в 1.5). `stats()["storages"][имя]["policy_current"]: bool`.
+- **П4, время писателя.** Число `ts` вне `[time.time() - ts_past_max_sec, time.time() + ts_future_max_sec]` → в конверт
+  `ts = time.time()`, в `data["_ts_writer"]` — исходное `float`, `ts_replaced` +1 (не `bad_field_values`).
+- **Счётчики** (`STATS_KEYS`): `purge_clock_refused` — +1 на хранилище за такт, где срок не применён по П1 или П2;
+  `sweep_policy_mismatch` — +1 на хранилище за такт по П3; `ts_replaced`. Строка лога — при входе хранилища в отказ (с
+  причиной `clock_skew` или `clock_gap` и числом целых суток) и при выходе из него; одна на переход.
+
+| Случай | Что происходит |
+|---|---|
+| ПК выключен 3 недели | новый процесс: П1 молчит; П2: 21 сут ≤ 60 → удаление по сроку законно |
+| выключен дольше 60 сут | П2 отказ, потолок действует, строка и счётчик; снять — поднять `clock_gap_max_sec` в `system.yaml` и перезапуск |
+| часы +400 сут на ходу | живые процессы — П1 отказ; запущенные после скачка — П2 отказ; по сроку не удалено ничего |
+| часы +20 сут на ходу | живые — П1 отказ; процесс, запущенный после скачка, проходит П2 и удаляет записи, которым до срока оставалось ≤ 20 сут. Ущерб не больше скачка; журнал не стёрт |
+| часы назад | удаляется меньше; `sweep_clock` не убывает |
+| срок укоротили намеренно | П1 и П2 ограничивают часы, не срез: применяется с первой уборки |
+| публикация не удалась (замок, нет доступа, `.inf`) | П3: в хранилище чужая ревизия → удаляется только просроченное и по политике, и по своему паспорту; удлинение рецепта соблюдено; укорочение ждёт успешной публикации |
+| процесс пережил смену топологии | П3: не удаляет больше, чем велит любой из двух; укорочение делают пересобранные процессы |
+| сон или гибернация ПК | `GetTickCount64` (часы `monotonic` в Windows): идёт ли во сне — не проверено. Если нет — П1 отказ до перезапуска процесса, в безопасную сторону |
+| первый такт на файле без `sweep_clock` | принят без проверки П2 (защиты нет только на этом такте) |
+| `ts` писателя 0 или в далёком будущем | П4 (включено в приложении): `ts` = сейчас, исходное в `data._ts_writer` |
+
+Отвергнуто: «такт не удаляет больше доли журнала» — ломает намеренное укорочение (10 лет → 1 год = 90 %) и законную уборку
+30-суточного журнала после трёх недель простоя (около 70 %); «часы далеко от последней записи» — ломает долгий простой, а
+`ts` писателя бывает мусором. Правило не привязано к пульсу: хозяин уборки (шаг 5, после 1.6) зовёт тот же `purge_expired`.
+
+### Имена и память (1.5g)
+
+- `undeclared`: `"reject"` | `"default"`; нет ключа — `"default"` (как до 1.5g); иное — `"reject"` и строка лога с именем
+  типа. В `system.yaml` — `"reject"`. В `reject` имя без паспорта: `record` → 0, `append` → `False`, элемент пачки
+  пропущен; `undeclared_rejected` +1 (`STATS_KEYS`); состояние не создаётся; строка лога на имя — для первых 32 имён.
+- Прежние тесты, которые пишут в необъявленное имя (проба 2026-11-28 по `Services/journal/tests`, `test_journal_storage_*`,
+  `backend_ctl/tests/test_journal_tools*`, `test_journal_admin_commands`, `test_journal_seam`): `test_collapse.py::
+  test_admit_outcome_and_unlisted_never_collapsed`, `test_command_coverage.py::test_real_journal_record_refuses_undeclared_and_protected`,
+  `test_envelope_sql_values.py::test_surrogate_in_journal_name_keeps_the_batch`, `test_journal_contract.py::test_unknown_journal_written_and_readable`,
+  `test_journal_hazards.py::test_catalog_keys_are_plain_str`, `::test_journals_snapshot_against_concurrent_new_name`,
+  `test_journal_service.py::test_status_closed`, `::test_status_writing`, `test_passport_contract.py::test_journals_declared_and_seen`.
+  При умолчании `default` их контракт не меняется. Умолчание `reject` в библиотеке — каждому строка `undeclared: default`
+  в конфиге, а `test_unknown_journal_written_and_readable` становится тестом режима `default` (отдельная задача: 7 файлов).
+- `memory_storage.make(config)`: `max_rows_per_journal` — нет ключа 100 000, `None` — без потолка; на журнал;
+  вытеснение по `pos` тем же путём, что `purge(keep_last=…)`; `MemoryStorage.evicted(journal) -> int`.
+
+### Защита (1.5a; меняет форму из поправки 66)
+
+- `protected_floor: {журнал: {"retention_sec", "cap_rows", "storage", "delivery", "enabled", "collapse_events",
+  "collapse_sec", "exclude_ops"}}` — значения паспорта L1 после разбора по полю; `enabled` — всегда `true`.
+- Рецепт у защищённого журнала не меняет `storage`, `delivery`, `collapse_events`, `collapse_sec`, `exclude_ops`: остаётся
+  L1, строка `{"journal", "field", "layer": "recipe", "kind": "invalid"}`. У незащищённого — меняет, как раньше.
+- Только L1: `allow_protected_lowering`, `protected_floor`, `commands_floor`, `clock_skew_max_sec`, `clock_gap_max_sec`,
+  `ts_past_max_sec`, `ts_future_max_sec`, `undeclared`. Из рецепта → `{"journal": "", "field": <ключ>, "layer": "recipe",
+  "kind": "invalid"}`.
+- Сборка журнала: паспорт каждого имени из `protected_floor` сверяется с полом по всем полям пола; отличие → значение пола,
+  строка со слоем `"process"` и видом по таблице поправки 66 (`lower`, `disable`, `unprotect`, иначе `invalid`),
+  `policy_rejected` +1. Имя из `protected_floor` защищено, что бы ни говорил паспорт: `protected: false` → `true`, вид
+  `unprotect`. Понижение срока и потолка разрешает только `allow_protected_lowering` конфига сборки.
+
+### Живая приёмка 1.5c (заменяет абзац ACCEPTANCE задачи; идёт после слияния 1.5e)
+
+Сим, временная папка базы, запуск через `run.py` (`BackendHarness` зовёт `build()` напрямую — политики там нет). До первого
+живого запуска на настоящем `data/` — копия `data/documents.db` (миграция только добавляет; первая уборка — по политике).
+1. `introspect.observability` у `ProcessManager` и у процесса топологии: одинаковые `storages.path` и `policy_rev`;
+   `journal.process` равен имени своего процесса.
+2. Строка отчёта: как конфиг доходит до PM и GUI (путь:строка).
+3. У обоих `storages.<main|hot>.policy_rev == config_rev`. Не равны — путь:строка, где конфиг процесса расходится с
+   `resolved` (вход П3 задачи 1.5f; не блок).
+4. Через 60 с работы у каждого процесса `unknown_journal_writes` — число; больше 0 — имена с `declared: False` из
+   `journals()` в отчёт (вход 1.5g: их надо объявить до `undeclared: reject`).
+5. Чужой `BEGIN IMMEDIATE` на `documents.db` 8 с (дольше `busy_timeout_sec` 5 с), за это время хотя бы один вердикт: через MCP
+   `journal op=journals` и `introspect.observability` у пишущего процесса `journals.verdict.last_error` — `cause ==
+   "OperationalError"`, `code == "SQLITE_BUSY"`; в логе процесса одна строка с этой причиной; после снятия замка новых нет.
+6. Второй запуск с мусорным `documents.db` во временной папке: `documents.sink_error` — `stage == "factory"`, `code ==
+   "SQLITE_NOTADB"`; после попытки записи вердикта `unwired_writes > 0`; старт процесса не упал.
+
+### Ограничения 1.0 (дополнение)
+
+- Смена секции `documents` на ходу (`config.reload`, L3, спутник после старта) журнал не меняет: `reconfigure` — заглушка
+  до 1.5d, шов — 1.5b; обе задачи после 1.0.
+- Спутник, переписавший сам `protected_floor`, защиту при сборке обходит; закрывает 1.5b (сток из слоя app), после 1.0.
