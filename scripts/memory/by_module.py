@@ -117,7 +117,7 @@ def generate(entries: list[Entry]) -> dict[str, str]:
             by_layer.setdefault(layer, {}).setdefault(module, []).append(line)
             layer_lessons.setdefault(layer, set()).add(name)
         mline = _item(name, None)
-        for m in mechanisms:
+        for m in mechanisms[:1]:  # только главный (первый) тег: иначе файл упирается в MAX_FILE_BYTES
             mech.setdefault(m, []).append(mline)
         if not mechanisms:
             no_mech.append(mline)
