@@ -201,6 +201,31 @@ def test_migration_lock_beyond_schema_wait_raises(tmp_path, monkeypatch):
     assert box["elapsed"] < 4.0, box["elapsed"]
 
 
+def test_wal_pragma_waits_for_neighbour_on_new_file(tmp_path):
+    """Расхождение J13 матрицы: повтор прагмы WAL на настоящем файле, не на двойнике.
+
+    Новый файл без таблиц в режиме ``delete``. Версия схемы проставлена, поэтому фабрика не зовёт
+    ``VACUUM``: он ждёт замок через ``busy_timeout`` и поглотил бы ожидание соседа. Прагма WAL под
+    чужим ``BEGIN IMMEDIATE`` отказывает сразу, ``busy_timeout`` её не ждёт.
+    """
+    path = str(tmp_path / "fresh.db")
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(f"PRAGMA user_version = {wiring.SCHEMA_VERSION}")
+        conn.commit()
+    assert _sql_one(path, "PRAGMA journal_mode") == "delete"
+    holder = _hold_immediate(path, 1.0)
+    box = _in_thread(lambda: wiring.make_journal_storage({"db_path": path, "busy_timeout_sec": 5.0}))
+    holder.join(_DEADLINE_S)
+    assert "error" not in box, repr(box.get("error"))
+    box["value"].close()
+    assert _sql_one(path, "PRAGMA journal_mode") == "wal"
+
+
+def _sql_one(path: str, query: str):
+    with closing(sqlite3.connect(path, timeout=10.0)) as conn:
+        return conn.execute(query).fetchone()[0]
+
+
 _PURGE_CASES = [
     (float("nan"), 5),
     (float("nan"), None),
