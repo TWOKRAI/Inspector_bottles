@@ -1019,8 +1019,11 @@ class Journal:
         storage = self._storage_of(journal)
         if storage is None:
             return self._error_page(q, ERROR_STORAGE, "хранилище журнала не поднялось")
+        # Копия без пропуска (1.1f): хранилище ``credential`` не видит, запрос вызывающего цел. Права после 1.0
+        # проверяются здесь, до хранилища.
+        query = {key: value for key, value in q.items() if key != "credential"}
         try:
-            page = storage.read(dict(q))
+            page = storage.read(query)
         except Exception as exc:  # noqa: BLE001 — отказ хранилища → storage_error, detail — имя класса
             return self._error_page(q, ERROR_STORAGE, type(exc).__name__)
         if not isinstance(page, dict):
@@ -1249,8 +1252,10 @@ class Journal:
 
     # -- каталог, настройка, наблюдатель команд (1.1b) -----------------------
 
-    def journals(self) -> dict:
+    def journals(self, q: dict | None = None, /) -> dict:
         """Каталог (contract-v1, «Каталог»): снимок состояний под ``_states_lock``, хранилища — вне замка.
+
+        ``q`` — место под права чтения (1.1f): принимается и не читается.
 
         ``capabilities()`` хранилища зовётся на каждый вызов заново (кэша между вызовами нет: он
         запомнил бы и отказ), в пределах одного вызова — один раз на хранилище.

@@ -316,7 +316,7 @@ class NullJournal:
     def stats(self) -> dict:
         return {}
 
-    def journals(self) -> dict:
+    def journals(self, q: dict | None = None, /) -> dict:
         return {}
 
     def reconfigure(self, section: dict, /) -> dict:

@@ -12,9 +12,9 @@
 |---|---|---|
 | Писать одну запись | `record(journal, event, **fields)` или шов фреймворка `append(dict)` | `seq` записи (0 — не принята); `append` — `bool` |
 | Писать пачку | `append_records(list[dict])` | число записанных |
-| Читать | `read(q)` — запрос v1: `journal`, `where`, `since`, `until`, `order`, `after`, `limit` | страница v1: `records`, `next`, `has_more`, `lost`, `dropped`, `error` |
+| Читать | `read(q)` — запрос v1: `journal`, `where`, `since`, `until`, `order`, `after`, `limit`, `credential` | страница v1: `records`, `next`, `has_more`, `lost`, `dropped`, `error` |
 | Убирать | `purge_expired(now=None, journal=None)` — срок и потолок из паспорта | число удалённых |
-| Смотреть состояние | `stats()`, `journals()`, `capabilities(journal)`, `passport(journal)` | dict счётчиков, каталог, способности, паспорт |
+| Смотреть состояние | `stats()`, `journals(q=None)`, `capabilities(journal)`, `passport(journal)` | dict счётчиков, каталог, способности, паспорт |
 | Дожать очередь, закрыть | `flush(timeout)`, `close(timeout)` | `{"written", "lost", "pending"}` |
 
 Ни одна операция журнала не бросает исключение наружу: ошибка чтения — в `error` страницы.
@@ -78,6 +78,21 @@ feed = j.read({"journal": ["verdict", "audit", "device_command"], "order": [["ts
 завершения записей «в полёте». Курсор при `order` по `ts` или `seq` пропускает запись, записанную позже с меньшим ключом;
 чтение без пропусков — только `[["pos","asc"]]`. Курсор записи из `[["pos","desc"]]` годен как `after` для `[["pos","asc"]]`
 того же хранилища (отдаёт записи с большей `pos`): так читается хвост.
+
+## Права чтения: место занято, проверки нет (1.1f)
+
+В 1.0 читать можно всем. Чтобы права после 1.0 не меняли формат и вызывающих, зарезервированы:
+
+- ключ запроса `credential` — пропуск вызывающего, объект как есть. `read` снимает его с копии запроса до хранилища; в
+  страницу и лог он не попадает, значение не читается. Позиционный необязательный `q` у `journals(q)` — то же место:
+  принимается и не читается.
+- код `error.code = "denied"` (`ERROR_DENIED`) — в 1.0 его не отдаёт никто.
+
+Параметр `credential` не объявлен в `JournalReadParams` фреймворка (аддитивно с задачей 3.1). Команда `journal.read` с
+ним сегодня отвечает как без него, но приёмный фильтр контрактов роутера считает ключ лишним: пишет предупреждение, а при
+`FW_CONTRACTS_STRICT=1` отбрасывает сообщение.
+
+Мимо `read` и `journals` идут: `passport`, `capabilities`, прямое чтение `observability.db` и `DocumentStore.query`.
 
 ## Хранилища и способности
 
