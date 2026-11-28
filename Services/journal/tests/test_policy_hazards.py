@@ -337,3 +337,44 @@ def test_resolve_result_shares_no_objects_with_inputs():
 
     assert (l1, recipe) == (l1_copy, recipe_copy)
     assert policy.resolve_journal_config("not a dict", None) == {}
+
+
+def test_old_form_recipe_changes_only_retention(tmp_path):
+    """Рецепт старой формы поверх непустого L1 меняет только названное в нём (поправка 71).
+
+    Срок журнала из L1 не переводит его в ``main``/``sync``; новое имя — паспорт перевода;
+    ``db_path`` — только ``storages.main.config.db_path``, фабрика L1 прежняя.
+    """
+    main_db, hot_db = str(tmp_path / "main.db"), str(tmp_path / "hot.db")
+    l1 = {
+        "factory": SINK_FACTORY,
+        "config": {
+            "default_storage": "main",
+            "storages": {
+                "main": {"factory": SQL_FACTORY, "config": {"db_path": main_db}},
+                "hot": {"factory": SQL_FACTORY, "config": {"db_path": hot_db}},
+            },
+            "journals": {"device_command": {"storage": "hot", "delivery": "queued", "retention_sec": 7776000}},
+        },
+    }
+
+    config = policy.resolve_journal_config(l1, {"config": {"retention_sec": {"device_command": 100, "newkind": 50}}})[
+        "config"
+    ]
+    assert config["journals"] == {
+        "device_command": {"storage": "hot", "delivery": "queued", "retention_sec": 100.0},
+        "newkind": {"storage": "main", "delivery": "sync", "retention_sec": 50.0},
+    }
+    assert config["storages"] == {
+        "main": {"factory": SQL_FACTORY, "config": {"db_path": main_db}},
+        "hot": {"factory": SQL_FACTORY, "config": {"db_path": hot_db}},
+    }
+    assert config["default_storage"] == "main"
+
+    config = policy.resolve_journal_config(l1, {"config": {"db_path": "x.db"}})["config"]
+    assert config["storages"]["main"] == {"factory": SQL_FACTORY, "config": {"db_path": "x.db"}}
+    assert config["storages"]["hot"] == {"factory": SQL_FACTORY, "config": {"db_path": hot_db}}
+    assert config["journals"] == {
+        "device_command": {"storage": "hot", "delivery": "queued", "retention_sec": 7776000},
+    }
+    assert config["default_storage"] == "main"

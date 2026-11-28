@@ -124,7 +124,9 @@ feed = j.read({"journal": ["verdict", "audit", "device_command"], "order": [["ts
 
 - `resolve_journal_config(l1, recipe_l2)` — чистая функция: секция `documents` слоя приложения ⊕ рецепт. Словари сливаются
   рекурсивно, прочее заменяет рецепт. Старая форма каждого слоя переводится до слияния, только если фабрика результата —
-  `make_journal_sink`; `purge_interval_sec` остаётся. `(None, None)` → `{}`.
+  `make_journal_sink`; `purge_interval_sec` остаётся. `(None, None)` → `{}`. Рецепт старой формы поверх непустого L1
+  меняет только названное (поправка 71): срок журнала из L1 — только `retention_sec`, хранилище и доставка прежние; новое
+  имя — паспорт перевода (`main`, `sync`); `db_path` — только `storages.main.config`; `default_storage` L1 остаётся.
 - `publish_policy(resolved)` → `{"published", "failed", "bad_routes"}`, не бросает. Каждое общее хранилище открывается своей
   фабрикой (здесь же миграция файла 1.4), получает `set_policy` со всеми журналами секции и закрывается. Память и
   `retention=False` политику не получают. Отказ хранилища — в `failed` (имя класса), строка лога без путей и url.

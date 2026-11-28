@@ -36,18 +36,54 @@ def resolve_journal_config(l1: dict | None, recipe_l2: dict | None) -> dict:
     Post: словари слиты рекурсивно (в том числе ``config.commands.routes``), прочее заменено значением
         ``recipe_l2``. Фабрика результата — ``recipe_l2.factory``, иначе ``l1.factory``; только когда она
         ``SINK_FACTORY``, старая форма ``config`` каждого слоя переводится (``_from_old_form``) ДО
-        слияния, ``purge_interval_sec`` после перевода сохраняется. ``(None, None)`` → ``{}``.
+        слияния, ``purge_interval_sec`` после перевода сохраняется. Рецепт старой формы поверх
+        непустого L1 меняет только названное в нём (поправка 71, ``_recipe_layer``). ``(None, None)`` → ``{}``.
         Результат не делит объектов со входами. Файлов не открывает.
     """
     base = _section(l1, "L1")
     over = _section(recipe_l2, "recipe")
     factory = over["factory"] if "factory" in over else base.get("factory")
     if factory == SINK_FACTORY:
-        for section in (base, over):
-            config = section.get("config")
-            if isinstance(config, dict):
-                section["config"] = _translated(config)
+        app = base.get("config")
+        if isinstance(app, dict):
+            base["config"] = app = _translated(app)
+        recipe = over.get("config")
+        if isinstance(recipe, dict):
+            over["config"] = _recipe_layer(recipe, app if isinstance(app, dict) else {})
     return _merge(base, over)
+
+
+def _recipe_layer(recipe: dict, app: dict) -> dict:
+    """Слой рецепта к слиянию; старая форма поверх непустого L1 меняет только названное (поправка 71).
+
+    ``retention_sec.<имя>`` журнала из L1 → только ``journals.<имя>.retention_sec`` (хранилище и доставка
+    L1 остаются); имени нет в L1 → паспорт перевода (``main``, ``sync``). Ключи SQL → только
+    ``storages.main.config.<ключ>`` (фабрика L1 прежняя); ``main`` нет в L1 → хранилище перевода целиком.
+    ``default_storage`` не задаётся, пока он есть в L1. Явные ``journals`` рецепта — как есть: дальше
+    обычное слияние. Пустой L1 — перевод целиком, как у слоя приложения.
+    """
+    translated = _translated(recipe)
+    if translated is recipe or not app:
+        return translated
+    over = {key: value for key, value in translated.items() if key not in ("default_storage", "storages", "journals")}
+    if "default_storage" not in app:
+        over["default_storage"] = translated["default_storage"]
+    main = translated["storages"]["main"]
+    if main["config"]:  # ключи SQL названы в рецепте
+        app_storages = app.get("storages")
+        has_main = isinstance(app_storages, dict) and isinstance(app_storages.get("main"), dict)
+        over["storages"] = {"main": {"config": main["config"]} if has_main else main}
+    app_journals = app.get("journals") if isinstance(app.get("journals"), dict) else {}
+    explicit = recipe.get("journals") if isinstance(recipe.get("journals"), dict) else {}
+    journals: dict[Any, Any] = {}
+    for name, passport in translated["journals"].items():
+        if name not in explicit and name in app_journals:
+            journals[name] = {"retention_sec": passport["retention_sec"]}  # срок, и только он
+        else:
+            journals[name] = passport
+    if journals:
+        over["journals"] = journals
+    return over
 
 
 def _section(raw: Any, layer: str) -> dict:
