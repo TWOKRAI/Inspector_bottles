@@ -1300,9 +1300,18 @@ journals:
 - Пока в L1 есть защищённый журнал: не-dict на месте `documents`, `config`, `journals`, паспорта этого журнала и замена
   `factory` из `recipe_l2` отбрасываются (остаётся L1), строка `kind="invalid"`; не-bool в `enabled`/`protected` и негодное
   число — `kind="invalid"`. У защищённого журнала `recipe_l2` не меняет и `storage` (`kind="invalid"`).
-- Маршрут отказов: если `tag` команды — защищённый журнал, маршрут из `commands.routes` действует только когда имя команды есть
-  в `commands_floor` (то есть задан в L1); иначе действует `tag`. Пример: рецепт добавил `routes: {"x": ""}` команде с тегом
-  `device_command` → отказ всё равно пишется в `device_command`.
+- Маршрут отказов: «защищённый» — имя есть в `protected_floor` конфига сборки. Если `tag` команды защищённый, действует
+  `commands_floor[команда]`, когда он есть, иначе `tag`; `commands.routes` слоя выше L1 для такой команды не читается. Нет
+  `protected_floor` — порядок 1.3e.
+- Слой выше L1 не меняет `commands.default` и `commands.routes[c]`, чьё значение в L1 — защищённый журнал: остаётся L1,
+  строка `{"journal": <защищённый>, "field": "commands.default" | "commands.routes.<c>", "layer": "recipe", "kind":
+  "disable"}`.
+- Строки отказа — по одной на отвергнутое поле. Вид → поле: `lower` → `retention_sec` | `cap_rows`; `unprotect` →
+  `protected`; `disable` → `enabled`; смена `storage` → поле `storage`, вид `invalid`. Паспорт не-dict → `{"journal": <имя>,
+  "field": "", "kind": "invalid"}`. Не-dict `documents`/`config`/`journals` и чужая `factory` → `{"journal": "", "field":
+  "documents" | "config" | "journals" | "factory", "kind": "invalid"}`. `recipe_l2 is None` — слоя нет, строки нет.
+- `allow_protected_lowering: true` в L1 разрешает только понижение `retention_sec`/`cap_rows`; `protected`, `enabled`,
+  `storage`, структура и маршруты запрещены по-прежнему.
 - `policy_rejected` = длина `rejected_overrides` при сборке; на каждый отказ — строка лога без значения.
 
 ### `reconfigure` (1.5d)
@@ -1314,10 +1323,16 @@ journals:
   `needs_restart`. Не-dict → пустой ответ с текущей `config_rev`. `config_rev = config_revision(переданная секция)`, даже если
   часть отвергнута. Повторный вызов с секцией сборки возвращает паспорта и `config_rev` к значениям сборки.
 - `protected_floor`, `commands_floor`, `allow_protected_lowering` берутся только из конфига сборки; эти ключи и
-  `rejected_overrides` в `section` не действуют; отличие от сборки → `rejected[ключ] = "invalid"`.
+  `rejected_overrides` в `section` не действуют; отличие от сборки → `rejected[ключ] = "invalid"`. Отсутствие этих ключей
+  в `section` — не отличие.
+- Пути: `journals.<имя>.<поле>`; новый журнал в `applied` — `journals.<имя>`. У защищённого понижение, `protected: false`,
+  `enabled: false`, смена `storage` → `protected`; паспорт не-dict → `rejected["journals.<имя>"] = "invalid"`. Команды:
+  принятая смена — `commands` в `applied`; увод из защищённой цели → `rejected["commands.default" | "commands.routes.<c>"]
+  = "protected"`, в том числе когда секция убрала маршрут L1.
 - Горячий ключ `commands`: таблица заменяется одним присваиванием; под `_stats_lock`: `command_route_bad` += негодные,
   набор предупреждённых целей очищается (и при добавлении журнала тоже); путь `commands` в `applied`. Слой выше L1 не уводит
   команду из защищённой цели L1 (`routes[c]`, иначе `default`): остаётся L1, `rejected[путь] = "protected"`.
+- `_states_lock` берётся только на вставку состояния, других замков внутри нет.
 - `reconfigure` — целиком под `_reconf_lock` (порядок: `_reconf_lock` → `state.lock` → `_stats_lock`) и внутри
   `_enter()/_leave()`; после `close` ничего не меняет и потоков не создаёт; строки лога — вне замков; очередь не ждёт.
 - Объявленный журнал: одно присваивание `state.passport = state.passport.model_copy(update=<горячие поля>)`; холодные поля,
@@ -1330,21 +1345,42 @@ journals:
 
 ### Шов фреймворка (1.5b)
 
-- `wire_document_sink` строит сток из `documents` слоя app (L1); если разрешённая секция отличается — зовёт
-  `reconfigure(разрешённая)`. Так спутник и L3 идут через один запрет; холодные поля спутника — `needs_restart`.
-- Есть `reconfigure` → `layers.documents_apply = <замыкание>`; «прошлая секция» засевается тем же `dict(config)`, что отдан
-  фабрике. Сравнивается только `documents.config`; `factory` холодный. Зовёт его общая воронка
+- `wire_document_sink`. Базовая секция — `documents` слоя app (`layers.app`), если это dict с непустой `factory`; иначе
+  разрешённая (как сегодня). Сток строится из базовой. Если у построенного стока нет вызываемого `reconfigure`, а
+  разрешённая секция отличается от базовой, этот сток закрывается (`close`, если есть; отказ `close` — предупреждение с
+  именем класса), и сток строится из разрешённой; хука нет. Так чужая фабрика получает слои выше L1, как сегодня (в этом
+  случае она вызывается дважды). `purge_interval_sec` фреймворк берёт, как сегодня, из разрешённой секции.
+- Есть `reconfigure` → после `bind_process` ставится `layers.documents_apply = <замыкание>`. Аргумент замыкания —
+  `documents.config` (нет — `{}`). «Прошлая» засевается копией `config`, отданного фабрике. Равна прошлой — `reconfigure` не
+  вызывается, замыкание возвращает `None`. Иначе вызывается `sink.reconfigure`, атрибут берётся в момент вызова; при успехе
+  «прошлая» = переданная. После установки замыкание один раз вызывается с разрешённой секцией (старт идёт тем же путём;
+  отказ — предупреждение, старт не падает). Сравнивается только `documents.config`; `factory` холодный. Зовёт его общая воронка
   `observability_reload._rebuild_and_apply` под `layers.lock` (дорог четыре: `config.reload`, возврат L3, watcher файла и
   спутника, сброс PM при switch). Исключение не выходит наружу: предупреждение только с именем класса, «прошлая» не
   обновляется, ответ несёт `journal={"error": <класс>}`. `ObservabilityLayers.__getstate__` снимает `documents_apply`.
 - Ответ `config.reload` получает ключ `journal` (результат `reconfigure`), только когда он вызывался; `success` команды от
   `rejected` не зависит. При `expanded["journal"]` на дороге `config.reload` — одна запись `_journal_audit("config.reload",
-  "documents", reason)`; возврат по сроку и watcher новой записи не пишут.
+  "documents", reason)`; возврат по сроку и watcher новой записи не пишут. `reason` — `"journal_failed"`, если в `journal`
+  есть ключ `error`, иначе `""`; непустой `rejected` запись неуспешной не делает.
 - `documents.config.commands.routes` добавляется в `OPAQUE_LAYER_PATHS`: имена команд с точками иначе не истекают. Следствие:
-  верхний слой заменяет таблицу маршрутов целиком.
+  верхний слой заменяет таблицу маршрутов целиком (это слои фреймворка на процессе; `resolve_journal_config` сливает
+  `routes` рекурсивно, 1.5 п. 1).
 
 ### Ограничения 1.0
 
 - Процесс, переживший смену топологии, получает секцию `documents` нового рецепта неразрешённой (конверт собирает
   `process_manager_process.py`, файл чужой полосы); срок и потолок всё равно берутся из политики хранилища.
 - Временный слой L3 не переживает перезапуск процесса: перезапущенный поднимется без него.
+- Холодные поля и поля политики из спутника (в том числе после `observability.persist`) не действуют и после перезапуска;
+  `needs_restart` для них не значит, что перезапуск их применит. Менять — в `system.yaml` или рецепте.
+
+### Точки подмены и наблюдения для тестов (1.5b)
+
+- Сток — результат `wire_document_sink(svc)`; стек — `process_observability_layers(svc)`. L1 — ключ конфига процесса
+  `observability_app`; «спутник» в тесте — слой L2, ключ `observability_override`.
+- Команда — настоящий обработчик `config.reload` из `BuiltinCommands`; возврат — `sweep_session_ttl(svc)` со сдвинутым
+  `layers.clock`.
+- Watcher — `make_observability_on_reload(layers=layers)(cfg)`, где `cfg.get(ключ, умолчание)` отдаёт секцию
+  `observability`; сброс PM — прямой `apply_observability_layers(layers, origin="switch")`.
+- Шпион и бросающая подмена — заменой `sink.reconfigure` после сшивки (стартовый вызов в счёт не входит). Предупреждение
+  идёт через `log_warning`/`_log_warning` процесса. Маршрут — `sink.journals()["commands"]["routes"]`.
