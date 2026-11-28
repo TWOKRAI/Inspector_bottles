@@ -152,7 +152,7 @@ Files: <paths>
   tags from the vocabularies); the lead writes it into the main checkout's `docs/claude/memory/` and commits
   `docs(memory):`. Before the block: search the lesson's words — a hit → your block is that file's updated text
   with `merged_from:`, not a new file. Tags: `role:` = your agent name; `module:` ⊆ ids in the first column of `docs/atlas/INDEX.md`; `mechanism:` ⊆
-  `docs/claude/memory/TAGS.yaml`.
+  `docs/claude/memory/TAGS.yaml`, main one first (the index lists a lesson only under its first).
 
 ## 9. Tests and verdicts
 
