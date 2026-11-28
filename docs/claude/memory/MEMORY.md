@@ -49,6 +49,7 @@
 - [Память одним модулем](project_memory_module_consolidation.md) — фасад, не размазывать
 - [Новейшие модели; Haiku 5.5 на простом](feedback_always_latest_models.md) — алиасы тиров; механику — haiku-агенту
 - [Стек 2026](reference_tech_stack_2026.md) — сверять при правках стека и зависимостей
+- [Полный прогон — перед `main`](feedback_full_suite_only_when_branch_is_ready.md) — по задаче только затронутое
 - [Push, кредит, инструменты](project_owner_push_and_tools_decisions.md) — push/PR разрешены после договорённости с сессиями; serena/graphify — сделать полезными
 - [Робот как дисплей](project_robot_view_as_display_service.md) — сцена из рецепта, кроп, плавающие дисплеи; сначала бэкенд
 - [Ядро управления](project_control_core_vision.md) — одно ядро инструментов, фронты CLI/REPL/MCP, уровни доступа, ворота после фундамента
