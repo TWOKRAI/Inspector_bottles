@@ -145,7 +145,13 @@ class _Hub:
                 "timeout_sec": timeout_sec,
                 "retries": 1,
             },
-            "params": {"poll_interval_s": 0.1, **(params or {})},
+            # R2-S1: умолчание on_connect.servo — false; тесты о другом, серво включает подключение (свой on_connect
+            # теста сильнее)
+            "params": {
+                "poll_interval_s": 0.1,
+                **({"on_connect": {"servo": True}} if protocol == "delta_v2" else {}),
+                **(params or {}),
+            },
         }
         reply = self.command("device_upsert", dev=None, **entry)
         assert reply["status"] == "ok", reply

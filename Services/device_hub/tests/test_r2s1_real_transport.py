@@ -1,0 +1,269 @@
+"""R2-S1 на настоящих объектах: защёлка движения после обрыва, замеченного не тиком (находка 1 ревью стадии 5).
+
+Purpose:
+    Настоящие ``RobotDriverV2``, ``ModbusDevice``, ``ModbusSdkClient`` и pymodbus поверх TCP-сервера на
+    ``127.0.0.1`` (порт от ОС) с ядром ``RobotSimCoreV2``. Подмен клиента и транспорта нет: приёмка A4 R2-S1 проверяла
+    этот путь поддельным ``_Link``, который после ошибки сам отдаёт ``is_connected = False``.
+
+    1. «Серво ВКЛ», 2 задания в очереди, сервер рвёт связь на чтении TLM операции ``get_telemetry`` (не тик),
+       контроллер остаётся с ``TLM_SERVO = 1``, тик переподключается, затем 3 тика: SERVO 0 ушёл, SERVO 1 — ни разу,
+       оба задания сняты, ни одного ``CVT_JOB`` роботу, защёлка стоит.
+    2. Стоп оператора при переподключении и при повторном «Подключить», пока робот едет (``on_connect.servo: false``):
+       ответ — не «нет связи», кадр ``STOP_REQ`` на проводе.
+
+    Каждый вызов, способный повиснуть, — в потоке-демоне со сроком (``run``). Ожидаемые значения — литералы.
+
+Public API:
+    Только тесты ``test_*``.
+
+Stability: lite
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+import pytest
+
+from multiprocess_framework.modules.base_manager import open_scope
+
+from Services.device_hub.drivers.robot_driver_v2 import RobotDriverV2
+from Services.device_hub.registry.entry import DeviceEntry
+from Services.modbus.tests.test_r2s1a_transport_acceptance import Call, Frame, LoopbackServer, run
+from Services.robot_comm.server.sim_core_v2 import RobotSimCoreV2
+
+_DEV = "rv2"
+_CMD_SEQ = 0x1001  # блок команды: [seq, opcode, argc, args...]
+_STOP_REQ = 0x1021
+_TLM_PROTO_VER = 0x1040  # первое слово блока TLM: его читает любое чтение телеметрии
+_TLM_ACTIVITY = 0x1043
+_TLM_SERVO = 0x1049
+_OP_CVT_JOB = 0x20
+_OP_SERVO = 0x41
+_JOB = {"x_mm": 300.0, "y_mm": 0.0, "e_capture": 0}
+
+
+def _commands(frames: list[Frame], opcode: int) -> list[tuple[int, ...]]:
+    """Аргументы команд ``opcode``, записанных роботу."""
+    return [f.values[3:] for f in frames if f.fc == 16 and f.addr == _CMD_SEQ and f.values[1:2] == (opcode,)]
+
+
+def _wait(pred: Callable[[], object], deadline_s: float, what: str) -> None:
+    end = time.monotonic() + deadline_s
+    while not pred():
+        assert time.monotonic() < end, f"не дождались за {deadline_s} с: {what}"
+        time.sleep(0.02)
+
+
+class _Sim:
+    """Ядро sim v2 за TCP-сервером; поток тиков ядра."""
+
+    def __init__(self) -> None:
+        self.core = RobotSimCoreV2()
+        self.server = LoopbackServer(self.core)
+        self.errors: list[BaseException] = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._tick, name="r2s1-real-sim", daemon=True)
+        self._thread.start()
+
+    def _tick(self) -> None:
+        last = time.perf_counter()
+        while not self._stop.is_set():
+            time.sleep(0.01)
+            now = time.perf_counter()
+            with self.server.store_lock:
+                try:
+                    self.core.tick(min(now - last, 0.1))
+                except BaseException as exc:  # noqa: BLE001 — тест увидит в errors
+                    self.errors.append(exc)
+                    return
+            last = now
+
+    def reg(self, address: int) -> int:
+        with self.server.store_lock:
+            return int(self.core.regs[address])
+
+    def close(self) -> None:
+        self._stop.set()
+        self._thread.join(2.0)
+        self.server.close()
+
+
+class _Rec:
+    """``publish`` драйвера: все значения ``last_error`` по порядку."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._errors: list[str] = []
+
+    def __call__(self, path: str, payload: Any) -> None:
+        if path == f"devices.state.{_DEV}.last_error":
+            with self._lock:
+                self._errors.append(payload)
+
+    def errors(self) -> list[str]:
+        with self._lock:
+            return list(self._errors)
+
+
+@contextmanager
+def _rig() -> Iterator[tuple[_Sim, RobotDriverV2, _Rec]]:
+    """Драйвер с параметрами по умолчанию (``on_connect.servo: false``); транспорт строит сам драйвер."""
+    sim = _Sim()
+    scope = open_scope("r2s1-real", budget_s=6.0)
+    rec = _Rec()
+    entry = DeviceEntry(
+        id=_DEV,
+        name=_DEV,
+        kind="robot",
+        protocol="delta_v2",
+        transport={
+            "type": "tcp",
+            "host": "127.0.0.1",
+            "port": sim.server.port,
+            "unit_id": 2,
+            "timeout_sec": 4.0,
+            "retries": 1,
+        },
+        params={},
+    )
+    drv = RobotDriverV2(entry, None, publish=rec, spawn=scope.spawn)
+    try:
+        assert run(drv.connect, 60.0) is True
+        drv.desired_connected = True  # в приложении его ставит плагин
+        yield sim, drv, rec
+        assert sim.errors == [], f"ядро sim упало: {sim.errors}"
+    finally:
+        Call(drv.disconnect)._thread.join(20.0)
+        scope.close()
+        sim.close()
+
+
+def _call(drv: RobotDriverV2, op: str, args: dict | None = None) -> dict:
+    return run(lambda: drv.call(op, dict(args or {})), 30.0)
+
+
+def _reconnect(drv: RobotDriverV2) -> None:
+    end = time.monotonic() + 20.0
+    while not drv.is_connected:
+        assert time.monotonic() < end, "драйвер не переподключился за 20 с"
+        run(lambda: drv.tick(None), 20.0)
+        time.sleep(0.2)
+
+
+def _drop_on_get_telemetry(sim: _Sim, drv: RobotDriverV2, kind: str) -> dict:
+    """Сервер рвёт связь на чтении TLM операции ``get_telemetry`` (путь не тика). Возврат: ответ операции."""
+    rule = sim.server.on_next(lambda f: f.addr == _TLM_PROTO_VER, kind)
+    reply = _call(drv, "get_telemetry")
+    assert rule.entered.is_set(), "чтение TLM не дошло до сервера"
+    return reply
+
+
+@pytest.mark.parametrize("kind", ["fin", "rst"])
+def test_drop_seen_by_operation_latches_and_queued_jobs_never_reach_robot(kind: str) -> None:
+    with _rig() as (sim, drv, rec):
+        assert _call(drv, "servo", {"on": True}) == {"status": "ok"}
+        _wait(lambda: sim.reg(_TLM_SERVO) == 1, 5.0, "TLM_SERVO = 1 после «ВКЛ»")
+        assert _call(drv, "enqueue_job", _JOB) == {"status": "ok", "queue_len": 1}
+        assert _call(drv, "enqueue_job", _JOB) == {"status": "ok", "queue_len": 2}
+        accepted_before = sim.server.accepted
+
+        reply = _drop_on_get_telemetry(sim, drv, kind)
+        assert reply["status"] == "error", reply
+        assert sim.reg(_TLM_SERVO) == 1  # контроллер вернулся с включённым серво
+        mark = sim.server.mark()
+
+        _reconnect(drv)
+        for _ in range(3):
+            run(lambda: drv.tick(None), 20.0)
+            time.sleep(0.1)
+
+        frames = sim.server.frames(mark)
+        assert sim.server.accepted == accepted_before + 1  # ровно одно новое TCP-соединение
+        assert _commands(frames, _OP_SERVO) == [(0,)]  # SERVO 0 один раз, SERVO 1 — ни разу
+        assert _commands(frames, _OP_CVT_JOB) == []
+        assert sim.reg(_TLM_SERVO) == 0
+        assert "после подключения сняты задания: 2, возвраты: 0; включите серво" in rec.errors()
+        assert _call(drv, "enqueue_job", _JOB) == {
+            "status": "error",
+            "message": "робот остановлен: включите серво",
+            "queue_len": 0,
+        }
+        # после «ВКЛ» снятые задания не исполняются
+        assert _call(drv, "servo", {"on": True}) == {"status": "ok"}
+        for _ in range(3):
+            run(lambda: drv.tick(None), 20.0)
+            time.sleep(0.1)
+        assert _commands(sim.server.frames(mark), _OP_CVT_JOB) == []
+
+
+def _stop_frames(sim: _Sim, mark: int) -> list[Frame]:
+    return [f for f in sim.server.frames(mark) if f.fc in (6, 16) and f.addr == _STOP_REQ]
+
+
+@pytest.mark.parametrize("kind", ["fin", "rst"])
+@pytest.mark.parametrize("how", ["request_stop", "disconnect"])
+def test_stop_after_drop_with_default_servo_writes_one_stop_req(how: str, kind: str) -> None:
+    """Гарантия R2-S1a A13 при умолчании ``servo: false``: защёлка стоп после обрыва не прячет."""
+    with _rig() as (sim, drv, _rec):
+        _drop_on_get_telemetry(sim, drv, kind)
+        mark = sim.server.mark()
+        if how == "request_stop":
+            run(lambda: drv.request_stop(time.monotonic() + 20.0), 30.0)
+        else:
+            run(drv.disconnect, 30.0)
+        time.sleep(0.5)
+        assert len(_stop_frames(sim, mark)) == 1
+
+
+def _move(drv: RobotDriverV2, sim: _Sim) -> None:
+    """Робот едет: jog_step на 40 мм — прошивка занята, поток драйвера при этом не живёт."""
+    assert _call(drv, "servo", {"on": True}) == {"status": "ok"}
+    assert _call(drv, "jog_step", {"dx": 40.0, "dy": 0.0, "spd": 5})["status"] == "ok"
+    _wait(lambda: sim.reg(_TLM_ACTIVITY) != 0, 5.0, "робот sim едет")
+
+
+@pytest.mark.parametrize("kind", ["fin", "rst"])
+def test_operator_stop_during_reconnect_while_robot_moves_is_not_refused(kind: str) -> None:
+    """Стоп посреди переподключения тиком: проба держится сервером, стоп ждёт замок устройства и уходит."""
+    with _rig() as (sim, drv, _rec):
+        _move(drv, sim)
+        _drop_on_get_telemetry(sim, drv, kind)
+        held = sim.server.on_next(lambda f: f.fc in (3, 4), "ok", hold=True)  # первое чтение нового соединения
+        ticking = Call(lambda: _reconnect(drv))
+        assert held.entered.wait(15.0), "переподключение не дошло до сервера"
+        mark = sim.server.mark()
+        stopping = Call(lambda: drv.call("stop", {"level": "HARD"}))
+        time.sleep(0.5)
+        held.release.set()
+        reply = stopping.result(30.0)
+        ticking.join(30.0)
+        assert reply["status"] == "ok", reply
+        assert len(_stop_frames(sim, mark)) >= 1
+
+
+def test_operator_stop_after_repeated_connect_while_robot_moves_is_not_refused() -> None:
+    """Повторное «Подключить» при подключённом драйвере, пока робот едет: стоп после него и во время него уходит."""
+    with _rig() as (sim, drv, _rec):
+        _move(drv, sim)
+        before_connect = sim.server.mark()
+        held = sim.server.on_next(lambda f: f.fc in (3, 4), "ok", hold=True)
+        connecting = Call(drv.connect)
+        assert held.entered.wait(15.0), "повторное подключение не дошло до сервера"
+        mark = sim.server.mark()
+        during = Call(lambda: drv.call("stop", {"level": "SOFT"}))
+        time.sleep(0.5)
+        held.release.set()
+        assert during.result(30.0)["status"] == "ok"
+        assert connecting.result(60.0) is True
+        assert len(_stop_frames(sim, mark)) >= 1
+        mark = sim.server.mark()
+        after = _call(drv, "stop", {"level": "HARD"})
+        assert after["status"] == "ok", after
+        assert len(_stop_frames(sim, mark)) == 1
+        # повторное «Подключить» привод не трогает (Д4)
+        assert _commands(sim.server.frames(before_connect), _OP_SERVO) == []
