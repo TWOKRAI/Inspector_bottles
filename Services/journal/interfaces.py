@@ -88,6 +88,7 @@ QUERY_KEYS: tuple[str, ...] = (
     "order",
     "fields",
     "limit",
+    "credential",  # пропуск вызывающего (1.1f): место под права чтения, в 1.0 не читается
 )
 PAGE_KEYS: tuple[str, ...] = ("v", "records", "next", "has_more", "lost", "dropped", "error")
 CAPABILITY_KEYS: tuple[str, ...] = (
@@ -134,6 +135,8 @@ ERROR_UNSUPPORTED = "unsupported"
 ERROR_BAD_QUERY = "bad_query"
 ERROR_STORAGE = "storage_error"
 ERROR_NOT_WIRED = "not_wired"
+# Отказ по правам чтения (1.1f): место занято под проверку после 1.0, в 1.0 этот код никто не отдаёт.
+ERROR_DENIED = "denied"
 
 # ---------------------------------------------------------------------------
 # Пределы и служебные имена
@@ -328,7 +331,8 @@ class IJournalStorage(Protocol):
     def read(self, q: dict) -> dict:
         """Прочитать страницу по запросу v1.
 
-        Pre: ``q`` — dict запроса v1 (ключи из ``QUERY_KEYS``).
+        Pre: ``q`` — dict запроса v1 (ключи из ``QUERY_KEYS``). Ключ ``credential`` журнал снимает до хранилища
+            (1.1f): хранилище его не получает и прав не проверяет.
         Post: dict страницы v1 (ключи ``PAGE_KEYS``); у каждой записи — все поля
             ``ENVELOPE_V1_FIELDS`` + ``pos`` + ``cursor`` (строка); ``next`` — всегда
             строка. Ключ вне ``capabilities()`` → ``error.code = "unsupported"``,
@@ -484,9 +488,13 @@ class IJournal(Protocol):
     def read(self, q: dict) -> dict:
         """Прочитать страницу журнала по запросу v1.
 
-        Pre: ``q`` — dict запроса v1 (ключи из ``QUERY_KEYS``).
+        Pre: ``q`` — dict запроса v1 (ключи из ``QUERY_KEYS``). ``credential`` — пропуск вызывающего, объект
+            как есть.
         Post: dict страницы v1 (ключи ``PAGE_KEYS``); ``next`` — всегда строка;
             ошибка запроса или хранилища — в ``error``, не исключением.
+            ``credential`` (1.1f) снимается с копии запроса: ``q`` вызывающего не меняется, в хранилище, страницу
+            и лог пропуск не попадает; в 1.0 значение не читается и ответ тот же, что без него. Код
+            ``ERROR_DENIED`` зарезервирован: в 1.0 его не отдаёт никто.
         """
         ...
 
@@ -566,10 +574,11 @@ class IJournal(Protocol):
         """
         ...
 
-    def journals(self) -> dict:
+    def journals(self, q: dict | None = None, /) -> dict:
         """Каталог журналов и хранилищ процесса (1.1b); не бросает.
 
-        Pre: нет.
+        Pre: ``q`` — ``None`` или dict; значим в нём только ``credential`` (1.1f), в 1.0 ``q`` не читается
+            вовсе: прочие ключи и не-``dict`` ответа не меняют.
         Post: ``{"v": 1, "process", "boot", "config_rev", "default_storage", "envelope", "journals": {имя:
             {"declared", "passport", "storage", "capabilities", "unknown_keys"}}, "storages": {имя:
             {"factory", "status", "shared"}}}``. ``journals`` — объявленные паспортом и увиденные на

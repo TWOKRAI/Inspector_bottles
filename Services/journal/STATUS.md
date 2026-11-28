@@ -17,6 +17,7 @@
   серий на журнал, повтор — только счётчик `journals.<имя>.collapsed`, сводка с `repeats` и `data.collapse` при сроке,
   полной таблице, `flush`, `purge_expired`, `close` и перед пачкой. В приложении не включено: `collapse_events` в
   `system.yaml` — задача 1.5.
+- Место под права чтения (задача 1.1f): ключ запроса `credential`, `journals(q=None)`, код `denied`; проверки прав нет.
 
 ## Не готово
 
