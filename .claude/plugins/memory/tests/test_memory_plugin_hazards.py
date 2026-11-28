@@ -537,3 +537,89 @@ def test_a_partly_broken_trigger_is_not_an_error(root: Path) -> None:
 
     assert issued(context(run(root, bash("git add -A", agent="a")))) == ["feedback_half.md"]
     assert not (root / LOG / "errors.log").exists()
+
+
+# ---------------------------------------------------------------------------
+# Ревью, раунд 2: значения -C/-c в кавычках, путь к git.exe, перевод строки, 100 КБ
+# ---------------------------------------------------------------------------
+
+ROUND2_CELLS: dict[str, tuple[list[str], list[str]]] = {
+    "precommit_stash_collision_2plus_agents": (
+        [
+            'git -c user.name="Two Krai" commit -m x',
+            'git -C "$W"/sub commit',
+            '"C:/Program Files/Git/bin/git.exe" commit',
+            "git --work-tree /x commit -m x",
+        ],
+        ["git --no-pager log commit.md", "git --work-tree /x log commit"],
+    ),
+    "git_main_merge_hook_traps": (['git -c user.name="a b" merge x'], ["which git\nmerge"]),
+    "commit_takes_the_whole_index": (['git -C "$W"/sub add -A'], ['echo "see git\nadd . later"']),
+    "a_peer_session_shares_the_tree": (['git -C "$W"/sub add -A'], ['echo "see git\nadd . later"']),
+}
+
+
+def _round2_cells(column: int) -> list[object]:
+    return [
+        pytest.param(name, command, id=f"{name[:20]}-{index}")
+        for name, cells in ROUND2_CELLS.items()
+        for index, command in enumerate(cells[column])
+    ]
+
+
+@pytest.mark.parametrize(("name", "command"), _round2_cells(0))
+def test_round2_cell_fires_on_the_real_lesson(canon: Path, name: str, command: str) -> None:
+    names = issued(context(run(canon, bash(command, agent=uuid.uuid4().hex))))
+
+    assert f"feedback_{name}.md" in names, f"{command!r} не выдал {name}: {names}"
+
+
+@pytest.mark.parametrize(("name", "command"), _round2_cells(1))
+def test_round2_cell_is_silent_on_the_real_lesson(canon: Path, name: str, command: str) -> None:
+    names = issued(context(run(canon, bash(command, agent=uuid.uuid4().hex))))
+
+    assert f"feedback_{name}.md" not in names, f"{command!r} выдал {name}"
+
+
+# Время совпадения: дочерний процесс грузит memory.py и ВСЕ элементы `commands` настоящих уроков и гоняет
+# каждый элемент отдельно (иначе первое совпадение прятало бы худший случай). Таймаут процесса — 30 с.
+_TIMER = """
+import importlib.util, pathlib, sys, time
+spec = importlib.util.spec_from_file_location("memory_under_test", sys.argv[1])
+memory = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(memory)
+patterns = []
+for path in sorted(pathlib.Path(sys.argv[2]).glob("*.md")):
+    patterns += memory.parse_frontmatter(path.read_text(encoding="utf-8", errors="replace")).get("commands", [])
+command = sys.stdin.buffer.read().decode("utf-8")
+started = time.perf_counter()
+for pattern in patterns:
+    memory.command_matches([pattern], command)
+print(len(patterns), time.perf_counter() - started)
+"""
+
+BIG_COMMANDS = {
+    "git-log-commit": "git log " + "commit " * 14000,
+    "git-C": "git -C " * 14300,
+    "git-c": "git -c " * 14300,
+    "git-C-quote": 'git -C "' * 12500,
+    "uv-sync-inexact": "uv sync " * 12500 + "--inexact",
+}
+
+
+@pytest.mark.parametrize("command", list(BIG_COMMANDS.values()), ids=list(BIG_COMMANDS))
+def test_100kb_command_against_every_real_trigger_takes_under_one_second(command: str) -> None:
+    assert len(command) >= 98000
+
+    proc = subprocess.run(
+        [sys.executable, "-c", _TIMER, str(SCRIPT), str(TREE / "docs" / "claude" / "memory")],
+        input=command.encode("utf-8"),
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    count, elapsed = proc.stdout.split()
+    assert int(count) >= 10
+    assert float(elapsed) < 1.0, f"совпадение заняло {float(elapsed):.2f} с"

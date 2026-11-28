@@ -3,7 +3,7 @@ name: feedback-ru-output-encoding-and-wc
 description: "Русский вывод CLI в системной кодировке Windows выглядит как «инструмент молчал»; wc -w врёт на кириллице (encoding, кодировка, UTF-8, stdout)"
 trap: "wc -w/-c врёт на кириллице (считает байты UTF-8); русский вывод CLI — с PYTHONUTF8=1, иначе он «молчит»"
 trigger:
-  commands: ['\bwc\b[^|;&\n]{0,300}\s(-[a-zA-Z]*[wcm]|--(words|bytes|chars)\b)']
+  commands: ['\bwc\b[^|;&\n]{0,300}[ \t](-[a-zA-Z]*[wcm]|--(words|bytes|chars)\b)']
 module: [scripts]
 mechanism: [windows-env, error-handling]
 metadata:
