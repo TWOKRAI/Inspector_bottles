@@ -316,8 +316,8 @@ observability:
 | 1.5a (поправка 2) | teamlead, reviewer | 112k | 280k | 0.39M |
 | 1.5b (поправка 4; после 1.0 — поправка 73) | developer, reviewer | 112k | 200k | 0.31M |
 | 1.6 | developer, reviewer, haiku | 168k | 150k | 0.32M |
-| 1.5e диагностика (поправка 73) | reviewer, tester, developer, reviewer | 224k | 250k | 0.47M |
-| 1.5f предохранитель уборки (поправка 73) | reviewer, tester, teamlead, reviewer | 224k | 380k | 0.60M |
+| 1.5e диагностика (поправки 73, 74) | reviewer, tester, developer, reviewer | 224k | 300k | 0.52M |
+| 1.5f предохранитель уборки (поправки 73, 74) | reviewer, tester, teamlead, reviewer | 224k | 530k | 0.75M |
 | 1.5g имена и память (поправка 73) | reviewer, tester, developer, reviewer | 224k | 180k | 0.40M |
 | 1.5h чистый текст контракта (поправка 73) | tech-writer, reviewer, haiku | 168k | 130k | 0.30M |
 | поправка 73: повтор стадии 0 у 1.5a, плечо `purge-lock` у 1.6; 1.5b и 1.5d (0.15M) — за 1.0 | — | — | +60k | +0.06M; −0.46M |
@@ -351,7 +351,8 @@ observability:
 
 - Поправка 73: в 1.0 смена секции `documents` на ходу журнал не меняет (`reconfigure` — заглушка, 1.5d и 1.5b после 1.0);
   спутник, переписавший сам `protected_floor`, защиту при сборке обходит; процесс, запущенный после скачка часов меньше
-  `clock_gap_max_sec`, удаляет записи, которым до срока оставалось не больше скачка (П2, 1.5f).
+  `clock_gap_max_sec`, удаляет записи, которым до срока оставалось не больше скачка (П2, 1.5f); часы позади — записи получают
+  `ts = sweep_clock`, время писателя в `data._ts_writer` (П5, поправка 74).
 
 - PostgreSQL (`dialect: postgresql` + `url`) не проверен: драйвера и сервера нет; тест 1.4 проверяет только разбор
   `dialect`/`url` без сервера.
