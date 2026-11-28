@@ -719,6 +719,12 @@ class _FailTwice:
     def purge(self, journal: str, *, older_than_ts: float | None = None, keep_last: int | None = None) -> int:
         return 0
 
+    def policy(self) -> dict:
+        return self.inner.policy()
+
+    def set_policy(self, policy: dict, /) -> None:
+        self.inner.set_policy(policy)
+
     def close(self) -> None:
         self.inner.close()
 
