@@ -1456,3 +1456,130 @@ journals:
 - Рецепт только с `retention_sec` поверх L1 без хранилища `main` хранилище не добавляет: новое имя пишется в `default_storage`
   L1 со строкой предупреждения.
 - Негодный срок в рецепте старой формы заменяет срок L1 на «без срока» (ошибка в сторону хранения) — как в поправке 61.
+
+## Дополнения поправки 73 (решение владельца после ревью Fable, 2026-11-28; задачи 1.5e, 1.5f, 1.5g, 1.5a)
+
+Основание — `docs/reports/2026-11-28_journal-fable-review.md` (В1–В4, С1, С3, С5) и
+решение владельца в `decisions.md` («на все да»). Номер 72 занят исправлениями 1.5.
+
+### Диагностика (1.5e)
+
+- `StorageFailure(RuntimeError)`: `StorageFailure(message: str, *, action: str, failure_cause: str, failure_code: str = "")`.
+  `str()` — `message` как есть. `DocumentStore._failure(action, exc)` отдаёт его с прежним текстом
+  `DocumentStore.<action>: отказ хранилища (<класс>)`; `failure_cause` — имя класса `getattr(exc, "orig", exc)`;
+  `failure_code` — `sqlite_errorname` того же объекта. Закрытое хранилище: `failure_cause = "StoreClosed"`, `failure_code = ""`.
+- Образцы: `failure_cause` — `^[A-Za-z_][A-Za-z0-9_]{0,63}$`; `failure_code` — `^[A-Z][A-Z0-9_]{0,63}$`. Не совпало — `""`.
+- `describe_failure(exc) -> tuple[str, str]`, по порядку: (1) у `exc` строковые `failure_cause`/`failure_code` по образцам →
+  они; (2) первый из `[exc, exc.orig, exc.__cause__, exc.__context__]` со строкой `sqlite_errorname` по образцу →
+  (имя его класса, `sqlite_errorname`); (3) иначе `(type(exc).__name__, "")`. Текст исключения не читается никогда.
+- Проба 2026-11-28 (Python 3.12.12, sqlite3 напрямую): запертый файл → `OperationalError`, `SQLITE_BUSY`; мусорный файл →
+  `DatabaseError`, `SQLITE_NOTADB`. Затёртый на ходу заголовок не пробовался: код может быть `SQLITE_CORRUPT`.
+- `last_error` = `None` или `{"op": "write"|"read"|"purge"|"policy", "cause": str, "code": str, "ts": float}` (`ts` —
+  `time.time()` отказа). Место: `stats()["journals"][имя]["last_error"]` и `stats()["storages"][имя]["last_error"]`.
+  Успех `last_error` не сбрасывает (это «последняя ошибка», а не «состояние»).
+- Строка лога об отказе — когда пара `(cause, code)` отличается от пары прошлой строки этого журнала (у хранилища — своя
+  пара). Форма: `журнал %r: <op> не удалась: <cause> <code>`. Ограничения частоты по времени нет: две чередующиеся причины
+  дают строку на каждую смену (риск записан).
+- `read` с отказом хранилища: `error.detail = f"{cause} {code}".strip()`.
+- `stats()["journals"][имя]["purged"]` — сумма возвратов `storage.purge` этого журнала с начала жизни журнала.
+- Фреймворк: `note_unwired_journal_write(count: int = 1) -> None` в `observability_wiring.py`, счётчик на процесс под
+  замком. `document_plane_report(svc)["documents"]`: `"unwired_writes": int` — только когда больше 0; `"sink_error"` —
+  только после отказа: `{"stage": "factory" | "shape", "class": str, "cause": str, "code": str, "ts": float}`; `class` — имя
+  класса исключения (`stage="shape"` — `"NoAppend"`), `cause`/`code` — атрибуты `failure_cause`/`failure_code` по
+  образцам, иначе `""`. Без отказа ключей нет: прежние сверки отчёта литералом не меняются.
+
+### Предохранитель уборки (1.5f)
+
+Ключи `documents.config` (умолчание библиотеки → значение `system.yaml`): `clock_skew_max_sec` 3600 → 3600;
+`clock_gap_max_sec` 5 184 000 (60 сут) → 5 184 000; `ts_past_max_sec` `None` → 604 800; `ts_future_max_sec` `None` → 300.
+`None` у любого ключа — правило выключено. Число не конечное, `bool`, < 0 → умолчание и строка лога.
+
+- **П1, часы процесса.** При сборке `Journal` запоминает `(wall0, mono0) = (time.time(), time.monotonic())`. Такт с
+  `now is None`: `skew = (time.time() - wall0) - (time.monotonic() - mono0)`; `skew > clock_skew_max_sec` → в этом такте
+  `older_than_ts = None` у всех журналов; `keep_last` (потолок) действует. Отрицательный `skew` (часы назад) — не отказ.
+- **П2, часы хранилища.** `ISweepClock` (runtime_checkable): `sweep_clock() -> float | None`, `raise_sweep_clock(ts: float,
+  /) -> None` (хранится `max(старое, ts)`, одним `UPDATE`; `journal_meta`, ключ `sweep_clock`). Такт с `now is None`, общее
+  хранилище с `ISweepClock`: `c = sweep_clock()`; `c is None` → принять; `now - c > clock_gap_max_sec` → у журналов этого
+  хранилища `older_than_ts = None`; `sweep_clock()` бросил → так же. Принятый такт и П1 не отказал → после уборки
+  хранилища `raise_sweep_clock(now)`. Хранилище без `ISweepClock` — только П1; `stats()["storages"][имя]["sweep_clock"]` — `None`.
+- **Явный `now`.** `purge_expired(now=X)` — часы вызывающего: П1 и П2 не проверяются, `sweep_clock` не меняется.
+- **П3, политика своей ревизии.** Ревизия сборки — `config_rev`, отданная фабрикой при сборке; хранится отдельно и не
+  меняется после сборки. `policy()["rev"] ==` ревизии сборки → срок и потолок из политики (как в 1.5). Иначе на журнал:
+  `retention = None`, если `None` хоть у одного из (политика, свой паспорт сборки), иначе больший; `cap_rows` — так же.
+  Журнала нет в политике — не удаляется (как в 1.5). `stats()["storages"][имя]["policy_current"]: bool`.
+- **П4, время писателя.** Число `ts` вне `[time.time() - ts_past_max_sec, time.time() + ts_future_max_sec]` → в конверт
+  `ts = time.time()`, в `data["_ts_writer"]` — исходное `float`, `ts_replaced` +1 (не `bad_field_values`).
+- **Счётчики** (`STATS_KEYS`): `purge_clock_refused` — +1 на хранилище за такт, где срок не применён по П1 или П2;
+  `sweep_policy_mismatch` — +1 на хранилище за такт по П3; `ts_replaced`. Строка лога — при входе хранилища в отказ (с
+  причиной `clock_skew` или `clock_gap` и числом целых суток) и при выходе из него; одна на переход.
+
+| Случай | Что происходит |
+|---|---|
+| ПК выключен 3 недели | новый процесс: П1 молчит; П2: 21 сут ≤ 60 → удаление по сроку законно |
+| выключен дольше 60 сут | П2 отказ, потолок действует, строка и счётчик; снять — поднять `clock_gap_max_sec` в `system.yaml` и перезапуск |
+| часы +400 сут на ходу | живые процессы — П1 отказ; запущенные после скачка — П2 отказ; по сроку не удалено ничего |
+| часы +20 сут на ходу | живые — П1 отказ; процесс, запущенный после скачка, проходит П2 и удаляет записи, которым до срока оставалось ≤ 20 сут. Ущерб не больше скачка; журнал не стёрт |
+| часы назад | удаляется меньше; `sweep_clock` не убывает |
+| срок укоротили намеренно | П1 и П2 ограничивают часы, не срез: применяется с первой уборки |
+| публикация не удалась (замок, нет доступа, `.inf`) | П3: в хранилище чужая ревизия → удаляется только просроченное и по политике, и по своему паспорту; удлинение рецепта соблюдено; укорочение ждёт успешной публикации |
+| процесс пережил смену топологии | П3: не удаляет больше, чем велит любой из двух; укорочение делают пересобранные процессы |
+| сон или гибернация ПК | `GetTickCount64` (часы `monotonic` в Windows): идёт ли во сне — не проверено. Если нет — П1 отказ до перезапуска процесса, в безопасную сторону |
+| первый такт на файле без `sweep_clock` | принят без проверки П2 (защиты нет только на этом такте) |
+| `ts` писателя 0 или в далёком будущем | П4 (включено в приложении): `ts` = сейчас, исходное в `data._ts_writer` |
+
+Отвергнуто: «такт не удаляет больше доли журнала» — ломает намеренное укорочение (10 лет → 1 год = 90 %) и законную уборку
+30-суточного журнала после трёх недель простоя (около 70 %); «часы далеко от последней записи» — ломает долгий простой, а
+`ts` писателя бывает мусором. Правило не привязано к пульсу: хозяин уборки (шаг 5, после 1.6) зовёт тот же `purge_expired`.
+
+### Имена и память (1.5g)
+
+- `undeclared`: `"reject"` | `"default"`; нет ключа — `"default"` (как до 1.5g); иное — `"reject"` и строка лога с именем
+  типа. В `system.yaml` — `"reject"`. В `reject` имя без паспорта: `record` → 0, `append` → `False`, элемент пачки
+  пропущен; `undeclared_rejected` +1 (`STATS_KEYS`); состояние не создаётся; строка лога на имя — для первых 32 имён.
+- Прежние тесты, которые пишут в необъявленное имя (проба 2026-11-28 по `Services/journal/tests`, `test_journal_storage_*`,
+  `backend_ctl/tests/test_journal_tools*`, `test_journal_admin_commands`, `test_journal_seam`): `test_collapse.py::
+  test_admit_outcome_and_unlisted_never_collapsed`, `test_command_coverage.py::test_real_journal_record_refuses_undeclared_and_protected`,
+  `test_envelope_sql_values.py::test_surrogate_in_journal_name_keeps_the_batch`, `test_journal_contract.py::test_unknown_journal_written_and_readable`,
+  `test_journal_hazards.py::test_catalog_keys_are_plain_str`, `::test_journals_snapshot_against_concurrent_new_name`,
+  `test_journal_service.py::test_status_closed`, `::test_status_writing`, `test_passport_contract.py::test_journals_declared_and_seen`.
+  При умолчании `default` их контракт не меняется. Умолчание `reject` в библиотеке — каждому строка `undeclared: default`
+  в конфиге, а `test_unknown_journal_written_and_readable` становится тестом режима `default` (отдельная задача: 7 файлов).
+- `memory_storage.make(config)`: `max_rows_per_journal` — нет ключа 100 000, `None` — без потолка; на журнал;
+  вытеснение по `pos` тем же путём, что `purge(keep_last=…)`; `MemoryStorage.evicted(journal) -> int`.
+
+### Защита (1.5a; меняет форму из поправки 66)
+
+- `protected_floor: {журнал: {"retention_sec", "cap_rows", "storage", "delivery", "enabled", "collapse_events",
+  "collapse_sec", "exclude_ops"}}` — значения паспорта L1 после разбора по полю; `enabled` — всегда `true`.
+- Рецепт у защищённого журнала не меняет `storage`, `delivery`, `collapse_events`, `collapse_sec`, `exclude_ops`: остаётся
+  L1, строка `{"journal", "field", "layer": "recipe", "kind": "invalid"}`. У незащищённого — меняет, как раньше.
+- Только L1: `allow_protected_lowering`, `protected_floor`, `commands_floor`, `clock_skew_max_sec`, `clock_gap_max_sec`,
+  `ts_past_max_sec`, `ts_future_max_sec`, `undeclared`. Из рецепта → `{"journal": "", "field": <ключ>, "layer": "recipe",
+  "kind": "invalid"}`.
+- Сборка журнала: паспорт каждого имени из `protected_floor` сверяется с полом по всем полям пола; отличие → значение пола,
+  строка со слоем `"process"` и видом по таблице поправки 66 (`lower`, `disable`, `unprotect`, иначе `invalid`),
+  `policy_rejected` +1. Имя из `protected_floor` защищено, что бы ни говорил паспорт: `protected: false` → `true`, вид
+  `unprotect`. Понижение срока и потолка разрешает только `allow_protected_lowering` конфига сборки.
+
+### Живая приёмка 1.5c (заменяет абзац ACCEPTANCE задачи; идёт после слияния 1.5e)
+
+Сим, временная папка базы, запуск через `run.py` (`BackendHarness` зовёт `build()` напрямую — политики там нет). До первого
+живого запуска на настоящем `data/` — копия `data/documents.db` (миграция только добавляет; первая уборка — по политике).
+1. `introspect.observability` у `ProcessManager` и у процесса топологии: одинаковые `storages.path` и `policy_rev`;
+   `journal.process` равен имени своего процесса.
+2. Строка отчёта: как конфиг доходит до PM и GUI (путь:строка).
+3. У обоих `storages.<main|hot>.policy_rev == config_rev`. Не равны — путь:строка, где конфиг процесса расходится с
+   `resolved` (вход П3 задачи 1.5f; не блок).
+4. Через 60 с работы у каждого процесса `unknown_journal_writes` — число; больше 0 — имена с `declared: False` из
+   `journals()` в отчёт (вход 1.5g: их надо объявить до `undeclared: reject`).
+5. Чужой `BEGIN IMMEDIATE` на `documents.db` 8 с (дольше `busy_timeout_sec` 5 с), за это время хотя бы один вердикт: через MCP
+   `journal op=journals` и `introspect.observability` у пишущего процесса `journals.verdict.last_error` — `cause ==
+   "OperationalError"`, `code == "SQLITE_BUSY"`; в логе процесса одна строка с этой причиной; после снятия замка новых нет.
+6. Второй запуск с мусорным `documents.db` во временной папке: `documents.sink_error` — `stage == "factory"`, `code ==
+   "SQLITE_NOTADB"`; после попытки записи вердикта `unwired_writes > 0`; старт процесса не упал.
+
+### Ограничения 1.0 (дополнение)
+
+- Смена секции `documents` на ходу (`config.reload`, L3, спутник после старта) журнал не меняет: `reconfigure` — заглушка
+  до 1.5d, шов — 1.5b; обе задачи после 1.0.
+- Спутник, переписавший сам `protected_floor`, защиту при сборке обходит; закрывает 1.5b (сток из слоя app), после 1.0.
