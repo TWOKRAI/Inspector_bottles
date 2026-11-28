@@ -246,3 +246,93 @@ def test_failed_switch_does_not_become_previous(tmp_path, monkeypatch) -> None:
 
     retention = [p["config"]["journals"]["audit"]["retention_sec"] for p in published]
     assert retention == [5000, 6000, 5000, 7000, 5000]
+
+
+# ---------------------------------------------------------------------------
+# Дыры матрицы поломок (M21, M22): слой приложения смены — только из sys_config
+# ---------------------------------------------------------------------------
+
+
+def test_switch_without_sys_config_publishes_nothing_even_with_full_recipe_section(tmp_path, monkeypatch) -> None:
+    """Нет ``sys_config`` → публикации нет, даже если рецепт несёт полную секцию с фабрикой (M21).
+
+    Опасность: без слоя приложения политикой стал бы рецепт сам по себе — его хранилища и сроки,
+    без паспортов приложения, и уборка удалила бы по ним то, что приложение велит хранить.
+    """
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+
+    published = _fake_publish(monkeypatch)
+    orchestrator = _Orchestrator({"observability_app": {"documents": _documents(tmp_path)}})
+    recipe = {
+        "name": "r",
+        "blueprint": {"processes": []},
+        "observability": {"documents": _documents(tmp_path, audit_retention=5000)},
+    }
+
+    result = apply_topology_with_display_reload(
+        orchestrator, recipe, lambda _bp: {"success": True, "rolled_back": False}
+    )
+
+    assert result == {"success": True, "rolled_back": False}
+    assert published == []
+
+
+def test_switch_takes_app_layer_from_sys_config_not_boot_resolved(tmp_path, monkeypatch) -> None:
+    """Старт с рецептом, добавившим журнал и срок → смена на рецепт без ``documents`` (M22).
+
+    ``observability_app.documents`` у PM — уже слитый с рецептом СТАРТА ``resolved``. Возьми смена
+    слой приложения оттуда, журнал и срок рецепта старта жили бы во всех следующих сменах.
+    Ожидание: у нового процесса и в опубликованной политике — только слой приложения.
+    """
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+    from multiprocess_prototype.backend.tests.test_journal_launch_config import _boot, _engine, _patch
+    from multiprocess_prototype.backend.tests.test_journal_launch_config import _recipe as _accept_recipe
+
+    boot_extra = {"storage": "hot", "delivery": "queued", "retention_sec": 33, "cap_rows": 3}
+    boot_recipe = _accept_recipe({"documents": _patch(audit={"retention_sec": 5000}, boot_extra=boot_extra)})
+    launcher = _boot(tmp_path, boot_recipe, _documents(tmp_path))
+    pm_config = dict(launcher._orchestrator_config)
+    # Предусловие: слой PM действительно несёт рецепт старта (иначе тест ничего не различает).
+    assert pm_config["observability_app"]["documents"]["config"]["journals"]["boot_extra"] == boot_extra
+
+    published = _fake_publish(monkeypatch)
+    orchestrator = _engine(pm_config)
+    plain = _accept_recipe(name="plain_recipe")
+    switched = orchestrator._full_replace_planner._proc_dicts_fn(plain)
+    result = apply_topology_with_display_reload(
+        orchestrator, plain, lambda _bp: {"success": True, "rolled_back": False}
+    )
+
+    assert result == {"success": True, "rolled_back": False}
+    assert published == [_documents(tmp_path)]
+    assert switched["worker_probe"]["config"]["observability_app"]["documents"] == _documents(tmp_path)
+
+
+def test_switch_does_not_strip_documents_from_callers_topology(tmp_path, monkeypatch) -> None:
+    """Плоская топология (``processes`` сверху): ``unwrap_recipe`` отдаёт её саму, без копии (M24).
+
+    Опасность: разрешение, вынимающее ``documents`` из ВХОДА, срезало бы секцию у топологии, которую
+    хук дальше отдаёт ``super_apply``: политика опубликована по рецепту, а пересобранные процессы
+    получают слой приложения без него.
+    """
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+
+    _fake_publish(monkeypatch)
+    recipe_documents = {"config": {"journals": {"audit": {"retention_sec": 5000}}}}
+    topology = {
+        "processes": [],
+        "observability": {
+            "documents": recipe_documents,
+            "defaults": {"documents": recipe_documents},
+            "processes": {"worker_probe": {"documents": recipe_documents}},
+        },
+    }
+    sent = copy.deepcopy(topology)
+    seen: list = []
+
+    apply_topology_with_display_reload(
+        _switch_orchestrator(tmp_path), sent, lambda bp: seen.append(copy.deepcopy(bp)) or {"success": True}
+    )
+
+    assert seen == [topology]
+    assert sent == topology
