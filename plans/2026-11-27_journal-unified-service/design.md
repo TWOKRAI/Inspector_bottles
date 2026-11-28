@@ -310,6 +310,8 @@ observability:
 | 1.3b (поправка 2) | developer, reviewer | 112k | 200k | 0.31M |
 | 1.4 (поправка 48) | tester, teamlead, reviewer | 168k | 530k | 0.70M |
 | 1.4b старая форма конфига (поправка 48) | developer, reviewer | 112k | 90k | 0.20M |
+| 1.3e маршрут отказов (поправка 49) | tester, developer, reviewer | 168k | 180k | 0.48M |
+| 1.1f место под права (поправка 49) | developer, reviewer | 112k | 40k | 0.15M |
 | 1.5 | developer, reviewer | 112k | 250k | 0.36M |
 | 1.5a (поправка 2) | teamlead, reviewer | 112k | 280k | 0.39M |
 | 1.5b (поправка 4) | developer, reviewer | 112k | 200k | 0.31M |
