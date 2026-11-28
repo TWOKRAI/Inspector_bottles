@@ -421,3 +421,119 @@ def test_hook_with_a_missing_root_exits_zero(tmp_path: Path) -> None:
     for stdin in (bash("git add -A", agent="a"), b'{"hook_event_name": "SessionStart", "session_id": "s"}'):
         assert context(run(missing, stdin)) == []
     assert not missing.exists()
+
+
+# ---------------------------------------------------------------------------
+# Ревью, раунд 1: триггеры настоящих уроков (таблица «Дополнение после ревью»)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def canon(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Копия настоящих уроков и `_stack.md` проверяемого дерева."""
+    base = tmp_path_factory.mktemp("canon_hz") / "r"
+    shutil.copytree(TREE / "docs" / "claude" / "memory", base / "docs" / "claude" / "memory")
+    (base / ".claude" / "modes").mkdir(parents=True)
+    shutil.copy2(TREE / ".claude" / "modes" / "_stack.md", base / ".claude" / "modes" / "_stack.md")
+    return base
+
+
+ADD_FIRES = [
+    "git add .;git status",
+    "git add ./",
+    "git add -- .",
+    "git add -v .",
+    "git add -f -A",
+    "git add -Av",
+    "(cd sub && git add .)",
+    'bash -c "git add ."',
+]
+ADD_SILENT = ["git add -- ./a.py", "git add .gitignore"]
+REVIEW_CELLS: dict[str, tuple[list[str], list[str]]] = {
+    "commit_takes_the_whole_index": (ADD_FIRES, ADD_SILENT),
+    "a_peer_session_shares_the_tree": (
+        [*ADD_FIRES, "git -C /x stash"],
+        [*ADD_SILENT, "git rev-parse refs/stash", "git grep -n stash"],
+    ),
+    "precommit_stash_collision_2plus_agents": (
+        ["git -C /x commit -m x", "git -c user.name=a commit -m x"],
+        [
+            "git rev-parse --verify HEAD^{commit}",
+            "git log --grep=commit",
+            "git log -- commit.md",
+            "git config commit.gpgsign false",
+        ],
+    ),
+    "git_main_merge_hook_traps": (
+        ["git -C /x merge --no-ff feat/x"],
+        ["git switch -c feat/memory-merge", "git config --get merge.ff", "git diff -- scripts/merge.py"],
+    ),
+    "uv_sync_prunes_venv": (
+        ["uv -q sync", "uv --directory D:/x sync", "uv.exe sync"],
+        ["uv sync --group dev \\\n  --inexact"],
+    ),
+}
+
+
+def _review_cells(column: int) -> list[object]:
+    return [
+        pytest.param(name, command, id=f"{name[:20]}-{index}")
+        for name, cells in REVIEW_CELLS.items()
+        for index, command in enumerate(cells[column])
+    ]
+
+
+@pytest.mark.parametrize(("name", "command"), _review_cells(0))
+def test_review_cell_fires_on_the_real_lesson(canon: Path, name: str, command: str) -> None:
+    names = issued(context(run(canon, bash(command, agent=uuid.uuid4().hex))))
+
+    assert f"feedback_{name}.md" in names, f"{command!r} не выдал {name}: {names}"
+
+
+@pytest.mark.parametrize(("name", "command"), _review_cells(1))
+def test_review_cell_is_silent_on_the_real_lesson(canon: Path, name: str, command: str) -> None:
+    names = issued(context(run(canon, bash(command, agent=uuid.uuid4().hex))))
+
+    assert f"feedback_{name}.md" not in names, f"{command!r} выдал {name}"
+
+
+def test_100kb_command_is_handled_under_one_second(canon: Path) -> None:
+    command = "git log " + "commit " * 14000
+    assert len(command) == 98008
+
+    started = time.monotonic()
+    proc = run(canon, bash(command, agent=uuid.uuid4().hex))  # таймаут процесса — 40 с, предел — ниже
+    elapsed = time.monotonic() - started
+
+    assert context(proc) == []  # `commit` не в позиции подкоманды: ни один урок не выдан
+    assert elapsed < 1.0, f"хук занял {elapsed:.2f} с"
+
+
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        '  commands: ["git add"]',
+        "  commands: git add",
+        "  commands:\n    - 'git add'",
+        "  commands: []",
+    ],
+    ids=["double-quotes", "scalar", "block-list", "empty-list"],
+)
+def test_trigger_without_any_element_leaves_an_error_line(root: Path, trigger: str) -> None:
+    lesson(root, "feedback_one")
+    (root / "docs" / "claude" / "memory" / "feedback_broken_trigger.md").write_bytes(
+        f'---\nname: b\ndescription: "сломанный"\ntrigger:\n{trigger}\n---\n'.encode()
+    )
+
+    names = issued(context(run(root, bash("git add -A", agent="a"))))
+
+    assert names == ["feedback_one.md"]
+    lines = (root / LOG / "errors.log").read_text(encoding="utf-8").splitlines()
+    assert [line.split(" ", 1)[1] for line in lines] == ["EmptyTrigger lesson feedback_broken_trigger.md"]
+
+
+def test_a_partly_broken_trigger_is_not_an_error(root: Path) -> None:
+    lesson(root, "feedback_half", commands="['git add', \"broken\"]")
+
+    assert issued(context(run(root, bash("git add -A", agent="a")))) == ["feedback_half.md"]
+    assert not (root / LOG / "errors.log").exists()

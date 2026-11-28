@@ -3,7 +3,7 @@ name: feedback-git-main-merge-hook-traps
 description: "Единый формат merge-коммита (merge: суть + Why/Layer/Refs, решение владельца 2026-10-03); git/hook грабли (traps) при merge в main: git merge -F - не читает stdin, protect-branch блокирует commit на main, git add на удалённом пути фаталит"
 trap: "merge в main: сообщение «merge: суть» + Why/Layer/Refs; git merge -F - не читает stdin — сообщение в файл"
 trigger:
-  commands: ['\bgit\b[^|;&\n]*\bmerge(?![\w-])']
+  commands: ['\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s+(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^\s"\x27]\S*)|(?!-[Cc]\s)-{1,2}[A-Za-z][\w-]*(?:=\S+)?))*\s+merge(?![\w-])']
 mechanism: [git, hooks]
 metadata:
   node_type: memory

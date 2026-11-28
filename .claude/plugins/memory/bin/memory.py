@@ -43,6 +43,8 @@ SCALAR_KEYS = ("name", "description", "trap")
 LIST_KEYS = ("module", "mechanism", "role")
 TOP_ONLY_KEYS = ("trap",)  # новые поля читаются только с верхнего уровня, не из `metadata:`
 TRIGGER_KEYS = ("commands", "paths")
+TRIGGER_SEEN = "trigger"  # служебный ключ: `["seen"]`, если во frontmatter есть `trigger:` верхнего уровня
+FM_KEYS = (*SCALAR_KEYS, *LIST_KEYS, *TRIGGER_KEYS, TRIGGER_SEEN)
 
 _KEY_LINE = re.compile(r"^(?P<indent>[ \t]*)(?P<key>[A-Za-z_][\w-]*):(?P<value>.*)$")
 _BARE_DQUOTE = re.compile(r'(?<!\\)"')  # `"` без экранирующего `\` перед ним
@@ -259,7 +261,7 @@ def parse_frontmatter(text: str) -> dict[str, list[str]]:
     except StopIteration:
         return {}
 
-    out: dict[str, list[str]] = {k: [] for k in (*SCALAR_KEYS, *LIST_KEYS, *TRIGGER_KEYS)}
+    out: dict[str, list[str]] = {k: [] for k in FM_KEYS}
     block = ""
     for ln in lines[1:end]:
         match = _KEY_LINE.match(ln)
@@ -268,6 +270,8 @@ def parse_frontmatter(text: str) -> dict[str, list[str]]:
         key = match["key"]
         if not match["indent"]:
             block = key if key in ("metadata", "trigger") else ""
+            if key == "trigger":
+                out[TRIGGER_SEEN] = ["seen"]
             if key in SCALAR_KEYS or key in LIST_KEYS:
                 _add(out, key, match["value"])
         elif block == "metadata" and (key in SCALAR_KEYS or key in LIST_KEYS) and key not in TOP_ONLY_KEYS:
@@ -280,12 +284,19 @@ def parse_frontmatter(text: str) -> dict[str, list[str]]:
 
 
 def trigger_frontmatter(path: str, name: str, log_dir: str | None) -> dict[str, list[str]] | None:
-    """Frontmatter урока с `trigger:`; урок без него или нечитаемый — None (нечитаемый — в errors.log)."""
+    """Frontmatter урока с `trigger:`; урок без него или нечитаемый — None (нечитаемый — в errors.log).
+
+    `trigger:` есть, а ни одного элемента не разобралось (двойные кавычки, скаляр, блочный список,
+    `[]`) — строка `EmptyTrigger` в errors.log с именем урока: подсказка молча не работала бы.
+    """
     try:
         data = read_bytes(path)
         if b"trigger:" not in data:  # быстрый отсев: большинство уроков без подсказки
             return None
-        return parse_frontmatter(data.decode("utf-8", "replace")) or None
+        fm = parse_frontmatter(data.decode("utf-8", "replace"))
+        if fm and fm[TRIGGER_SEEN] and not (fm["commands"] or fm["paths"]):
+            log_note(log_dir, "EmptyTrigger", "lesson " + name)
+        return fm or None
     except Exception as exc:  # noqa: BLE001 — один сломанный урок не роняет соседей
         log_error(log_dir, exc, "lesson " + name)
         return None
@@ -550,9 +561,17 @@ def log_error(log_dir: str | None, exc: BaseException, where: str) -> None:
     Ни stdin, ни команды, ни путей из `tool_input`, ни `str(exc)`: в командах бывают токены.
     Писать некуда — молча: хук не может помешать работе.
     """
+    _append_error(log_dir, f"{_now()} {type(exc).__name__} {_code_place(exc)} {where}\n")
+
+
+def log_note(log_dir: str | None, kind: str, where: str) -> None:
+    """Строка errors.log без исключения: время, вид (константа), место (константа или имя урока)."""
+    _append_error(log_dir, f"{_now()} {kind} {where}\n")
+
+
+def _append_error(log_dir: str | None, line: str) -> None:
     if log_dir is None:
         return
-    line = f"{_now()} {type(exc).__name__} {_code_place(exc)} {where}\n"
     try:
         os.makedirs(log_dir, exist_ok=True)
         with open(os.path.join(log_dir, "errors.log"), "ab") as fh:
@@ -644,7 +663,7 @@ def search_main(argv: list[str]) -> int:
                 sys.stderr.buffer.write(note.encode("utf-8", "replace"))
                 continue
             if not fm:  # файл без frontmatter: ищется только по имени
-                fm = {k: [] for k in (*SCALAR_KEYS, *LIST_KEYS, *TRIGGER_KEYS)}
+                fm = {k: [] for k in FM_KEYS}
             if args.module and not _module_matches(fm["module"], args.module):
                 continue
             if args.mechanism and args.mechanism not in fm["mechanism"]:
