@@ -1,0 +1,59 @@
+{
+  "params": {
+    "calls": 20000,
+    "warmup": 2000,
+    "pairs": 5,
+    "delay_ns": 0
+  },
+  "acceptance_deviations": [
+    "не пара «без наблюдателя / с наблюдателем»"
+  ],
+  "python": "3.12.12",
+  "trees": {
+    "base": {
+      "path": "D:\\PROJECT_INNOTECH\\Inspector_vision\\Inspector_bottles\\.claude\\worktrees\\journal-bench17",
+      "commit": "c3f42264f",
+      "command_manager_sha256": "1bca2242d62a",
+      "has_add_observer": true
+    },
+    "new": {
+      "path": "D:\\PROJECT_INNOTECH\\Inspector_vision\\Inspector_bottles\\.claude\\worktrees\\journal-bench17",
+      "commit": "c3f42264f",
+      "command_manager_sha256": "1bca2242d62a",
+      "has_add_observer": true
+    }
+  },
+  "samples_ns_per_call": {
+    "base": [
+      9802.42,
+      9566.535,
+      10290.16,
+      10031.995,
+      9767.07
+    ],
+    "new": [
+      9597.355,
+      9933.47,
+      9917.91,
+      9917.91,
+      9662.12
+    ]
+  },
+  "summary": {
+    "base": {
+      "median": 9802.42,
+      "min": 9566.535,
+      "max": 10290.16,
+      "spread_pct": 7.382105643300328
+    },
+    "new": {
+      "median": 9917.91,
+      "min": 9597.355,
+      "max": 9933.47,
+      "spread_pct": 3.388970055182995,
+      "delta_vs_base_pct": 1.1781784498113623
+    }
+  },
+  "subscriber_callback_calls": [],
+  "expected_delay_shift_pct": 0.0
+}
