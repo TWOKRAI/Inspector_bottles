@@ -22,6 +22,9 @@ per-module логов.
 (``command_manager.handle_command``). Гейт у ИСТОЧНИКА (CommandManager не форматирует
 строку, если выключено), не фильтр на выходе. Дефолт — выключено. Ошибки/неуспех команд
 эта секция не трогает — они логируются всегда, как errors всегда on в фасаде.
+
+``commands.observe`` — выключатель наблюдателей ``CommandManager`` (``set_observers_enabled``),
+по умолчанию включён.
 """
 
 from __future__ import annotations
@@ -597,6 +600,10 @@ class ObservabilityCommandsConfig(SchemaBase):
         bool,
         FieldMeta("Логировать успешное выполнение команды (шумно на hot-path — по умолчанию выключено)"),
     ] = False
+    observe: Annotated[
+        bool,
+        FieldMeta("Звать наблюдателей команд (фазы refused / received / finished); подписки не снимаются"),
+    ] = True
 
 
 @register_schema("ObservabilityConfig")
@@ -893,7 +900,7 @@ def expand_observability(data: Any) -> Dict[str, Dict[str, Any]]:
         ``{"logger": {...}, "error": {...}, "stats": {...}, "command": {...}}`` —
         ``logger``/``error``/``stats`` валидны для соответствующего manager-конфига
         (``error`` всегда непустой — ErrorManager создаётся); ``command`` — сырой dict
-        (``{"log_success": bool}``), мержится в ``proc_dict['managers']['command']``
+        (``{"log_success": bool, "observe": bool}``), мержится в ``proc_dict['managers']['command']``
         (см. ``managers_config.merge_managers`` + ``ManagersConfig``) и читается
         ``CommandManager`` напрямую — под ``command`` нет отдельного manager-класса,
         поэтому валидировать через Pydantic-конфиг здесь нечего.
@@ -1053,6 +1060,7 @@ def expand_observability(data: Any) -> Dict[str, Dict[str, Any]]:
 
     command: Dict[str, Any] = {
         "log_success": cfg.commands.log_success,
+        "observe": cfg.commands.observe,
     }
 
     return {"logger": logger, "error": error, "stats": stats, "command": command}

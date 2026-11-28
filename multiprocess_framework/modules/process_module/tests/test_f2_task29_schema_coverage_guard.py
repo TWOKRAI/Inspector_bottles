@@ -259,6 +259,7 @@ _EXPECTED_CONFIRMED_UNDER_REAL_WIRING: frozenset = frozenset(
         ("stats", "log_line_max_bytes"),
         ("stats", "max_series"),
         ("commands", "log_success"),
+        ("commands", "observe"),
         # Политика порта нормализуется на ОБОИХ берегах
         # (`normalized_observation_section` против `current_observation_policy`),
         # живого heartbeat'а для этого не нужно.

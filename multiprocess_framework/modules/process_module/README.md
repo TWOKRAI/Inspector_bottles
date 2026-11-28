@@ -543,6 +543,10 @@ graph TD
 
 **Что из этого следует практически:**
 
+* **`observability.commands.observe`** (`bool`, умолчание `true`) — выключатель наблюдателей `CommandManager`.
+  Действует с запуска (`wire_document_sink`, и при пустой фабрике), по `config.reload` и истечению срока; readback —
+  `command.observe`. Правка файла и смена рецепта на лету значение не переносят. Сток с `command_observer`
+  подписывается на старте под именем `documents` и снимается до `close()`.
 * **`observability.documents` и `observability.history` на лету не действуют.** Слои их принимают,
   но сшивка идёт только на `initialize()` — новое значение вступит в силу со следующего старта
   процесса. В `observability_reload.py` этих имён нет вовсе.

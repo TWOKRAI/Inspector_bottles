@@ -322,6 +322,7 @@ class Journal:
         self._passport_unknown_keys = 0
         self._passport_bad_values = 0
         self._bad_records = 0
+        self._command_untagged = 0
         self._bad_field_values = 0
         self._data_normalized = 0
         self._last_sweep_ts: float | None = None
@@ -513,6 +514,11 @@ class Journal:
     def _count_bad_record(self) -> None:
         with self._stats_lock:
             self._bad_records += 1
+
+    def _count_command_untagged(self) -> None:
+        """Отказ команды без ``observe_tag``: писать некуда (зовёт ``command_events``)."""
+        with self._stats_lock:
+            self._command_untagged += 1
 
     def _count_reserved(self) -> None:
         with self._stats_lock:
@@ -990,6 +996,7 @@ class Journal:
                     "bad_field_values": self._bad_field_values,
                     "data_normalized": self._data_normalized,
                     "verifier_failed": self._verifier_failed,
+                    "command_untagged": self._command_untagged,
                 }
             return {
                 "process": self._process,

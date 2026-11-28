@@ -75,7 +75,7 @@ from ...channel_routing_module.observability import (
 # ни прямо, ни транзитивно (её импорты — data_schema_module,
 # observability_declarations, logger_module.configs, statistics_module,
 # channel_routing_module.levels, .observation_policy).
-from ..configs.observability_config import ObservabilityConfig
+from ..configs.observability_config import ObservabilityCommandsConfig, ObservabilityConfig
 
 # Имена store-tap'ов (хэндлы для remove_tap на teardown). Вешаем на ОБА
 # менеджера: error_manager (track_error/write-through) и logger_manager
@@ -1253,6 +1253,25 @@ def resolve_factory(path: str) -> Callable[..., Any]:
     return obj
 
 
+#: Имя, под которым наблюдатель команд стока подписан на ``CommandManager``.
+_COMMAND_OBSERVER_NAME = "documents"
+
+
+def _apply_command_observe_switch(svc: Any, section: Any) -> None:
+    """``observability.commands.observe`` → выключатель наблюдателей ``CommandManager`` на старте.
+
+    Менеджер без ``set_observers_enabled`` — не сбой. Негодная секция — WARNING, умолчание менеджера
+    остаётся; значение в строку не идёт.
+    """
+    switch = getattr(getattr(svc, "command_manager", None), "set_observers_enabled", None)
+    if not callable(switch):
+        return
+    try:
+        switch(ObservabilityCommandsConfig.model_validate(section or {}).observe)
+    except Exception as exc:  # noqa: BLE001 — выключатель не стоит процессу старта
+        _process_warn(svc, f"[observability] commands.observe не применён ({type(exc).__name__})")
+
+
 def wire_document_sink(svc: Any) -> Optional[Any]:
     """Ф8.5: собрать сток документов процесса и подключить его к аудиту.
 
@@ -1278,10 +1297,14 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
 
     try:
         layers = process_observability_layers(svc)
-        section = layers.resolve().get("documents") or {}
+        resolved = layers.resolve()
+        section = resolved.get("documents") or {}
     except Exception as exc:  # noqa: BLE001 — процесс без конфига живёт без плоскости
         _process_warn(svc, f"[observability] секция {DOCUMENTS_CONFIG_ADDRESS} не прочитана: {exc!r}")
         return None
+
+    # До всех ранних выходов: выключатель наблюдателей действует и без плоскости документов.
+    _apply_command_observe_switch(svc, resolved.get("commands"))
 
     if not isinstance(section, dict):
         _process_warn(
@@ -1335,6 +1358,19 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
                 svc,
                 f"[observability] {DOCUMENTS_CONFIG_ADDRESS}.factory={factory_path!r}: "
                 f"bind_process отказал ({exc!r}) — плоскость поднята без привязки к процессу",
+            )
+
+    # Сток, который хочет видеть команды, подписывается ПОСЛЕ привязки. Отказ подписки не снимает плоскость.
+    observer = getattr(sink, "command_observer", None)
+    subscribe = getattr(getattr(svc, "command_manager", None), "add_observer", None)
+    if callable(observer) and callable(subscribe):
+        try:
+            subscribe(_COMMAND_OBSERVER_NAME, observer)
+        except Exception as exc:  # noqa: BLE001 — громко, но не фатально
+            _process_warn(
+                svc,
+                f"[observability] {DOCUMENTS_CONFIG_ADDRESS}.factory={factory_path!r}: "
+                f"add_observer отказал ({type(exc).__name__}) — плоскость поднята без наблюдателя команд",
             )
 
     layers.audit.sink = append
@@ -1420,6 +1456,13 @@ def unwire_document_sink(svc: Any) -> None:
         try:
             audit.sink = None
         except Exception:  # noqa: BLE001 — teardown best-effort
+            pass
+    # Наблюдатель снимается ДО close(). Снятие не ждёт идущих вызовов: сток обязан пережить поздний callback.
+    unsubscribe = getattr(getattr(svc, "command_manager", None), "remove_observer", None)
+    if callable(unsubscribe):
+        try:
+            unsubscribe(_COMMAND_OBSERVER_NAME)
+        except Exception:  # nosec B110 — teardown best-effort
             pass
     store = getattr(svc, DOCUMENT_SINK_ATTR, None)
     close = getattr(store, "close", None)

@@ -161,13 +161,13 @@ def test_accepts_config_instance() -> None:
 def test_commands_log_success_default_off() -> None:
     """По умолчанию log_success выключен — рутинный успех команд не логируется."""
     out = expand_observability({})
-    assert out["command"] == {"log_success": False}
+    assert out["command"] == {"log_success": False, "observe": True}
 
 
 def test_commands_log_success_explicit_on() -> None:
     """observability.commands.log_success=true явно доезжает до command-секции (пара к тесту выше)."""
     out = expand_observability({"commands": {"log_success": True}})
-    assert out["command"] == {"log_success": True}
+    assert out["command"] == {"log_success": True, "observe": True}
 
 
 class TestRemovedBatchingKeysAreNamedAloud:
