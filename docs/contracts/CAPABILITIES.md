@@ -67,6 +67,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -108,7 +113,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `state.unsubscribe` | Отписаться от подписки | state_store |
 | `state.unsubscribe_all` | Отписать все подписки процесса | state_store |
 | `stats_snapshot` |  | diagnostics, stats |
-| `supervision.status` | Supervision-снимок: epoch + per-process incarnation/restart_count/last_exit/status/pid/started_at/instance_restarts/stop_outcome. Маркер замены инстанса = pid+instance_restarts (считает и ручные, и авто-рестарты supervision — они идут той же process.restart). incarnation растёт только при смене identity очередей; restart_count — краш-рестарты монитора; stop_outcome — как умер ребёнок при последнем стопе текущего воплощения (exited|terminated|killed|handed_over|survived), None — не стопался | system |
+| `supervision.status` | Supervision-снимок: epoch + per-process incarnation/restart_count/last_exit/status/pid/started_at/instance_restarts/orphaned_read_locks/stop_outcome. Маркер замены инстанса = pid+instance_restarts (считает и ручные, и авто-рестарты supervision — они идут той же process.restart). incarnation растёт только при смене identity очередей; restart_count — краш-рестарты монитора; stop_outcome — как умер ребёнок при последнем стопе текущего воплощения (exited|terminated|killed|handed_over|survived), None — не стопался | system |
+| `system.run.ack` | Квитировать аварию: fault -> ready/not_ready (после завершённой остановки в аварии) | system |
+| `system.run.start` | Начать работу: ready -> running (кадры идут) | system |
+| `system.run.status` | Состояние работы системы: state/since/run_gate/start_allowed/reasons/last_fault | system |
+| `system.run.stop` | Остановить работу: running -> stopping -> ready | system |
 | `system.shutdown` | Завершить систему | system |
 | `system.stats` | Статистика системы | system |
 | `telemetry.broadcast` | Телеметрия через PM: publish → всем детям (fan-out) ИЛИ адресно (data.target), throttle → центральный троттл оркестратора; cap-детекция на обоих путях | system |
@@ -162,6 +171,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -244,6 +258,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -370,6 +389,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -425,6 +449,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -491,6 +520,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -551,6 +585,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -611,6 +650,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -671,6 +715,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
@@ -731,6 +780,11 @@ request-response (dict). События (push без request_id) читаютс�
 | `introspect.router_stats` | Счётчики router'а: sent_ok/received/dropped/errors (дошло ли сообщение) | system |
 | `introspect.status` | Имя процесса, статус, воркеры (имена + статусы), cv_threads (потоки OpenCV, None без cv2) | system |
 | `introspect.telemetry` | Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval) | system |
+| `journal.flush` | Дожать очереди журналов процесса (timeout до 5 с) | system |
+| `journal.journals` | Каталог журналов и хранилищ процесса | system |
+| `journal.purge` | Уборка одного журнала по сроку и потолку паспорта | system |
+| `journal.read` | Страница журнала процесса: фильтры, курсор, лимит | system |
+| `journal.record` | Пробная запись в объявленный незащищённый журнал | system |
 | `log.tail.subscribe` | Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push) | system |
 | `log.tail.unsubscribe` | Снять подписку на tail логов процесса | system |
 | `logger.sink.disable` | Алиас observability.sink.disable (имя до 5.10; охват тот же — три плоскости) | system |
