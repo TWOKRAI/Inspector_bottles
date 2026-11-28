@@ -1249,3 +1249,40 @@ journals:
 - `ref_seq` вне `[-2**63, 2**63-1]` → умолчание поля и `bad_field_values` +1.
 - Хранилище своей защиты не имеет: прямой `write_batch` мимо журнала по-прежнему отвергает пачку целиком (поправка 1.4 в силе).
 - Негодная цель маршрута отказов: имя в строке лога — не длиннее 128 символов.
+
+## Дополнения поправки 65 (стадия 0, круг 2): включение журнала, задачи 1.5 и 1.5c
+
+### Библиотека (1.5)
+
+- `resolve_journal_config`: старая форма переводится (`wiring._from_old_form`) ДО слияния и только когда фабрика результата
+  (`recipe_l2.factory`, иначе `l1.factory`) — `Services.journal.wiring:make_journal_sink`; при чужой фабрике `config` не
+  переводится. `purge_interval_sec` после перевода сохраняется (сам `_from_old_form` его выбрасывает). `None` — пустая секция;
+  `resolve_journal_config(None, None) == {}`.
+- `publish_policy`: `published` — имена хранилищ, получивших политику, по алфавиту. Хранилище в памяти и с `retention=False`
+  не входит ни в `published`, ни в `failed`. `bad_routes` — отсортированный список имён целей без повторов; `""` и `false` в
+  маршруте («не писать») целью не считаются; объявленный `queued`-журнал с `enabled: false` — не плохая цель.
+
+### Приложение (1.5c)
+
+- `resolved == {}` → ключ `documents` в `obs_section` не добавляется (слой обязан уметь молчать).
+- В рецепте при короткой форме и `defaults` вместе сильнее `defaults`.
+- Смена топологии (`_build_proc_dicts`): на каждый вызов `resolved = resolve_journal_config(obs_section.get("documents"),
+  <documents из topology["observability"] тем же правилом, что при старте>)`; `documents` вынимается из копии
+  `topology["observability"]` (короткая форма, `defaults`, каждый `processes[*]`) до `BlueprintAssembler`; ассемблер получает
+  новый dict `{**obs_section, "documents": resolved}`.
+- Хук публикации берёт L1 из `orchestrator.get_config("sys_config")["observability"]["documents"]`, рецепт — из
+  `unwrap_recipe(blueprint)["observability"]`; нет `sys_config` → без публикации. «Прежняя политика» — последний успешно
+  применённый `resolved` (атрибут оркестратора); до первого switch — `get_config("observability_app")["documents"]`, нет →
+  восстановления нет. Восстановление — и когда `success` не истинен, и когда `super_apply` бросил (исключение идёт дальше).
+
+### Точки подмены и наблюдения для тестов (1.5c)
+
+- `main.py` и `orchestrator_hooks.py` импортируют внутри функции `from Services.journal import policy` и зовут
+  `policy.publish_policy(...)`; подмена — `monkeypatch.setattr("Services.journal.policy.publish_policy", ...)`.
+- Старт: `SystemBuilder(sys_config=…, blueprint=…, topology_path=…, system_path=…).build()`; процессы —
+  `dict(launcher._processes)[имя]["config"]["observability_app"]["documents"]`, в `config["observability_override"]` ключа
+  `documents` нет; PM — `launcher._orchestrator_config["observability_app"]["documents"]`.
+- `launcher.journal_documents` равен тому же dict; без секции — `{}`.
+- Строки об отказах — в stderr: для `failed` имя и класс, для `bad_routes` имя цели, для отброшенного
+  `processes[x].documents` имя процесса.
+- Базы только в `tmp_path`; ни один тест не открывает `data/`.
