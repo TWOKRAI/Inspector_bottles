@@ -36,7 +36,7 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
         journal._count_command_untagged()
         return None
     # Выключенный журнал: выход до сборки полей. Паспорт не получен ({}) — решает ``record``.
-    if not journal.passport(tag).get("enabled", True):
+    if isinstance(tag, str) and not journal.passport(tag).get("enabled", True):
         return None
     data = ctx.get("data")
     subject = data.get("subject") if isinstance(data, dict) else None

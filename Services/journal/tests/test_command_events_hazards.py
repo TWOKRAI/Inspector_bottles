@@ -49,9 +49,13 @@ def _ctx(tag: Any, data: Any = None) -> dict:
 
 
 @pytest.mark.parametrize("tag", [123, ["verdict"], {"j": "verdict"}, b"verdict"], ids=["int", "list", "dict", "bytes"])
-def test_non_string_tag_does_not_raise_and_is_counted(journal, tag: Any) -> None:
+def test_non_string_tag_does_not_raise_and_is_counted(journal, monkeypatch, tag: Any) -> None:
     """Тип ``tag`` фреймворк не проверяет: ``observe`` не бросает, потеря видна в ``bad_records``."""
+    asked: list[Any] = []
+    monkeypatch.setattr(journal, "passport", lambda name: asked.append(name) or {})
     assert observe(journal, "refused", _ctx(tag)) is None
+    # Паспорт у нестрокового тега не спрашивают: он давал WARNING со значением тега на каждый отказ.
+    assert asked == []
 
     stats = journal.stats()
     assert (stats["bad_records"], stats["command_untagged"]) == (1, 0)
