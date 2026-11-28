@@ -9,14 +9,18 @@
 
 from __future__ import annotations
 
-import logging
+import hashlib
+import json
 import threading
 from typing import Any
+
+from multiprocess_framework.modules._fallback import FallbackLogger
 
 from .interfaces import ERROR_NOT_WIRED, IAuthorVerifier, IJournal, IJournalStorage, JournalSinkConfig
 from .journal import Journal, _clear_current, _registered_current
 
-_log = logging.getLogger(__name__)
+# Вид наблюдаемости, а не голый logging: строки идут в лог процесса (как Services/documents/wiring.py).
+_log = FallbackLogger(__name__)
 
 DOCUMENT_SINK_ATTR = "document_sink"
 
@@ -32,6 +36,7 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         config = config.model_dump()
     if not isinstance(config, dict):
         raise ValueError(f"конфиг журнала не dict ({type(config).__name__})")
+    config_rev = config_revision(config)
     storages_raw = config.get("storages")
     if not isinstance(storages_raw, dict) or not storages_raw:
         raise ValueError("конфиг журнала: 'storages' пуст")
@@ -56,15 +61,39 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
             except Exception as exc:
                 if name == default:
                     raise
-                _log.warning("хранилище журнала %r не поднялось (%r): его журналы отказывают", name, exc)
+                _log.warning("хранилище журнала %r не поднялось (%s): его журналы отказывают", name, type(exc).__name__)
                 storages[name] = None
     except Exception:
         _close_all(storages)
         raise
     if verifier_raw is None or verifier_raw == {}:
-        return Journal(sink_config, storages)
+        return Journal(sink_config, storages, config_rev=config_rev)
     verifier = _build_verifier(verifier_raw)
-    return Journal(sink_config, storages, verifier=verifier, no_verifier=verifier is None)
+    return Journal(sink_config, storages, verifier=verifier, no_verifier=verifier is None, config_rev=config_rev)
+
+
+def config_revision(config: dict[str, Any]) -> str:
+    """Ревизия конфига журнала: первые 12 hex ``sha256`` канонического JSON (contract-v1, поправка 14).
+
+    Все ключи верхнего уровня входят; ключи вложенных ``dict`` (и внутри списков) → ``str``; затем
+    ``json.dumps(sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)`` и
+    ``encode("utf-8", "replace")``. Одинаковый конфиг — одинаковая ревизия в каждом процессе.
+    Канонизация не удалась → ``""`` и строка лога (только имя класса исключения).
+    """
+    try:
+        text = json.dumps(_canonical(config), sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+        return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12]
+    except Exception as exc:  # noqa: BLE001 — сборка журнала из-за ревизии не падает
+        _log.warning("ревизия конфига журнала не посчитана (%s) — config_rev пуст", type(exc).__name__)
+        return ""
+
+
+def _canonical(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key if isinstance(key, str) else str(key): _canonical(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_canonical(item) for item in value]
+    return value
 
 
 def _build_verifier(spec: Any) -> IAuthorVerifier | None:
@@ -139,7 +168,7 @@ def _close_all(storages: dict[str, IJournalStorage | None]) -> None:
         try:
             storage.close()
         except Exception as exc:  # noqa: BLE001 — уборка после отказа сборки
-            _log.warning("хранилище не закрылось: %r", exc)
+            _log.warning("хранилище не закрылось: %s", type(exc).__name__)
 
 
 def journal_of(services: Any) -> IJournal:
@@ -222,7 +251,7 @@ class NullJournal:
     def passport(self, journal: str) -> dict:
         return {}
 
-    def purge_expired(self, now: float | None = None) -> int:
+    def purge_expired(self, now: float | None = None, *, journal: str | None = None) -> int:
         return 0
 
     def flush(self, timeout: float = 2.0) -> dict:
@@ -236,6 +265,15 @@ class NullJournal:
 
     def stats(self) -> dict:
         return {}
+
+    def journals(self) -> dict:
+        return {}
+
+    def reconfigure(self, section: dict, /) -> dict:
+        return {"applied": [], "needs_restart": [], "rejected": {}, "config_rev": ""}
+
+    def command_observer(self, phase: str, ctx: dict, /) -> None:
+        return None
 
 
 _NULL = NullJournal()

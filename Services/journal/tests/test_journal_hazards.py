@@ -443,6 +443,8 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "last_sweep_ts",
         "data_normalized",
         "verifier_failed",
+        "config_rev",
+        "passport_bad_values",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top
@@ -1229,3 +1231,257 @@ def test_batch_walks_snapshot_of_records(build):
     # подкласс list с бросающим __iter__ после close: исключение наружу не выходит
     assert _run_with_deadline(lambda: journal.append_records(_IterRaises([{"kind": "a"}])), 10.0) == 0
     assert journal.stats()["journals"]["a"]["rejected_closed"] == 2
+
+
+# --- 1.1b: каталог, заглушки протокола, отказ внутри stats() ----------------------
+
+
+class _CapsGate(HazardStorage):
+    """Щуп каталога: ``capabilities()`` один раз ждёт, пока другой поток запишет новое имя.
+
+    Каталог, который держит ``_states_lock`` вокруг вызова хранилища, вешает писателя (он ждёт тот же
+    замок на ``_state``); каталог, который обходит живой словарь, ловит «dictionary changed size».
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.armed = False
+        self.journal = None
+        self.writer_done = threading.Event()
+        self.writer_in_time: bool | None = None  # итог ожидания внутри вызова хранилища
+
+    def capabilities(self) -> dict:
+        if self.armed:
+            self.armed = False
+
+            def write_new_name() -> None:
+                self.journal.record("fresh", "tick")
+                self.writer_done.set()
+
+            threading.Thread(target=write_new_name, daemon=True).start()
+            self.writer_in_time = self.writer_done.wait(3.0)
+        return {"shared": False}
+
+
+def test_journals_snapshot_against_concurrent_new_name(build):
+    probe = _CapsGate()
+    journal = build({"mem": _probe("caps", probe)}, {"a": {}, "b": {}})
+    probe.journal = journal
+    probe.armed = True
+
+    catalog = _run_with_deadline(journal.journals, 10.0)
+    # писатель закончил, пока каталог стоял внутри вызова хранилища: замок каталога он не ждал
+    assert probe.writer_in_time is True, "запись нового имени ждала замок каталога"
+    assert set(catalog["journals"]) == {"a", "b"}  # снимок до записи нового имени
+    assert catalog["storages"] == {"mem": {"factory": PROBE_FACTORY, "status": "ok", "shared": False}}
+    after = _run_with_deadline(journal.journals, 10.0)
+    assert after["journals"]["fresh"]["declared"] is False
+
+
+def test_reconfigure_stub_answers_and_changes_nothing(build):
+    journal = build({"mem": MEMORY}, {"v": {"title": "Брак"}})
+    rev = journal.stats()["config_rev"]
+    assert len(rev) == 12
+    other = {"default_storage": "mem", "storages": {"mem": dict(MEMORY)}, "journals": {"v": {"title": "Иной"}}}
+    stub = {"applied": [], "needs_restart": [], "rejected": {}, "config_rev": rev}
+    assert _run_with_deadline(lambda: journal.reconfigure(other)) == stub
+    assert _run_with_deadline(lambda: journal.reconfigure(None)) == stub  # не dict — тоже не бросает
+    assert journal.passport("v")["title"] == "Брак"
+    assert journal.stats()["config_rev"] == rev
+
+
+def test_command_observer_calls_observe_and_swallows_its_error(build, monkeypatch, caplog):
+    from Services.journal import command_events
+
+    journal = build({"mem": MEMORY}, {})
+    calls: list = []
+
+    def observe(target, phase, ctx):
+        calls.append((target, phase, ctx))
+        raise RuntimeError("SECRET-OBSERVE-77")
+
+    monkeypatch.setattr(command_events, "observe", observe)
+    ctx = {"command": "x", "phase": "refused"}
+    with caplog.at_level(logging.DEBUG, logger="Services.journal"):
+        assert _run_with_deadline(lambda: journal.command_observer("refused", ctx)) is None
+    assert calls == [(journal, "refused", ctx)]
+    assert "SECRET-OBSERVE-77" not in caplog.text
+    assert command_events.__all__ == ["observe"]
+
+
+def test_failure_inside_stats_and_journals_does_not_escape(build, monkeypatch):
+    journal = build({"mem": MEMORY}, {"a": {}})
+
+    def broken(state):
+        raise RuntimeError("щуп: счётчики")
+
+    monkeypatch.setattr(journal, "_counters", broken)
+    assert _run_with_deadline(journal.stats) == {}
+    monkeypatch.setattr(journal, "_factories", None)  # .get у None бросает внутри каталога
+    catalog = _run_with_deadline(journal.journals)
+    assert (catalog["v"], catalog["journals"], catalog["storages"]) == (1, {}, {})
+
+
+def test_null_journal_new_members():
+    from Services.journal.interfaces import IJournal
+
+    null = NullJournal()
+    assert isinstance(null, IJournal)
+    assert null.journals() == {}
+    assert null.reconfigure({"journals": {}}) == {"applied": [], "needs_restart": [], "rejected": {}, "config_rev": ""}
+    assert null.command_observer("refused", {}) is None
+    assert null.dropped == 0
+    assert null.purge_expired(journal="a") == 0
+
+
+# --- поправка 18: purge_expired(journal=...) — тот же такт, суженный до журнала ------------
+
+
+def _purge_set(build):
+    passports = {"a": {"retention_sec": 10, "cap_rows": 2}, "b": {"retention_sec": 10, "cap_rows": 2}, "plain": {}}
+    journal = build({"mem": MEMORY}, passports)
+    for name in ("a", "b", "plain"):
+        for ts in (100.0, 195.0, 196.0, 197.0):
+            assert journal.append({"kind": name, "ts": ts}) is True
+    return journal
+
+
+def _ts(journal, name: str) -> list[float]:
+    return [r["ts"] for r in _all_records(journal, name)]
+
+
+def test_manual_purge_equals_tick_neighbour_untouched(build):
+    manual = _purge_set(build)
+    # срок: ts < 190 уходит (100.0); потолок 2: из трёх оставшихся уходит самая старая (195.0)
+    assert _run_with_deadline(lambda: manual.purge_expired(now=200.0, journal="a")) == 2
+    assert _ts(manual, "a") == [196.0, 197.0]
+    assert _ts(manual, "b") == [100.0, 195.0, 196.0, 197.0]  # сосед с тем же сроком не тронут
+    assert _ts(manual, "plain") == [100.0, 195.0, 196.0, 197.0]
+
+    # копия того же набора: полный такт даёт для a то же самое
+    tick = _purge_set(build)
+    assert _run_with_deadline(lambda: tick.purge_expired(now=200.0)) == 4
+    assert _ts(tick, "a") == _ts(manual, "a") == [196.0, 197.0]
+    assert _ts(tick, "b") == [196.0, 197.0]
+
+    # неизвестное имя, "", журнал без срока и потолка → 0
+    for name in ("nope", "", "plain"):
+        assert _run_with_deadline(lambda name=name: manual.purge_expired(now=200.0, journal=name)) == 0
+
+
+def test_manual_purge_does_not_move_last_sweep_ts(build):
+    journal = _purge_set(build)
+    assert journal.stats()["last_sweep_ts"] is None
+    assert _run_with_deadline(lambda: journal.purge_expired(now=200.0, journal="a")) == 2
+    assert journal.stats()["last_sweep_ts"] is None  # суженный вызов — не полный такт
+    # ts < 290: у a уходят обе оставшиеся, у b — все четыре
+    assert _run_with_deadline(lambda: journal.purge_expired(now=300.0)) == 6
+    assert journal.stats()["last_sweep_ts"] == 300.0
+    assert _run_with_deadline(lambda: journal.purge_expired(now=400.0, journal="b")) == 0
+    assert journal.stats()["last_sweep_ts"] == 300.0
+
+
+# --- ревью 1.1b (поправка 22): мера страницы, detail, исключение с бросающим __repr__ ------
+
+
+def _pages(journal, name: str) -> list[dict]:
+    pages: list[dict] = []
+    after = ""
+    while True:
+        page = _run_with_deadline(lambda: journal.read({"journal": name, "limit": 1000, "after": after}), 20.0)
+        pages.append(page)
+        assert page["error"] is None, page["error"]
+        if not page["has_more"]:
+            return pages
+        assert len(pages) < 10, "дочитка не сходится"
+        after = page["next"]
+
+
+def test_page_measure_survives_surrogate_and_huge_int(build):
+    journal = build({"mem": MEMORY}, {"a": {}})
+    secret_summary = "s" * 200_000 + "\udcff"
+    assert journal.record(
+        "a", "login", author="PRIVATE-AUTHOR", data={"pin": "PRIVATE-PIN-4711"}, summary=secret_summary
+    )
+    assert journal.record("a", "huge", level_no=10**5000) == 2  # мера записи не берётся: dumps бросает
+    assert journal.record("a", "op", op="o\udcff", subject="x\udcff") == 3
+    assert journal.record("a", "tail") == 4
+
+    pages = _pages(journal, "a")
+    assert [r["event"] for p in pages for r in p["records"]] == ["login", "huge", "op", "tail"]
+    # запись без меры уходит на странице одна: [login], [huge], [op, tail]
+    assert [[r["event"] for r in p["records"]] for p in pages] == [["login"], ["huge"], ["op", "tail"]]
+
+
+def test_read_error_detail_is_class_name_only(build, monkeypatch):
+    probe = HazardStorage()
+
+    def read_raises(q):
+        raise OSError("PRIVATE-PIN-4711")
+
+    probe.read = read_raises
+    journal = build({"mem": MEMORY, "p": _probe("detail", probe)}, {"a": {}, "b": {"storage": "p"}})
+    page = _run_with_deadline(lambda: journal.read({"journal": "b"}))
+    assert page["error"] == {"code": "storage_error", "detail": "OSError"}
+
+    import Services.journal.journal as journal_module
+
+    def cap_raises(page):
+        raise ValueError("PRIVATE-AUTHOR")
+
+    monkeypatch.setattr(journal_module, "_cap_page", cap_raises)
+    assert journal.record("a", "e") == 1
+    page = _run_with_deadline(lambda: journal.read({"journal": "a"}))
+    assert page["error"] == {"code": "storage_error", "detail": "ValueError"}
+
+
+class _ReprRaises(Exception):
+    """Исключение, у которого и ``repr``, и ``str`` бросают."""
+
+    def __repr__(self) -> str:
+        raise RuntimeError("repr бросил")
+
+    def __str__(self) -> str:
+        raise RuntimeError("str бросил")
+
+
+class _BadReprStorage(HazardStorage):
+    def capabilities(self) -> dict:
+        raise _ReprRaises()
+
+    def write_batch(self, records: list[dict]) -> int:
+        raise _ReprRaises()
+
+
+def make_bad_repr(config: dict) -> HazardStorage:
+    raise _ReprRaises()
+
+
+def test_exception_with_raising_repr_does_not_escape(build):
+    bad = _BadReprStorage()
+    journal = build(
+        {
+            "mem": MEMORY,
+            "bad": _probe("bad_repr", bad),
+            "dead": {"factory": "Services.journal.tests.test_journal_hazards:make_bad_repr", "config": {}},
+        },
+        {"b": {"storage": "bad"}, "d": {"storage": "dead"}},
+    )  # сборка не бросает: фабрика не-default хранилища бросила исключение с бросающим __repr__
+    assert _run_with_deadline(lambda: journal.capabilities("b")) == {}
+    assert _run_with_deadline(lambda: journal.append({"kind": "b"})) is False
+    counters = journal.stats()["journals"]["b"]
+    assert (counters["lost_sink"], journal.stats()["bad_records"]) == (1, 0)  # отказ хранилища, не «плохая запись»
+    catalog = _run_with_deadline(journal.journals)
+    assert catalog["journals"]["b"]["capabilities"] == {}
+    assert catalog["storages"]["dead"]["status"] == "failed"
+
+
+def test_catalog_keys_are_plain_str(build):
+    class Name(str):
+        pass
+
+    journal = build({"mem": MEMORY}, {})
+    assert journal.record(Name("sub"), "e") == 1
+    catalog = _run_with_deadline(journal.journals)
+    assert [type(key) for key in catalog["journals"]] == [str]
+    assert [type(key) for key in journal.stats()["journals"]] == [str]

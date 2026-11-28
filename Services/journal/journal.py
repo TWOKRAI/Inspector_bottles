@@ -20,7 +20,6 @@ from __future__ import annotations
 import contextlib
 import enum
 import json
-import logging
 import math
 import numbers
 import threading
@@ -28,9 +27,11 @@ import time
 import uuid
 from typing import Any
 
+from multiprocess_framework.modules._fallback import FallbackLogger
 from multiprocess_framework.modules.channel_routing_module.observability.batch_drain import BatchDrainWorker
 from multiprocess_framework.modules.channel_routing_module.observability.bounded_channel import DROP_OLDEST
 
+from . import command_events
 from .interfaces import (
     AUTHOR_CHECK_BAD_SIGNATURE,
     AUTHOR_CHECK_EXPIRED,
@@ -48,6 +49,7 @@ from .interfaces import (
     ERROR_UNSUPPORTED,
     LIMIT_DEFAULT,
     LIMIT_MAX,
+    PAGE_MAX_BYTES,
     QUERY_KEYS,
     RESERVED_PREFIX,
     IAuthorVerifier,
@@ -56,7 +58,9 @@ from .interfaces import (
     JournalSinkConfig,
 )
 
-_log = logging.getLogger(__name__)
+# Вид наблюдаемости, а не голый logging: строки идут в лог процесса. У handle нет exception —
+# отсюда _log.resolve().exception(...)
+_log = FallbackLogger(__name__)
 
 _RETRY_PAUSES_SEC = (0.05, 0.2, 0.8)
 _DATA_HEAD_CHARS = 1024
@@ -184,6 +188,7 @@ class _JournalState:
         "closed_drops",
         "warned",
         "verifier_warned",
+        "unknown_keys",
     )
 
     def __init__(
@@ -212,6 +217,7 @@ class _JournalState:
         self.closed_drops = 0  # отказы воркера «закрыт» — их воркер числит вытеснением
         self.warned = False
         self.verifier_warned = False  # строка лога об отказе проверяющего — раз на журнал
+        self.unknown_keys: list[str] = []  # неизвестные ключи паспорта (для journals())
 
 
 class Journal:
@@ -231,7 +237,13 @@ class Journal:
         verifier: IAuthorVerifier | None = None,
         *,
         no_verifier: bool = False,
+        config_rev: str = "",
     ) -> None:
+        self._config_rev = config_rev if isinstance(config_rev, str) else ""
+        self._factories: dict[str, str] = {
+            name: spec.get("factory") if isinstance(spec.get("factory"), str) else ""
+            for name, spec in config.storages.items()
+        }
         self._verifier = verifier
         self._no_verifier = no_verifier and verifier is None
         self._verifying = threading.local()  # проверяющий на этом потоке уже внутри verify
@@ -251,6 +263,7 @@ class Journal:
         self._unknown_writes = 0
         self._reserved_rejected = 0
         self._passport_unknown_keys = 0
+        self._passport_bad_values = 0
         self._bad_records = 0
         self._bad_field_values = 0
         self._data_normalized = 0
@@ -277,6 +290,7 @@ class Journal:
             try:  # поле по одному: негодное сбрасывается к умолчанию только само
                 JournalPassport.model_validate({key: value})
             except Exception:  # noqa: BLE001 — значение в строку лога не идёт
+                self._passport_bad_values += 1
                 _log.warning("паспорт %s.%s негоден — умолчание поля", name, key)
                 continue
             accepted[key] = value
@@ -293,6 +307,7 @@ class Journal:
         if storage is None:
             _log.warning("журнал %r: хранилище %r не поднялось — запись отказывает", name, storage_name)
         state = _JournalState(name, passport, storage_name, storage, known=True)
+        state.unknown_keys = unknown
         if passport.enabled and passport.delivery == DELIVERY_QUEUED and storage is not None:
             state.worker = BatchDrainWorker(
                 self._drain_sink(state),
@@ -363,7 +378,7 @@ class Journal:
             groups = self._accept_batch(records)
             return sum(self._write_group(items) for items in groups.values())
         except Exception:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
-            _log.exception("пачка журнала не разобрана")
+            _log.resolve().exception("пачка журнала не разобрана")
             return 0
         finally:
             self._leave()
@@ -399,7 +414,7 @@ class Journal:
                     continue
                 envelope = self._accept(state, record, None, from_record=False)
             except Exception:  # noqa: BLE001 — негодный элемент не роняет пачку
-                _log.exception("журнал %r: запись пачки не разобрана", name)
+                _log.resolve().exception("журнал %r: запись пачки не разобрана", name)
                 self._count_bad_record()
                 continue
             if state.storage is None:
@@ -433,7 +448,7 @@ class Journal:
                     state.lost_sink += 1
                     losers[state.name] = state
         for state in losers.values():  # строки лога — вне замков имён
-            reason = repr(failure) if failure is not None else f"записано {written} из {len(items)}"
+            reason = type(failure).__name__ if failure is not None else f"записано {written} из {len(items)}"
             self._warn_once(state, f"пачка не записана целиком: {reason}")
         return written
 
@@ -471,7 +486,7 @@ class Journal:
         try:
             return self._submit_open(name, fields, event, from_record)
         except Exception:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
-            _log.exception("журнал %r: запись не разобрана", name)
+            _log.resolve().exception("журнал %r: запись не разобрана", name)
             self._count_bad_record()
             return 0
         finally:
@@ -581,7 +596,7 @@ class Journal:
                 failure = exc
         if failure is not None:
             # строка лога — вне замка имени: обработчик логов вправе писать в этот же журнал
-            self._warn_once(state, f"запись не удалась: {failure!r}")
+            self._warn_once(state, f"запись не удалась: {type(failure).__name__}")
         with self._stats_lock:
             if written >= 1:
                 state.written += 1
@@ -605,7 +620,7 @@ class Journal:
                     return _written_count(storage.write_batch(chunk))
                 except Exception as exc:  # noqa: BLE001 — повтор, потом потеря
                     failure = exc
-            self._warn_once(state, f"пачка из {len(chunk)} не записана за {attempts} попыток: {failure!r}")
+            self._warn_once(state, f"пачка из {len(chunk)} не записана за {attempts} попыток: {type(failure).__name__}")
             return 0
 
         return drain
@@ -685,8 +700,9 @@ class Journal:
         try:
             return self._read(q)
         except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу
-            _log.exception("чтение журнала не удалось")
-            return self._error_page(q, ERROR_STORAGE, repr(exc))
+            # только имя класса: текст исключения может нести значения записей (ревью 1.1b)
+            _log.warning("чтение журнала не удалось (%s)", type(exc).__name__)
+            return self._error_page(q, ERROR_STORAGE, type(exc).__name__)
 
     def _read(self, q: Any) -> dict:
         if not isinstance(q, dict):
@@ -712,8 +728,8 @@ class Journal:
             return self._error_page(q, ERROR_STORAGE, "хранилище журнала не поднялось")
         try:
             page = storage.read(dict(q))
-        except Exception as exc:  # noqa: BLE001 — отказ хранилища → storage_error
-            return self._error_page(q, ERROR_STORAGE, repr(exc))
+        except Exception as exc:  # noqa: BLE001 — отказ хранилища → storage_error, detail — имя класса
+            return self._error_page(q, ERROR_STORAGE, type(exc).__name__)
         if not isinstance(page, dict):
             return self._error_page(q, ERROR_STORAGE, f"хранилище вернуло {type(page).__name__}")
         out = dict(page)
@@ -725,6 +741,7 @@ class Journal:
         if not isinstance(out.get("next"), str):
             out["next"] = after if isinstance(after, str) else ""
         out["dropped"] = self._journal_dropped(journal)
+        _cap_page(out)
         return out
 
     def _error_page(self, q: Any, code: str, detail: str) -> dict:
@@ -757,7 +774,7 @@ class Journal:
             caps = storage.capabilities() if storage is not None else {}
             return dict(caps) if isinstance(caps, dict) else {}
         except Exception as exc:  # noqa: BLE001
-            _log.warning("capabilities(%r) не получены: %r", journal, exc)
+            _log.warning("capabilities(%r) не получены: %s", journal, type(exc).__name__)
             return {}
 
     def passport(self, journal: str) -> dict:
@@ -769,17 +786,24 @@ class Journal:
             out["storage"] = state.storage_name
             return out
         except Exception as exc:  # noqa: BLE001
-            _log.warning("passport(%r) не получен: %r", journal, exc)
+            _log.warning("passport(%r) не получен: %s", journal, type(exc).__name__)
             return {}
 
     # -- уборка ------------------------------------------------------------
 
-    def purge_expired(self, now: float | None = None) -> int:
+    def purge_expired(self, now: float | None = None, *, journal: str | None = None) -> int:
+        """Такт уборки; ``journal`` сужает тот же такт до одного журнала (поправка 18).
+
+        Суженный вызов — фильтр того же цикла, не вторая копия правила: удаляет ровно то, что такт
+        удалил бы у этого журнала, соседей не трогает и ``last_sweep_ts`` не меняет (не полный такт).
+        """
         try:
             moment = time.time() if now is None else float(now)
             purgeable: dict[str, bool] = {}
             total = 0
             for state in list(self._states.values()):
+                if journal is not None and state.name != journal:
+                    continue
                 passport = state.passport
                 if not state.known or state.storage is None:
                     continue
@@ -793,13 +817,14 @@ class Journal:
                 try:
                     removed = state.storage.purge(state.name, older_than_ts=older, keep_last=passport.cap_rows)
                 except Exception as exc:  # noqa: BLE001 — уборка одного журнала не роняет остальные
-                    _log.warning("журнал %r: уборка не удалась: %r", state.name, exc)
+                    _log.warning("журнал %r: уборка не удалась: %s", state.name, type(exc).__name__)
                     continue
                 total += _written_count(removed)
-            self._last_sweep_ts = moment
+            if journal is None:
+                self._last_sweep_ts = moment
             return total
         except Exception:  # noqa: BLE001
-            _log.exception("уборка журнала не удалась")
+            _log.resolve().exception("уборка журнала не удалась")
             return 0
 
     # -- очереди и закрытие -------------------------------------------------
@@ -811,7 +836,7 @@ class Journal:
                 if state.worker is not None:
                     state.worker.flush(max(0.0, deadline - time.monotonic()))
         except Exception:  # noqa: BLE001
-            _log.exception("flush журнала не удался")
+            _log.resolve().exception("flush журнала не удался")
         return self._outcome()
 
     def close(self, timeout: float = 2.0) -> dict:
@@ -837,9 +862,9 @@ class Journal:
                 try:
                     storage.close()
                 except Exception as exc:  # noqa: BLE001
-                    _log.warning("хранилище не закрылось: %r", exc)
+                    _log.warning("хранилище не закрылось: %s", type(exc).__name__)
         except Exception:  # noqa: BLE001
-            _log.exception("close журнала не удался")
+            _log.resolve().exception("close журнала не удался")
         return self._outcome()
 
     def _outcome(self) -> dict:
@@ -860,7 +885,7 @@ class Journal:
             self._process = _as_str(name)
             _register_current(self)
         except Exception:  # noqa: BLE001
-            _log.exception("bind_process не удался")
+            _log.resolve().exception("bind_process не удался")
 
     def _counters(self, state: _JournalState) -> dict:
         with self._stats_lock:
@@ -894,6 +919,7 @@ class Journal:
                     "unknown_journal_writes": self._unknown_writes,
                     "reserved_rejected": self._reserved_rejected,
                     "passport_unknown_keys": self._passport_unknown_keys,
+                    "passport_bad_values": self._passport_bad_values,
                     "bad_records": self._bad_records,
                     "bad_field_values": self._bad_field_values,
                     "data_normalized": self._data_normalized,
@@ -906,10 +932,127 @@ class Journal:
                 "storages": {name: {"path": "", "policy_rev": None} for name in self._storages},
                 **counters,
                 "last_sweep_ts": self._last_sweep_ts,
+                "config_rev": self._config_rev,
             }
         except Exception:  # noqa: BLE001
-            _log.exception("stats журнала не собраны")
+            _log.resolve().exception("stats журнала не собраны")
             return {}
+
+    # -- каталог, настройка, наблюдатель команд (1.1b) -----------------------
+
+    def journals(self) -> dict:
+        """Каталог (contract-v1, «Каталог»): снимок состояний под ``_states_lock``, хранилища — вне замка.
+
+        ``capabilities()`` хранилища зовётся на каждый вызов заново (кэша между вызовами нет: он
+        запомнил бы и отказ), в пределах одного вызова — один раз на хранилище.
+        """
+        head = {
+            "v": 1,
+            "process": self._process,
+            "boot": self._boot,
+            "config_rev": self._config_rev,
+            "default_storage": self._default,
+        }
+        try:
+            with self._states_lock:  # снимок: запись нового имени идёт параллельно
+                states = list(self._states.values())
+            caps_by_storage: dict[str, dict] = {}
+
+            def caps_of(storage_name: str) -> dict:
+                if storage_name not in caps_by_storage:
+                    caps_by_storage[storage_name] = _storage_caps(self._storages.get(storage_name))
+                return caps_by_storage[storage_name]
+
+            entries: dict[str, dict] = {}
+            for state in states:
+                passport = state.passport.model_dump()
+                passport["storage"] = state.storage_name
+                entries[str(state.name)] = {
+                    "declared": state.known,
+                    "passport": passport,
+                    "storage": state.storage_name,
+                    "capabilities": dict(caps_of(state.storage_name)),
+                    "unknown_keys": list(state.unknown_keys),
+                }
+            storages = {
+                name: {
+                    "factory": self._factories.get(name, ""),
+                    "status": "ok" if storage is not None else "failed",
+                    "shared": caps_of(name).get("shared") is True,
+                }
+                for name, storage in list(self._storages.items())
+            }
+            return {**head, "journals": entries, "storages": storages}
+        except Exception as exc:  # noqa: BLE001 — каталог не бросает; трассировка могла бы нести значения
+            _log.warning("каталог журналов не собран (%s)", type(exc).__name__)
+            return {**head, "journals": {}, "storages": {}}
+
+    def reconfigure(self, section: dict, /) -> dict:
+        """Заглушка до 1.5a: ничего не меняет, отвечает текущей ревизией."""
+        return {"applied": [], "needs_restart": [], "rejected": {}, "config_rev": self._config_rev}
+
+    def command_observer(self, phase: str, ctx: dict, /) -> None:
+        """Наблюдатель команд: тело — ``command_events.observe`` (1.3c); исключение наружу не выходит."""
+        try:
+            command_events.observe(self, phase, ctx)
+        except Exception as exc:  # noqa: BLE001 — наблюдатель не роняет команду
+            _log.warning("наблюдатель команд журнала не отработал (%s)", type(exc).__name__)
+        return None
+
+
+def _storage_caps(storage: IJournalStorage | None) -> dict:
+    """Способности хранилища или ``{}`` (не поднялось, бросило, вернуло не dict)."""
+    if storage is None:
+        return {}
+    try:
+        caps = storage.capabilities()
+    except Exception as exc:  # noqa: BLE001 — каталог не бросает
+        _log.warning("способности хранилища не получены (%s)", type(exc).__name__)
+        return {}
+    return dict(caps) if isinstance(caps, dict) else {}
+
+
+def _cap_page(page: dict) -> None:
+    """Обрезать страницу по ``PAGE_MAX_BYTES`` (contract-v1, поправка 14): жадно, минимум одна запись.
+
+    Мера — ``len(json.dumps(records, ensure_ascii=False, default=str).encode("utf-8", "replace"))`` всего списка;
+    считается накопительно: ``[`` и ``]`` (2 байта), каждая запись своим ``dumps`` и ``", "`` (2 байта)
+    между записями — тот же текст, что у ``dumps`` списка, без повторного ``dumps`` на каждую запись.
+    Отрезано → ``has_more=True``, ``next`` = ``cursor`` последней отданной.
+    """
+    records = page.get("records")
+    if not isinstance(records, list) or len(records) < 2:
+        return
+    size = 2
+    keep = 0
+    for index, record in enumerate(records):
+        size += _record_bytes(record) + (2 if index else 0)
+        if size > PAGE_MAX_BYTES and index:
+            break
+        keep = index + 1
+    if keep == len(records):
+        return
+    last = records[keep - 1]
+    cursor = last.get("cursor") if isinstance(last, dict) else None
+    if not isinstance(cursor, str):  # без курсора дочитать нельзя: страница отдаётся целиком
+        _log.warning("страница журнала не обрезана: у записи нет строкового cursor")
+        return
+    page["records"] = records[:keep]
+    page["has_more"] = True
+    page["next"] = cursor
+
+
+def _record_bytes(record: Any) -> int:
+    """Мера одной записи страницы (поправка 22): ``encode("utf-8", "replace")`` — суррогат не роняет меру.
+
+    Меру взять нельзя (``dumps`` бросил: целое длиннее предела цифр, цикл ссылок) → ``PAGE_MAX_BYTES``:
+    запись уходит на странице одна; строка лога — только имя класса.
+    """
+    try:
+        return len(json.dumps(record, ensure_ascii=False, default=str).encode("utf-8", "replace"))
+    except Exception as exc:  # noqa: BLE001 — сбой меры не выходит из _cap_page
+        _log.warning("мера записи страницы не взята (%s) — запись идёт одна", type(exc).__name__)
+        return PAGE_MAX_BYTES
 
 
 def _by_passport(storage: IJournalStorage) -> bool:
