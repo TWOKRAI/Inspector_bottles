@@ -1562,6 +1562,21 @@ def test_node_from_schema_object_and_writer_cannot_override(build):
         _run_with_deadline(journal.close)
 
 
+def test_node_with_surrogate_is_cleaned(build):
+    """``node`` с одиночным суррогатом (так его отдаёт YAML) не доходит до записи: она обязана кодироваться в UTF-8."""
+    from Services.journal.interfaces import JournalSinkConfig
+
+    node = "line" + chr(0xDCFF)
+    config = JournalSinkConfig(default_storage="mem", storages={"mem": MEMORY}, journals={"a": {}}, node=node)
+    journal = _run_with_deadline(lambda: make_journal_sink(config))
+    try:
+        assert journal.append({"kind": "a"}) is True
+        (row,) = _all_records(journal, "a")
+        assert row["node"] == "line?"
+    finally:
+        _run_with_deadline(journal.close)
+
+
 def test_envelope_catalog_is_a_fresh_copy_per_call(build):
     """Каталог конверта неизменен: правка ответа вызывающим не портит следующий ответ, в том числе из потоков."""
     journal = build({"mem": MEMORY}, {})

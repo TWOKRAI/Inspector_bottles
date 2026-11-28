@@ -308,7 +308,7 @@ class Journal:
         self._boot = uuid.uuid4().hex
         self._process = ""
         node = getattr(config, "node", "")
-        self._node = str.__str__(node) if isinstance(node, str) else ""  # поле node каждой записи (1.1d)
+        self._node = _clean_str(str.__str__(node)) if isinstance(node, str) else ""  # поле node каждой записи (1.1d)
         self._gate = threading.Condition()
         self._inflight = 0
         self._closed = False
