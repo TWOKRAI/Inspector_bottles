@@ -37,7 +37,7 @@ code{font-family:var(--mono);font-size:.92em}
 </style>
 <main>
 <h1>Журналы: сейчас и потом</h1>
-<p class="lead">Состояние на 28.11.2026. Принято 10 задач из 28. В основную ветку ничего не слито, и <b>в рабочей программе новый журнал не включён</b>: <code>system.yaml</code> по-прежнему подключает старый приёмник документов.</p>
+<p class="lead">Состояние на 28.11.2026. Принято 11 задач из 28. В основную ветку ничего не слито, и <b>в рабочей программе новый журнал не включён</b>: <code>system.yaml</code> по-прежнему подключает старый приёмник документов.</p>
 <nav><a href="#today">Что есть и чего нет</a><a href="#arch">Как построен сейчас</a><a href="#better">Чем лучше</a><a href="#universal">Универсальность</a><a href="#problem">В чём проблема</a><a href="#system">Целевая схема</a><a href="#window">Окно</a><a href="#plan">Порядок работ</a></nav>
 
 <h2 id="today">Что есть и чего нет сегодня</h2>
@@ -51,7 +51,7 @@ flowchart TB
   CFG["включение из system.yaml,<br/>общий срок, смена на ходу"]
 
   MEM[("память<br/>пропадает при перезапуске")]
-  DB[("база на диске")]
+  DB[("файл базы<br/>(в программе не включён)")]
   EXT[("PostgreSQL, Redis")]
 
   CMD["команды journal.*"]
@@ -64,7 +64,7 @@ flowchart TB
   ROB -.-> CORE
   CFG -.-> CORE
   CORE --> MEM
-  CORE -.-> DB
+  CORE --> DB
   CORE -.-> EXT
   CORE --> CMD --> MCP
   MCP --> LIVE
@@ -74,9 +74,9 @@ flowchart TB
   classDef part stroke:#c08a00,stroke-width:3px
   classDef none stroke:#c0452e,stroke-width:2px,stroke-dasharray:7 4
   classDef later stroke:#888888,stroke-dasharray:2 4
-  class AUD,CORE,MEM,MCP,LIVE done
+  class AUD,CORE,MEM,DB,MCP,LIVE done
   class REF,CMD part
-  class ROB,CFG,DB,WIN none
+  class ROB,CFG,WIN none
   class EXT later
 </pre></div>
 <p class="note">Зелёная рамка: принято. Жёлтая: код есть, но не принят или пока не на чем работает. Красный пунктир: кода нет, в плане 1.0. Серый: после 1.0. Всё зелёное проверено тестами и ревью, но не на живом стенде.</p>
@@ -90,7 +90,8 @@ flowchart TB
 <tr><td>Команды <code>journal.*</code> и шов фреймворка (1.3, 1.3a)</td><td><span class="warn">код есть, не проверен на стенде</span></td></tr>
 <tr><td>Склейка повторов, отдельно по каждой команде (1.1c)</td><td><span class="good">принята; в приложении включится настройкой в 1.5</span></td></tr>
 <tr><td>Отбор и сортировка записей, общий набор проверок хранилища (1.2)</td><td><span class="good">принято: отбор по общим полям и сортировка в памяти</span></td></tr>
-<tr><td>База на диске (1.4), настройка из <code>system.yaml</code> (1.5, 1.5a, 1.5b), замер нагрузки (1.6)</td><td><span class="bad">кода нет</span></td></tr>
+<tr><td>Хранение в файле базы (1.4)</td><td><span class="good">принято; в приложении включится в 1.5</span></td></tr>
+<tr><td>Настройка из <code>system.yaml</code> (1.5, 1.5a, 1.5b), замер нагрузки (1.6)</td><td><span class="bad">кода нет</span></td></tr>
 <tr><td>Окно (фаза 2), команды робота и ПЧ (фаза 4)</td><td><span class="bad">кода нет; фаза 4 ждёт полосу робота</span></td></tr>
 </table></div>
 
@@ -132,10 +133,10 @@ flowchart TB
 <tr><td><code>process_module</code></td><td>по строке из конфига создаёт журнал в каждом процессе и отдаёт команды чтения и управления</td></tr>
 <tr><td><code>command_module</code></td><td>крючок видит отказ команды раньше, чем дело дошло до обработчика</td></tr>
 <tr><td><code>backend_ctl</code></td><td>читать журнал и управлять им без окна</td></tr>
-<tr><td><code>documents</code>, <code>sql</code>, <code>service_module</code>, таблицы <code>frontend_module</code></td><td><span class="bad">ещё не подключены</span>: база (1.4), учёт сервиса (1.2a), окно и выгрузка (фаза 2)</td></tr>
+<tr><td><code>documents</code>, <code>sql</code>, <code>service_module</code>, таблицы <code>frontend_module</code></td><td><span class="warn">частично</span>: <code>documents</code> и <code>sql</code> хранят записи (1.4), <code>service_module</code> ведёт учёт сервиса (1.2a); таблицы <code>frontend_module</code> — окно и выгрузка (фаза 2)</td></tr>
 </table></div>
 <p>Три разъёма: <code>IJournal</code> — что видит пишущий; <code>IJournalStorage</code> — куда класть; <code>IAuthorVerifier</code> — кто проверяет автора. Отдельного процесса журнала нет: это библиотека внутри каждого процесса. Фреймворк не импортирует <code>Services</code>, он получает строку с именем фабрики.</p>
-<p class="note">Размер: пакет около 3200 строк без тестов, из них <code>journal.py</code> — 1560. Это большой файл.</p>
+<p class="note">Размер: пакет около 3500 строк без тестов, из них <code>journal.py</code> — 1560. Это большой файл.</p>
 
 <h2 id="better">Чем он лучше того, что есть</h2>
 <p>Сравнение с нынешними журналами этой системы. С готовыми сторонними продуктами (journald, Loki, ELK) замеров и сравнения не делали.</p>
@@ -147,7 +148,7 @@ flowchart TB
 <tr><td>Потери</td><td>по-разному, часто не видны</td><td>считаются и видны в отчёте процесса</td><td><span class="warn">не проверено на стенде</span></td></tr>
 <tr><td>Отказ команды</td><td>списка нет</td><td>запись с причиной</td><td><span class="warn">механизм есть, команды ещё не помечены</span></td></tr>
 <tr><td>Дочитывание новых записей</td><td>запрос по роду и времени</td><td>курсор, который говорит, что часть записей уже убрана</td><td><span class="warn">есть в памяти</span></td></tr>
-<tr><td><b>Хранение после перезапуска</b></td><td><span class="good">есть</span></td><td><span class="bad">нет</span></td><td>1.4</td></tr>
+<tr><td><b>Хранение после перезапуска</b></td><td><span class="good">есть</span></td><td><span class="warn">есть в коде, в программе не включено</span></td><td>включит 1.5</td></tr>
 <tr><td><b>Окно</b></td><td><span class="good">есть для логов, ошибок, статистики</span></td><td><span class="bad">нет</span></td><td>фаза 2</td></tr>
 <tr><td><b>Проверен в работе</b></td><td><span class="good">да</span></td><td><span class="bad">нет</span></td><td>стенд, 1.6, 2.6</td></tr>
 </table></div>
@@ -158,7 +159,7 @@ flowchart TB
 <tr><th>Что захочется</th><th>Что надо сделать</th><th>Проверено?</th></tr>
 <tr><td>Новый журнал</td><td>запись паспорта: срок, потолок, способ записи, столбцы</td><td><span class="good">тестами</span>; в программе нет</td></tr>
 <tr><td>Новый пишущий (плагин, сервис)</td><td>вызвать <code>record(журнал, событие, поля)</code></td><td><span class="warn">вне пакета ещё никто не вызывает</span></td></tr>
-<tr><td>Другая база</td><td>переходник под <code>IJournalStorage</code> и строка фабрики</td><td><span class="warn">реализация одна (память); доказательством будет база в 1.4</span></td></tr>
+<tr><td>Другая база</td><td>переходник под <code>IJournalStorage</code> и строка фабрики</td><td><span class="good">две реализации (память и SQLite) проходят общий набор проверок</span></td></tr>
 <tr><td>Другое приложение на этом фреймворке</td><td>взять <code>Services/journal</code>: от прототипа и плагинов он не зависит</td><td><span class="warn">по импортам да, не пробовали</span></td></tr>
 <tr><td>Своё поле в записи</td><td>положить в <code>data</code></td><td><span class="warn">отбирать и сортировать по нему нельзя, только по общим полям</span></td></tr>
 </table></div>
@@ -310,9 +311,9 @@ sequenceDiagram
 <p>Настройка, изменённая на ходу, временная: по умолчанию 5 минут. Постоянной она становится отдельной командой сохранения или правкой <code>system.yaml</code> и рецепта. Из списка выше пока не построена смена настроек журнала на ходу (1.5a, 1.5b).</p>
 
 <h2 id="plan">Порядок работ до 1.0</h2>
-<p>Список из плана (поправка 37): <b>28 задач в 1.0</b>, принято 10. Оценка всего 1.0 <b>около 15,3 млн токенов</b>.</p>
+<p>Список из плана (поправка 37): <b>28 задач в 1.0</b>, принято 11. Оценка всего 1.0 <b>около 15,3 млн токенов</b>.</p>
 
-<h3>Фаза 1. Сервис, крючок команд и backend_ctl (21 задача, принято 10)</h3>
+<h3>Фаза 1. Сервис, крючок команд и backend_ctl (21 задача, принято 11)</h3>
 <div class="scroll"><table>
 <tr><th>Задача</th><th>Что делает</th><th>Состояние</th></tr>
 <tr><td class="n">1.1</td><td>Первый сквозной путь: аудит в журнал и обратно</td><td><span class="good">принята</span></td></tr>
@@ -329,7 +330,7 @@ sequenceDiagram
 <tr><td class="n">1.3b</td><td>Инструменты MCP и подсказки в сводке системы</td><td><span class="good">принята</span></td></tr>
 <tr><td class="n">1.3d</td><td>Живой поток журнала в событиях backend_ctl</td><td><span class="good">принята</span></td></tr>
 <tr><td class="n">1.3e</td><td>Отказы всех команд пишутся; настройкой задаётся, какая куда</td><td>впереди, новая</td></tr>
-<tr><td class="n">1.4</td><td>Хранение в базе</td><td>пишется</td></tr>
+<tr><td class="n">1.4</td><td>Хранение в базе</td><td><span class="good">принята</span></td></tr>
 <tr><td class="n">1.4b</td><td>Старая форма настроек журнала читается как раньше</td><td>впереди, новая</td></tr>
 <tr><td class="n">1.5</td><td>Один расчёт срока на всю систему, настройки из system.yaml</td><td>впереди</td></tr>
 <tr><td class="n">1.5a</td><td>Защищённые журналы нельзя укоротить</td><td>впереди</td></tr>

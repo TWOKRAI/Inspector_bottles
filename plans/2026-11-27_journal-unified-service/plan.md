@@ -72,7 +72,7 @@
 - Task 1.3b: MCP `backend_ctl`: `journal`, `journal_admin`, подсказки обзора [DONE] `0247ceffc` (после 1.3c)
 - Task 1.3d: Плоскость `journal` в событиях `backend_ctl` [DONE] `1046b6c23` (после 1.3b)
 - Task 1.3e: Маршрут отказов всех команд в журнал [PENDING] (после 1.4, 1.1f)
-- Task 1.4: `DocumentStore` как SQL-хранилище: миграция, `pos`, политика в `journal_meta` [PENDING] (после 1.2a)
+- Task 1.4: `DocumentStore` как SQL-хранилище: миграция, `pos`, политика в `journal_meta` [DONE] `29112a3f9` (после 1.2a)
 - Task 1.4b: Старая форма конфига журнала [PENDING] (после 1.4)
 - Task 1.5: Одно разрешение срока на систему, `set_policy`, `system.yaml` [PENDING] (после 1.3, 1.4, 1.1c, 1.3e)
 - Task 1.5a: Запрет укорачивать защищённые, `reconfigure` [PENDING] (после 1.5)
