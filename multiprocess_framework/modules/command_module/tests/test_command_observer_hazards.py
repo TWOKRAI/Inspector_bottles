@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import pickle
 import threading
 import time
 from typing import Any, Callable
@@ -19,6 +20,11 @@ import pytest
 
 from multiprocess_framework.modules.command_module import DEFERRED
 from multiprocess_framework.modules.command_module.core.command_manager import CommandManager
+from multiprocess_framework.modules.dispatch_module import DispatchStrategy
+from multiprocess_framework.modules.worker_module import WorkerManager
+from multiprocess_framework.modules.worker_module.keyed_executor import KeyedExecutor
+
+_OBSERVER_ERRORS = "command_manager.observer.errors"
 
 _OK = {"success": True}
 
@@ -413,3 +419,161 @@ def test_observer_base_exception_propagates_reply_once():
         run_bounded(lambda: cm.handle_command({"command": "job.run", "data": {"process_name": "p"}}, reply=got.append))
     assert got == [{"success": False, "error": "system_stopping"}]
     assert "command_manager.observer.errors" not in stats.names(), "BaseException — не сбой наблюдателя"
+
+
+# ---------------------------------------------------------------------------
+# ревью 1.7: сбой поиска режима, pickle, BaseException из обработчика
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def make_executor():
+    """Фабрика настоящих ``KeyedExecutor`` с собственным ``WorkerManager`` и уборкой."""
+    created: list[tuple[KeyedExecutor, WorkerManager]] = []
+
+    def factory(name: str = "hz") -> KeyedExecutor:
+        wm = WorkerManager(f"wm-{name}-{len(created)}")
+        wm.initialize()
+        ex = KeyedExecutor(name, worker_manager=wm)
+        created.append((ex, wm))
+        return ex
+
+    yield factory
+
+    for ex, wm in created:
+        for step in (lambda ex=ex: ex.shutdown(time.monotonic() + 2.0), wm.shutdown):
+            t = threading.Thread(target=step, daemon=True)
+            t.start()
+            t.join(5.0)
+
+
+def _plan_failures(log: LogRec, stats: StatsRec) -> tuple[list[str], int]:
+    warned = log.warnings("Command observer '_plan' failed: ")
+    with stats._lock:
+        count = sum(1 for n, _v, tags in stats.metrics if n == _OBSERVER_ERRORS and tags == {"observer": "_plan"})
+    return warned, count
+
+
+def test_plan_failure_after_shutdown():
+    """Поправка 24, менеджер после shutdown: фаз нет, ответ тот же, что без подписчика; key_missing — тот же отказ;
+    учёт как сбой ``_plan`` (метрика на каждый, WARNING раз)."""
+
+    def build_stopped() -> tuple[CommandManager, LogRec, StatsRec]:
+        cm, log, stats = make_cm("stopped")
+        assert cm.register_command("full.run", lambda d: {"success": True}, metadata={"observe": "full"})
+        assert cm.register_command("job.run", lambda d: {"success": True}, executor=InlineExecutor(), key_from="p")
+        assert cm.shutdown() in (True, None)
+        return cm, log, stats
+
+    bare, _bl, _bs = build_stopped()
+    expected = run_bounded(lambda: bare.handle_command({"command": "full.run", "data": {}}))
+    cm, log, stats = build_stopped()
+    obs = Recorder("obs")
+    cm.add_observer("obs", obs)
+    assert run_bounded(lambda: cm.handle_command({"command": "full.run", "data": {}})) == expected
+    ret = run_bounded(lambda: cm.handle_command({"command": "job.run", "data": {}}))
+    assert ret == {"success": False, "error": "key_missing", "command": "job.run"}
+    assert obs.calls == []
+    warned, count = _plan_failures(log, stats)
+    assert len(warned) == 1 and count == 2
+
+
+def test_plan_failure_pattern_non_str_command():
+    """Поправка 24, PATTERN-обработчик и нестроковое имя команды: ответ тот же, что без подписчика, фаз нет."""
+
+    def build_pattern() -> tuple[CommandManager, LogRec, StatsRec]:
+        cm, log, stats = make_cm("pattern")
+        assert cm.register_command(r"^pat\..*", lambda d: {"success": True}, strategy=DispatchStrategy.PATTERN_MATCH)
+        return cm, log, stats
+
+    bare, _bl, _bs = build_pattern()
+    cm, log, stats = build_pattern()
+    obs = Recorder("obs")
+    cm.add_observer("obs", obs)
+    for command in (5, ("c",)):
+        expected = run_bounded(lambda command=command: bare.handle_command({"command": command, "data": {}}))
+        got = run_bounded(lambda command=command: cm.handle_command({"command": command, "data": {}}))
+        assert got == expected, command
+    assert obs.calls == []
+    warned, count = _plan_failures(log, stats)
+    assert len(warned) == 1 and count == 2
+
+
+@pytest.mark.parametrize("keyed", [False, True], ids=["plain", "executor"])
+def test_plan_failure_late_observer_then_shutdown(make_executor, keyed):
+    """Поправка 24: подписчик появился во время обработчика, затем shutdown — ``finished`` ищет режим и не находит;
+    ответ (и ``reply`` на исполнителе) — ответ обработчика."""
+    cm, log, stats = make_cm("late")
+    late = Recorder("late")
+
+    def handler(data: Any, cm: CommandManager = cm, late: Recorder = late) -> dict:
+        cm.add_observer("late", late)
+        cm.shutdown()
+        return {"success": True, "v": 1}
+
+    if keyed:
+        ex = make_executor("late")
+        assert cm.register_command("full.run", handler, executor=ex, key_from="p", metadata={"observe": "full"})
+        got: list[Any] = []
+        done = threading.Event()
+
+        def reply(result: Any, got: list[Any] = got, done: threading.Event = done) -> None:
+            got.append(result)
+            done.set()
+
+        msg = {"command": "full.run", "data": {"p": "p1"}}
+        assert run_bounded(lambda cm=cm, msg=msg, reply=reply: cm.handle_command(msg, reply=reply)) is DEFERRED
+        assert done.wait(5.0), "reply не пришёл"
+        time.sleep(0.1)  # лишний второй reply должен успеть проявиться
+        assert got == [{"success": True, "v": 1}], "reply — ответ обработчика"
+    else:
+        assert cm.register_command("full.run", handler, metadata={"observe": "full"})
+        ret = run_bounded(lambda cm=cm: cm.handle_command({"command": "full.run", "data": {}}))
+        assert ret == {"success": True, "v": 1}
+    assert late.calls == []
+    warned, count = _plan_failures(log, stats)
+    assert len(warned) == 1 and count == 1
+
+
+def _echo_handler(data: Any) -> dict:
+    return {"success": True, "echo": data}
+
+
+def test_pickle_round_trip_drops_observers():
+    """Pickle: замок и набор наблюдателей не уезжают; копия исполняет команды, подписка у неё своя."""
+    cm = CommandManager("pickled")
+    assert cm.initialize() is True
+    assert cm.register_command("full.run", _echo_handler, metadata={"observe": "full"})
+    original = Recorder("original")
+    cm.add_observer("orig", lambda phase, ctx: original(phase, ctx))  # замыкание: само не пиклится
+
+    clone = pickle.loads(pickle.dumps(cm))
+
+    assert clone.handle_command({"command": "full.run", "data": {"k": 1}}) == {"success": True, "echo": {"k": 1}}
+    assert original.calls == [], "подписчик оригинала в копию не уехал"
+    assert clone.remove_observer("orig") is False
+    fresh = Recorder("fresh")
+    clone.add_observer("fresh", fresh)
+    run_bounded(lambda: clone.handle_command({"command": "full.run", "data": {}}))
+    assert fresh.phases() == ["received", "finished"]
+    run_bounded(lambda: cm.handle_command({"command": "full.run", "data": {}}))
+    assert original.phases() == ["received", "finished"], "оригинал после pickle работает как был"
+
+
+def test_base_exception_from_handler_gives_finished():
+    """Путь без исполнителя: ``SystemExit`` из обработчика — ``finished`` (``ok=False``), исключение дальше."""
+    cm, _log, _stats = make_cm()
+
+    def handler(data: Any) -> dict:
+        raise SystemExit(3)
+
+    assert cm.register_command("full.run", handler, metadata={"observe": "full"})
+    obs = Recorder("obs")
+    cm.add_observer("obs", obs)
+
+    with pytest.raises(SystemExit) as caught:
+        run_bounded(lambda: cm.handle_command({"command": "full.run", "data": {}}))
+    assert caught.value.code == 3
+    assert obs.phases() == ["received", "finished"]
+    finished = obs.calls[1][1]
+    assert (finished["result"], finished["ok"]) == (None, False)

@@ -49,6 +49,9 @@ _UNREAD = object()
 #: Метрика сбоя наблюдателя команд: одна на каждый сбой, ``tags={"observer": имя}``.
 _OBSERVER_ERRORS = "command_manager.observer.errors"
 
+#: Имя, под которым учитывается сбой поиска режима наблюдения (поправка 24).
+_PLAN_OBSERVER = "_plan"
+
 
 class CommandManager(BaseManager, ObservableMixin, ICommandManager):
     """
@@ -523,8 +526,9 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         start_time = time.perf_counter()
         try:
             result = self.dispatcher.dispatch(message, key_field="command", data_field="data")
-        except Exception:
-            # Исключение идёт дальше, как до 1.7; наблюдатель получает исход без ответа.
+        except BaseException:
+            # Исключение (и BaseException: SystemExit из обработчика) идёт дальше, как до 1.7;
+            # наблюдатель получает исход без ответа.
             if observers := self._live_observers:
                 dur_ms = (time.perf_counter() - start_time) * 1000.0
                 self._notify(observers, "finished", plan, command_name, message, dur_ms=dur_ms)
@@ -643,15 +647,22 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         self._observers = entries
         self._live_observers = entries if self._observers_enabled else ()
 
-    def _observe_plan(self, command_name: Any) -> tuple[Any, Any] | None:
-        """Режим наблюдения команды: ``(observe, tag)`` или ``None`` для неизвестной команды."""
+    def _observe_plan(self, command_name: Any) -> tuple[str, Any] | None:
+        """Режим наблюдения команды: ``(mode, tag)`` или ``None`` для неизвестной команды.
+
+        ``mode`` — ``"full"``, ``"off"`` или ``""`` (умолчание: любое другое значение ``observe``).
+        Режим берётся у обработчика, найденного по имени команды; ``dispatch`` с ``strategy`` в
+        сообщении или сценарием может выбрать другой обработчик (ограничение, README).
+        """
         info = self.dispatcher.get_handler_info(command_name)
         if info is None:
             return None
         metadata = info.get("metadata")
         if not isinstance(metadata, dict):
-            return None, ""
-        return metadata.get("observe"), metadata.get("observe_tag", "")
+            return "", ""
+        observe = metadata.get("observe")
+        mode = observe if isinstance(observe, str) and observe in ("full", "off") else ""
+        return mode, metadata.get("observe_tag", "")
 
     def _notify(
         self,
@@ -673,7 +684,13 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         свою копию ``ctx``; ``data`` — по ссылке. Исключение подписчика ловится (только ``Exception``).
         """
         if plan is _UNREAD:
-            plan = self._observe_plan(command_name)
+            try:
+                plan = self._observe_plan(command_name)
+            except Exception as exc:  # noqa: BLE001 — поправка 24: сбой поиска режима не меняет ответ
+                # Менеджер после shutdown, нестроковое имя у PATTERN-обработчика и т.п.: у этой
+                # команды фаз нет; учёт — как сбой наблюдателя с именем ``_plan``.
+                self._observer_failed(_PLAN_OBSERVER, exc)
+                plan = None
         if plan is None:
             return plan
         mode, tag = plan
@@ -707,6 +724,29 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         token = object()
         if self._observer_warned.setdefault(name, token) is token:  # первый сбой этого имени
             self._log_warning(f"Command observer '{name}' failed: {type(exc).__name__}", module=LOG_SOURCE)
+
+    # Pickle (spawn на Windows): замок непикл-совместим, callback'и — чаще всего замыкания.
+    # Образец — ``ObservableMixin.__getstate__``: копия уезжает без замка и без подписчиков.
+    _OBSERVER_STATE = ("_observers_lock", "_observers", "_live_observers", "_observer_warned")
+
+    def __getstate__(self) -> Dict[str, Any]:
+        """Pickle: состояние миксина без замка и набора наблюдателей (задача 1.7)."""
+        state = super().__getstate__()
+        for key in self._OBSERVER_STATE:
+            state.pop(key, None)
+        return state
+
+    def __setstate__(self, state: Dict[str, Any]) -> None:
+        """Unpickle: новый замок, пустой набор наблюдателей, WARNING «раз на имя» — заново.
+
+        Выключатель (``_observers_enabled``) переезжает как есть; подписчики — нет: их ставит
+        владелец в новом процессе.
+        """
+        super().__setstate__(state)
+        self._observers_lock = threading.Lock()
+        self._observers = ()
+        self._live_observers = ()
+        self._observer_warned = {}
 
     def get_commands(self) -> List[Dict]:
         """
