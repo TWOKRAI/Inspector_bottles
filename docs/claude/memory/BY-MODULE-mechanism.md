@@ -2,6 +2,8 @@
 
 Сгенерировано: `python scripts/memory/search.py --by-module --write`; не править вручную. Хаб: [BY-MODULE.md](BY-MODULE.md)
 
+Урок стоит только под первым своим тегом. Все по тегу: `python scripts/memory/search.py --mechanism <id> --list`
+
 ## acceptance (15)
 
 - [feedback_a_control_can_exist_and_be_dead](feedback_a_control_can_exist_and_be_dead.md)

@@ -22,6 +22,9 @@ LAYERS = ("framework", "services", "plugins", "prototype", "tools", "other")
 NO_MODULE = "(без module)"
 NO_MECHANISM = "(без mechanism)"
 NOTICE = "Сгенерировано: `python scripts/memory/search.py --by-module --write`; не править вручную"
+MECH_NOTE = (
+    "Урок стоит только под первым своим тегом. Все по тегу: `python scripts/memory/search.py --mechanism <id> --list`"
+)
 
 _SEG_LAYER = {
     "services": "services",
@@ -85,7 +88,7 @@ def _layer_text(layer: str, items: dict[str, list[str]]) -> str:
 
 
 def _mech_text(groups: dict[str, list[str]], without: list[str]) -> str:
-    head = ["# Уроки по механизму", "", f"{NOTICE}. Хаб: [{HUB}]({HUB})", ""]
+    head = ["# Уроки по механизму", "", f"{NOTICE}. Хаб: [{HUB}]({HUB})", "", MECH_NOTE, ""]
     return _join(head + _sections(groups, (NO_MECHANISM, without)))
 
 
