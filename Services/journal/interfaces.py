@@ -15,11 +15,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import Field
 
-from multiprocess_framework.modules.data_schema_module import SchemaBase
+from multiprocess_framework.modules.data_schema_module import FieldMeta, SchemaBase
 
 # ---------------------------------------------------------------------------
 # Конверт записи v1 (design.md Д3)
@@ -124,6 +124,8 @@ ERROR_NOT_WIRED = "not_wired"
 LIMIT_DEFAULT = 100
 LIMIT_MAX = 1000
 DATA_CAP_BYTES = 8192
+# Предел страницы ``read`` в байтах UTF-8 JSON списка записей (1.1b); минимум одна запись.
+PAGE_MAX_BYTES = 1048576
 POLICY_JOURNAL = "_policy"
 RESERVED_PREFIX = "_"
 
@@ -143,7 +145,50 @@ STATS_KEYS: tuple[str, ...] = (
     "last_sweep_ts",
     "data_normalized",  # поправка 5: приведения data с потерей (совпавший ключ, не-конечное, str(v)/None)
     "verifier_failed",  # 1.1a: записи с author_check == "verifier_failed"
+    "config_rev",  # 1.1b: ревизия действующего конфига (12 hex sha256)
+    "passport_bad_values",  # 1.1b: негодные значения полей паспорта (поле — к умолчанию)
 )
+
+# ---------------------------------------------------------------------------
+# Карта «член IJournal → команда» (1.1b — константы и сторож; команды — 1.3a)
+# ---------------------------------------------------------------------------
+
+JOURNAL_COMMAND_MAP: dict[str, str] = {
+    "read": "journal.read",
+    "journals": "journal.journals",
+    "passport": "journal.journals",
+    "capabilities": "journal.journals",
+    "stats": "introspect.observability",
+    "dropped": "introspect.observability",
+    "flush": "journal.flush",
+    "purge_expired": "journal.purge",
+    "reconfigure": "config.reload",
+    "record": "journal.record",
+    "append": "journal.record",
+}
+# Член → причина, по которой команды у него нет.
+JOURNAL_COMMAND_EXCLUSIONS: dict[str, str] = {
+    "append_records": "пачка для кода со своим потоком",
+    "close": "зовёт только фреймворк",
+    "bind_process": "зовёт только фреймворк",
+    "command_observer": "наблюдатель команд: зовёт только фреймворк",
+}
+# Команда → область: ``storage`` — общее хранилище, отвечает любой один процесс; ``by_storage`` —
+# ``storage`` при ``capabilities.shared``, иначе ``process``; ``process`` — каждый процесс.
+JOURNAL_COMMAND_SCOPES: dict[str, str] = {
+    "journal.purge": "storage",
+    "journal.read": "by_storage",
+    "journal.journals": "process",
+    "journal.flush": "process",
+    "journal.record": "process",
+    "introspect.observability": "process",
+    "config.reload": "process",
+}
+
+# Режим правки полей паспорта (``FieldMeta.apply``): каждое поле — ровно в одном списке.
+PASSPORT_LIVE_FIELDS: tuple[str, ...] = ("title", "columns", "events", "enabled", "exclude_ops")
+PASSPORT_POLICY_FIELDS: tuple[str, ...] = ("retention_sec", "cap_rows")
+PASSPORT_RESTART_FIELDS: tuple[str, ...] = ("storage", "delivery", "queue", "retry", "protected")
 
 
 # ---------------------------------------------------------------------------
@@ -158,21 +203,35 @@ class JournalPassport(SchemaBase):
     ёмкость очереди ``queued``-журнала; ``retry`` — число повторов пачки (всего
     ``1 + retry`` попыток). ``retention_sec`` / ``cap_rows`` = ``None`` — без срока /
     без потолка. ``exclude_ops`` журнал не применяет: это фильтр писателя.
+
+    Числа ``queue``, ``retry``, ``retention_sec``, ``cap_rows`` строгие (1.1b): ``bool``, строка и
+    (кроме ``retention_sec``) дробное негодны. Метка ``FieldMeta.apply`` говорит, когда правка поля
+    вступает в силу (списки ``PASSPORT_*_FIELDS``); сама метка поведения не меняет.
     """
 
-    title: str = ""
-    storage: str = ""
-    delivery: Literal["sync", "queued"] = "sync"
-    queue: int = 1024
-    retry: int = 3
+    title: Annotated[str, FieldMeta("Заголовок журнала в окне", apply="live")] = ""
+    storage: Annotated[str, FieldMeta("Имя хранилища; пусто — default_storage", apply="restart")] = ""
+    delivery: Annotated[
+        Literal["sync", "queued"], FieldMeta("Доставка: sync — на потоке писателя, queued — очередь", apply="restart")
+    ] = "sync"
+    queue: Annotated[int, Field(ge=1, strict=True), FieldMeta("Ёмкость очереди queued-журнала", apply="restart")] = 1024
+    retry: Annotated[
+        int, Field(ge=0, strict=True), FieldMeta("Число повторов пачки (всего 1 + retry попыток)", apply="restart")
+    ] = 3
     # Отрицательные негодны; 0 сохраняет смысл (удалить всё старше now / не оставить ни одной).
-    retention_sec: float | None = Field(default=None, ge=0)
-    cap_rows: int | None = Field(default=None, ge=0)
-    columns: list[str] = Field(default_factory=list)
-    events: list[str] = Field(default_factory=list)
-    protected: bool = False
-    enabled: bool = True
-    exclude_ops: list[str] = Field(default_factory=list)
+    retention_sec: Annotated[
+        float | None, Field(ge=0, strict=True), FieldMeta("Срок хранения, с; пусто — без срока", apply="config")
+    ] = None
+    cap_rows: Annotated[
+        int | None, Field(ge=0, strict=True), FieldMeta("Потолок числа записей; пусто — без потолка", apply="config")
+    ] = None
+    columns: Annotated[list[str], Field(default_factory=list), FieldMeta("Колонки окна журнала", apply="live")]
+    events: Annotated[list[str], Field(default_factory=list), FieldMeta("Известные события журнала", apply="live")]
+    protected: Annotated[bool, FieldMeta("Защищённый журнал: правка и уборка извне закрыты", apply="restart")] = False
+    enabled: Annotated[bool, FieldMeta("Журнал включён", apply="live")] = True
+    exclude_ops: Annotated[
+        list[str], Field(default_factory=list), FieldMeta("Операции, которые писатель не пишет", apply="live")
+    ]
 
 
 class JournalSinkConfig(SchemaBase):
@@ -368,13 +427,15 @@ class IJournal(Protocol):
         """
         ...
 
-    def purge_expired(self, now: float | None = None) -> int:
+    def purge_expired(self, now: float | None = None, *, journal: str | None = None) -> int:
         """Единственная операция уборки: срок и потолок всех журналов.
 
         Pre: ``now`` — epoch-с или ``None`` (тогда ``time.time()``). Фреймворк зовёт
-            без аргументов.
+            без аргументов. ``journal`` — имя одного журнала (команда ``journal.purge``) или ``None``.
         Post: удалено ``ts < now - retention_sec``, затем сверх ``cap_rows`` старые по
-            ``pos``; возвращено число удалённых. Неизвестный журнал не тронут.
+            ``pos``; возвращено число удалённых. Неизвестный журнал не тронут. С ``journal`` —
+            тот же такт, суженный до одного журнала: соседние не тронуты, ``last_sweep_ts`` не
+            меняется; неизвестное имя, ``""``, журнал без срока и потолка → 0.
         """
         ...
 
@@ -412,5 +473,34 @@ class IJournal(Protocol):
         Pre: нет.
         Post: dict с ключами ``STATS_KEYS``; журналы паспорта есть в ``journals`` с
             начала, прочие — с первого обращения на запись.
+        """
+        ...
+
+    def journals(self) -> dict:
+        """Каталог журналов и хранилищ процесса (1.1b); не бросает.
+
+        Pre: нет.
+        Post: ``{"v": 1, "process", "boot", "config_rev", "default_storage", "journals": {имя:
+            {"declared", "passport", "storage", "capabilities", "unknown_keys"}}, "storages": {имя:
+            {"factory", "status", "shared"}}}``. ``journals`` — объявленные паспортом и увиденные на
+            записи; ``""`` и ни разу не виденное имя не входят.
+        """
+        ...
+
+    def reconfigure(self, section: dict, /) -> dict:
+        """Применить новую секцию конфига журнала (тело — 1.5a); не бросает.
+
+        Pre: ``section`` — dict формы ``observability.documents.config``.
+        Post: ``{"applied": [], "needs_restart": [], "rejected": {}, "config_rev": <текущая>}``
+            до задачи 1.5a: ничего не меняется.
+        """
+        ...
+
+    def command_observer(self, phase: str, ctx: dict, /) -> None:
+        """Наблюдатель ``CommandManager`` (зовёт только фреймворк; тело — 1.3c); не бросает.
+
+        Pre: ``phase`` — фаза команды; ``ctx`` — dict наблюдателя (contract-v1, «Наблюдатель команд»).
+        Post: вызван ``Services.journal.command_events.observe(self, phase, ctx)``; его исключение
+            наружу не выходит.
         """
         ...
