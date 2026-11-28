@@ -317,7 +317,7 @@ observability:
 | 1.3c подписка (поправка 13) | developer, reviewer | 112k | 200k | 0.31M |
 | 1.3d плоскость событий (поправки 13, 43) | tester, developer, reviewer | 112k | 270k | 0.38M |
 | 1.1e бюджет обхода (поправка 13) | tester, teamlead (тот же), reviewer | 168k | 100k | 0.27M |
-| 1.2a сервис и ADR (поправка 13) | developer, reviewer | 112k | 100k | 0.21M |
+| 1.2a сервис, карточка и ADR (поправки 13, 46) | tester, developer, reviewer | 168k | 190k | 0.36M |
 | правки поправки 13 в 1.1b, 1.1d, 1.3a, 1.3b, 1.4, 1.5 | те же | — | +130k | +0.13M |
 | инъекции и CTO фазы 1 (поправка 13: +5 задач) | haiku, cto | 112k | 520k | 0.63M |
 | 2.1 (с «Командами приборов», поправка 6) | developer, reviewer | 112k | 280k | 0.39M |

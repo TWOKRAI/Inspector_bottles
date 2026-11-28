@@ -766,3 +766,73 @@ events_page>}` сразу, без `timed_out` и без ожидания; так
 - `stop()`: флаг проверяется перед каждой командой. После `close()` питатель не создаётся (тот же замок).
 - Пока не было ни одного успешного каталога, каталог запрашивается на каждом такте.
 - За один такт на пару — не более 10 страниц; остаток дочитывается в следующем такте.
+
+## Дополнения поправки 46 (1.2a: сервис, карточка, ADR)
+
+### `status_report()` (`wiring.py`) и `JournalService.get_status()` — один dict, всегда девять ключей
+
+Ключи: `name, writing, process, boot, config_rev, journals, written, lost, summary`; `name` = `"journal"`.
+
+| Случай | `writing` | прочие | `summary` |
+|---|---|---|---|
+| не сшит (нет `bind_process`) | `False` | `process`, `boot`, `config_rev` = `""`; `journals`, `written`, `lost` = `0` | `не пишет: журнал процесса не сшит` |
+| сшит, открыт | `True` | из журнала | `пишет: процесс «p1», записано 2, потеряно 0` |
+| сшит, закрыт | `False` | из журнала | `не пишет: журнал процесса «p1» закрыт` |
+
+- `process`, `boot`, `config_rev` — из `stats()`.
+- `journals` — число объявленных: `sum(1 for e in journals()["journals"].values() if e["declared"])`; `enabled: false`
+  входит. Не `len(stats()["journals"])`: там есть и необъявленные имена.
+- `written` — сумма `stats()["journals"][*]["written"]`; `lost` — `journal.dropped`.
+- `writing` значит «журнал привязан и не закрыт, записи принимает». Кэша нет: каждый вызов читает заново.
+- `start` и `stop` на ответ не влияют.
+
+### Карточка
+
+Лейбл `service_status_<имя>`: `<b>Статус:</b> <summary>`. Сбой пробы: `<b>Статус:</b> статус недоступен (<Класс>)`.
+Без `status_probe` в `meta` — `<b>Статус:</b> <lifecycle>`, как сегодня.
+
+### Среда тестов
+
+- До и после теста — `Services.journal.wiring.reset_current_journal()`.
+- Конфиг: `{"default_storage": "m", "storages": {"m": {"factory": "Services.journal.memory_storage:make"}},
+  "journals": {"a": {"delivery": "sync"}, "b": {"enabled": False}}}`; `make_journal_sink(config)`, затем `bind_process("p1")`.
+- `test_status_writing`: `record("a", "e")`, `record("b", "e")`, `record("zzz", "e")` → `journals == 2`, `written == 2`,
+  `lost == 0`; `boot` и `config_rev` равны значениям `journal.stats()`.
+- `test_status_closed`: те же записи, `journal.close()` → строка «закрыт», `written == 2`.
+- Класс сервиса берётся только сканером, прямого `import Services.journal.service` нет. Помощник зовётся из тела теста
+  (не фикстура: до реализации нужен FAIL, а не ERROR): `old = ServiceRegistry().get("journal")`; `unregister("journal")`;
+  `result = discover(Path(__file__).resolve().parents[1])`; ждать `result.failed == []` и
+  `result.loaded == ["service.py"]`; взять `entry.cls`; в `finally` — `unregister("journal")` и вернуть `old`.
+  `clear()` не звать.
+- `test_registered_by_scanner`: ещё `entry.cls.__name__ == "JournalService"` (`is` нельзя: модуль динамический),
+  `entry.meta == {"status_probe": "Services.journal.wiring:status_report"}`.
+- Тест карточки запись `journal` в реестре не трогает: регистрирует свою под именем `journal_card_probe` с тем же `meta`
+  (после — снимает), берёт настоящие `ServiceManagerFromRegistry`, `ServicesPresenter`, `_ServiceSection`, `qtbot`.
+  - `test_card_shows_summary_not_lifecycle`: журнал не сшит, lifecycle `READY` → в лейбле «не пишет: журнал процесса не
+    сшит», слова `ready` нет.
+  - `test_card_writing_after_stop_click`: журнал сшит, `widget()`, `_on_start_click()`, `_on_stop_click()` → lifecycle
+    `stopped`, в лейбле «пишет: процесс «p1»».
+  - `test_card_refreshes_on_activated`: `widget()` до сшивки, затем сшить, `on_activated()` → «пишет: процесс «p1»».
+
+### ADR пакета (`Services/journal/DECISIONS.md`, заголовки `## ADR-JRN-00N: …`)
+
+Ссылки — на `design.md`.
+
+| N | Решение | Отвергнуто |
+|---|---|---|
+| 001 шов фабрики | Д1 | Д1, абзац «Отвергнуто» |
+| 002 доставка `sync`/`queued` | Д8 | одна доставка на всех: только `sync` — писатель частых команд ждёт хранилище (замер в Д4); только `queued` — меняется смысл `True` = «записан» (ADR-PM-028) |
+| 003 `unsupported` | Д4: ключ вне `capabilities()` | молча выполнить без фильтра (Д4) |
+| 004 политика — метаданные порта | Д7 п. 2–4 | запись `_policy`; `sweep_owner`; разрешение слоёв в каждом процессе (Д7) |
+| 005 порт проверки автора | Д9: `IAuthorVerifier`, строка фабрики | отклонять запись или команду, когда проверка не прошла (Д9) |
+| 006 карта команд и области | Д14 | отдельные «хвост» и «пробная запись»; своя команда настройки рядом с `config.reload`; свод по процессам суммой (Д14) |
+| 007 наблюдатель команд | Д17 | Д17, абзац «Отвергнуто» |
+| 008 сервис и правда о записи | сервис не владеет жизненным циклом журнала; `start`/`stop` всегда `True`; карточка показывает `summary` пробы `status_probe` | запуск журнала через `ServiceHost`; `stop` закрывает журнал; скрыть узел; `start → False` без журнала (lifecycle `error` вместо правды); lifecycle как признак записи; проверка по имени `journal` в GUI; метод статуса в протоколе `ServiceManager` (правка протокола, адаптеров и фейков ради одной строки) |
+
+Ограничения ADR-JRN-008 (в ADR и README):
+
+- Карточка показывает журнал ТОЛЬКО процесса GUI (он назван в строке). Другие процессы — `introspect.observability`.
+- Отказ хранилища после старта не делает `writing = False`: виден только ростом `lost`.
+- Карточка — снимок на момент открытия узла или клика, таймера нет.
+- `lifecycle` и кнопки — учёт `ServiceHost`, не признак записи: после «Остановить» там `stopped`, а журнал пишет.
+- У хаба (`service.status`) правда лежит в `detail`; до первого `service.start` `detail` пуст (`host.py`, `_cmd_status`).
