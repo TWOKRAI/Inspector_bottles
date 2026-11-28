@@ -204,6 +204,48 @@ def reset_current_journal() -> None:
     _clear_current()
 
 
+def status_report() -> dict[str, Any]:
+    """Пишет ли журнал своего процесса (contract-v1, «Дополнения поправки 46» и «47»).
+
+    Pre: нет.
+    Post: всегда девять ключей — ``name, writing, process, boot, config_rev, journals, written, lost, summary``.
+        ``writing`` — журнал привязан (``bind_process``) и не закрыт. Кэша нет, каждый вызов читает заново.
+        Исключений нет; ``stats()`` вернул ``{}`` — счётчики 0, ``process``, ``boot``, ``config_rev`` пустые,
+        ``summary`` без имени процесса.
+    """
+    report: dict[str, Any] = {
+        "name": "journal",
+        "writing": False,
+        "process": "",
+        "boot": "",
+        "config_rev": "",
+        "journals": 0,
+        "written": 0,
+        "lost": 0,
+        "summary": "не пишет: журнал процесса не сшит",
+    }
+    journal = _registered_current()
+    if journal is None:
+        return report
+    report["writing"] = not journal._closed
+    stats = journal.stats()
+    if not stats:  # stats() не собрался: счётчики остаются нулями, имени процесса нет
+        report["summary"] = "пишет: счётчики недоступны" if report["writing"] else "не пишет: журнал процесса закрыт"
+        return report
+    report.update({key: stats[key] for key in ("process", "boot", "config_rev")})
+    # Объявленные паспортом, а не все имена из stats(): там есть и увиденные только на записи.
+    report["journals"] = sum(1 for e in journal.journals()["journals"].values() if e["declared"])
+    report["written"] = sum(c["written"] for c in stats["journals"].values())
+    report["lost"] = journal.dropped
+    if report["writing"]:
+        report["summary"] = (
+            f"пишет: процесс «{report['process']}», записано {report['written']}, потеряно {report['lost']}"
+        )
+    else:
+        report["summary"] = f"не пишет: журнал процесса «{report['process']}» закрыт"
+    return report
+
+
 _ZERO_OUTCOME = {"written": 0, "lost": 0, "pending": 0}
 
 
