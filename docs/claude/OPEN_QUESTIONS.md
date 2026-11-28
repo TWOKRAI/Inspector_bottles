@@ -2844,3 +2844,11 @@ Windows. Поймать — повторы с `--tb=long -rf` до первог�
   режет путь по точке). 1.5b закрывает только `documents.config.commands.routes`; прочие свободные dict — не проверены.
 - Конверт смены топологии везёт пережившим процессам `documents` рецепта неразрешёнными (`process_manager_process.py`, чужая
   полоса).
+
+## Журнал, задача 1.5 (2026-11-28)
+
+- `Services/journal/tests/test_write_contract.py::test_append_records_opposite_journal_order_no_deadlock` один раз покраснел под
+  нагрузкой (предел 5 с на 2000 вызовов при `setswitchinterval(1e-6)`); повтор зелёный. Неустойчивость не доказана замером.
+- `stats()` читает `policy()` каждого хранилища на каждый вызов (SELECT); цену при частом `introspect.observability` не мерили.
+- Хранилище без ключа `shared` в `capabilities()` не получает политику и не убирается, `sweep_without_policy` растёт
+  (адаптер вне контракта, теста нет).
