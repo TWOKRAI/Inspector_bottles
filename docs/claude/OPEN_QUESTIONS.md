@@ -2786,3 +2786,9 @@ Windows. Поймать — повторы с `--tb=long -rf` до первог�
   воспроизведено) — проверить на стенде 2.6.
 - `scripts/validate.py` на ветке красный: «Нет DECISIONS.md: Services/journal». Закрывает задача 1.2a; до слияния в
   `main` обязателен.
+
+## Журнал, ревью 1.3b (2026-11-28; на приёмку фазы 1)
+
+- `journal_admin flush` отвечает `success true` и при `pending > 0` или `lost > 0` (числа видны в ответе).
+- Сжатый `journals` (без `full`) не показывает `storages.<имя>.status == "failed"`.
+- `purge` с опечаткой в имени журнала: `success true, removed 0` (поведение команды фреймворка).
