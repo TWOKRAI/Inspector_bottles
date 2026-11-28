@@ -49,8 +49,16 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
     journals = _clean_journals(config.get("journals"))
     verifier_raw = config.get("author_verifier")
     verifier_spec = _str_keys(verifier_raw) if isinstance(verifier_raw, dict) else {}
+    node = config.get("node", "")
+    if not isinstance(node, str):  # пустой `node:` в YAML — None: плоскость не падает (поправка 19)
+        _log.warning("конфиг журнала: 'node' не строка (%s) — пусто", type(node).__name__)  # без значения
+        node = ""
     sink_config = JournalSinkConfig(
-        default_storage=default, storages=specs, journals=journals, author_verifier=verifier_spec
+        default_storage=default,
+        storages=specs,
+        journals=journals,
+        author_verifier=verifier_spec,
+        node=str.__str__(node),
     )
 
     storages: dict[str, IJournalStorage | None] = {}
