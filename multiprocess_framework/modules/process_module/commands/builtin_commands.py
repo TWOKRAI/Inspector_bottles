@@ -891,7 +891,9 @@ class BuiltinCommands:
         Прочие отказы: ``journal_not_wired`` / ``unsupported`` / ``journal_failed``.
         """
         sink = self._journal_sink()
-        reason = self._journal_unavailable(sink, "purge_expired")
+        # ``journals`` отличает журнал от голого стока документов: у того есть свой
+        # старый ``purge_expired(now=None)``, и ``journal=`` он не принимает.
+        reason = self._journal_unavailable(sink, "journals", "purge_expired")
         if reason:
             return self._journal_refusal(sink, reason)
         journal = self._merge_args(data, kwargs).get("journal")
