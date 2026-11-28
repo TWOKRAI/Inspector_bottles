@@ -1121,3 +1121,51 @@ initialize: configure → start            (IDLE → READY → RUNNING)
 - `<процесс>: обработка стоит` (`source: pipeline`) — `chain_queue` не пуста, `progress_count` исполнителя стоит.
 
 Обе сразу — отдаётся только вторая. Логика — `generic/inbox_watch.py`.
+
+## Команды `journal.*`
+
+Встроенные команды управления журналом процесса (Task 1.3 и 1.3a, ADR-PM-067). Сток — тот, что поднял
+`wire_document_sink`; методы читаются структурно (`getattr`), пакет реализации фреймворк не импортирует.
+
+| Команда | Параметры | Успех | Метод стока |
+|---|---|---|---|
+| `journal.read` | запрос к журналу: `journal`, `where`, `since`, `until`, `text`, `after`, `order`, `fields`, `limit` | страница + `status="ok"` | `read` |
+| `journal.journals` | нет | каталог + `status="ok"` | `journals` |
+| `journal.flush` | `timeout`: `0 < t <= 5`, умолч. `2.0` | `written`, `lost`, `pending` | `flush` |
+| `journal.purge` | `journal`: непустая строка, обязательна | `journal`, `removed` | `purge_expired(journal=)` |
+| `journal.record` | `journal` (обязательна), `event="diag"`, `summary=""` | `journal`, `seq` | `journals`, `record` |
+
+Каждый ответ, включая отказы обработчика, несёт `process`, `boot`, `config_rev` из `sink.stats()`. Ключа нет (стока
+или `stats` нет, он бросил, значение не `str`) — имя процесса, `""`, `""`; статус ответа это не меняет.
+
+Настройка журнала — существующий `config.reload`, своей команды нет.
+
+**Отказы** (`status="error"`, `reason`), в порядке проверки:
+
+- `journal_not_wired` — стока нет; у `journal.read` — также сток без метода `read`;
+- `unsupported` — у стока нет нужного метода;
+- `bad_params` — негодные аргументы, метод не зовётся;
+- `undeclared`, затем `protected` — только `journal.record`: имя не объявлено паспортом или журнал защищён;
+- `not_written` — `record` вернул 0 (например, журнал выключен);
+- `bad_page` — только `journal.read`: страница не dict;
+- `journal_failed` — метод стока бросил или вернул негодную форму; плюс WARNING процесса.
+
+**След.** `journal.purge` и `journal.record` пишут в аудит наблюдаемости действие `journal`
+(`origin="command:<команда>"`, `key=<журнал>`, `op=<команда>`) на успех, `undeclared`, `protected`, `not_written`
+и `journal_failed`. Записи этого действия не схлопываются. `origin` и `author` из запроса `journal.record` не
+читаются: в записи всегда `origin="backend_ctl"`.
+
+**Оговорки.**
+
+- Чужой тип аргумента отклоняет общий разбор параметров **своей** формой: `{"success": False, "process",
+  "command", "reason"}`, без `status`, `boot`, `config_rev`. Клиенту надо проверять обе формы отказа.
+- Строгий режим (`FW_CONTRACTS_STRICT=1`) **молча отбрасывает** сообщение built-in команды с негодными
+  аргументами (чужой тип, неизвестный ключ): ответа с отказом не будет.
+- Явный `null` судит получатель: в `journal.read` его судит журнал (`limit: null` → `bad_query`), в
+  `flush` / `purge` / `record` это `bad_params`. Клиент не должен слать незаполненное поле.
+- `journal.purge` с `removed: 0` не доказывает, что убирать было нечего: ноль приходит и на неизвестное имя, и
+  когда журнал сам проглотил отказ хранилища (смотри лог процесса).
+- `journal.flush` ждёт синхронно, до `timeout`, на потоке, исполняющем команду.
+- Серия вызовов `journal.purge` / `journal.record` вытесняет из кольца аудита (100 записей) смены настроек;
+  сами документы `kind="audit"` остаются в плоскости документов.
+- Команда отвечает только за свой процесс; свод по процессам делает клиент.
