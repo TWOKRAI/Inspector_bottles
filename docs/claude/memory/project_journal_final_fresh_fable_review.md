@@ -44,3 +44,6 @@ Verbatim: «сделай fable ревью всего что есть и дай �
 **How to apply:** a Fable review of the journal uses the atlas module cards and dependency graphs, and returns a target
 architecture with diagrams plus a failure table, not only findings. On 2026-11-28 the stored graphify graph (11-26) did
 not contain `Services/journal`: check graph freshness before pointing an agent at it.
+
+**Done 2026-11-28** (90 responses `claude-fable-5-2`): `docs/reports/2026-11-28_journal-fable-review.md`, score 6.5/10;
+page https://claude.ai/artifact/G3sZAJcZqCb1mdA9TEDWiC. The final review after assembly (first section) still stands.
