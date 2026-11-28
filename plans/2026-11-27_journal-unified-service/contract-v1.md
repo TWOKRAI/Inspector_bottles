@@ -359,3 +359,25 @@
 - Команды, снятые до `CommandManager` (фильтр роутера), в 1.0 не пишутся — только счётчик роутера.
 - Жёсткое падение процесса в первые ~0,1 с после `queued`-записи теряет её (проба CTO: `os._exit` сразу — 0 записей, через
   0,3 с — 1); зависание запись переживает; `sync`-допуск не вводится.
+
+## Дополнения поправки 14 (1.1b; стадия 0, 2026-11-28)
+
+**Разбор паспорта.** Уточнение раздела «Паспорт: разбор по полю». Числа `queue`, `retry`, `retention_sec`, `cap_rows`
+проверяются строго (целое для `retention_sec` годно; `bool` и строка негодны); прочие поля — как сегодня. Паспорт не `dict`
+и хранилище не из `storages` счётчик `passport_bad_values` не растят.
+
+**Константы карты (`interfaces.py`).** `JOURNAL_COMMAND_MAP: dict[str, str]` — член → команда;
+`JOURNAL_COMMAND_EXCLUSIONS: dict[str, str]` — член → причина (текст тест не проверяет);
+`JOURNAL_COMMAND_SCOPES: dict[str, str]` — команда → `"storage" | "by_storage" | "process"`.
+`PASSPORT_LIVE_FIELDS`, `PASSPORT_POLICY_FIELDS`, `PASSPORT_RESTART_FIELDS: tuple[str, ...]`; режим поля читается как
+`JournalPassport.get_all_fields_meta()[имя].apply`.
+
+**`config_rev`.** Считает `wiring.py` по `dict`, переданному в `make_journal_sink` (все ключи верхнего уровня): ключи всех
+вложенных `dict` → `str`, затем `sha256(json.dumps(x, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+default=str).encode("utf-8", "replace")).hexdigest()[:12]`. `Journal` получает готовую строку.
+
+**Мера страницы.** `len(json.dumps(page["records"], ensure_ascii=False, default=str).encode("utf-8")) <= PAGE_MAX_BYTES` по
+всему списку; минимум одна запись; `next` = `cursor` последней отданной.
+
+**`NullJournal`.** `journals()` → `{}`; `reconfigure(section)` → `{"applied": [], "needs_restart": [], "rejected": {},
+"config_rev": ""}`; `command_observer(phase, ctx)` → `None`.
