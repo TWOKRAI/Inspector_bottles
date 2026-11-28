@@ -21,6 +21,8 @@
 from __future__ import annotations
 
 import json
+import math
+import sqlite3
 import threading
 import time
 import uuid
@@ -61,6 +63,10 @@ _OLD_COLUMNS = ("doc_id", "kind", "ts", "source", "summary", "payload_json")
 _INT64_MIN = -(2**63)
 _INT64_MAX = 2**63 - 1
 
+#: Предел ожидания шага схемы при «database is locked» (поправка 56); больше — ``busy_timeout``.
+SCHEMA_WAIT_SEC = 60.0
+_SCHEMA_RETRY_PAUSE_SEC = 0.05
+
 # Колонки конверта, кроме ``pos`` (его ставит счётчик): имя колонки = имя поля конверта.
 _ENVELOPE_COLUMNS = tuple(name for name, _, _ in JOURNAL_COLUMNS if name != "pos")
 
@@ -79,6 +85,11 @@ _META_SET = (
     'ON CONFLICT ("key") DO UPDATE SET "value" = excluded."value"'
 )
 _POS_BUMP = 'UPDATE "journal_meta" SET "value" = CAST("value" AS INTEGER) + :n WHERE "key" = \'pos\''
+_META_KEYS = 'SELECT "key" FROM "journal_meta" WHERE "key" IN (\'epoch\', \'pos\')'
+# Частичный индекс строк без номера: проверка «нумеровать ли» на открытии не читает всю таблицу.
+_UNNUMBERED_INDEX = "ix_documents_pos_unnumbered"
+_UNNUMBERED_DDL = f'CREATE INDEX IF NOT EXISTS "{_UNNUMBERED_INDEX}" ON "documents" ("pos") WHERE "pos" = 0'
+_HAS_UNNUMBERED = 'SELECT 1 FROM "documents" WHERE "pos" = 0 LIMIT 1'
 _MARK_RAISE = 'UPDATE "journal_meta" SET "value" = :mark WHERE "key" = :key AND CAST("value" AS INTEGER) < :mark'
 # Строки с ``pos = 0`` (до 1.4 и дописанные старой версией после отката) — номера после счётчика
 # одним оператором: коррелированный подзапрос на 4000 строк держал замок 0.62 с. ``rowid`` —
@@ -104,6 +115,23 @@ def _failure(action: str, exc: BaseException) -> RuntimeError:
     return RuntimeError(f"DocumentStore.{action}: отказ хранилища ({type(exc).__name__})")
 
 
+def _is_locked(exc: BaseException) -> bool:
+    """Отказ — «database is locked» драйвера (SQLAlchemy кладёт его в ``orig``)."""
+    orig = getattr(exc, "orig", exc)
+    return isinstance(orig, sqlite3.OperationalError) and "database is locked" in str(orig)
+
+
+def _purge_age(value: Any) -> Optional[float]:
+    """``older_than_ts`` как в памяти: NaN — условия нет, число вне float — ``inf`` своего знака."""
+    if value is None:
+        return None
+    try:
+        age = float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
+    return None if math.isnan(age) else age
+
+
 def _utf8_ok(value: str) -> bool:
     """pysqlite кодирует UTF-8 строго: одиночный суррогат — ``UnicodeEncodeError`` на привязке."""
     try:
@@ -126,7 +154,7 @@ def _sql_value_ok(value: Any) -> bool:
 
 def _check_sql_values(plan: ReadPlan) -> None:
     """Запрос, который память приняла бы, а SQLite не вместит, → ``bad_query`` (поправки 48, 51)."""
-    values: List[Any] = [plan.since, plan.until]
+    values: List[Any] = [plan.journal, plan.since, plan.until]
     for _, op, value in plan.where:
         values.extend(value if op == "in" else (value,))
     if not all(_sql_value_ok(value) for value in values):
@@ -231,38 +259,82 @@ class DocumentStore:
         Колонки добавляются по одной. Отказ ``ADD COLUMN`` — повторный осмотр НОВЫМ инспектором
         (старый кэширует колонки): колонка есть — её добавил сосед, дальше; нет — отказ.
         Индексы — только после всех колонок.
+
+        Пишущий оператор шага отказал «database is locked» (сосед держит замок дольше
+        ``busy_timeout``) — шаг повторяется с нового осмотра, пока с начала открытия не прошло
+        ``max(SCHEMA_WAIT_SEC, busy_timeout)``; последняя попытка может добавить ещё один
+        ``busy_timeout``. Прочие отказы — исключением сразу (поправка 56).
         """
-        try:
-            present = self._column_names()
-            for name, kind, default in JOURNAL_COLUMNS:
-                if name in present:
-                    continue
-                ddl = f'ALTER TABLE "{_TABLE}" ADD COLUMN {journal_column_ddl(name, kind, default, self._dialect)}'
-                try:
-                    with self._adapter.connection() as conn:
-                        conn.execute(text(ddl))
-                except Exception:  # noqa: BLE001 — гонка открытия различается осмотром, не текстом отказа
-                    present = self._column_names()
-                    if name not in present:
-                        raise
+        started = time.monotonic()
+        limit = None
+        while True:
+            try:
+                self._schema_step()
+                return
+            except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+                if limit is None:
+                    limit = max(SCHEMA_WAIT_SEC, self._busy_timeout_sec())
+                if not _is_locked(exc) or time.monotonic() - started >= limit:
+                    raise _failure("open", exc) from None
+                time.sleep(_SCHEMA_RETRY_PAUSE_SEC)
+
+    def _schema_step(self) -> None:
+        """Один шаг схемы с нового осмотра: осмотр только чтением, пишется лишь недостающее.
+
+        Полная схема — ни одного пишущего оператора: открытие не берёт замок записи, и чужой
+        ``BEGIN IMMEDIATE`` ему не мешает (поправка 56).
+        """
+        with self._adapter.connection() as conn:
+            inspector = sqlalchemy.inspect(conn)
+            present = {column["name"] for column in inspector.get_columns(_TABLE)}
+            has_meta = inspector.has_table("journal_meta")
+            indexes = {row[1] for row in conn.exec_driver_sql(f'PRAGMA index_list("{_TABLE}")')}
+            keys = set(conn.execute(text(_META_KEYS)).scalars()) if has_meta else set()
+        for name, kind, default in JOURNAL_COLUMNS:
+            if name in present:
+                continue
+            ddl = f'ALTER TABLE "{_TABLE}" ADD COLUMN {journal_column_ddl(name, kind, default, self._dialect)}'
+            try:
+                with self._adapter.connection() as conn:
+                    conn.execute(text(ddl))
+            except Exception:  # noqa: BLE001 — гонка открытия различается осмотром, не текстом отказа
+                if name not in self._column_names():
+                    raise
+        if not has_meta:
             with self._adapter.connection() as conn:
                 conn.execute(text(_META_DDL))
+        missing = [(key, value) for key, value in (("epoch", uuid.uuid4().hex), ("pos", "0")) if key not in keys]
+        if missing:
             with self._adapter.connection() as conn:
                 # Эпоха — из таблицы после вставки: у соседа могла быть своя.
-                conn.execute(text(_META_SEED), {"key": "epoch", "value": uuid.uuid4().hex})
-                conn.execute(text(_META_SEED), {"key": "pos", "value": "0"})
-            for index, columns in JOURNAL_INDEXES:
+                for key, value in missing:
+                    conn.execute(text(_META_SEED), {"key": key, "value": value})
+        for index, columns in JOURNAL_INDEXES:
+            if index not in indexes:
                 cols = ", ".join(f'"{column}"' for column in columns)
                 with self._adapter.connection() as conn:
                     conn.execute(text(f'CREATE INDEX IF NOT EXISTS "{index}" ON "{_TABLE}" ({cols})'))
+        if _UNNUMBERED_INDEX not in indexes:
+            with self._adapter.connection() as conn:
+                conn.execute(text(_UNNUMBERED_DDL))
+        with self._adapter.connection() as conn:
+            unnumbered = conn.execute(text(_HAS_UNNUMBERED)).first() is not None
+        if unnumbered:
             with self._adapter.connection() as conn:
                 # Первый оператор — изменяющий: замок записи до чтения счётчика.
                 renumbered = conn.execute(text(_RENUMBER)).rowcount
                 if renumbered:
                     conn.execute(text(_POS_BUMP), {"n": renumbered})
-                self._epoch = str(conn.execute(text(_META_READ), {"key": "epoch"}).scalar_one())
-        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
-            raise _failure("open", exc) from None
+        with self._adapter.connection() as conn:
+            self._epoch = str(conn.execute(text(_META_READ), {"key": "epoch"}).scalar_one())
+
+    def _busy_timeout_sec(self) -> float:
+        """``busy_timeout`` соединения (его ставит фабрика); не прочесть — 0."""
+        try:
+            with self._adapter.connection() as conn:
+                return float(conn.exec_driver_sql("PRAGMA busy_timeout").scalar() or 0) / 1000.0
+        except Exception:  # noqa: BLE001 — предел ожидания тогда SCHEMA_WAIT_SEC
+            return 0.0
 
     def _column_names(self) -> set:
         with self._adapter.connection() as conn:
@@ -278,7 +350,8 @@ class DocumentStore:
     def _port_connection(self) -> Iterator[Any]:
         """Соединение для чтения, политики и уборки; после ``close`` адаптер поднимается заново."""
         if self._closed:
-            self._adapter.setup()  # type: ignore[attr-defined]
+            with self._lock:  # подъём адаптера после close — не из двух потоков сразу
+                self._adapter.setup()  # type: ignore[attr-defined]
         with self._adapter.connection() as conn:  # type: ignore[attr-defined]
             yield conn
 
@@ -474,7 +547,7 @@ class DocumentStore:
             return page([], echo, False, False, {"code": bad.code, "detail": bad.detail})
         sql, params = _select(plan)
         try:
-            with self._lock, self._port_connection() as conn:
+            with self._port_connection() as conn:  # без замка экземпляра: запись не ждёт чтения
                 rows = conn.execute(text(sql), params).mappings().all()
                 purged = conn.execute(text(_META_READ), {"key": f"purged:{plan.journal}"}).scalar()
         except Exception as exc:  # noqa: BLE001 — наружу только имя класса
@@ -523,19 +596,21 @@ class DocumentStore:
         Первый оператор — вставка отметки ``purged:<журнал>`` (замок записи); отметка не убывает.
         """
         self._require_port()
-        if older_than_ts is None and keep_last is None:
+        older = _purge_age(older_than_ts)
+        keep = None if keep_last is None else max(0, min(int(keep_last), _INT64_MAX))
+        if older is None and keep is None:
             return 0
         mark_key = f"purged:{journal}"
         params: Dict[str, Any] = {"journal": journal}
         chosen: List[str] = []
         survivors = f'SELECT "pos" FROM "{_TABLE}" WHERE "kind" = :journal'  # nosec B608
-        if older_than_ts is not None:
+        if older is not None:
             chosen.append('"ts" < :older')
             survivors += ' AND "ts" >= :older'
-            params["older"] = float(older_than_ts)
-        if keep_last is not None:
+            params["older"] = older
+        if keep is not None:
             chosen.append(f'"pos" NOT IN ({survivors} ORDER BY "pos" DESC LIMIT :keep)')
-            params["keep"] = max(0, int(keep_last))
+            params["keep"] = keep
         where = f'"kind" = :journal AND ({" OR ".join(chosen)})'
         try:
             with self._lock, self._port_connection() as conn:
@@ -554,7 +629,7 @@ class DocumentStore:
         """Глубокая копия последней политики; без политики — ``{}``. Работает и после ``close``."""
         self._require_port()
         try:
-            with self._lock, self._port_connection() as conn:
+            with self._port_connection() as conn:
                 value = conn.execute(text(_META_READ), {"key": "policy"}).scalar()
         except Exception as exc:  # noqa: BLE001 — наружу только имя класса
             raise _failure("policy", exc) from None
@@ -598,18 +673,28 @@ def _select(plan: ReadPlan) -> tuple:
     if plan.until is not None:
         clauses.append('"ts" <= :until')
         params["until"] = plan.until
-    terms = [*plan.fields, "pos"]
+    # Повтор поля в ``order`` (и ``pos`` среди полей) — по первому вхождению: при равенстве первого
+    # повтор равен тоже, а цепочка ``OR`` на 400 полей упирается в предел глубины выражения SQLite.
+    terms: List[str] = []
+    dirs: List[bool] = []
+    picks: List[int] = []
+    for i, term in enumerate([*plan.fields, "pos"]):
+        if term not in terms:
+            terms.append(term)
+            dirs.append(plan.desc[i])
+            picks.append(i)
     if plan.cursor_pos is not None:
-        values = [*(plan.cursor_key or []), plan.cursor_pos]
+        given = [*(plan.cursor_key or []), plan.cursor_pos]
+        values = [given[i] for i in picks]
         alternatives = []
         for i, term in enumerate(terms):
             parts = [f"{_FIELD_EXPR[terms[j]]} = :k{j}" for j in range(i)]
-            parts.append(f"{_FIELD_EXPR[term]} {'<' if plan.desc[i] else '>'} :k{i}")
+            parts.append(f"{_FIELD_EXPR[term]} {'<' if dirs[i] else '>'} :k{i}")
             alternatives.append("(" + " AND ".join(parts) + ")")
         clauses.append("(" + " OR ".join(alternatives) + ")")
         params.update({f"k{j}": value for j, value in enumerate(values)})
     order = ", ".join(
-        f"{_FIELD_EXPR[term]} {'DESC' if down else 'ASC'}" for term, down in zip(terms, plan.desc, strict=True)
+        f"{_FIELD_EXPR[term]} {'DESC' if down else 'ASC'}" for term, down in zip(terms, dirs, strict=True)
     )
     sql = f'SELECT {_SELECT} FROM "{_TABLE}" WHERE {" AND ".join(clauses)} ORDER BY {order} LIMIT :limit'  # nosec B608
     return sql, params

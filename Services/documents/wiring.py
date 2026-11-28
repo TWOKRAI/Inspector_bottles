@@ -18,14 +18,13 @@
 from __future__ import annotations
 
 import os
-import sqlite3
 import time
 from typing import Any, Dict, Optional
 
 from multiprocess_framework.modules._fallback import FallbackLogger
 from Services.sql.core.adapter_factory import create_sync_adapter
 
-from .store import DocumentStore
+from .store import DocumentStore, _is_locked
 
 __all__ = ["make_document_sink", "make_journal_storage", "DEFAULT_DB_PATH", "DEFAULT_BUSY_TIMEOUT_SEC"]
 
@@ -200,12 +199,6 @@ def _enable_wal(adapter: Any, busy_timeout: float) -> str:
             if not _is_locked(exc) or time.monotonic() >= deadline:
                 raise
             time.sleep(_WAL_RETRY_PAUSE_SEC)
-
-
-def _is_locked(exc: BaseException) -> bool:
-    """Отказ — «database is locked» драйвера (SQLAlchemy кладёт его в ``orig``)."""
-    orig = getattr(exc, "orig", exc)
-    return isinstance(orig, sqlite3.OperationalError) and "database is locked" in str(orig)
 
 
 def _migrate_auto_vacuum(adapter: Any, db_path: str) -> int:

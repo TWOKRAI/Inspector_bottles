@@ -151,6 +151,11 @@ store.purge_expired()                                        # → число у
   (`ix_documents_kind_pos`, `…_kind_subject_ts`, `…_kind_event_ts`, `…_kind_job_id`) → нумерация строк с
   `pos = 0` одним `UPDATE … FROM` с `ROW_NUMBER() OVER (ORDER BY ts, rowid)`. Гонка `ADD COLUMN` двух
   процессов различается повторным осмотром новым инспектором.
+- **Открытие без замка (поправка 56).** Схема сперва осматривается только чтением (колонки, `journal_meta`, ключи
+  `epoch`/`pos`, индексы, есть ли строки `pos = 0` — по частичному индексу `ix_documents_pos_unnumbered`). Полная
+  схема — ни одного пишущего оператора: чужой `BEGIN IMMEDIATE` открытию не мешает. Пишущий шаг отказал
+  `database is locked` — шаг повторяется с нового осмотра до `SCHEMA_WAIT_SEC = 60.0` (или `busy_timeout_sec`, если
+  он больше).
 - **`pos`.** Каждая запись (`write_batch` и старый `append`) берёт номер из счётчика `journal_meta.pos` в своей
   транзакции; первый оператор транзакции — `UPDATE` счётчика (pysqlite не берёт замок на `SELECT`).
 - **Разбор запроса** — общий с памятью: `Services/journal/storage_query.py`. Сверх памяти SQL отказывает
