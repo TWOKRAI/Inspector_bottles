@@ -557,3 +557,40 @@ error=<reason при отказе>, op=<команда>)`. Действие `"jo
 **Что бюджет не ограничивает (1.0).** `str()` на общих кортежах внутри ключа или `set`; `summary` и `event`; пачка из N
 записей платит N раз; `array.array` разворачивается `tolist()` до счёта. Строка длиннее ~128 КБ теряет весь `data`
 вместе с `_head`.
+
+## Дополнения поправки 29 (1.3b; стадия 0, 2026-11-28; меняет «MCP `backend_ctl`»)
+
+**Аргументы.** `journal`: `op` (обяз.; `journals`, `read`, `stats`), `process`, `journal`, `where`, `since`, `until`,
+`text`, `after`, `order`, `limit`, `timeout`. `journal_admin`: `op` (обяз.; `flush`, `purge`, `record`), `journal`,
+`event`, `summary`, `process`, `flush_timeout`, `timeout`. `full` — общий ключ инструментов. В `data` команды идут только
+переданные и не-`None` параметры самой команды; `op`, `process`, `timeout`, `full` не идут. `timeout` — ожидание ответа;
+`flush_timeout` уходит в `journal.flush` как `timeout`, ожидание тогда не меньше `flush_timeout + 2`. `process` — имя,
+список имён или `"all"`. Отказ инструмента: `{"success": False, "error": <текст без значений аргументов>}`.
+
+**Таблица `OPS`** (`op` → команда, область): `journals`→(`journal.journals`, `process`); `read`→(`journal.read`,
+`by_storage`); `stats`→(`introspect.observability`, `process`); `flush`→(`journal.flush`, `process`); `purge`→
+(`journal.purge`, `storage`); `record`→(`journal.record`, `process`).
+
+**Свод (`journals`, `stats`, `flush`, `record`).** Ожидаемые — `list(driver.capabilities().processes)`, суженные
+`process`. Ответ `{"success": not missing, "by_process": {...}, "missing": [...]}`: запись есть на КАЖДОЕ ожидаемое имя
+(имя вне топологии → `{"success": False, "error": "not_in_topology"}`). `missing` — имена с неуспешным ответом: для
+`journal.*` `status != "ok"`; для `stats` `success is not True`, нет `documents.journal` или в нём `error`. Пустой список
+ожидаемых → `{"success": False, "error": "список процессов пуст", "by_process": {}, "missing": []}`. Суммы нет.
+
+**`read`** — не свод: `process` обязателен, одно имя; нет его, список или `"all"` → отказ без IPC; ответ — страница этого
+процесса как есть. Курсор `after` принадлежит паре (процесс, журнал). Без `limit` уходит `limit=20`.
+
+**Изменяющие.** `purge` и `record` без непустого `journal` → отказ без IPC. `record`: `process` обязателен. `purge`:
+процессы по порядку ожидаемых, до первого ответа, который не timeout, не `journal_not_wired`, не `unsupported` и не
+«нет обработчика команды»; форма та же, `by_process` — только спрошенные. У хранилища в памяти (`shared=False`) уборка
+одного процесса память других не трогает.
+
+**Размер ответа.** Без `full`: `journals` — на процесс `{status, boot, config_rev, journals: [объявленные имена]}`;
+`stats` — только `success`, `process`, `documents`, а числовые ключи со значением 0 внутри `documents` опущены (`bool`
+остаются). Имена процессов и `missing` читаются при 8 процессах с полными каталогами. `_UNCAPPED_TOOLS` не меняется.
+
+**Подсказки обзора.** Источник — уже полученный `introspect.observability`: `documents.dropped`,
+`documents.journal.journals.<имя>.lost_sink` и `.dropped_queue`, `documents.journal.verifier_failed`,
+`documents.journal.sweep_without_policy` (появится в 1.5; нет — 0). Хоть один > 0 → ровно одна подсказка на процесс
+`{"kind": "journal_loss", "process", "detail": "lost_sink[audit]=3, …"}`. Нет ключа `journal` и `dropped` 0 — тишина.
+`documents.journal == {"error": …}` → `{"kind": "journal_stats_failed", "process", "detail": …}`.
