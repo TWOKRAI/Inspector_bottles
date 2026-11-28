@@ -176,3 +176,6 @@ heavy выдал координатор до ~19:08 (первые две поп�
 - Тест автора `test_repeated_device_connect_while_moving_succeeds_without_servo_and_stop_writes_once` (стенд плагина
   R2-S1d, `servo: false`, робот едет): повторный `device_connect` без неудач, SERVO 0 команд, `robot_stop` и
   `robot_abort` -> `ok`, уровни STOP_REQ `[2]` — 2 passed.
+- Решение лида: путь (б) и второй одноразовый сбой пробы для переподключения тиком; помощник ждёт
+  `connect_failures >= 2`, дальше — порог 2 с, как `_drop_noticed_by_tick`. Проверки и шаги A1 / A9 не менялись.
+- Прогона нет (окна нет): правку проверит прогон каталога у лида.

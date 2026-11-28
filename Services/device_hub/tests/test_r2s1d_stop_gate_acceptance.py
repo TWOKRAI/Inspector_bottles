@@ -258,12 +258,22 @@ def _assert_stopped_by_our_stop(sim: _Sim, mark: int) -> None:
 
 
 def _failed_reconnect_while_moving(hub: _Hub, sim: _Sim) -> None:
-    """Устройство с ``on_connect.servo: false``: робот едет, повторный connect получает NAK «занят» на SERVO OFF."""
+    """Устройство с ``on_connect.servo: false``: робот едет, проба повторного connect получает ответ-исключение Modbus.
+
+    R2-S1 (Д4): повторное «Подключить» SERVO не пишет, а DO и SERVO при ``true`` уже равны цели (Д5, «обеспечить
+    состояние») — NAK «занят» больше не приходит. Сбой ставит сервер на чтение зеркала параметра, которое делает только
+    проба (тик читает блок TLM, ошибки и пишет пульс). Первое правило — проба повторного connect; второе — проба
+    переподключения, которое тик начинает сразу (ручная неудача порога не ставит; по Д3 R2-S1 подключение к занятому
+    роботу иначе удалось бы). После неудачи тика идёт порог переподключения (2 с), как в ``_drop_noticed_by_tick``:
+    драйвер не готов, на сервер никто не стучится.
+    """
     assert hub.command("robot_servo", on=True)["status"] == "ok"
     _start_motion(hub, sim)
     mark = hub.pub.mark()
+    sim.server.on_next(lambda f: f.addr == _PROBE_PARAM_ADDR, "exc")  # одноразово: проба повторного connect
+    sim.server.on_next(lambda f: f.addr == _PROBE_PARAM_ADDR, "exc")  # одноразово: проба переподключения тиком
     assert hub.command("device_connect")["status"] == "ok"
-    _wait(lambda: hub.connect_failures(mark) >= 1, 5.0, "повторный connect не удался")
+    _wait(lambda: hub.connect_failures(mark) >= 2, 5.0, "повторный connect и переподключение тиком не удались")
     assert hub.driver().is_connected is False
     assert _moving(sim), "предпосылка: робот ещё едет"
 
