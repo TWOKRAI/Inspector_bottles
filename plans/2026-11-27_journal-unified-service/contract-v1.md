@@ -1406,3 +1406,32 @@ journals:
 - `--dir` — временный каталог на томе боевого `data/` (диск `D:`; `tempfile` по умолчанию даёт `C:`). Отчёт печатает путь,
   `PRAGMA journal_mode` и `synchronous`, версию SQLite, число ядер, sha и `Services.journal.__file__`.
 - Окно `quiet`, не `heavy`: в окне `heavy` чужие `light` и `medium` продолжают работать.
+
+## Дополнения поправки 70 (2.1, стадия 0)
+
+- Колонки паспортов задаёт `system.yaml` в 1.5c: `device_command` — `columns: [ts, event, subject, op, origin, author, outcome,
+  reason_code, reason, repeats]`; `command_refusal` — `columns: [ts, process, op, reason_code, origin, subject, repeats]`. У
+  остальных паспортов `columns` в 1.0 нет.
+- `JournalModel(columns: list[str], titles: dict[str, str], parent=None)`, `set_records(records)` заменяет содержимое. Заголовок —
+  `titles.get(поле, поле)`; для `ts` — «Время». Ячейка: `ts` → `datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")`;
+  прочее — `str(значение)`; поля нет или `None` → `""`; `repeats` всегда числом.
+- `JournalPanel(journal: IJournal, name: str, default_columns=("ts", "event", "subject", "summary"), parent=None)`. Члены: `model`,
+  `refresh()`, `next_page()`, `status_text() -> str`, `action_buttons() -> [btn_refresh, btn_next]`. `objectName`:
+  `journal_panel_<name>`, `journal_table_<name>`, `journal_status_<name>`.
+- `refresh()`: `columns = journal.passport(name).get("columns") or default_columns`; `titles = {e["field"]: e["title"] for e in
+  journal.journals().get("envelope", [])}`; `journal.read({"journal": name, "order": [["pos", "desc"]], "limit": 100})`.
+  `next_page()` — тот же запрос плюс `after = next` прошлой страницы; страница заменяет таблицу; `btn_next` активна только при
+  `has_more`. «Обновить» возвращает первую страницу.
+- Строка состояния, первое подходящее: `not_wired` → «журнал не настроен в процессе GUI»; `denied` → «нет доступа»;
+  `unsupported` → «хранилище не умеет: <detail>»; другой `error.code` → «ошибка чтения журнала: <code>»; `lost` → «часть записей
+  потеряна»; записей нет → «записей нет»; иначе `""`. При `error` таблица пуста, `btn_next` выключена.
+- Разделы: ключ — имя журнала (`device_command` «Команды приборов», `command_refusal` «Отказы команд»); открывается
+  `ObservabilityTabs.select_tree_key(<имя>)`.
+- Рецепт теста. Настоящий журнал — `make_journal_sink(cfg)`, `cfg` = `observability.documents.config` из `system.yaml`, где
+  **каждое** хранилище заменено на `{"factory": "Services.journal.memory_storage:make", "config": {}}` (иначе откроются и
+  мигрируют настоящие `data/*.db`). Писать `j.record(<журнал>, <событие>, …)`, затем `j.flush()`, в конце `j.close()`.
+  `ObservabilityTabs(source=<фейк RecordSource>, journal=j)`. Тест `NullJournal` сначала зовёт `reset_current_journal()`.
+- Ожидания (литералами): порядок заголовков равен `columns`; без `columns` — ровно `ts, event, subject, summary`; `reason_code` →
+  «Код причины»; 150 записей `r0…r149`: первая страница 100 строк, сверху `r149`, после `next_page` 50 строк, сверху `r49`,
+  кнопка выключена; все строки состояния — на фейковых страницах; после конструктора вызовов `read` 0, после активации раздела
+  один с `limit=100`.
