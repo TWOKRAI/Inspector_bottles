@@ -4,11 +4,11 @@
 
 | слой | файл | модулей | уроков |
 |---|---|---|---|
-| framework | [BY-MODULE-framework.md](BY-MODULE-framework.md) | 27 | 168 |
-| services | [BY-MODULE-services.md](BY-MODULE-services.md) | 14 | 43 |
-| plugins | [BY-MODULE-plugins.md](BY-MODULE-plugins.md) | 8 | 12 |
-| prototype | [BY-MODULE-prototype.md](BY-MODULE-prototype.md) | 10 | 28 |
-| tools | [BY-MODULE-tools.md](BY-MODULE-tools.md) | 3 | 57 |
-| other | [BY-MODULE-other.md](BY-MODULE-other.md) | 0 | 159 |
+| framework | [BY-MODULE-framework.md](BY-MODULE-framework.md) | 27 | 173 |
+| services | [BY-MODULE-services.md](BY-MODULE-services.md) | 15 | 47 |
+| plugins | [BY-MODULE-plugins.md](BY-MODULE-plugins.md) | 8 | 14 |
+| prototype | [BY-MODULE-prototype.md](BY-MODULE-prototype.md) | 11 | 29 |
+| tools | [BY-MODULE-tools.md](BY-MODULE-tools.md) | 3 | 64 |
+| other | [BY-MODULE-other.md](BY-MODULE-other.md) | 0 | 173 |
 
 По механизму: [BY-MODULE-mechanism.md](BY-MODULE-mechanism.md)
