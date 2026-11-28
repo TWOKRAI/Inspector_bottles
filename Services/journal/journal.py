@@ -76,8 +76,11 @@ _DROPPED_QUEUE = "dropped_queue"
 # Шкала level_no — SeverityNumber OTel (channel_routing_module/levels.py): 0 — «уровня нет», 1…24.
 _LEVEL_NO_MIN = 0
 _LEVEL_NO_MAX = 24
+# Целое поле писателя (``ref_seq``) вне int64 SQL-хранилище не принимает и теряет всю пачку.
+_INT64_BOUND = 2**63
+_TARGET_LOG_CHARS = 128  # сколько символов имени негодной цели идёт в строку WARNING
 
-# Строковые поля конверта: None → "", не str → str(value).
+# Строковые поля конверта: None → "", не str → str(value), суррогаты → "?" (``_field_str``).
 _STRING_FIELDS = frozenset(
     {
         "event",
@@ -195,9 +198,13 @@ def _as_str(value: Any) -> str:
 
 
 def _field_str(value: Any, default: str, lossy: list[int]) -> str:
-    """Строковое поле конверта; ``str()`` писателя бросил → умолчание поля, ``lossy[0]`` +1 (поправка 19)."""
+    """Строковое поле конверта; ``str()`` писателя бросил → умолчание поля, ``lossy[0]`` +1 (поправка 19).
+
+    Суррогаты → ``?``: SQL-хранилище не кодирует их в UTF-8 и теряет всю пачку, вместе с чужими записями.
+    Каждое строковое значение писателя в колонке конверта проходит здесь.
+    """
     try:
-        return _as_str(value)
+        return _clean_str(str.__str__(_as_str(value)))
     except Exception:  # noqa: BLE001 — любое исключение str(): запись не теряется
         lossy[0] += 1
         return default
@@ -613,15 +620,19 @@ class Journal:
             state = None if name.startswith(RESERVED_PREFIX) else self._states.get(name)
             if state is not None and state.known and state.delivery == DELIVERY_QUEUED:
                 return name if state.passport.enabled else None
-            key, shown = name, repr(name)
+            key = name
         else:
-            key = type(target).__name__
-            shown = f"типа {key}"  # значение чужого объекта в лог не идёт
+            key = type(target).__name__  # значение чужого объекта в лог не идёт
         with self._stats_lock:
             self._command_route_bad += 1
             first = key not in self._warned_targets
             self._warned_targets.add(key)
         if first:  # вне замка: обработчик логов вправе писать в журнал и звать stats()
+            # строка строится только здесь: имя бывает огромным, а отказов много
+            if isinstance(target, str):
+                shown = repr(key[:_TARGET_LOG_CHARS]) + ("…" if len(key) > _TARGET_LOG_CHARS else "")
+            else:
+                shown = f"типа {key[:_TARGET_LOG_CHARS]}"
             _log.warning(
                 "отказы команд: цель %s негодна (нужен объявленный queued-журнал) — записи нет,"
                 " дальше только счётчик command_route_bad",
@@ -959,12 +970,12 @@ class Journal:
         credential: Any = None
         envelope = dict(ENVELOPE_V1_FIELDS)
         envelope["v"] = 1
-        envelope["journal"] = str(name)
+        lossy = [0]  # str() поля или ключа писателя бросил → data_normalized (поправка 19)
+        envelope["journal"] = _field_str(str(name), "", lossy)
         envelope["process"] = process
         envelope["boot"] = self._boot
         envelope["node"] = self._node
         bad = 0
-        lossy = [0]  # str() поля или ключа писателя бросил → data_normalized (поправка 19)
         ts: Any = None
         source: Any = None
         level: Any = None
@@ -985,7 +996,7 @@ class Journal:
             elif key in ("ref_seq", "dur_ms"):
                 if value is None:
                     envelope[key] = ENVELOPE_V1_FIELDS[key]
-                elif _is_number(value):
+                elif _is_number(value) and (key != "ref_seq" or -_INT64_BOUND <= int(value) < _INT64_BOUND):
                     envelope[key] = int(value) if key == "ref_seq" else float(value)
                 else:
                     envelope[key] = ENVELOPE_V1_FIELDS[key]
@@ -1230,7 +1241,7 @@ class Journal:
 
     def bind_process(self, name: str) -> None:
         try:
-            self._process = _as_str(name)
+            self._process = _field_str(_as_str(name), "", [0])  # колонка process каждой записи
             _register_current(self)
         except Exception:  # noqa: BLE001
             _log.resolve().exception("bind_process не удался")

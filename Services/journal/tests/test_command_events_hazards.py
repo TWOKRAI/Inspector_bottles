@@ -189,13 +189,20 @@ def _written_ops(journal, name: str) -> list[str]:
     return [record["op"] for record in journal.read({"journal": name})["records"]]
 
 
-def _run_threads(count: int, target) -> None:
-    threads = [threading.Thread(target=target, daemon=True) for _ in range(count)]
+def _run_threads(count: int, target, threads: list[threading.Thread]) -> None:
+    """Запустить и дождаться; потоки кладутся в ``threads`` — по ним тест решает, можно ли ``close``."""
+    threads.extend(threading.Thread(target=target, daemon=True) for _ in range(count))
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=20)
     assert not any(thread.is_alive() for thread in threads)
+
+
+def _close_if_finished(journal, threads: list[threading.Thread]) -> None:
+    """Зависший поток держит замок журнала: ``close`` повесил бы тест, и он не дошёл бы до отчёта."""
+    if not any(thread.is_alive() for thread in threads):
+        journal.close()
 
 
 def test_routes_reference_is_read_once_per_call() -> None:
@@ -268,7 +275,12 @@ def test_choosing_a_good_target_takes_no_lock(monkeypatch, commands: dict, tag: 
 
 
 def test_table_swapped_under_load_loses_no_refusal() -> None:
-    """Замена ссылки целиком под отказами из многих потоков: каждый отказ — ровно в одном из двух мест."""
+    """Дымовой тест замены ссылки под нагрузкой: ни один отказ не пропал и не стал браком.
+
+    Чего НЕ ловит: повторное чтение ``_routes`` за вызов (обе таблицы дают годную цель), половинчатую
+    таблицу, и не доказывает, что замена вообще пришлась на середину вызова. Однократное чтение держит
+    ``test_routes_reference_is_read_once_per_call``.
+    """
     from Services.journal.command_events import build_routes
 
     journal = _routed({"default": "a"}, {name: {"delivery": "queued", "queue": 10000} for name in ("a", "b")})
@@ -282,9 +294,10 @@ def test_table_swapped_under_load_loses_no_refusal() -> None:
             journal._routes = tables[turn % 2]
 
     swapper = threading.Thread(target=swap, daemon=True)
+    threads: list[threading.Thread] = []
     swapper.start()
     try:
-        _run_threads(8, lambda: [journal.command_observer("refused", _ctx("")) for _ in range(250)])
+        _run_threads(8, lambda: [journal.command_observer("refused", _ctx("")) for _ in range(250)], threads)
         stop.set()
         swapper.join(timeout=20)
         assert not swapper.is_alive()
@@ -294,7 +307,8 @@ def test_table_swapped_under_load_loses_no_refusal() -> None:
         assert (stats["command_untagged"], stats["command_route_bad"]) == (0, 0)
     finally:
         stop.set()
-        journal.close()
+        swapper.join(timeout=20)
+        _close_if_finished(journal, [*threads, swapper])
 
 
 def test_bad_target_warns_once_and_counts_exactly_from_many_threads(caplog) -> None:
@@ -307,16 +321,17 @@ def test_bad_target_warns_once_and_counts_exactly_from_many_threads(caplog) -> N
         for index in range(500):
             journal.command_observer("refused", _ctx("nobody" if index % 2 else 7))
 
+    threads: list[threading.Thread] = []
     try:
         caplog.set_level(logging.WARNING, logger="Services.journal")
         caplog.clear()
-        _run_threads(8, hammer)
+        _run_threads(8, hammer, threads)
 
         lines = [r.getMessage() for r in caplog.records if r.name.startswith("Services.journal")]
         assert len(lines) == 2, lines
         assert journal.stats()["command_route_bad"] == 4000
     finally:
-        journal.close()
+        _close_if_finished(journal, threads)
 
 
 def test_bad_target_warning_is_logged_outside_the_stats_lock() -> None:
@@ -325,6 +340,9 @@ def test_bad_target_warning_is_logged_outside_the_stats_lock() -> None:
     seen: list[int] = []
 
     class Reentrant(logging.Handler):
+        def createLock(self) -> None:
+            self.lock = None  # замок обработчика у зависшего потока повесил бы logging.shutdown на выходе
+
         def emit(self, record: logging.LogRecord) -> None:
             seen.append(journal.stats()["command_route_bad"])  # под обычным замком счётчиков здесь тупик
             if len(seen) == 1:
@@ -333,14 +351,15 @@ def test_bad_target_warning_is_logged_outside_the_stats_lock() -> None:
     logger = logging.getLogger("Services.journal.journal")
     handler = Reentrant(level=logging.WARNING)
     logger.addHandler(handler)
+    threads: list[threading.Thread] = []
     try:
-        _run_threads(1, lambda: journal.command_observer("refused", _ctx("nobody")))
+        _run_threads(1, lambda: journal.command_observer("refused", _ctx("nobody")), threads)
 
         assert seen == [1]
         assert journal.stats()["command_route_bad"] == 2
     finally:
         logger.removeHandler(handler)
-        journal.close()
+        _close_if_finished(journal, threads)
 
 
 def test_catalog_keeps_commands_when_assembly_fails(monkeypatch) -> None:
@@ -422,5 +441,30 @@ def test_old_config_form_keeps_commands_and_its_sync_journals_are_unfit(tmp_path
         assert _written_ops(journal, "refusals") == ["to.queued"]
         assert _written_ops(journal, "verdict") == []
         assert journal.stats()["command_route_bad"] == 1
+    finally:
+        journal.close()
+
+
+def test_long_bad_target_name_is_cut_in_the_warning(caplog) -> None:
+    """Строка WARNING несёт не больше 128 символов имени; счётчик и дедупликация — по полному имени."""
+    journal = _routed({})
+
+    def lines() -> list[str]:
+        return [r.getMessage() for r in caplog.records if r.name.startswith("Services.journal")]
+
+    try:
+        caplog.set_level(logging.WARNING, logger="Services.journal")
+        caplog.clear()
+        for _ in range(2):
+            journal.command_observer("refused", _ctx("n" * 5000))
+
+        assert len(lines()) == 1, len(lines())
+        assert "n" * 128 in lines()[0]
+        assert "n" * 129 not in lines()[0]
+
+        # то же начало, другое имя — своя строка: ключ не обрезается
+        journal.command_observer("refused", _ctx("n" * 5001))
+        assert len(lines()) == 2
+        assert journal.stats()["command_route_bad"] == 3
     finally:
         journal.close()
