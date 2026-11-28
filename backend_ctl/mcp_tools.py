@@ -25,6 +25,7 @@ from backend_ctl.capability_render import FORMATS, render_concise, render_help
 from backend_ctl.conditions import DEFAULT_AWAIT_TIMEOUT
 from backend_ctl.driver import BackendDriver
 from backend_ctl.events import ALL_PLANE, PLANES, page_with_reset_retry
+from backend_ctl.journal_ops import ADMIN_TOOL_OPS, READ_TOOL_OPS, run_journal, run_journal_admin
 from backend_ctl.protocol import unwrap
 from backend_ctl.recorder import DEFAULT_MAX_EVENTS
 
@@ -590,6 +591,66 @@ TOOLS: List[ToolSpec] = [
         "Крупный ответ усекается до карты формы — full=true для полного объёма (E.3).",
         _obj({"timeout": _TIMEOUT, "full": _FULL}),
         _system_overview,
+    ),
+    ToolSpec(
+        "journal",
+        "Читающие команды журнала. op=journals — каталог по процессам (без full — объявленные имена); "
+        "op=stats — счётчики стока (без full — без нулей); op=read — страница ОДНОГО процесса "
+        "(process обязателен; limit по умолчанию 20; хвост — after из next прошлой страницы). "
+        "Если ответ read пришёл с _truncated, по next не идти: повторить с меньшим limit или full=true. "
+        "journals/stats отвечают сводом {success, by_process, missing} без суммы по процессам.",
+        _obj(
+            {
+                "op": {"type": "string", "enum": list(READ_TOOL_OPS)},
+                "process": {
+                    "type": ["string", "array"],
+                    "items": {"type": "string"},
+                    "description": "Имя, список имён или 'all' (без узоров). Для read — ровно одно имя.",
+                },
+                "journal": {
+                    "type": ["string", "array"],
+                    "items": {"type": "string"},
+                    "description": "Только read: имя журнала или список имён.",
+                },
+                "where": {"type": "object", "description": "Только read: фильтр по полям записи."},
+                "since": {"type": "number", "description": "Только read."},
+                "until": {"type": "number", "description": "Только read."},
+                "text": {"type": "string", "description": "Только read: поиск по тексту."},
+                "after": {"type": "string", "description": "Только read: курсор пары (процесс, журнал)."},
+                "order": {"type": "array", "description": "Только read: порядок записей."},
+                "limit": {"type": "integer", "description": "Только read: размер страницы (по умолчанию 20)."},
+                "timeout": _TIMEOUT,
+            },
+            ["op"],
+        ),
+        run_journal,
+    ),
+    ToolSpec(
+        "journal_admin",
+        "Изменяющие команды журнала. op=flush — дожать очереди (по процессам); op=purge — уборка одного "
+        "журнала по сроку и потолку паспорта (journal обязателен; спрашивает процессы по очереди до первого "
+        "пригодного ответа); op=record — пробная запись (journal и process обязательны). Ответ — "
+        "{success, by_process, missing}. Настройка журналов — config_reload_verified.",
+        _obj(
+            {
+                "op": {"type": "string", "enum": list(ADMIN_TOOL_OPS)},
+                "journal": {"type": "string", "description": "purge и record: имя журнала."},
+                "event": {"type": "string", "description": "record: событие (по умолчанию diag)."},
+                "summary": {"type": "string", "description": "record: текст записи."},
+                "process": {
+                    "type": ["string", "array"],
+                    "items": {"type": "string"},
+                    "description": "Имя, список имён или 'all' (без узоров). Для record обязателен.",
+                },
+                "flush_timeout": {
+                    "type": "number",
+                    "description": "flush: срок дожатия в процессе, 0 < t <= 5 (проверяет команда).",
+                },
+                "timeout": _TIMEOUT,
+            },
+            ["op"],
+        ),
+        run_journal_admin,
     ),
     ToolSpec(
         "get_status",
@@ -1587,6 +1648,8 @@ TOOL_SAFETY: Dict[str, str] = {
     "introspect_observability": SAFETY_READ,
     # Task 3.5: чтение sqlite-стора истории read-only соединением — бэкенд не мутируется.
     "history_query": SAFETY_READ,
+    # команды journal.* без изменения данных (journals/read/stats)
+    "journal": SAFETY_READ,
     "supervision_status": SAFETY_READ,
     # Task 2.1: system.run.status — только чтение состояния линии
     "run_status": SAFETY_READ,
@@ -1637,6 +1700,8 @@ TOOL_SAFETY: Dict[str, str] = {
     "run_start": SAFETY_WRITE,
     "run_stop": SAFETY_WRITE,
     "run_ack": SAFETY_WRITE,
+    # flush/purge/record журнала меняют хранилище процесса
+    "journal_admin": SAFETY_WRITE,
     # escalated
     "send_command": SAFETY_ESCALATED,
     "system_command": SAFETY_ESCALATED,

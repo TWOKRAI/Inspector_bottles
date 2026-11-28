@@ -331,6 +331,58 @@ record_unload()                                  # вернуться к live
   `system_overview`/`telemetry_history` крупнее `RESPONSE_BYTE_CAP` (12K) усекаются до карты формы
   (ключи→тип/размер) + подсказка. `full=true` — полный объём.
 
+## Журнал
+
+Команды `journal.*` доступны из MCP двумя инструментами. Настройка журналов — существующий `config_reload_verified`.
+Литералы и формы ответов команд — `plans/2026-11-27_journal-unified-service/contract-v1.md`. Код — `journal_ops.py`.
+
+| инструмент (класс) | `op` | команда | кого спрашивает |
+|---|---|---|---|
+| `journal` (`read`) | `journals` | `journal.journals` | все ожидаемые |
+| | `read` | `journal.read` | один процесс |
+| | `stats` | `introspect.observability` | все ожидаемые |
+| `journal_admin` (`write`, в аудите MCP) | `flush` | `journal.flush` | все ожидаемые |
+| | `purge` | `journal.purge` | по очереди до первого пригодного ответа |
+| | `record` | `journal.record` | все названные в `process` |
+
+**Аргументы.** `journal`: `op`, `process`, `journal`, `where`, `since`, `until`, `text`, `after`, `order`, `limit`, `timeout`.
+`journal_admin`: `op`, `journal`, `event`, `summary`, `process`, `flush_timeout`, `timeout`. `full` есть у обоих.
+В команду уходят только её параметры со значением не `None`: `journals` и `stats` аргумент `journal` не читают.
+
+- `process` — имя, список имён или `"all"`; узоров нет, строка — это имя. Ожидаемые берутся из `capabilities()`.
+  Имя вне топологии не выпадает: запись `not_in_topology`, имя в `missing`. `[]` — отказ «список процессов пуст» без
+  обращения к бэкенду.
+- Список процессов не получен (карточка ProcessManager не ответила или в ней нет топологии): своды и `purge` отвечают
+  `{"success": false, "error": "топология не получена", "by_process": {}, "missing": []}` и ничего не шлют. `read` это не
+  касается. Не удался запрос топологии уже внутри раздачи (например, `timeout` вызова меньше задержки
+  `state.get_subtree`): запись `topology_unavailable`, имя в `missing`; `purge` идёт к следующему.
+- Известное ограничение: приложение из одного ProcessManager без дочерних процессов получает тот же отказ (список получен, но пуст). `read` работает.
+- `read`: `process` обязателен, ровно одно имя. Без `limit` уходит `limit=20`. Хвост — `after` из `next` прошлой страницы;
+  курсор принадлежит паре (процесс, журнал). Ответ — страница процесса как есть. Если ответ пришёл с `_truncated`,
+  повторить тот же `after` с `full=true` или меньшим `limit`: `next` из усечённого ответа пропустил бы записи.
+- `purge` и `record` без непустого `journal` — отказ без IPC. `record` требует `process`.
+- `flush_timeout` уходит в `journal.flush` как `timeout` (диапазон `0 < t <= 5` проверяет команда); ожидание ответа тогда не
+  меньше `flush_timeout + 2`. `timeout` — ожидание ответа команды.
+
+**Свод** (`journals`, `stats`, `flush`, `record`, `purge`): `{"success", "by_process", "missing"}`. Сумм по процессам нет.
+`success` ложен, пока `missing` не пуст. У `purge` в `by_process` только пройденные процессы; при успехе `missing` пуст.
+Без `full` свод сжат: `journals` — `{status, boot, config_rev, journals: [объявленные имена]}`; `stats` —
+`{success, process, documents}` без числовых нулей. Не сжимается запись без успешного ответа (timeout, отказ,
+`not_in_topology`). Ответ `stats` без `documents.journal` (или с пустым `{}`, или с `error`) успешен на проводе: процесс
+попадает в `missing`, а запись сжимается как прочие.
+
+**Цена свода.** Перед раздачей идёт `capabilities()`: карточка ProcessManager и затем каждого процесса **по очереди**,
+срок 8 с на карточку. Каждый молчащий процесс добавляет до 8 с; `timeout` вызова этот срок не сокращает (короткий срок
+оставил бы список процессов неполученным). Потом команда раздаётся параллельно (до 8 процессов сразу).
+`purge` спрашивает по одному, и каждый молчащий добавляет свой `timeout`. `read` свод не делает и `capabilities()` не зовёт.
+
+**`purge` у хранилища в памяти** (`shared=False`): уборка идёт в одном ответившем процессе. Память остальных процессов
+она не трогает; их чистит собственный такт уборки.
+
+**Подсказки `system_overview`.** Из уже полученного `introspect.observability`, без нового запроса: `journal_loss` (одна на
+процесс: `dropped`, `lost_sink[журнал]`, `dropped_queue[журнал]`, `verifier_failed`, `sweep_without_policy` больше нуля) и
+`journal_stats_failed` (`documents.journal` содержит `error`).
+
 ## Тесты и headless-harness (Ф1 Task 1.3)
 
 `backend_ctl/harness.py::BackendHarness` — pytest-инструмент headless-запуска прототипа
