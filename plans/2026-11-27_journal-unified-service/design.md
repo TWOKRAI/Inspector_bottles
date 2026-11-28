@@ -315,7 +315,7 @@ observability:
 | 1.6 | developer, haiku | 112k | 120k | 0.23M |
 | 1.7 наблюдатель (поправка 13) | tester, teamlead, reviewer | 168k | 300k | 0.47M |
 | 1.3c подписка (поправка 13) | developer, reviewer | 112k | 200k | 0.31M |
-| 1.3d плоскость событий (поправка 13) | developer, reviewer | 112k | 160k | 0.27M |
+| 1.3d плоскость событий (поправки 13, 43) | tester, developer, reviewer | 112k | 270k | 0.38M |
 | 1.1e бюджет обхода (поправка 13) | tester, teamlead (тот же), reviewer | 168k | 100k | 0.27M |
 | 1.2a сервис и ADR (поправка 13) | developer, reviewer | 112k | 100k | 0.21M |
 | правки поправки 13 в 1.1b, 1.1d, 1.3a, 1.3b, 1.4, 1.5 | те же | — | +130k | +0.13M |
