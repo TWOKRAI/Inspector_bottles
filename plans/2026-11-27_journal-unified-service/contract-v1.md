@@ -381,3 +381,33 @@ default=str).encode("utf-8", "replace")).hexdigest()[:12]`. `Journal` получ
 
 **`NullJournal`.** `journals()` → `{}`; `reconfigure(section)` → `{"applied": [], "needs_restart": [], "rejected": {},
 "config_rev": ""}`; `command_observer(phase, ctx)` → `None`.
+
+## Дополнения поправки 15 (1.7; стадия 0, 2026-11-28)
+
+Уточнение раздела «Наблюдатель команд».
+
+**`ctx` — всегда все 9 ключей.** Вне `finished`: `result=None`, `ok=False`, `dur_ms=0.0`. `finished`: `result` — ответ, если
+`dict`, иначе `None`; `ok` — не (`status == "error"` или `success is False`); `dur_ms` — только `dispatch`, в мс.
+`data = message.get("data")`. `sender` — `message["sender"]`, если `str`, иначе `""`. `command` — имя команды. `tag` —
+`metadata["observe_tag"]` как есть (тип не проверяется, объявляющий кладёт `str`) или `""`. `observe` вне `"full"`/`"off"` —
+умолчание. Неизвестная команда — ни одной фазы.
+
+**Потоки и порядок.** Callback зовётся синхронно, без замка, в порядке подписки, на потоке события. `received` — перед
+`dispatch` на потоке исполнения; `finished` — после `_finish_command`; отказ исполнителя даёт только `refused`, на потоке
+`submit` или `request_stop`. `refused` и `finished` — до `reply`. Снимок и выключатель берутся на каждую фазу.
+`remove_observer` не ждёт идущих вызовов: callback может прийти после возврата. `add`/`remove` из callback разрешены. От
+рекурсии (`handle_command` из callback) защиты нет. Callback обязан быть потокобезопасным, не блокировать, не менять `data` и
+`result`; каждому подписчику — своя копия `ctx`. Время фазы `received` не входит в метрику длительности исполнения.
+`dispatch` бросил (путь без исполнителя) → `finished` (`result=None`, `ok=False`), исключение идёт дальше как сегодня.
+
+**Сбой наблюдателя.** WARNING `Command observer '<имя>' failed: <type(exc).__name__>` — без `str(exc)`, `ctx`, `data`; раз на
+имя за жизнь менеджера. Метрика `command_manager.observer.errors`, `tags={"observer": имя}`, на каждый сбой.
+
+**`{"success": False}`.** Признак — `result.get("success") is False`. Текст WARNING — как у `status == "error"`:
+`reason`, `error`, `message` (первое непустое), иначе `no reason`. Текст пишет владелец команды; фреймворк значений `data`
+не добавляет.
+
+**Замер без подписчика (делает лид).** `CommandManager` без managers, команда `lambda d: d`; прогрев 2000, прогон 20000
+`handle_command`; база `808fcfb1d` в отдельном дереве; 5 чередующихся пар в отдельных процессах; сравниваются медианы времени
+прогона; в окне `quiet`. Порог 2 %; разброс база—база больше 2 % → критерий не решён, порог задаёт лид. Скрипт и числа —
+`docs/reports/`.
