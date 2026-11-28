@@ -517,3 +517,11 @@ error=<reason при отказе>, op=<команда>)`. Действие `"jo
   `level=LogLevel.ERROR` даёт 17, а текст поля остаётся `str(value)` по «Разбору входа».
 - Строка лога о негодном `JournalSinkConfig.node` называет поле `node`, значения не несёт.
 - `title` и `order` в `journals()["envelope"]` — `FieldMeta.description` и `FieldMeta.ui_order` схемы.
+
+## Дополнения поправки 26 (1.3a; вопросы слепого тестера, 2026-11-28)
+
+- Чужой тип аргумента отклоняет общий разбор параметров фреймворка в своей форме (`{"success": False, ...}`); `bad_params`
+  и три ключа относятся к тому, что дошло до обработчика.
+- Сток без метода `read` → `journal.read` отвечает `journal_not_wired` (1.3, не меняется); `unsupported` — у `journals`,
+  `flush`, `purge`, `record`.
+- Проверки на настоящем `Journal` живут в `Services/journal/tests`: тесты фреймворка `Services` не загружают.
