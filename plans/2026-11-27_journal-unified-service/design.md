@@ -75,6 +75,7 @@
 | `reason_code`, `reason` | писатель | причина отказа или неудачи команды (не итог проверки автора) |
 | `dur_ms` | писатель | длительность |
 | `data` | писатель | прочее; JSON ≤ 8192 байт, обрезка с `_truncated` (форма — `contract-v1.md`) |
+| `group` | библиотека: правило конфига, иначе подсказка писателя | про что запись: путь через точку любой глубины, `""` — без группы; в SQL — колонка `grp` (поправка 86, 1.8) |
 | `pos` | хранилище | позиция чтения; в запись писателя не входит |
 | `cursor` | хранилище, на чтении | непрозрачный курсор этой записи; выходной ключ (Д4) |
 
@@ -127,7 +128,7 @@
 `close() -> None`. Реализации: `Services/journal/memory_storage.py::MemoryStorage` (фабрика `make(config)`), SQL —
 `Services.documents.wiring:make_journal_storage` (1.4), адаптер наблюдаемости (5.1).
 
-**Запрос v1:** `{"journal": str | list[str], "where": {поле: скаляр | [значения] | {"gte"|"lte"|"gt"|"lt": v}}, "since", "until", "text", "after",
+**Запрос v1:** `{"journal": str | list[str], "where": {поле: скаляр | [значения] | {"gte"|"lte"|"gt"|"lt"|"prefix": v}}, "since", "until", "text", "after",
 "order": [[поле, "asc"|"desc"]], "fields", "limit"}`; `limit` 1…1000, по умолчанию 100.
 **Страница v1:** `{"v": 1, "records": [...], "next": строка, "has_more": bool, "lost": bool, "dropped": int, "error": null | {"code", "detail"}}`.
 - Порог важности — `{"level_no": {"gte": 13}}` (WARNING и выше; шкала фреймворка OTel, `levels.py:61-67`; поправка 6). Операция вне `capabilities()["filter_ops"]` → `unsupported`.
@@ -155,7 +156,7 @@
 | наблюдаемость (5.1) | да | `ts`, `pos` (параметры Д11) | да, если FTS5 есть (`search_available`) | запись, уборка (`retention=False`) |
 | Redis (не в плане) | да | `pos`, `ts` | нет | фильтры кроме `journal`/`ts` |
 
-`filter_ops`: память и SQL — `gte`, `lte`, `gt`, `lt`; наблюдаемость — только то, что умеют параметры стора (порог
+`filter_ops`: память и SQL — `gte`, `lte`, `gt`, `lt`, `prefix` (поддерево по границе точки; поправка 86, 1.8a); наблюдаемость — только то, что умеют параметры стора (порог
 `level_no` — `min_severity`).
 
 **Пример — писатель:**
