@@ -1963,3 +1963,78 @@ journal is None → advance_age_clock(age_now, w, m)   (бросил → стр�
   умолчанию); нет атрибутов → `""` (класс исключения уже в `class`). Фреймворк `Services` не импортирует.
 - Счётчик `without_sink` увеличивается под замком: писателей несколько (плагин, аудит, поток команд).
 - Строка «плоскость не собрана (…)» сохраняет хвост «, ключ observability.documents.factory».
+
+## Дополнения поправки 83 (решения владельца 2026-11-29; стадия 0 задач 1.5g и 1.5a; задачи 1.5i, 1.5j, 1.5k, 1.5m)
+
+Основание — `decisions.md`, «Поправка 83». Где пункт говорит «заменяет», действует он.
+
+- Новые задачи (полный текст — после их стадии 0): 1.5i — уборка вне пульса, один хозяин общего хранилища, свой короткий
+  срок ожидания у `sync` (число — из замера 1.6); гарантии поправок 78 (часы возраста, П3) и 80 (переходная политика)
+  в силе. 1.5j — счётчик «в полёте на закрытии» отдельно от потерь; счёт `NullJournal` и отказов необъявленным именам
+  виден в отчёте плоскости и в `status_report()`. 1.5m — спутник рецепта не меняет у защищённого журнала
+  `documents.factory`, `storages.<его хранилище>`, `default_storage`, `protected_floor`; `observability.commands.observe: false`
+  действует, но назван в отчёте плоскости и строкой лога.
+- 1.5g (стадия 0): `system.yaml` (`undeclared: reject`, `ts_past_max_sec: 604800`, `ts_future_max_sec: 300`) и снимки сборки
+  — задача 1.5k; литералы 1.5g — в её файле задачи.
+- Окно 1.0: разделы «Команды приборов» и «Отказы команд», колонки из конфига; сортировка, фильтры, выгрузка — 2.2, 2.4
+  после 1.0.
+- Ограничение 1.0: после `close` по сроку запись, отданная хранилищу, может появиться в файле, хотя счётчик назвал её
+  потерянной (С2) — до 1.5j.
+
+### Защита (1.5a; стадия 0; замены рецензента приняты лидом дословно; заменяет форму пола поправок 66, 73 и список запретов рецепту)
+
+Причины: запреты — владелец 2026-11-27/28; `queue`, `retry`, `storages` — через них записи теряются так же; «только L1» —
+ключ, которым рецепт снимает защиту сам, не защита; маршруты — отказ защищённого прибора не уводится из защищённого журнала.
+
+- Пол: `protected_floor[имя]` = `{retention_sec, cap_rows, storage, delivery, queue, retry, enabled: true, collapse_events,
+  collapse_sec, exclude_ops}`, значения L1 как их примет сток (после разбора по полю; `collapse_events` без `admit`/`outcome`;
+  `storage` — разрешённое имя). `protected` сверяется отдельно, вид `unprotect`.
+- Рецепт при защищённых в L1: отличие `default_storage` или `storages.<s>` (s — хранилище защищённого) → L1, одна строка
+  `{"journal": "", "field": "default_storage" | "storages.<s>", "layer": "recipe", "kind": "invalid"}`. Новое хранилище можно.
+- `allow_protected_lowering` разрешает понижение и `retention_sec`, и `cap_rows`. `rejected_overrides` рецепта отбрасывается.
+- Нет паспорта у имени из пола: строка `{"journal": n, "field": "", "layer": "process", "kind": "invalid"}`.
+- `publish_policy`: одна WARNING на строку `config.rejected_overrides` (имя журнала и поле, без значений).
+
+### Литералы
+L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL во временной папке; `audit {storage: main, retention_sec:
+31536000, cap_rows: 1000, protected: true}`; `device_command {storage: hot, delivery: queued, queue: 4096, retention_sec:
+7776000, cap_rows: 500000, protected: true, collapse_events: [refuse], exclude_ops: [jog_hold]}`; `user_action`,
+`command_refusal` — `{storage: hot, delivery: queued}`; `commands: {default: command_refusal}`. Строки — слой `recipe`.
+
+1. lower: `audit {retention_sec: 2592000, cap_rows: 10}` → 31536000 и 1000; строки `audit/retention_sec/lower`,
+   `audit/cap_rows/lower`; `policy_rejected == 2`; после `publish_policy` `policy()["journals"]["audit"] ==
+   {"retention_sec": 31536000.0, "cap_rows": 1000}`.
+2. unset: L1 `audit` без срока и потолка, рецепт `{315360000, 0}` → паспорт `None, None`, 2 строки `lower`. L1 срок 100,
+   рецепт 0 → 100, `lower`; рецепт -1 → 100, `invalid`.
+3. unprotect: `audit {protected: false, enabled: false}` → `True, True`; строки `protected/unprotect`, `enabled/disable`.
+   `enabled: null` → `True`, `enabled/invalid`.
+4. structure, каждое плечо отдельно, одна строка, L1 на месте: `journals.audit: null` → `audit/""`; `factory: "x:y"` →
+   `""/factory`; `audit.storage: hot` → `audit/storage`; `default_storage: hot` → `""/default_storage`;
+   `storages.main.factory: Services.journal.memory_storage:make` → `""/storages.main`; все `invalid`. КОНТРОЛЬ: новое
+   `storages.extra` принято без строк.
+5. old form: рецепт `{config: {retention_sec: {audit: 1}, db_path: other.db}}` → срок 31536000, `db_path` L1; строки
+   `audit/retention_sec/lower`, `""/storages.main/invalid`.
+6. поля: `device_command {collapse_events: [], collapse_sec: 3600, exclude_ops: [move], delivery: sync, queue: 1, retry: 0}`
+   → паспорт собранного журнала `[refuse], 60.0, [jog_hold], queued, 4096, 3`; 6 строк `invalid`. КОНТРОЛЬ: те же у
+   `user_action` применены.
+7. raise: `audit {retention_sec: 315360000, cap_rows: 2000}` → в результате и в `passport("audit")` собранного журнала
+   315360000 и 2000; `policy_rejected == 0`; ключа `rejected_overrides` в конфиге нет; `protected_floor["audit"] ==
+   {retention_sec: 31536000.0, cap_rows: 1000, storage: main, delivery: sync, queue: 1024, retry: 3, enabled: true,
+   collapse_events: [], collapse_sec: 60.0, exclude_ops: []}`. Плечо: L1 `allow_protected_lowering: true`, рецепт
+   `{2592000, 10}` → паспорт 2592000, 10; `policy_rejected == 0`.
+8. secret: `audit {retention_sec: 1, exclude_ops: [SECRET9137]}`, `storages.main.config.db_path: SECRET9137.db`; после
+   `resolve`, `publish_policy`, сборки "SECRET9137" нет ни в логах, ни в `stats()["rejected_overrides"]`. КОНТРОЛЬ:
+   `publish_policy` дал 3 WARNING с `retention_sec`, `exclude_ops`, `storages.main`.
+9. only L1: семь ключей из рецепта (`allow_protected_lowering: true`, остальные — любое значение) → 7 строк
+   `""/<ключ>/invalid`, значения L1. КОНТРОЛЬ: ключ в L1 разрешает срок и потолок, `protected: false` всё равно отвергнут.
+10. routes, тег `device_command`: (а) рецепт `{x: ""}`, в L1 маршрута нет → запись в `device_command`; (б) L1 `{x:
+    command_refusal}`, рецепт `{x: ""}` → в `command_refusal`; (в) L1 `{y: device_command}`, рецепт `{y: ""}` → значение L1,
+    строка `device_command/commands.routes.y/disable`; (г) L1 `default: device_command`, рецепт `default: ""` → значение L1,
+    поле `commands.default`. КОНТРОЛЬ: маршрут L1 для команды без тега действует.
+    floor_reaches: рецепт `{journals.device_command.retention_sec: 1, commands.routes.x: command_refusal}` →
+    `policy_rejected == 1`; отказ `x` с тегом: после `flush` 1 запись в `device_command`, 0 в `command_refusal`.
+11. clamp без `resolve`: пол `verdict` = `{315360000.0, None, main, sync, 1024, 3, true, [], 60.0, []}`; паспорт `{storage:
+    main, protected: true, enabled: false, exclude_ops: [x], collapse_events: [set], retention_sec: 1}` → `record > 0`;
+    `enabled True, exclude_ops [], collapse_events [], retention_sec 315360000.0`; `policy_rejected == 4`, у 4 строк `layer ==
+    "process"`. Плечо: паспорта нет → `passport("verdict")["protected"] is True`, `policy_rejected == 1`. КОНТРОЛЬ: без пола
+    паспорт как дан.
