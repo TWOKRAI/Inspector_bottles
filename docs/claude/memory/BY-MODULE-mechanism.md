@@ -255,9 +255,10 @@
 - [project_new_framework_module_registration](project_new_framework_module_registration.md)
 - [project_orchestrator_stub_contract_s29](project_orchestrator_stub_contract_s29.md)
 
-## hooks (13)
+## hooks (14)
 
 - [feedback_a_hook_dead_on_windows_by_a_trailing_cr](feedback_a_hook_dead_on_windows_by_a_trailing_cr.md)
+- [feedback_a_missing_pretooluse_hook_script_blocks_every_call](feedback_a_missing_pretooluse_hook_script_blocks_every_call.md)
 - [feedback_a_text_command_classifier_must_respect_quotes_and_heredocs](feedback_a_text_command_classifier_must_respect_quotes_and_heredocs.md)
 - [feedback_backend_ctl_layer_mixed](feedback_backend_ctl_layer_mixed.md)
 - [feedback_commit_trailer_no_wrap](feedback_commit_trailer_no_wrap.md)
