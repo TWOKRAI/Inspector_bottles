@@ -6,7 +6,10 @@ Purpose:
     (2) ``pause()``, вышедший исключением не от ``Exception`` (``BaseException``), снимает флаг паузы.
     (3) Удалённое устройство: ``readiness`` не читает ``servo_state`` его прежнего драйвера.
     (4) Два робота — причина и степень у каждого свои, порядок рецепта.
-    (5) ``readiness`` не берёт замков плагина, менеджера и драйвера и не ходит к транспорту.
+    (5) ``readiness`` не берёт замков плагина, менеджера и драйвера (замки модулей пакета v2, в том числе
+    ``RobotState``, — следящие: подменён атрибут ``threading`` модулей, не приватное поле) и не ходит к транспорту.
+    (6) Ревью круг 1, замечание 1: каждая запись ``connected`` в снимок соединений уже видит драйвер серво — и при
+    долгом подключении следующего устройства очереди, и после «Отключить» -> «Подключить».
     Двойник робота — наследник ``Double`` приёмки 2.2a2 с ``servo_state`` по полю теста; в (5) — настоящий
     ``RobotDriverV2`` на транспорте ``_Link`` приёмки R2-S1. Тексты и степени — литералы.
 
@@ -71,6 +74,20 @@ class ServoDouble(Double):
         return self.servo if self.up else None
 
 
+class SlowDouble(ServoDouble):
+    """Устройство с долгим подключением: ``connect`` ждёт ``gate`` (вход ревью 2.15a2, замечание 1)."""
+
+    def __init__(self, entry: Any, protocol: Any = None) -> None:
+        super().__init__(entry, protocol)
+        self.gate = threading.Event()
+        self.entered = threading.Event()
+
+    def connect(self) -> bool:
+        self.entered.set()
+        self.gate.wait(30.0)
+        return super().connect()
+
+
 class HubScene(Scene):
     """``Scene`` приёмки 2.2a2: уборка без ``cmd_gate`` (у настоящего v2 его нет), остановка воркеров по одному."""
 
@@ -84,6 +101,10 @@ class HubScene(Scene):
             assert not thread.is_alive(), f"воркер {thread.name} не вышел"
 
     def close(self) -> None:
+        for drv in self.drivers.values():
+            gate = getattr(drv, "gate", None)
+            if gate is not None:
+                gate.set()
         for evt in self.stop_events:
             evt.set()
         for thread in self.threads:
@@ -94,7 +115,14 @@ class HubScene(Scene):
 def make_hub(tmp_path: Path) -> Iterator[Callable[..., HubScene]]:
     scenes: list[HubScene] = []
 
-    def make(devices: list[tuple[str, dict]], *, state: PluginState, real_v2: bool = False) -> HubScene:
+    def make(
+        devices: list[tuple[str, dict]],
+        *,
+        state: PluginState,
+        real_v2: bool = False,
+        connect: bool = True,
+        slow: frozenset[str] = frozenset(),
+    ) -> HubScene:
         registry = tmp_path / "devices.yaml"
         recipe = [
             {
@@ -122,15 +150,16 @@ def make_hub(tmp_path: Path) -> Iterator[Callable[..., HubScene]]:
                 links[entry.id] = _Link(RobotSimCoreV2())
                 drv: Any = RobotDriverV2(entry, protocol, transport=links[entry.id])
             else:
-                drv = ServoDouble(entry, protocol)
+                drv = (SlowDouble if entry.id in slow else ServoDouble)(entry, protocol)
             scene.drivers[entry.id] = drv
             return drv
 
         plugin._manager.register_driver_factory("robot", build)
         plugin.start(ctx)
-        scene.connect_all()
         scene.links = links  # type: ignore[attr-defined]
         plugin.state = state
+        if connect:
+            scene.connect_all()
         return scene
 
     yield make
@@ -263,17 +292,149 @@ def test_two_robots_reason_per_device(make_hub: Callable[..., HubScene]) -> None
     assert [c.args[0] for c in sc.ctx.log_warning.call_args_list if "servo_off_running" in str(c)] == []
 
 
+# --- (6) связь опубликована — драйвер серво уже известен (ревью 2.15a2, замечание 1) --------------------
+
+
+def test_connected_robot_has_servo_reason_while_next_connect_blocks(make_hub: Callable[..., HubScene]) -> None:
+    """Вход ревьюера: робот рецепта подключён, следующее в очереди устройство (вне рецепта) подключается долго —
+    воркеры ещё не созданы. ``readiness`` уже даёт причину серво робота, а не ``[]``."""
+    sc = make_hub([("robot_main", {})], state=PluginState.PAUSED, connect=False, slow=frozenset({"aux"}))
+    aux = {"id": "aux", "name": "aux", "kind": "robot", "protocol": "delta_v2", "transport": dict(_TCP), "params": {}}
+    assert sc.plugin.cmd_device_upsert(aux)["status"] == "ok"
+    assert sc.plugin.cmd_device_connect({"device_id": "aux"})["status"] == "ok"  # очередь: robot_main, aux
+
+    errors: list[BaseException] = []
+
+    def one_pass() -> None:  # один разбор очереди супервизора
+        try:
+            sc.plugin._process_conn_queue()
+        except BaseException as exc:  # noqa: BLE001 — переносится в поток теста
+            errors.append(exc)
+
+    thread = threading.Thread(target=one_pass, daemon=True, name="s215a2-conn-queue")
+    thread.start()
+    try:
+        until(lambda: "aux" in sc.drivers and sc.drivers["aux"].entered.is_set(), _WAIT_S, "connect aux начат")
+        assert sc.plugin._conn_snapshot.get("robot_main") == "connected"
+        workers = sorted(sc.ctx.worker_manager.workers)
+        assert workers == ["device_supervisor"], f"обвязка: воркеров устройств ещё нет: {workers}"
+        during = [sc.readiness() for _ in range(5)]
+    finally:
+        sc.drivers["aux"].gate.set()
+        thread.join(5.0)
+    assert not thread.is_alive() and errors == []
+    assert during == [[_off("robot_main", "failure")]] * 5
+
+
+class _SnapshotProbe(dict):
+    """Снимок соединений плагина: в момент записи ``connected`` устройства зовёт ``readiness`` (без окна)."""
+
+    def __init__(self, base: dict, dev_id: str, probe: Callable[[], list[dict]]) -> None:
+        super().__init__(base)
+        self.dev_id = dev_id
+        self.probe = probe
+        self.seen: list[list[dict]] = []
+
+    def __setitem__(self, key: str, value: str) -> None:
+        super().__setitem__(key, value)
+        if key == self.dev_id and value == "connected":
+            self.seen.append(self.probe())
+
+
+@pytest.mark.parametrize("flow", ["first_connect", "disconnect_connect"])
+def test_snapshot_never_connected_without_servo_driver(make_hub: Callable[..., HubScene], flow: str) -> None:
+    """Каждая запись ``connected`` в снимок соединений уже видит драйвер серво: ``readiness`` в этот момент даёт
+    причину. Путь «Отключить» -> «Подключить»: воркер снят, драйвер переиспользован."""
+    sc = make_hub([("robot_main", {})], state=PluginState.PAUSED, connect=False)
+    probe = _SnapshotProbe(sc.plugin._conn_snapshot, "robot_main", sc.readiness)
+    sc.plugin._conn_snapshot = probe
+    expected = [_off("robot_main", "failure")]
+    sc.connect_all()
+    if flow == "disconnect_connect":
+        sc.start_worker("robot_main")
+        sc.wait_readiness(expected, _WAIT_S)
+        assert sc.plugin.cmd_device_disconnect({"device_id": "robot_main"})["status"] == "ok"
+        bounded(sc.plugin._process_conn_queue)
+        sc.stop_worker_threads()  # как ``remove_worker`` настоящего менеджера воркеров
+        assert sc.plugin._conn_snapshot.get("robot_main") == "disconnected"
+        probe.seen.clear()
+        sc.connect_all()
+    assert probe.seen, "обвязка: записи connected не было"
+    assert probe.seen == [expected] * len(probe.seen)
+    assert sc.readiness() == expected
+
+
 # --- (5) без замков и без транспорта -------------------------------------------------------------------
 
 
-def test_readiness_takes_no_lock_and_no_transport(make_hub: Callable[..., HubScene]) -> None:
-    """Все замки плагина, менеджера и драйвера v2 держит чужой поток; ``readiness`` (в daemon-потоке с дедлайном)
-    отвечает причиной серво и не пишет и не читает транспорт."""
+class _TrackedLock:
+    """Замок, пишущий ``get_ident()`` каждого захвата в общий журнал."""
+
+    def __init__(self, inner: Any, journal: list[int]) -> None:
+        self.inner = inner
+        self.journal = journal
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        self.journal.append(threading.get_ident())
+        return self.inner.acquire(blocking, timeout)
+
+    def release(self) -> None:
+        self.inner.release()
+
+    def locked(self) -> bool:
+        return self.inner.locked()
+
+    def __enter__(self) -> bool:
+        return self.acquire()
+
+    def __exit__(self, *exc: Any) -> None:
+        self.release()
+
+
+class _TrackingThreading:
+    """Модуль ``threading`` для модулей пакета драйвера v2: ``Lock`` / ``RLock`` — следящие, прочее — настоящее."""
+
+    def __init__(self) -> None:
+        self.journal: list[int] = []
+        self.made: list[_TrackedLock] = []
+
+    def Lock(self) -> _TrackedLock:  # noqa: N802 — имя модуля threading
+        lock = _TrackedLock(threading.Lock(), self.journal)
+        self.made.append(lock)
+        return lock
+
+    def RLock(self) -> _TrackedLock:  # noqa: N802 — имя модуля threading
+        lock = _TrackedLock(threading.RLock(), self.journal)
+        self.made.append(lock)
+        return lock
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(threading, name)
+
+
+_V2_MODULES = ("driver", "state", "park", "jog")
+
+
+def test_readiness_takes_no_lock_and_no_transport(
+    make_hub: Callable[..., HubScene], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Замки плагина, менеджера и драйвера v2 держит чужой поток; каждый замок пакета драйвера (и состояния
+    ``RobotState``) следит за захватами. ``readiness`` (в daemon-потоке с дедлайном) отвечает причиной серво, не берёт
+    ни одного замка драйвера и не пишет и не читает транспорт."""
+    import importlib
+
+    tracking = _TrackingThreading()
+    for name in _V2_MODULES:  # до создания драйвера: его замки и замки состояния — следящие
+        monkeypatch.setattr(
+            importlib.import_module(f"Services.device_hub.drivers.robot_driver_v2.{name}"), "threading", tracking
+        )
     sc = make_hub([("robot_main", {})], state=PluginState.PAUSED, real_v2=True)
     sc.start_worker("robot_main")
     expected = [_off("robot_main", "failure")]
     sc.wait_readiness(expected, _WAIT_S)
     sc.stop_worker_threads()  # такты транспорта больше не идут: прирост журнала дал бы только readiness
+    assert len(tracking.made) >= 5, f"следящих замков драйвера мало: {len(tracking.made)}"
+    assert tracking.journal, "обвязка слепа: такты не брали ни одного замка драйвера"
 
     drv = sc.drivers["robot_main"]
     link = sc.links["robot_main"]  # type: ignore[attr-defined]
@@ -281,7 +442,7 @@ def test_readiness_takes_no_lock_and_no_transport(make_hub: Callable[..., HubSce
         value
         for owner in (sc.plugin, sc.plugin._manager, drv)
         for value in vars(owner).values()
-        if isinstance(value, _LOCK_TYPES)
+        if isinstance(value, (*_LOCK_TYPES, _TrackedLock))
     ]
     assert any(lock is sc.plugin._workers_lock for lock in held), "обход замков слеп: нет замка воркеров"
     assert any(lock is sc.plugin._manager._registry_lock for lock in held), "обход замков слеп: нет замка реестра"
@@ -302,8 +463,17 @@ def test_readiness_takes_no_lock_and_no_transport(make_hub: Callable[..., HubSce
     try:
         assert taken.wait(5.0), "обвязка: замки не взяты"
         log_len, cmd_len = len(link.log), len(link.commands)
-        answers = bounded(lambda: [sc.readiness() for _ in range(20)], 3.0)
+        mark = len(tracking.journal)
+        reader: list[int] = []
+
+        def read_many() -> list[list[dict]]:
+            reader.append(threading.get_ident())
+            return [sc.readiness() for _ in range(20)]
+
+        answers = bounded(read_many, 3.0)
         assert (len(link.log), len(link.commands)) == (log_len, cmd_len), "readiness ходил к транспорту"
+        taken_by_reader = [ident for ident in tracking.journal[mark:] if ident in reader]
+        assert taken_by_reader == [], f"readiness взял замок драйвера {len(taken_by_reader)} раз"
     finally:
         release.set()
         thread.join(5.0)

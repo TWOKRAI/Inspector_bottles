@@ -226,9 +226,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # ``params.conn_stale_s`` устройства; пишет tick-воркер, читает ``readiness`` (``.get``, без замков)
         self._tick_ok_at: dict[str, float] = {}
         self._conn_stale_s: dict[str, float] = {}
-        # Серво (2.15a2): драйвер живого воркера по id (его ``servo_state`` читает ``readiness``) и степень причины
-        # серво в работе по ``params.servo_off_running`` (True — ``failure``, False — ``out_of_spec``). Пишет
-        # tick-воркер, снимают места снятия ``_tick_ok_at``; ``readiness`` читает ``.get`` без замков
+        # Серво (2.15a2): драйвер подключённого устройства по id (его ``servo_state`` читает ``readiness``) и степень
+        # причины серво в работе по ``params.servo_off_running`` (True — ``failure``, False — ``out_of_spec``). Пишет
+        # ``_set_conn`` при переходе в ``connected`` до записи снимка, снимает ``cmd_device_remove``; ``readiness``
+        # читает ``.get`` без замков
         self._servo_drivers: dict[str, Any] = {}
         self._servo_run_stop: dict[str, bool] = {}
         # Идёт ``pause()``: ``PAUSED`` оркестратор ставит только после возврата хука, а снимок готовности читает
@@ -441,7 +442,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
     def _servo_reason(self, dev_id: str) -> dict | None:
         """Причина серво подключённого устройства (2.15a2) или ``None``.
 
-        Драйвер — из ``_servo_drivers`` (пишет tick-воркер), не ``get_driver`` (замок реестра). ``servo_state`` —
+        Драйвер — из ``_servo_drivers`` (пишет ``_set_conn``), не ``get_driver`` (замок реестра). ``servo_state`` —
         способность вне Protocol SPI, как ``pause_action``: драйвер не от базы без неё причины не даёт.
         ``"off"`` / ``"locked"`` -> ``TEXT_SERVO_OFF`` / ``TEXT_SERVO_LOCKED``. Степень: ``failure``, пока плагин не
         ``RUNNING`` или идёт ``pause()``; в работе — по ``params.servo_off_running`` (``failure`` по умолчанию, пока
@@ -462,19 +463,40 @@ class DeviceHubPlugin(ProcessModulePlugin):
             severity = "failure" if self._servo_run_stop.get(dev_id, True) else "out_of_spec"
         return {"severity": severity, "reason": text.format(id=dev_id)}
 
+    def _register_servo(self, dev_id: str) -> None:
+        """Драйвер устройства и степень его причины серво — для ``readiness`` (2.15a2, ревью круг 1 замечание 1).
+
+        Зовёт ``_set_conn`` при переходе в ``connected`` ДО записи снимка: снимка «связь есть, драйвера серво нет»
+        не бывает (иначе ``readiness`` давал бы ``[]`` до старта воркера, а воркеры создаются после разбора всей
+        очереди соединений). Драйвер — ``get_driver`` (замок реестра здесь, не в ``readiness``; вызывающие
+        ``connected`` замков не держат). Тот же объект — без действия (ключ и WARNING не повторяются). Степень
+        пишется раньше драйвера: в окне между записями ``readiness`` берёт умолчание ``failure``.
+        """
+        manager = getattr(self, "_manager", None)  # менеджер публикует и из своего конструктора
+        drv = manager.get_driver(dev_id) if manager is not None else None
+        if drv is None or self._servo_drivers.get(dev_id) is drv:
+            return
+        params = getattr(getattr(drv, "entry", None), "params", None)
+        value = params.get("servo_off_running") if isinstance(params, dict) else None
+        self._servo_run_stop[dev_id] = self._read_servo_off_running(dev_id, value)
+        self._servo_drivers[dev_id] = drv
+
     def _read_servo_off_running(self, dev_id: str, value: Any) -> bool:
-        """Ключ ``params.servo_off_running`` при старте воркера (2.15a2): True — серво выключено в работе даёт
+        """Ключ ``params.servo_off_running`` при записи драйвера серво (2.15a2): True — серво выключено в работе даёт
         ``failure`` (остановка), False — ``out_of_spec``.
 
-        ``"warning"`` и нет ключа (``None``) — False; ``"stop"`` — True; иное — True и одна WARNING на запуск
-        воркера: на негодном значении ключ безопасности закрывает (правило 2.7d M1).
+        ``"warning"`` и нет ключа (``None``) — False; ``"stop"`` — True; иное — True и одна WARNING на запись драйвера:
+        на негодном значении ключ безопасности закрывает (правило 2.7d M1). Сбой лога не мешает записи связи.
         """
         if value is None or value == "warning":
             return False
         if value == "stop":
             return True
         if self._ctx:
-            self._ctx.log_warning(f"device_hub: {dev_id}: params.servo_off_running негоден — в работе остановка")
+            try:
+                self._ctx.log_warning(f"device_hub: {dev_id}: params.servo_off_running негоден — в работе остановка")
+            except Exception:  # no-health: сбой самого лога не должен сорвать запись снимка соединений
+                pass
         return True
 
     def pause(self, ctx: PluginContext) -> None:
@@ -725,8 +747,6 @@ class DeviceHubPlugin(ProcessModulePlugin):
                                 pass
                     # Воркер снят: возраст его последнего такта не наследует следующий воркер (см. _stop_device_worker)
                     self._tick_ok_at.pop(dev_id, None)
-                    self._servo_drivers.pop(dev_id, None)
-                    self._servo_run_stop.pop(dev_id, None)
 
             # Создать воркеры для desired=True без существующего воркера
             for dev_id in list(self._desired_connected):
@@ -756,9 +776,6 @@ class DeviceHubPlugin(ProcessModulePlugin):
                             self._conn_stale_s.pop(did, None)
                         else:
                             self._conn_stale_s[did] = float(stale)
-                        # Степень причины серво в работе (2.15a2) — до записи драйвера: без ключа ``readiness`` берёт
-                        # ``failure``
-                        self._servo_run_stop[did] = self._read_servo_off_running(did, params.get("servo_off_running"))
                         # Лимит исключений такта подряд при живой связи; умолчание — политика, не подтверждённая
                         # владельцем (ADR-PH-004)
                         fails_limit = (
@@ -769,8 +786,6 @@ class DeviceHubPlugin(ProcessModulePlugin):
                         )
                         # Новый воркер — новое начало отсчёта возраста (зависание первого такта тоже видно)
                         self._tick_ok_at[did] = _clock()
-                        # Драйвер воркера — для ``servo_state`` в ``readiness`` (2.15a2; ``get_driver`` берёт замок)
-                        self._servo_drivers[did] = drv
                         fails = 0  # исключений ``drv.tick`` подряд
                         tick_n = 0
                         while not stop_evt.is_set():
@@ -911,9 +926,6 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # Воркер остановлен: без записи возраст не проверяется — иначе disconnect -> connect до первого такта нового
         # воркера дал бы ложное «нет обновления связи»
         self._tick_ok_at.pop(dev_id, None)
-        # Причина серво не читает драйвер снятого воркера (удалённое устройство — свой новый драйвер, 2.15a2)
-        self._servo_drivers.pop(dev_id, None)
-        self._servo_run_stop.pop(dev_id, None)
 
     # ------------------------------------------------------------------ #
     # State-публикация
@@ -925,8 +937,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
         Снимок — одна запись по ключу ``dev_id`` (атомарна под GIL; писателей несколько — супервизор, tick-воркеры,
         менеджер через ``conn_cb``, потоки команд; copy-on-write терял бы запись при двух потоках). Значения — строки.
         ``extra`` (``ts`` такта) уходит в стор вместе с ``conn``. Возраст связи этот вызов НЕ обновляет: его даёт
-        только успешный ``drv.tick`` (``_tick_ok_at``).
+        только успешный ``drv.tick`` (``_tick_ok_at``). Переход в ``connected`` (или ``connected`` без драйвера серво)
+        сначала записывает драйвер серво (``_register_servo``, 2.15a2), потом снимок.
         """
+        if conn == "connected" and (
+            self._conn_snapshot.get(dev_id) != "connected" or dev_id not in self._servo_drivers
+        ):
+            self._register_servo(dev_id)
         self._conn_snapshot[dev_id] = conn
         self._publish_state(f"devices.state.{dev_id}.conn", {"conn": conn, **extra})
 
@@ -1219,6 +1236,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._conn_snapshot.pop(dev_id, None)
             # ``_tick_ok_at`` снял ``_stop_device_worker``; порог — гигиена словаря (новый воркер его перечитает)
             self._conn_stale_s.pop(dev_id, None)
+            # Драйвер серво удалённого устройства (2.15a2): снимается со снимком, после ``manager.remove``. Новый
+            # драйвер того же id запишет ``_set_conn`` при подключении (другой объект)
+            self._servo_drivers.pop(dev_id, None)
+            self._servo_run_stop.pop(dev_id, None)
             self._publish_state(f"devices.state.{dev_id}", {})
             self._publish_full_registry()
         self._update_counters()
