@@ -572,6 +572,11 @@ P3.2 StateChannel остаётся DEFERRED. Ничего из анти-карг
 Мерено на `main` `ae8fc52ea`; карта идей — `plans/2026-11-28_foundation-hardening/amendments.md`. `process_manager_process.py` — файл
 полосы Ф: один писатель, окно по согласию полосы.
 
+Общее для F9-25…F9-32 (стадия 0 2026-11-29): **Module contract** — impl-only, у F9-27 — n/a (тест и документ), у F9-32 —
+new-lite (модуль профиля); **Out of scope** — смена поведения фреймворка, кроме названного в Acceptance; оценка токенов: F9-25
+≈ 0,1M, F9-26 ≈ 0,4M на группу, F9-27 ≈ 0,2M, F9-28 ≈ 0,5M, F9-29 ≈ 0,6M, F9-30 ≈ 0,5M, F9-31 ≈ 0,4M, F9-32 ≈ 0,6M. F9-25 связывает
+полосу Ф: её согласие до влития, литерал мерить на SHA влития.
+
 - Task F9-25: Храповик размера `process_manager_process.py` (В1 а) [PENDING] — свободный слот, S
   - **Level:** Junior · **Assignee:** junior
   - **Files:** новый `multiprocess_framework/modules/process_manager_module/tests/test_pm_file_size_ratchet.py`
@@ -621,10 +626,11 @@ P3.2 StateChannel остаётся DEFERRED. Ничего из анти-карг
   - **Handoff:** developer -> reviewer
 - Task F9-32: Профили доступа агента на сервере `backend_ctl` (Б4) [PENDING] (после F9-2, F9-12) — 2.0, M
   - **Level:** Senior · **Assignee:** teamlead
-  - **Files:** `backend_ctl/mcp_tools.py` (класс по инструменту, `:1562-1663`), модуль профиля.
-  - **Acceptance:** профиль (наблюдатель, оператор, наладчик, полный) проверяет сервер по `access` команды; умолчание — полный, как
-    сейчас (решение владельца 30.5); профиль без ограничений стоит одну проверку (`None` — пропуск); для опасных записей — сухой
-    прогон и авто-откат по образцу `confirm_within`.
+  - **Files:** `backend_ctl/mcp_tools.py` (класс по инструменту, `:1562-1663`), новый `backend_ctl/access_profile.py`, тест.
+  - **Acceptance:** профиль проверяет сервер по `access` команды (F9-2): наблюдатель — `read`; оператор — `read` и `write` команд
+    оператора (лента, слово, «Домой», серво); наладчик — всё, кроме `escalated`; полный — всё. Умолчание — полный (решение 30.5);
+    профиль без ограничений стоит одну проверку (`None` — пропуск). Сухой прогон и авто-откат опасных записей (образец
+    `confirm_within`) — отдельной задачей после F9-32, не здесь.
   - **Handoff:** teamlead -> reviewer(security)
 
 

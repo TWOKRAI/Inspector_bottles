@@ -143,84 +143,120 @@ Plugins/processing/word_layout/
 
 ### Phase 5 — итог задания и ключ диска (из `plans/2026-11-28_foundation-hardening/`, идеи А1, А2, А5–А7; зона — предложение manager)
 
-Решения владельца — запись 30 `plans/queue/decisions.md` (2026-11-29): «слово собрано» только по DONE всех ячеек; смена слова
-при заданиях в пути ждёт их итога, очередь не чистится. Драйверная половина — `proposals/robot-protocol-v2.md` того плана;
-журнал 4.1, 4.2 — `proposals/2026-11-27_journal-unified-service.md`. Код `word_layout` и `robot_io` ведёт чат «серво»
-(границы — `docs/handoffs/2026-11-28_servo-lane-start-prompt.md`). Задачи P5a, P5b, P7 меняют потоки и состояние: стадия 0.
+Решения владельца: запись 30 `plans/queue/decisions.md` — «слово собрано» только по DONE всех ячеек (30.1), смена слова ждёт
+задания в пути (30.2); полоса Р2 2026-11-28 — «задание с ошибкой или неизвестным исходом — стоп и ждать оператора»
+(`docs/handoffs/2026-11-28_servo-lane-start-prompt.md`, «Решения владельца»). **Владелец файлов** `word_layout`, `robot_io`,
+хаба, драйвера и рецептов α/β — чат «серво» (BOUNDARIES того же промпта): все задачи фазы — **после серво или по согласию чата
+серво**; раньше них идут слияние R2-S1 и run-state 2.15 (ветка `feat/run-state-2-15-servo-ready` правит `V2/state.py` и хаб
+`plugin.py`). Драйверная половина R2-A1d — ещё не задача: текст в `proposals/robot-protocol-v2.md` того плана. P5a, P5b, P6, P7
+меняют потоки и состояние: стадия 0 и слепой tester. Стадия 0 раунда 1 — `reports/0.1-manager.md` плана foundation-hardening.
 
-#### Срез и резерв ячейки (P5a, P5b)
+#### Конец задания → итог → ячейка (общая таблица P5a, P5b и R2-A1d)
 
-- Task P5a: **[VERTICAL SLICE]** ключ диска доходит до драйвера, один итог возвращается (А1, 1.0) [PENDING] (после слияния `fix/robot-servo-intent`; вместе с R2-A1d, один исполнитель)
-  - **Level:** Senior+ · **Assignee:** teamlead · **Module contract:** public-api-change (аргументы `robot_enqueue_job`)
-  - **Goal:** `job_id` (ключ диска) идёт `word_layout` → `robot_io` → хаб → драйвер v2 → сим v2; итог (`queued`, `done`, `refused` с
-    `reason_code`) возвращается в `word_layout` по ключу; отказ освобождает ячейку.
-  - **Files:** `Plugins/processing/word_layout/plugin.py`, `Plugins/io/robot_io/plugin.py`, `Plugins/hub/device_hub/plugin.py`
-    (только путь итога), `Services/device_hub/drivers/robot_driver_v2/jobs.py`, новый `Plugins/processing/word_layout/tests/test_job_outcome_slice.py`.
-  - **Steps:** 1) ключ — строка из `sidecar.track_id` и метки, уникальной между перезапусками процесса зрения (у `track_id`
-    счёт с нуля; поле `boot` журнала — процесса-писателя, не зрения); 2) одна схема задания без переименования под «ключи v1»
-    (`robot_io/plugin.py:137-139`, `:174-188`), буква и ячейка доходят до драйвера; 3) драйвер держит таблицу `job_id → CMD_SEQ`,
-    `CVT_JOB` не меняется (контракт прошивки `delta_v2.yaml`); 4) обратный путь — состоянием устройства (кольцо последних
-    итогов) через `PluginContext`, без импорта хаба в плагин, только `dict`.
-  - **Acceptance:** тест на настоящих объектах с симом v2: задание вне зоны → итог `refused` с причиной, ячейка свободна
-    (`introspect_registers("layout")`), причина видна через `backend_ctl`; принятое → `done`, ячейка заполнена. Ответ команды
-    называет стадию (`queued`, позиция N), не «ok» (правило Г1).
-  - **Handoff:** lead -> reviewer(stage 0, concurrency) -> tester(RED, blind) -> teamlead(GREEN, break-injection) -> reviewer
-  - **Out of scope:** резерв со сроком и повторы (P5b); журнал как хранилище итога (до включения журнала — состояние).
-  - **Traps:** `devices.state.<id>.last_error` всегда `null` — стор отвергает merge строки (стенд 2026-11-28): форму кольца проверить
-    стендом до кода; срок ответа `robot_io` 1 с (`robot_io/plugin.py:38`) — итог DONE приходит до 30 с позже, ждать его нельзя.
-- Task P5b: резерв ячейки со сроком, повторы букв, «слово собрано» по DONE, приёмка α по ключу (А1 п. 2, 3, 6; часть А6; 1.0) [PENDING] (после P5a)
-  - **Level:** Senior · **Assignee:** teamlead · **Module contract:** impl-only
-  - **Goal:** у ячейки три состояния: свободна, резерв, заполнена; резерв без итога за срок снимается с видимой причиной.
-  - **Files:** `Plugins/processing/word_layout/assembler.py`, `Plugins/processing/word_layout/plugin.py`, `scripts/alpha_sim/logic.py`,
-    новый `Plugins/processing/word_layout/tests/test_cell_reservation.py`.
-  - **Steps:** 1) срок резерва — регистр, умолчание берёт лид по циклу робота (≈ 3,1 с на задание на стенде T5.6) с запасом;
-    2) второй диск той же буквы при резерве первой ячейки идёт во вторую (C-32, «ПЕРЕМИРИЕ»); 3) `assembled` = только ячейки с DONE;
-    4) `logic.py:650-654` сводит диск и задание по ключу, не по позиции.
-  - **Acceptance:** итог потерян → через срок ячейка свободна, строка журнала «резерв снят: нет итога за N с»; «ПЕРЕМИРИЕ» с отказом
-    по второй Е → слово не собрано, пока следующая Е не дала DONE; приёмка α сводит по ключу (тест `scripts/alpha_sim/tests`).
-  - **Handoff:** lead -> reviewer(stage 0) -> tester(RED, blind) -> teamlead(GREEN) -> reviewer
-  - **Out of scope:** чтение α только через `backend_ctl` (P9). **Traps:** литералы случая D (`release-1.0/design.md` §2.5) могут
-    сдвинуться: «собрано» теперь позже — сверить с владельцем плана приёмки.
+| Конец задания | Где | Итог | Ячейка |
+|---|---|---|---|
+| DONE | драйвер, тик | `done` | `#` заполнена |
+| отказ хаба при постановке (серво выкл., ручной режим, после «Домой») | хаб; `robot_io/plugin.py:263-282` | `refused` + причина | `.` свободна |
+| вытеснение из очереди `robot_io`, «нет клиента хаба» | `robot_io/plugin.py:150-156`, `:230-232` | `dropped` | `.` |
+| вытеснение в драйвере (`V2/state.py:662`); очистка до отправки по концу park (`:984-985`) или «Отключить» (`:411-412`) | драйвер | `cancelled` + причина | `.` |
+| отказ по зоне на ПК до `CVT_JOB` (R2-A4 г), `ValueError` аргументов, NAK робота | драйвер | `refused` + причина | `.` |
+| `RobotTimeout`, `_JobStopped`, `SessionChanged`, обрыв связи после отправки `CVT_JOB` | драйвер | `unknown` + причина | `!` **держится**, линия — стоп (решение Р2) |
+| перезапуск `devices` с отправленными заданиями; разрыв `seq` в кольце итогов | `word_layout` | `unknown` | `!` держится |
 
-#### Громкие потери, смена слова, сквозные тесты (P6–P9)
+- **Кто снимает `!`.** Оператор. Естественное действие в коде одно — смена слова (решение 25: «оператор убрал собранное, ячейки с
+  нуля», `word_layout/plugin.py:338-349`). Ожидание 30.2 `!` не ждёт: смена слова и есть снятие. Квитирование стопа
+  (`system.run.ack`, run-state 1.7) ячеек не меняет. Кнопки «ячейка N: лежит / пусто» нет — **открытый вопрос владельцу**
+  (рекомендация: в 1.0 хватает смены слова, кнопка — 2.0).
+- **Срок — только сигнал.** Таймер идёт от стадии `sent`, не от постановки (в FIFO 9 заданий по ~3,1 с последнее кончается через
+  ~28 с). Истёк — причина «нет итога за N с, задание <job_id>», ячейка не меняется. N — регистр `outcome_timeout_s`, умолчание 10 с.
+- **Повтор и поздний итог.** Итог применяется один раз на `job_id`. Итог задания не из текущей таблицы (после смены слова, чужая
+  метка воплощения `layout`) — строка «итог устаревшего задания», ячейки не меняются.
 
-- Task P6: каждая потеря задания в `robot_io` — громко (А2, ранний срез; 1.0) [PENDING] (сейчас; файл вне веток)
-  - **Level:** Middle · **Assignee:** developer · **Module contract:** impl-only
-  - **Goal:** вытеснение из очереди (`robot_io/plugin.py:150-156`) и «нет клиента хаба» (`:230-232`) пишут строку журнала и
-    `last_dropped_job`, как уже делает отказ хаба (`:263-282`).
+#### Срез и итоги (P5a, P5b, P5c)
+
+- Task P5a: **[VERTICAL SLICE]** ключ задания до драйвера и итог обратно без нового диска; сквозной тест роботной половины (А1, А7 п. 1; P8 влита сюда) [PENDING] (после серво или по согласию чата серво; вместе с R2-A1d — ещё не задача — один исполнитель)
+  - **Level:** Senior+ · **Assignee:** teamlead · **Module contract:** public-api-change (аргумент `job_id` у `robot_enqueue_job`)
+  - **Files:** `Plugins/processing/word_layout/plugin.py`, `Plugins/processing/word_layout/registers.py`, `Plugins/io/robot_io/plugin.py`,
+    `multiprocess_prototype/frontend/forms/tests/snapshots/catalog_register_fields.txt`, новый
+    `Plugins/processing/word_layout/tests/test_job_outcome_slice.py`.
+  - **Design:** 1) `job_id = "<inc>-<n>"` ставит `word_layout` при выдаче задания: `inc` — метка воплощения процесса `layout` (8 hex из
+    `uuid4` в `configure`), `n` — счётчик; от `track_id` не зависит (есть и в триггер-режиме); строка диска получает `job=<job_id>`.
+    2) `robot_io` переносит `job_id`, букву и ячейку в команду, не снимает их. 3) Итог: `ctx.state_proxy.subscribe(
+    "devices.state.<robot_id>.job_outcomes", cb, exclude_self=True, sync=False)` (образец `Plugins/io/telemetry_sink/plugin.py:138`);
+    шаг 0 — проверить подписку в процессе `layout`; не работает — воркер плагина, опрос 5 Гц. 4) Колбэк идёт не в потоке
+    `process()` (`thread_safe = False`): замок `self._lock` вокруг ассемблера и записи регистров в обоих местах; после итога —
+    `_publish_state()` из колбэка. 5) Итог с чужим `inc` — игнор со строкой журнала.
+    6) Сторона драйвера — R2-A1d (ещё не задача, чат «серво»; не в Files этой задачи): драйвер v2 `jobs.py`, `state.py` (кортеж
+    `_Job`), `Services/device_hub/spi.py:164` (`args_schema`), хаб `plugin.py`.
+  - **Acceptance:** новые регистры `cells` (по ячейкам: `.` `r` `#` `!`) и `last_job_outcome` (`"<job_id> <итог>: <причина>"`). Тест на
+    объектах `word_layout` → `robot_io` → хаб → драйвер v2 → сим v2, вызов в потоке-демоне со сроком: слово «МИР», три диска →
+    `cells` `rrr`; после трёх DONE `###` и `done` = True **без нового диска** не позже 2 с после последнего DONE; доворот — `ARGS[9]`
+    `CVT_JOB` в журнале обмена сима равен литералу теста; серво выключено → у ячейки `.`, `last_job_outcome` содержит `refused`;
+    инъекция «колбэк не зовётся» → красный. Ответ `robot_enqueue_job` называет стадию (Г1). На стенде — те же регистры через
+    `introspect_registers("layout")`.
+  - **Handoff:** lead -> reviewer(stage 0, concurrency) -> tester(RED, blind) -> teamlead(GREEN, break-injection) -> reviewer(concurrency)
+  - **Out of scope:** таблица целиком, срок, повторы (P5b); журнал как хранилище итога. **Traps:** `devices.state.<id>.last_error`
+    всегда `null` (стор отвергает merge строки, стенд 2026-11-28) — форму `job_outcomes` (список 64 записей с монотонным `seq` или
+    словарь по `job_id`) проверить стендом в шаге 0; срок ответа `robot_io` 1 с (`:38`) — итог ждать нельзя.
+- Task P5b: вся таблица итогов, удержание `!`, срок-сигнал, прогресс по DONE (А1 п. 2, 3, 6) [PENDING] (после P5a)
+  - **Level:** Senior+ · **Assignee:** teamlead · **Module contract:** impl-only
+  - **Files:** `Plugins/processing/word_layout/assembler.py`, `plugin.py`, `registers.py`, `catalog_register_fields.txt`,
+    `Plugins/processing/word_layout/tests/test_p3_disk_journal.py`, новый `tests/test_cell_outcomes.py`; README плагина — шагом docs.
+  - **Design:** таблица выше. `slots_filled` = число `#`; `done` = все `#` (30.1); `next_letter` — буква первой `.`; `[k/n]` в строке
+    диска — как сегодня (номер выданной ячейки), литералы α `[1/9]…[9/9]` не меняются, `slots_filled 9` — после последнего DONE.
+    Повтор буквы при `r` первой ячейки — во вторую (C-32).
+  - **Acceptance:** тест на каждую строку таблицы с литералами `cells`; `unknown` → `!` и через `outcome_timeout_s` строка «нет итога за
+    10 с, задание <job_id>», ячейка остаётся `!`; смена слова → все `.`; поздний `done` после смены → строка «итог устаревшего
+    задания», `cells` прежний; тот же итог дважды — применён один раз; разрыв `seq` → `!` у заданий старше разрыва. Системный СТОП:
+    до отправки — `cancelled` (`.`), после — `unknown` (`!`) — строка теста (идея А5 «и стоп»).
+  - **Handoff:** lead -> reviewer(stage 0, concurrency) -> tester(RED, blind) -> teamlead(GREEN) -> reviewer
+  - **Out of scope:** кнопка «ячейка лежит / пусто» (вопрос владельцу); α (P5c).
+- Task P5c: приёмка α сводит диск и задание по ключу (А1, часть А6) [PENDING] (после P5a и R2-A1d)
+  - **Level:** Middle+ · **Assignee:** developer · **Module contract:** impl-only
+  - **Files:** `scripts/alpha_sim/logic.py`, новый `scripts/alpha_sim/tests/test_alpha_key_pairing.py`.
+  - **Design:** строка диска несёт `job=<job_id>` (P5a); R2-A1d пишет в журнал обмена ПК пометку `# job=<job_id> cmd_seq=<n>` перед
+    блоком `CVT_JOB` (слова на проводе не меняются); `logic.py` сводит строку диска → пометку → блок с тем же `CMD_SEQ`
+    (`_CMD_SEQ_RE`, `logic.py:101-105`) вместо позиции (`:650-654`).
+  - **Acceptance:** журнал с потерянным вторым диском → пары остальных дисков верны (сегодня — сдвиг и FAIL всех строк диска).
+  - **Handoff:** developer(REDS first) -> reviewer · **Out of scope:** чтение через `backend_ctl` (P9).
+
+#### Потери, смена слова, α через `backend_ctl` (P6–P9)
+
+- Task P6: потеря задания в `robot_io` — громко (А2) [PENDING] (после серво или по согласию чата серво)
+  - **Level:** Middle+ · **Assignee:** developer · **Module contract:** impl-only
   - **Files:** `Plugins/io/robot_io/plugin.py`, новый `Plugins/io/robot_io/tests/test_loud_drops.py`.
-  - **Steps:** до P5a ключ строки — буква и ячейка из `_label`; после P5a — `job_id`. Новых регистров нет (снимок
-    `catalog_register_fields.txt`, C-108, не трогать).
-  - **Acceptance:** очередь `maxlen` 2, 5 заданий → 3 строки «задание потеряно (<буква>, ячейка N): вытеснено» с буквой и ячейкой
-    каждого; без клиента → строка с причиной «нет клиента хаба»; `last_dropped_job` равен последней.
-  - **Handoff:** developer(REDS first, break-injection) -> reviewer
-  - **Out of scope:** вытеснение в драйвере (R2-A2d).
-- Task P7: смена слова ждёт задания в пути (А5, решение 30.2; 1.0) [PENDING] (после P5b)
-  - **Level:** Middle+ · **Assignee:** developer · **Module contract:** impl-only
-  - **Goal:** новое слово применяется, когда у старого нет резервов; очередь не чистится, смена не запрещается.
+  - **Design:** метка — готовая `_label` («буква X, ячейка N»; у возврата — имя команды, `:237`). `was_full` и `append` идут в потоке
+    `process()`, `popleft` — в форвардере: проверка, вытесненный элемент (`self._deque[0]`), вставка и счётчик — под одним замком.
+  - **Acceptance:** строка уровня warning ровно `RobotIoPlugin: задание потеряно (буква Е, ячейка 2): вытеснено из очереди` и
+    `…: нет клиента хаба`; `last_dropped_job` = `"буква Е, ячейка 2: вытеснено из очереди"`; `health.report_error` с
+    `context="robot_io.forward.evicted"` / `"robot_io.forward.no_client"`; `maxlen` 2, 5 заданий → 3 строки с буквами первых трёх;
+    2 потока × 1000 заданий → `jobs_dropped` равен числу строк. После P5a в строке ещё `job=<job_id>`.
+  - **Handoff:** lead -> reviewer(stage 0, concurrency) -> developer(REDS first, break-injection) -> reviewer
+  - **Out of scope:** драйвер (R2-A1d).
+- Task P7: смена слова, пересборка по геометрии и возврат ждут задания в пути (А5, решение 30.2) [PENDING] (после P5b)
+  - **Level:** Senior · **Assignee:** teamlead · **Module contract:** impl-only
   - **Files:** `Plugins/processing/word_layout/plugin.py`, новый `Plugins/processing/word_layout/tests/test_word_change_waits.py`.
-  - **Acceptance:** смена при двух резервах → строка «смена слова ждёт 2 задания»; новое слово действует после двух итогов или
-    снятия резервов по сроку P5b; диск нового слова до этого — пропуск с причиной «смена слова ждёт заданий».
-  - **Handoff:** developer(REDS first) -> reviewer
+  - **Design:** «в пути» = `r`; `!` не ждём. Пока ждём — новых заданий нет ни по старому, ни по новому слову: диск уходит пропуском
+    «смена слова ждёт N заданий» (иначе смена может не наступить). То же правило у `_ensure_assembler` (`first_x`, `pitch_mm`…) и у
+    сигнала возврата (`_maybe_return`; `_build_return_jobs` берёт только `#`).
+  - **Acceptance:** смена при двух `r` → строка «смена слова ждёт 2 задания»; диск в ожидании → пропуск с этой причиной; новое слово —
+    после двух итогов; смена при `!` — сразу; правка `pitch_mm` при `r` — ждёт; возврат при `r` — ждёт.
+  - **Handoff:** lead -> reviewer(stage 0, concurrency) -> tester(RED, blind) -> teamlead(GREEN) -> reviewer
   - **Out of scope:** отмена задания, уже отданного роботу.
-- Task P8: сквозной тест роботной половины на настоящих объектах (А7 п. 1; 1.0) [PENDING] (после P5a)
-  - **Level:** Middle+ · **Assignee:** developer · **Module contract:** n/a (тест)
-  - **Files:** новый `Plugins/processing/word_layout/tests/test_e2e_robot_chain.py`.
-  - **Acceptance:** `word_layout` → `robot_io` → хаб → драйвер v2 → сим v2: укладка с доворотом до DONE и отказ по зоне; вызов в
-    потоке-демоне со сроком; ожидаемые значения — литералы; инъекция «итог не возвращается» даёт красный.
-  - **Handoff:** developer -> reviewer
-- Task P9: приёмка α читает только через `backend_ctl` (А6, остаток; 2.0) [PENDING] (после слияния servo — `run_alpha.py`; после журнала 1.5c)
+- Task P8: [SUPERSEDED] влита в P5a (стадия 0, 2026-11-29: те же объекты, тот же DONE и отказ; доворот добавлен в приёмку P5a)
+- Task P9: приёмка α читает только через `backend_ctl` (А6, остаток; 2.0) [PENDING] (после серво — `run_alpha.py`; после журнала 1.5c)
   - **Level:** Middle+ · **Assignee:** developer · **Module contract:** impl-only
-  - **Files:** `scripts/alpha_sim/run_alpha.py`, `scripts/alpha_sim/logic.py`, тест в `scripts/alpha_sim/tests/`.
-  - **Acceptance:** журнал обмена — командой `robot_exchange_log_get`, не файлом (`run_alpha.py:699-700`); DONE — итог P5a, не журнал
-    сима; событие диска — структурная запись (`PluginContext.write_event`), не разбор текста (`logic.py:50-60`).
-  - **Handoff:** developer -> reviewer
+  - **Files:** `scripts/alpha_sim/run_alpha.py`, `scripts/alpha_sim/logic.py`, `Plugins/processing/word_layout/plugin.py`
+    (`write_event`), тест в `scripts/alpha_sim/tests/`.
+  - **Acceptance:** журнал обмена — командой `robot_exchange_log_get`, не файлом (`run_alpha.py:699-700`); итог — `state_get(
+    "devices.state.robot_main.job_outcomes")` (P5a), не журнал сима; событие диска — `PluginContext.write_event`, не разбор текста
+    (`logic.py:50-60`).
+  - **Handoff:** developer -> reviewer · **Out of scope:** журнал как источник (после включения журнала).
 
 ## Бюджет
 
-Phase 1–4 — по факту, не оценивались. Phase 5 (оценка manager 2026-11-29, участники × ~56k + работа): P5a ≈ 0,9M (стадия 0,
-слепой tester, teamlead, ревью конкурентности), P5b ≈ 0,6M, P6 ≈ 0,15M, P7 ≈ 0,25M, P8 ≈ 0,3M; итого 1.0 ≈ 2,2M; P9 (2.0) ≈ 0,35M.
-Порог пересмотра — 3M.
+Phase 1–4 — по факту, не оценивались. Phase 5 (оценка manager, раунд 2 стадии 0, участники × ~56k + работа): P5a ≈ 1,0M, P5b ≈ 0,6M,
+P5c ≈ 0,2M, P6 ≈ 0,2M, P7 ≈ 0,4M; итого 1.0 ≈ 2,4M; P9 (2.0) ≈ 0,35M. Порог пересмотра — 3M.
 
 ## Открытые вопросы / follow-up
 

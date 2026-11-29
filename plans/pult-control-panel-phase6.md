@@ -123,14 +123,21 @@
   - Level Junior · Assignee docs-writer · Layer docs · Handoff `docs-writer` → `reviewer`(express)
   - FILES: `Services/control_panel/README.md`, `STATUS.md` (дубль «Известные ограничения v1» — убрать), этот план.
 
-### Задача 6.7: причина последнего отказа (идея А8 плана `2026-11-28_foundation-hardening`; 1.0 — предложение manager 2026-11-29)
-- Task 6.7: **монитор «Последний отказ задания» на Пульте** [PENDING] (рецепт сима — сейчас; рецепт β — после слияния `fix/robot-day-servo-off`, тот же файл)
+### Задача 6.8: причина последнего отказа (идея А8 плана `2026-11-28_foundation-hardening`; 1.0 — предложение manager 2026-11-29)
+
+Номер 6.7 занят: «Пульт 6.7» — «Домой» и «Серво ВКЛ» в β-рецепт (`f1865200f`, слияние `e1cd3f85e`, документы `632ddcbb7`).
+- Task 6.8: **монитор «Последний отказ задания» на Пульте** [PENDING] (рецепты — файлы чата «серво»: после серво или по согласию; снимок β меняет и ветка журнала)
   - Level Middle · Assignee developer · Layer prototype · Module contract n/a (конфиг рецепта) · Handoff `developer` → `reviewer`
-  - FILES: `multiprocess_prototype/recipes/letter_robot_sim.yaml`, `multiprocess_prototype/recipes/hikvision_letter_robot.yaml`
-    (после R2-DAY), тест рядом с `test_recipe_1_0.py`.
+  - FILES: `multiprocess_prototype/recipes/letter_robot_sim.yaml`, `multiprocess_prototype/recipes/hikvision_letter_robot.yaml`,
+    `multiprocess_prototype/backend/tests/snapshots/hikvision_letter_robot.build.json`,
+    `multiprocess_prototype/frontend/widgets/tabs/services/control_panel/tests/test_recipe_1_0.py`.
   - Шаг 0: воспроизвести, работает ли «Лента пуск» при остановленной системе (посылка А8 не проверена) — итог строкой в отчёте.
-  - ACCEPTANCE: на симе задание вне зоны → монитор показывает «<буква>, ячейка N: <причина>» не позже 2 с; источник —
-    регистр `layout.robot_io.last_dropped_job` (есть с C-104), после word-layout P5a — итог `refused` по ключу.
+  - ACCEPTANCE (сейчас): отказ при постановке — после «Домой» серво выключено (C-104), диск «М» → монитор показывает текст регистра
+    как есть, `"буква М, ячейка 0: робот остановлен: включите серво"` (`layout.robot_io.last_dropped_job`, пишет
+    `robot_io/plugin.py:263-286`), не позже 2 с. Отказ по зоне сегодня сюда не доходит: драйвер отвечает «ok» (`V2/jobs.py:178`), NAK
+    приходит позже в тике хаба.
+  - ACCEPTANCE (после word-layout P5a): источник монитора — `layout.word_layout.last_job_outcome` (P5a пишет туда `refused` с причиной,
+    в том числе отказ по зоне); та же проверка с диском вне зоны. Владелец «причины на Пульте» для β11 — эта задача.
   - OUT OF SCOPE: мониторы «Калибровка», «Модель», «Камера» — отклонены для 1.0: причину «не готов» уже показывает шапка
     `run_control` (system-run-state 2.3) из `readiness()`, в том числе причину калибровки F8 `camera-robot-calibration.md`.
 
@@ -169,4 +176,4 @@ GUI-путь smoke 6.0 не пройден (qt-mcp, см. 6.0); лишний п�
 
 ## Бюджет
 
-Фаза 6 — по факту. Task 6.7 ≈ 0,15M (оценка manager 2026-11-29, план `2026-11-28_foundation-hardening`).
+Фаза 6 — по факту. Task 6.8 ≈ 0,2M (оценка manager 2026-11-29, план `2026-11-28_foundation-hardening`).
