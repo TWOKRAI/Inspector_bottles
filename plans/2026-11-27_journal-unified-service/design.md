@@ -320,7 +320,7 @@ observability:
 | 1.5e диагностика (поправки 73, 74) | reviewer, tester, developer, reviewer | 224k | 300k | 0.52M |
 | 1.5f предохранитель уборки (поправки 73, 74, 78: два круга стадии 0, эскалация teamlead, часы возраста) | reviewer ×2, teamlead (эскалация), tester, teamlead, reviewer | 336k | 710k | 1.05M |
 | 1.5g имена и память (поправки 73, 78: П4 из 1.5f) | reviewer, tester, developer, reviewer | 224k | 230k | 0.45M |
-| 1.5h чистый текст контракта (поправка 73) | tech-writer, reviewer, haiku | 168k | 130k | 0.30M |
+| 1.5h чистый текст контракта (поправка 73; каталог «файл на механизм» — поправка 89) | tech-writer, reviewer, haiku | 168k | 330k | 0.50M |
 | 1.5i уборка вне пульса, один хозяин, срок `sync` (поправка 83) | reviewer, tester, teamlead, reviewer | 224k | 480k | 0.70M |
 | 1.5j честный счёт потерь (поправка 83) | reviewer, tester, teamlead, reviewer | 224k | 300k | 0.52M |
 | 1.5k `system.yaml` и снимки для 1.5g (поправка 83, выделена из 1.5g) | developer, reviewer | 112k | 60k | 0.17M |
