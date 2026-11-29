@@ -2872,3 +2872,22 @@ Windows. Поймать — повторы с `--tb=long -rf` до первог�
 - Рецепт может заменить `author_verifier` (`null`) и `node` у журнала: это ослабляет проверку автора и в защищённом журнале.
   В 1.0 проверяющий в `system.yaml` не задан. Выведено чтением рецензента, прогоном не проверено. Хозяин не назначен.
 - Строка `factory` хранилища из рецепта — импорт любого модуля по строке. Вне задачи 1.5a. Хозяин не назначен.
+
+### 2026-11-29 · живой стенд 1.5c/1.5e/2.1 · GUI не стартует на `inspection_full.yaml` · статус: открыт
+Отчёт: `docs/reviews/2026-11-29_stand-15c-15e-21-results.md` (находка 2).
+- Вход: `run.py <abs>/backend/topology/inspection_full.yaml` с `INSPECTOR_PRESENTATION`.
+- Выход: `multiprocess_prototype/frontend/app.py:799` (`build_app_services`) → `ValidationError: 2 validation errors for
+  Topology` (`displays.display_name`, `observability` — extra_forbidden); `gui: crashed — exitcode=1`; линия `fault`.
+- К журналу не относится: `app._load_boot_topology` + `Topology.from_dict` на `main` `55c1bf164` дают те же две ошибки
+  (проверено без запуска приложения). Владелец файла не назначен.
+
+### 2026-11-29 · живой стенд 1.5c/1.5e/2.1 · наблюдения без разобранной причины · статус: открыт
+Топология стенда `zz_stand_sim` (сим), тот же отчёт, раздел «Наблюдения».
+- Вход: успешный `topology.apply`, в том числе с топологией без изменений → выход: `protected_conflicts: ['gui']`.
+- Вход: `process.restart` процесса `inspector` при идущей линии → выход: линия `fault`.
+- Вход: `system.shutdown` стенда с GUI → выход: итог `gui` `terminated`, а не `exited` (две остановки).
+
+### 2026-11-29 · живой стенд · `config.reload` приходит туда, где нет обработчика · статус: открыт
+- Вход: стенд 1.5c/1.5e/2.1 на симуляторе, логи `journal-stand/logs`. Выход: «No handler for key 'config.reload'» — 16 раз
+  (там же `routing.refresh` — 18, `get_all_devices` — 2).
+- Возможно, перечитка настроек не доходит до процесса. Это догадка: причина не разбиралась, получатели не названы.

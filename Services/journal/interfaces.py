@@ -236,6 +236,10 @@ def describe_failure(exc: BaseException) -> tuple[str, str]:
     По порядку: (1) строковые ``failure_cause``/``failure_code`` самого ``exc`` по образцам;
     (2) первый из ``[exc, exc.orig, exc.__cause__, exc.__context__]`` с ``sqlite_errorname`` по образцу —
     имя его класса и этот код; (3) ``(имя класса exc, "")``.
+
+    Pre: ``exc`` — любой объект исключения; его атрибуты могут отсутствовать, быть не строкой или бросать.
+    Post: возврат — пара строк, ``exc`` не изменён; причина и код из ``failure_*`` и ``sqlite_errorname`` берутся
+    только по образцам, иначе код ``""``; имя класса по образцу не проверяется.
     """
     cause = _matched(_attribute(exc, "failure_cause"), _FAILURE_CAUSE)
     if cause:
