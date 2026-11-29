@@ -623,3 +623,57 @@ def test_100kb_command_against_every_real_trigger_takes_under_one_second(command
     count, elapsed = proc.stdout.split()
     assert int(count) >= 10
     assert float(elapsed) < 1.0, f"совпадение заняло {float(elapsed):.2f} с"
+
+
+# ---------------------------------------------------------------------------
+# Дыры, найденные инъекциями: общий перехват и «отметку не создать»
+# ---------------------------------------------------------------------------
+
+
+def test_unexpected_error_inside_the_hook_is_swallowed(root: Path) -> None:
+    deep = b"[" * 200_000  # json.loads бросает RecursionError, а не ValueError
+    proc = run(root, deep)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, b"", b"")
+
+    stack = root / ".claude" / "modes" / "_stack.md"
+    stack.parent.mkdir(parents=True)
+    stack.write_bytes(b"memory_dir = docs/\x00bad\n")  # NUL в пути: ValueError из os.scandir
+    proc = run(root, bash("git add -A", agent="a"))
+
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, b"", b"")
+    assert " ValueError memory.py:" in (root / LOG / "errors.log").read_text(encoding="utf-8")
+
+
+_DENY_MARKS = """
+import builtins, os, runpy, sys
+
+real_open = builtins.open
+
+
+def deny(file, *args, **kwargs):
+    if os.path.basename(str(file)).startswith("mark-"):
+        raise PermissionError(13, "denied")
+    return real_open(file, *args, **kwargs)
+
+
+builtins.open = deny
+sys.argv = [sys.argv[1], "hook"]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def test_mark_that_cannot_be_created_means_no_output(root: Path) -> None:
+    lesson(root, "feedback_one")
+    proc = subprocess.run(
+        [sys.executable, "-c", _DENY_MARKS, str(SCRIPT)],
+        input=bash("git add -A", agent="a"),
+        capture_output=True,
+        env=_env(root),
+        timeout=TIMEOUT,
+        check=False,
+    )
+
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, b"", b"")
+    assert " PermissionError " in (root / LOG / "errors.log").read_text(encoding="utf-8")
+    # контроль достижимости: тот же вызов без запрета выдаёт урок
+    assert issued(context(run(root, bash("git add -A", agent="a")))) == ["feedback_one.md"]
