@@ -17,7 +17,14 @@ from typing import Any
 
 from multiprocess_framework.modules._fallback import FallbackLogger
 
-from .interfaces import ERROR_NOT_WIRED, IAuthorVerifier, IJournal, IJournalStorage, JournalSinkConfig
+from .interfaces import (
+    ERROR_NOT_WIRED,
+    IAuthorVerifier,
+    IJournal,
+    IJournalStorage,
+    JournalSinkConfig,
+    describe_failure,
+)
 from .journal import Journal, _clear_current, _registered_current
 
 # Вид наблюдаемости, а не голый logging: строки идут в лог процесса (как Services/documents/wiring.py).
@@ -77,22 +84,45 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
     )
 
     storages: dict[str, IJournalStorage | None] = {}
+    failures: dict[str, BaseException] = {}  # не-default хранилища: причину скажет и запомнит Journal
     try:
         for name, spec in specs.items():
             try:
                 storages[name] = _build_storage(spec)
             except Exception as exc:
                 if name == default:
+                    _mark_failure(exc)  # тот же объект: причину читает шов фреймворка (1.5e)
                     raise
-                _log.warning("хранилище журнала %r не поднялось (%s): его журналы отказывают", name, type(exc).__name__)
                 storages[name] = None
+                failures[name] = exc
     except Exception:
+        # Журнала не будет — причины уже отказавших прочих хранилищ говорятся здесь (иначе пропадут).
+        for name, failure in failures.items():
+            reason = " ".join(describe_failure(failure)).strip()
+            _log.warning("хранилище журнала %r: открытие не удалось: %s", name, reason)
         _close_all(storages)
         raise
     if verifier_raw is None or verifier_raw == {}:
-        return Journal(sink_config, storages, config_rev=config_rev)
+        return Journal(sink_config, storages, config_rev=config_rev, storage_failures=failures)
     verifier = _build_verifier(verifier_raw)
-    return Journal(sink_config, storages, verifier=verifier, no_verifier=verifier is None, config_rev=config_rev)
+    return Journal(
+        sink_config,
+        storages,
+        verifier=verifier,
+        no_verifier=verifier is None,
+        config_rev=config_rev,
+        storage_failures=failures,
+    )
+
+
+def _mark_failure(exc: BaseException) -> None:
+    """Дописать исключению ``failure_cause``/``failure_code``; не вышло — исключение идёт как есть."""
+    cause, code = describe_failure(exc)
+    try:
+        exc.failure_cause = cause  # type: ignore[attr-defined]
+        exc.failure_code = code  # type: ignore[attr-defined]
+    except Exception as error:  # noqa: BLE001 — исключение без записи атрибутов
+        _log.warning("причина отказа не дописана к исключению (%s)", type(error).__name__)
 
 
 def _from_old_form(config: dict[str, Any]) -> dict[str, Any]:

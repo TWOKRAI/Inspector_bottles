@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import Field
@@ -155,7 +156,9 @@ COLLAPSE_MAX_SERIES = 64
 # Ключи верхнего уровня ``IJournal.stats()``. Ключи ``journals.<имя>``: ``delivery``,
 # ``accepted``, ``written``, ``dropped_queue``, ``lost_sink``, ``retried``,
 # ``queue_depth``, ``disabled``, ``rejected_closed``, ``collapsed`` (contract-v1.md; ``collapsed`` —
-# повторы, сведённые схлопыванием 1.1c).
+# повторы, сведённые схлопыванием 1.1c); 1.5e: ``purged`` (сумма возвратов ``storage.purge``) и
+# ``last_error`` — ``None`` или ``{"op": "write"|"read"|"purge"|"policy"|"open", "cause", "code", "ts"}``
+# (последняя ошибка, не состояние: успех её не сбрасывает).
 STATS_KEYS: tuple[str, ...] = (
     "process",
     "boot",
@@ -175,7 +178,74 @@ STATS_KEYS: tuple[str, ...] = (
     "command_route_off",  # 1.3e: отказы с маршрутом «не писать»
     "command_route_bad",  # 1.3e: выброшенные строки секции commands и отказы с негодной целью
     "sweep_without_policy",  # 1.5: такты уборки общего хранилища без политики (на хранилище за вызов)
+    "storage_errors",  # 1.5e: {имя хранилища конфига: last_error | None}
 )
+
+# ---------------------------------------------------------------------------
+# Причина отказа хранилища (1.5e)
+# ---------------------------------------------------------------------------
+
+_FAILURE_CAUSE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+_FAILURE_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+
+
+class StorageFailure(RuntimeError):
+    """Отказ хранилища журнала с причиной, пригодной для лога и ``stats()``.
+
+    Pre: ``message`` — готовый текст без SQL и значений записей.
+    Post: ``str(e) == message``; ``action``, ``failure_cause``, ``failure_code`` — как переданы
+    (``describe_failure`` отдаёт наружу только значения по образцам).
+    """
+
+    def __init__(self, message: str, *, action: str, failure_cause: str, failure_code: str = "") -> None:
+        super().__init__(message)
+        self.action = action
+        self.failure_cause = failure_cause
+        self.failure_code = failure_code
+
+
+def _attribute(obj: object, name: str) -> object:
+    """Атрибут чужого объекта или ``None``: свойство вправе бросить."""
+    try:
+        return getattr(obj, name, None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _matched(value: object, pattern: re.Pattern[str]) -> str:
+    """``value``, если это строка по образцу; иначе ``""``. Не бросает."""
+    try:
+        if not isinstance(value, str):
+            return ""
+        text = str.__str__(value)  # подкласс str — без его методов
+    except Exception:  # noqa: BLE001 — свойство __class__ чужого объекта
+        return ""
+    return text if pattern.fullmatch(text) else ""
+
+
+def _class_name(obj: object) -> str:
+    try:
+        return str.__str__(type(obj).__name__)
+    except Exception:  # noqa: BLE001 — метакласс со своим __name__
+        return "Exception"
+
+
+def describe_failure(exc: BaseException) -> tuple[str, str]:
+    """``(причина, код)`` отказа. Чистая функция, не бросает; текст исключения не читает никогда.
+
+    По порядку: (1) строковые ``failure_cause``/``failure_code`` самого ``exc`` по образцам;
+    (2) первый из ``[exc, exc.orig, exc.__cause__, exc.__context__]`` с ``sqlite_errorname`` по образцу —
+    имя его класса и этот код; (3) ``(имя класса exc, "")``.
+    """
+    cause = _matched(_attribute(exc, "failure_cause"), _FAILURE_CAUSE)
+    if cause:
+        return cause, _matched(_attribute(exc, "failure_code"), _FAILURE_CODE)
+    for candidate in (exc, *(_attribute(exc, name) for name in ("orig", "__cause__", "__context__"))):
+        code = _matched(_attribute(candidate, "sqlite_errorname"), _FAILURE_CODE)
+        if code:
+            return _class_name(candidate), code
+    return _class_name(exc), ""
+
 
 # ---------------------------------------------------------------------------
 # Карта «член IJournal → команда» (1.1b — константы и сторож; команды — 1.3a)

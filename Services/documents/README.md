@@ -160,7 +160,9 @@ store.purge_expired()                                        # → число у
   транзакции; первый оператор транзакции — `UPDATE` счётчика (pysqlite не берёт замок на `SELECT`).
 - **Разбор запроса** — общий с памятью: `Services/journal/storage_query.py`. Сверх памяти SQL отказывает
   целому вне int64 и строке с одиночным суррогатом: на записи — `ValueError`, в запросе и курсоре — `bad_query`.
-- **Отказы** несут только имя класса исключения (`RuntimeError("…(OperationalError)")`), без SQL и значений.
+- **Отказы** несут только имя класса исключения (`RuntimeError("…(OperationalError)")`), без SQL и значений. Отказ
+  порта — `StorageFailure` (подкласс `RuntimeError`, 1.5e) с `failure_cause` и `failure_code` (`SQLITE_BUSY`);
+  закрытое хранилище — `StoreClosed`, нет порта — `NoPort`.
 - **Открытие файла** у `make_document_sink` и `make_journal_storage` одно (`_open_store`): `auto_vacuum`,
   затем `PRAGMA journal_mode=WAL` с повтором при `database is locked` в пределах `busy_timeout_sec`.
 - **Ограничения 1.0.** Порт есть только у SQLite-адаптера с `connection()`; иначе — плоскость как до 1.4,

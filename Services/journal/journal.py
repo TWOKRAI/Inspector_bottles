@@ -64,6 +64,7 @@ from .interfaces import (
     IJournalStorage,
     JournalPassport,
     JournalSinkConfig,
+    describe_failure,
 )
 
 # Вид наблюдаемости, а не голый logging: строки идут в лог процесса. У handle нет exception —
@@ -80,6 +81,15 @@ _LEVEL_NO_MAX = 24
 # Целое поле писателя (``ref_seq``) вне int64 SQL-хранилище не принимает и теряет всю пачку.
 _INT64_BOUND = 2**63
 _TARGET_LOG_CHARS = 128  # сколько символов имени негодной цели идёт в строку WARNING
+_FAILURE_REPEAT_SEC = 3600.0  # та же причина отказа повторяет строку лога не раньше (1.5e)
+# op ошибки → слово строки лога и согласованный с ним глагол (поправки 74, 75).
+_FAILURE_WORDS = {
+    "write": ("запись", "не удалась"),
+    "read": ("чтение", "не удалось"),
+    "purge": ("уборка", "не удалась"),
+    "policy": ("политика", "не удалась"),
+    "open": ("открытие", "не удалось"),
+}
 
 # Строковые поля конверта: None → "", не str → str(value), суррогаты → "?" (``_field_str``).
 _STRING_FIELDS = frozenset(
@@ -302,7 +312,9 @@ class _JournalState:
         "disabled",
         "rejected_closed",
         "closed_drops",
-        "warned",
+        "last_error",
+        "voiced",
+        "purged",
         "verifier_warned",
         "unknown_keys",
         "series",
@@ -333,7 +345,9 @@ class _JournalState:
         self.disabled = 0
         self.rejected_closed = 0
         self.closed_drops = 0  # отказы воркера «закрыт» — их воркер числит вытеснением
-        self.warned = False
+        self.last_error: dict | None = None  # последняя ошибка журнала (1.5e), под _stats_lock
+        self.voiced: dict[str, tuple[tuple[str, str], float]] = {}  # op → (cause, code) и monotonic строки
+        self.purged = 0  # сумма возвратов storage.purge
         self.verifier_warned = False  # строка лога об отказе проверяющего — раз на журнал
         self.unknown_keys: list[str] = []  # неизвестные ключи паспорта (для journals())
         # Открытые серии: ключ → серия, в порядке открытия (dict); меняется только под self.lock.
@@ -359,6 +373,7 @@ class Journal:
         *,
         no_verifier: bool = False,
         config_rev: str = "",
+        storage_failures: dict[str, BaseException] | None = None,
     ) -> None:
         self._config_rev = config_rev if isinstance(config_rev, str) else ""
         self._factories: dict[str, str] = {
@@ -400,6 +415,11 @@ class Journal:
         self._bad_field_values = 0
         self._data_normalized = 0
         self._last_sweep_ts: float | None = None
+        # Последняя ошибка и ключ прошлой строки лога по хранилищу (1.5e), под _stats_lock.
+        self._storage_errors: dict[str, dict | None] = dict.fromkeys(self._storages)
+        self._storage_voiced: dict[tuple[str, str], tuple[tuple[str, str], float]] = {}  # ключ — (имя, op)
+        for name, failure in (storage_failures or {}).items():  # фабрика не-default хранилища отказала
+            self._say_failure(self._note_failure(None, name, "open", failure))
         for name, raw in config.journals.items():
             if name.startswith(RESERVED_PREFIX):  # служебное имя: паспорт писателя не принимается
                 _log.warning("журнал %r: имя на %r закрыто для записи — паспорт пропущен", name, RESERVED_PREFIX)
@@ -594,8 +614,7 @@ class Journal:
                     state.lost_sink += 1
                     losers[state.name] = state
         for state in losers.values():  # строки лога — вне замков имён
-            reason = type(failure).__name__ if failure is not None else f"записано {written} из {len(items)}"
-            self._warn_once(state, f"пачка не записана целиком: {reason}")
+            self._say_failure(self._note_failure(state, state.storage_name, "write", failure))
         return written
 
     def _count_bad_record(self) -> None:
@@ -826,7 +845,7 @@ class Journal:
                 if state.worker is not None:
                     state.worker.voice_overflow()
             else:
-                self._warn_once(state, message)
+                self._say_failure(message)
 
     def _accept(self, state: _JournalState, fields: dict, event: Any, from_record: bool) -> dict:
         """Разбор входа и проверка автора (``append``, ``record``, пачка); ``seq`` и ``accepted`` — ``_admit``.
@@ -934,14 +953,16 @@ class Journal:
             except Exception as exc:  # noqa: BLE001 — отказ хранилища: False и lost_sink
                 written = 0
                 failure = exc
-        if failure is not None:
-            # строка лога — вне замка имени (её выводит зовущий): обработчик логов вправе писать в этот журнал
-            deferred.append(f"запись не удалась: {type(failure).__name__}")
         with self._stats_lock:
             if written >= 1:
                 state.written += 1
             else:
                 state.lost_sink += 1
+        if written < 1:  # failure None — короткий возврат без исключения
+            # строка лога — вне замка имени (её выводит зовущий): обработчик логов вправе писать в этот журнал
+            line = self._note_failure(state, state.storage_name, "write", failure)
+            if line is not None:
+                deferred.append(line)
         return written >= 1
 
     def _drain_sink(self, state: _JournalState):
@@ -957,18 +978,56 @@ class Journal:
                     with self._stats_lock:
                         state.retried += 1
                 try:
-                    return _written_count(storage.write_batch(chunk))
+                    written = _written_count(storage.write_batch(chunk))
                 except Exception as exc:  # noqa: BLE001 — повтор, потом потеря
                     failure = exc
-            self._warn_once(state, f"пачка из {len(chunk)} не записана за {attempts} попыток: {type(failure).__name__}")
+                    continue
+                if written < len(chunk):  # короткий возврат: без повтора
+                    self._say_failure(self._note_failure(state, state.storage_name, "write", None))
+                return written
+            self._say_failure(self._note_failure(state, state.storage_name, "write", failure))
             return 0
 
         return drain
 
-    def _warn_once(self, state: _JournalState, message: str) -> None:
-        if not state.warned:
-            state.warned = True
-            _log.warning("журнал %r: %s (дальше — только счётчик lost_sink)", state.name, message)
+    # -- причина отказа (1.5e) ----------------------------------------------
+
+    def _note_failure(
+        self, state: _JournalState | None, storage_name: str, op: str, failure: BaseException | None
+    ) -> str | None:
+        """Запомнить отказ и вернуть строку лога, которую пора сказать, или ``None``. Не бросает.
+
+        Ставит ``last_error`` журнала (``state``) и ``storage_errors`` хранилища. Слот повтора строки —
+        на пару «журнал и операция», без ``state`` — «хранилище и операция» (поправка 84); ключ слота
+        ``(cause, code)``: строка, если он отличен от прошлой строки слота или прошло
+        ``_FAILURE_REPEAT_SEC``. ``failure`` ``None`` — короткий возврат ``write_batch``. Печатает зовущий
+        (``_say_failure``) вне замков: обработчик логов вправе писать в журнал.
+        """
+        try:
+            cause, code = ("ShortWrite", "") if failure is None else describe_failure(failure)
+            key = (cause, code)
+            with self._stats_lock:
+                error = {"op": op, "cause": cause, "code": code, "ts": time.time()}
+                self._storage_errors[storage_name] = error
+                if state is not None:
+                    state.last_error = dict(error)
+                    slots, slot = state.voiced, op
+                else:
+                    slots, slot = self._storage_voiced, (storage_name, op)
+                voiced = slots.get(slot)
+                now = time.monotonic()
+                if voiced is not None and voiced[0] == key and now - voiced[1] < _FAILURE_REPEAT_SEC:
+                    return None
+                slots[slot] = (key, now)
+            subject = f"журнал {state.name!r}" if state is not None else f"хранилище журнала {storage_name!r}"
+            word, verb = _FAILURE_WORDS[op]
+            return f"{subject}: {word} {verb}: {cause} {code}".rstrip()
+        except Exception:  # noqa: BLE001 — диагностика не роняет путь отказа
+            return None
+
+    def _say_failure(self, line: str | None) -> None:
+        if line is not None:
+            _log.warning("%s", line)
 
     def _envelope(self, name: str, fields: dict, event: Any, from_record: bool, process: str) -> tuple[dict, Any]:
         """Конверт по разбору входа и ``credential`` писателя (только вход: в конверт не идёт)."""
@@ -1048,9 +1107,10 @@ class Journal:
         try:
             return self._read(q)
         except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу
-            # только имя класса: текст исключения может нести значения записей (ревью 1.1b)
-            _log.warning("чтение журнала не удалось (%s)", type(exc).__name__)
-            return self._error_page(q, ERROR_STORAGE, type(exc).__name__)
+            # только причина и код: текст исключения может нести значения записей (ревью 1.1b)
+            detail = _failure_text(exc)
+            _log.warning("чтение журнала не удалось (%s)", detail)
+            return self._error_page(q, ERROR_STORAGE, detail)
 
     def _read(self, q: Any) -> dict:
         if not isinstance(q, dict):
@@ -1071,16 +1131,22 @@ class Journal:
             return self._error_page(q, ERROR_BAD_QUERY, "'after' не строка")
         if "fields" in q:
             return self._error_page(q, ERROR_UNSUPPORTED, "'fields' не реализован")
+        state = self._states.get(journal)
+        storage_name = state.storage_name if state is not None else self._default
         storage = self._storage_of(journal)
         if storage is None:
-            return self._error_page(q, ERROR_STORAGE, "хранилище журнала не поднялось")
+            with self._stats_lock:
+                error = self._storage_errors.get(storage_name)
+            detail = f"{error['cause']} {error['code']}".strip() if error else "хранилище журнала не поднялось"
+            return self._error_page(q, ERROR_STORAGE, detail)
         # Копия без пропуска (1.1f): хранилище ``credential`` не видит, запрос вызывающего цел. Права после 1.0
         # проверяются здесь, до хранилища.
         query = {key: value for key, value in q.items() if key != "credential"}
         try:
             page = storage.read(query)
-        except Exception as exc:  # noqa: BLE001 — отказ хранилища → storage_error, detail — имя класса
-            return self._error_page(q, ERROR_STORAGE, type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 — отказ хранилища → storage_error, detail — причина и код
+            self._say_failure(self._note_failure(state, storage_name, "read", exc))
+            return self._error_page(q, ERROR_STORAGE, _failure_text(exc))
         if not isinstance(page, dict):
             return self._error_page(q, ERROR_STORAGE, f"хранилище вернуло {type(page).__name__}")
         out = dict(page)
@@ -1189,9 +1255,12 @@ class Journal:
                 try:
                     removed = state.storage.purge(state.name, older_than_ts=older, keep_last=cap)
                 except Exception as exc:  # noqa: BLE001 — уборка одного журнала не роняет остальные
-                    _log.warning("журнал %r: уборка не удалась: %s", state.name, type(exc).__name__)
+                    self._say_failure(self._note_failure(state, state.storage_name, "purge", exc))
                     continue
-                total += _written_count(removed)
+                count = _written_count(removed)
+                with self._stats_lock:
+                    state.purged += count
+                total += count
             if journal is None:
                 self._last_sweep_ts = moment
             return total
@@ -1201,16 +1270,19 @@ class Journal:
 
     def _sweep_policy(self, storage_name: str, storage: IJournalStorage) -> dict | None:
         """Политика общего хранилища для такта; нет её — ``None``, ``sweep_without_policy`` +1."""
-        why = "политики нет"
+        failure: Exception | None = None
         try:
             policy = storage.policy()
         except Exception as exc:  # noqa: BLE001 — сообщение может нести путь; уборка не бросает
-            policy, why = None, type(exc).__name__
+            policy, failure = None, exc
         if isinstance(policy, dict) and isinstance(policy.get("journals"), dict):
             return policy
         with self._stats_lock:
             self._sweep_without_policy += 1
-        self._warn_policy_once(storage_name, f"{why} — общее хранилище не убирается")
+        if failure is None:
+            self._warn_policy_once(storage_name, "политики нет — общее хранилище не убирается")
+        else:
+            self._say_failure(self._note_failure(None, storage_name, "policy", failure))
         return None
 
     def _policy_rev(self, storage_name: str, storage: IJournalStorage | None) -> str:
@@ -1275,7 +1347,7 @@ class Journal:
                 try:
                     storage.close()
                 except Exception as exc:  # noqa: BLE001
-                    _log.warning("хранилище не закрылось: %s", type(exc).__name__)
+                    _log.warning("хранилище не закрылось: %s", _failure_text(exc))
         except Exception:  # noqa: BLE001
             _log.resolve().exception("close журнала не удался")
         return self._outcome()
@@ -1306,6 +1378,8 @@ class Journal:
             written, lost_sink = state.written, state.lost_sink
             disabled, rejected_closed, closed_drops = state.disabled, state.rejected_closed, state.closed_drops
             collapsed = state.collapsed
+            purged = state.purged
+            last_error = dict(state.last_error) if state.last_error is not None else None
         dropped_queue = depth = 0
         if state.worker is not None:
             worker = state.worker.counters()
@@ -1324,6 +1398,8 @@ class Journal:
             "disabled": disabled,
             "rejected_closed": rejected_closed,
             "collapsed": collapsed,
+            "purged": purged,
+            "last_error": last_error,
         }
 
     def stats(self) -> dict:
@@ -1343,6 +1419,9 @@ class Journal:
                     "command_route_off": self._command_route_off,
                     "command_route_bad": self._command_route_bad,
                     "sweep_without_policy": self._sweep_without_policy,
+                    "storage_errors": {
+                        name: dict(error) if error is not None else None for name, error in self._storage_errors.items()
+                    },
                 }
             storages = {  # policy() — вне _stats_lock: вызов хранилища
                 name: {"path": self._storage_paths.get(name, ""), "policy_rev": self._policy_rev(name, storage)}
@@ -1427,6 +1506,11 @@ class Journal:
         except Exception as exc:  # noqa: BLE001 — наблюдатель не роняет команду
             _log.warning("наблюдатель команд журнала не отработал (%s)", type(exc).__name__)
         return None
+
+
+def _failure_text(exc: BaseException) -> str:
+    """``"<cause> <code>"`` отказа без хвостового пробела (1.5e)."""
+    return " ".join(describe_failure(exc)).strip()
 
 
 def _storage_caps(storage: IJournalStorage | None) -> dict:

@@ -31,6 +31,7 @@ from multiprocess_framework.modules.process_module.managers.observability_wiring
     DEFAULT_PURGE_INTERVAL_SEC,
     DOCUMENT_SINK_ATTR,
     DOCUMENTS_CONFIG_ADDRESS,
+    document_plane_report,
     resolve_factory,
     sweep_process_documents,
     unwire_document_sink,
@@ -293,7 +294,10 @@ class TestWiringHazards:
         # независимый tester: правило было применено к ветке «фабрика не резолвится»
         # и забыто в ветке «резолвится, но не сток».
         assert DOCUMENTS_CONFIG_ADDRESS in svc.warnings[0]
-        assert process_observability_layers(svc).audit.sink is None
+        entry = process_observability_layers(svc).audit.record("set", origin="test", key="log_level", value="DEBUG")
+        assert "document_failed" not in entry
+        report = document_plane_report(svc)["documents"]
+        assert (report["declared"], report["without_sink"], report["sink_error"]["stage"]) == (False, 1, "shape")
 
     def test_teardown_detaches_the_sink_before_closing_the_db(self) -> None:
         """Порядок, а не факт.

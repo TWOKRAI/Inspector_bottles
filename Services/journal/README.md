@@ -178,6 +178,21 @@ journals:
 Каталог `journals()["commands"]` — действующая таблица `{"default": str, "routes": {команда: журнал | ""}}`;
 негодные цели показаны как разобраны.
 
+## Причина отказа (1.5e)
+
+- `StorageFailure(RuntimeError)(message, *, action, failure_cause, failure_code="")` и `describe_failure(exc) ->
+  (причина, код)` — `interfaces.py`. Текст исключения не читается: в лог и `stats()` идут только имя класса и
+  `sqlite_errorname`.
+- `stats()["journals"][имя]["last_error"]` и `stats()["storage_errors"][имя]`: `None` или `{"op", "cause", "code", "ts"}`;
+  `op` — `write`, `read`, `purge`, `policy`, `open` (`policy` и `open` пишутся только в `storage_errors`). Успех ошибку не
+  сбрасывает. `stats()["journals"][имя]["purged"]` — сколько записей убрала уборка.
+- Строка лога: `журнал 'verdict': запись не удалась: OperationalError SQLITE_BUSY` (у хранилища — `хранилище журнала …`).
+  Повтор считается на пару «журнал и операция» (у хранилища — «хранилище и операция»): новая причина этой пары —
+  новая строка, та же — не чаще раза в час. Печатается вне замков журнала.
+- `read` с отказом: `error.detail = "<причина> <код>"`; `publish_policy(...)["failed"][имя]` — то же.
+- Журнал не собрался вовсе (default-хранилище): `introspect.observability` → `documents.sink_error`
+  (`stage`, `class`, `cause`, `code`, `ts`), потери — `documents.without_sink` (плагины, аудит, отказы команд).
+
 ## Сервис
 
 `service.py` регистрирует сервис `journal`: он виден во вкладке «Сервисы». Журнал сервис не запускает и не закрывает.

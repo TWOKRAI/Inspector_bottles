@@ -32,7 +32,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 import sqlalchemy
 from sqlalchemy import text
 
-from Services.journal.interfaces import ENVELOPE_V1_FIELDS, ERROR_BAD_QUERY, FILTER_OPS
+from Services.journal.interfaces import ENVELOPE_V1_FIELDS, ERROR_BAD_QUERY, FILTER_OPS, StorageFailure
 from Services.journal.storage_query import (
     FILTER_KINDS,
     SORT_KINDS,
@@ -110,9 +110,23 @@ def _insert_sql(columns: List[str], *, with_pos: bool) -> str:
     return f'INSERT INTO "{_TABLE}" ({cols}) VALUES ({marks})'  # nosec B608 — колонки из схемы, значения bind
 
 
-def _failure(action: str, exc: BaseException) -> RuntimeError:
-    """Отказ хранилища: только имя класса — в ``str(exc)`` SQLAlchemy лежат SQL и параметры."""
-    return RuntimeError(f"DocumentStore.{action}: отказ хранилища ({type(exc).__name__})")
+def _failure(action: str, exc: BaseException) -> StorageFailure:
+    """Отказ хранилища: только имя класса — в ``str(exc)`` SQLAlchemy лежат SQL и параметры.
+
+    Причина и код (1.5e) — от отказа драйвера (``orig`` у SQLAlchemy): его класс и ``sqlite_errorname``.
+    """
+    orig = getattr(exc, "orig", None)
+    origin = exc if orig is None else orig
+    return StorageFailure(
+        f"DocumentStore.{action}: отказ хранилища ({type(exc).__name__})",
+        action=action,
+        failure_cause=type(origin).__name__,
+        failure_code=getattr(origin, "sqlite_errorname", None) or "",
+    )
+
+
+def _closed_failure(action: str, message: str) -> StorageFailure:
+    return StorageFailure(message, action=action, failure_cause="StoreClosed")
 
 
 def _is_locked(exc: BaseException) -> bool:
@@ -342,8 +356,11 @@ class DocumentStore:
 
     def _require_port(self) -> None:
         if not self._journal:
-            raise RuntimeError(
-                "DocumentStore: порт журнала требует SQLite-адаптер с connection(); здесь — плоскость документов до 1.4"
+            raise StorageFailure(
+                "DocumentStore: порт журнала требует SQLite-адаптер с connection(); "
+                "здесь — плоскость документов до 1.4",
+                action="port",
+                failure_cause="NoPort",
             )
 
     @contextmanager
@@ -526,7 +543,7 @@ class DocumentStore:
         self._require_port()
         rows = [_sql_row(stored_row(record)) for record in list(records)]
         if self._closed:
-            raise RuntimeError("DocumentStore закрыто: запись не принимается")
+            raise _closed_failure("write_batch", "DocumentStore закрыто: запись не принимается")
         if not rows:
             return 0
         try:
@@ -643,7 +660,7 @@ class DocumentStore:
         # ensure_ascii: одиночный суррогат уходит экранированным, а не отказом привязки.
         value = json.dumps(policy, allow_nan=False)
         if self._closed:
-            raise RuntimeError("DocumentStore закрыто: политика не принимается")
+            raise _closed_failure("set_policy", "DocumentStore закрыто: политика не принимается")
         try:
             with self._lock, self._adapter.connection() as conn:  # type: ignore[attr-defined]
                 conn.execute(text(_META_SET), {"key": "policy", "value": value})

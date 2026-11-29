@@ -457,6 +457,7 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "command_route_off",
         "command_route_bad",
         "sweep_without_policy",
+        "storage_errors",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top
@@ -472,8 +473,11 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "disabled",
         "rejected_closed",
         "collapsed",
+        "purged",
+        "last_error",
     }
     assert stats["storages"] == {"mem": {"path": "", "policy_rev": ""}}
+    assert stats["storage_errors"] == {"mem": None}
 
 
 def test_seq_consumed_by_failed_sync_write(build):

@@ -349,7 +349,7 @@ def test_publish_failure_is_reported_and_others_published(tmp_path, caplog):
     assert result["failed"]["a_open"] == "PermissionError"
     assert result["failed"]["c_caps"] == "NotImplementedError"
     assert result["failed"]["d_set"] == "OSError"
-    assert result["failed"]["b_garbage"].isidentifier()  # имя класса, не текст исключения
+    assert result["failed"]["b_garbage"] == "DatabaseError SQLITE_NOTADB"
     assert result["bad_routes"] == []
     assert _policy_of(db)["journals"] == {"audit": {"retention_sec": 31536000.0, "cap_rows": None}}
 
