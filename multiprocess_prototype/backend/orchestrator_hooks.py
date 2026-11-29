@@ -234,6 +234,11 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
         resolved, recipe_observability, dropped = resolve_recipe_journal(
             obs_section.get(DOCUMENTS_KEY), topology.get("observability")
         )
+        # Поправка 80, п. 5: вход без раздела рецепта («Перезапустить» редактора, старая форма v2)
+        # журнал не меняет — пересобранный процесс получает последний применённый `resolved`.
+        applied = _applied_journal_documents(orchestrator)
+        if applied is not None and not _has_recipe_section(bp):
+            resolved = copy.deepcopy(applied)
         for name in dropped:
             orchestrator._log_warning(
                 f"[topology-engine] журнал: observability.processes.{name}.documents рецепта отброшен — "
@@ -309,19 +314,21 @@ def apply_topology_with_display_reload(
     Generic-оркестратор (framework) НЕ знает про display_definitions — это Wire
     prototype-слоя (ADR-130 / Plan displays-in-recipe Task 2.2).
 
-    Задача 1.5c: политика срока журнала нового рецепта публикуется ДО ``super_apply`` — новые
-    процессы стартуют уже под ней. ``success`` не истинен или ``super_apply`` бросил → публикуется
-    прежняя (последняя успешно применённая; до первой смены — ``observability_app.documents`` PM;
-    нет её — восстановления нет), исключение идёт дальше. ``blueprint is None`` или нет
-    ``sys_config`` → без публикации.
+    Задача 1.5c, порядок — поправка 80 (удаление необратимо, откат возвращает только настройку):
+    до ``super_apply`` публикуется переходная политика ``widen_policy(прежняя, новая)`` — процесс новой
+    топологии, убирающий внутри смены, не удалит ничего, что хранит хоть одна из двух. ``success``
+    истинен → точная новая; не истинен или ``super_apply`` бросил → точная прежняя (последняя
+    успешно применённая; до первой смены — ``observability_app.documents`` PM; нет её — восстановления
+    нет), исключение идёт дальше. «Прежняя» обновляется только после успеха с непустым ``published``.
+    ``blueprint is None`` или нет ``sys_config`` → без публикации.
     """
     resolved = _switch_journal_documents(orchestrator, blueprint)
     if resolved is None:
         return _apply_with_display_reload(orchestrator, blueprint, super_apply)
-    previous = getattr(orchestrator, _LAST_JOURNAL_ATTR, None)
-    if previous is None:
-        previous = (orchestrator.get_config("observability_app") or {}).get(DOCUMENTS_KEY)
-    _publish_journal_policy(orchestrator, resolved, "смена топологии")
+    from Services.journal import policy
+
+    previous = _applied_journal_documents(orchestrator)
+    _publish_journal_policy(orchestrator, policy.widen_policy(previous, resolved), "переходная")
     try:
         result = _apply_with_display_reload(orchestrator, blueprint, super_apply)
     except BaseException:
@@ -329,7 +336,9 @@ def apply_topology_with_display_reload(
             _publish_journal_policy(orchestrator, previous, "откат после исключения")
         raise
     if result.get("success"):
-        setattr(orchestrator, _LAST_JOURNAL_ATTR, resolved)
+        report = _publish_journal_policy(orchestrator, resolved, "смена топологии")
+        if report.get("published"):
+            setattr(orchestrator, _LAST_JOURNAL_ATTR, resolved)
     elif previous is not None:
         _publish_journal_policy(orchestrator, previous, "откат")
     return result
@@ -337,6 +346,27 @@ def apply_topology_with_display_reload(
 
 #: Атрибут оркестратора: последний успешно применённый ``resolved`` (прежняя политика для отката).
 _LAST_JOURNAL_ATTR = "_journal_documents_applied"
+
+
+def _applied_journal_documents(orchestrator: "GenericProcessManagerApp") -> dict | None:
+    """Последний применённый ``resolved``: после смены — атрибут, до неё — ``observability_app.documents`` PM."""
+    applied = getattr(orchestrator, _LAST_JOURNAL_ATTR, None)
+    if applied is None:
+        applied = (orchestrator.get_config("observability_app") or {}).get(DOCUMENTS_KEY)
+    return applied if isinstance(applied, dict) else None
+
+
+def _has_recipe_section(blueprint: object) -> bool:
+    """Есть ли у входа раздел рецепта: рецепт v3 (``blueprint`` сверху) или своя ``observability``.
+
+    Нет — у плоской топологии без ``observability`` («Перезапустить» редактора шлёт
+    ``graph_to_blueprint``) и у старой формы v2 (``data.blueprint``): такой вход журнал не меняет.
+    """
+    from multiprocess_framework.modules.recipe.detect import has_top_level_blueprint
+
+    if not isinstance(blueprint, dict):
+        return False
+    return "observability" in blueprint or (has_top_level_blueprint(blueprint) and "processes" not in blueprint)
 
 
 def _switch_journal_documents(orchestrator: "GenericProcessManagerApp", blueprint: dict | None) -> dict | None:
@@ -353,12 +383,15 @@ def _switch_journal_documents(orchestrator: "GenericProcessManagerApp", blueprin
 
     observability = sys_config.get("observability")
     app_documents = observability.get(DOCUMENTS_KEY) if isinstance(observability, dict) else None
+    applied = _applied_journal_documents(orchestrator)
+    if applied is not None and not _has_recipe_section(blueprint):
+        return copy.deepcopy(applied)  # поправка 80, п. 5: вход без раздела рецепта журнал не меняет
     unwrapped = unwrap_recipe(blueprint) if isinstance(blueprint, dict) else {}
     resolved, _stripped, _dropped = resolve_recipe_journal(app_documents, unwrapped.get("observability"))
     return resolved
 
 
-def _publish_journal_policy(orchestrator: "GenericProcessManagerApp", documents: dict, why: str) -> None:
+def _publish_journal_policy(orchestrator: "GenericProcessManagerApp", documents: dict, why: str) -> dict:
     """``policy.publish_policy`` (не бросает) и строка лога на каждый отказ: имя и класс, без значений."""
     from Services.journal import policy
 
@@ -369,6 +402,7 @@ def _publish_journal_policy(orchestrator: "GenericProcessManagerApp", documents:
         orchestrator._log_warning(
             f"[apply_topology] журнал ({why}): цель отказов {target!r} не объявлена или не queued"
         )
+    return report
 
 
 def _apply_with_display_reload(

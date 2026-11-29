@@ -584,8 +584,13 @@ def test_switch_failure_restores_previous_policy(
         result = _apply(orchestrator, _second_recipe(displays=displays), failing_apply)
         assert result == {"success": False, "rolled_back": True}
 
-    assert seen == [_in_both(SECOND_JOURNALS)]
-    expected = {"boot": BOOT_JOURNALS, "last-success": FIRST_JOURNALS, "none": SECOND_JOURNALS}[previous]
+    # Поправка 80: прежней нет — переходная политика без срока и потолка, восстанавливать нечего.
+    no_previous = {
+        "audit": {"retention_sec": None, "cap_rows": None},
+        "device_command": {"retention_sec": None, "cap_rows": None},
+    }
+    assert seen == [_in_both(no_previous if previous == "none" else SECOND_JOURNALS)]
+    expected = {"boot": BOOT_JOURNALS, "last-success": FIRST_JOURNALS, "none": no_previous}[previous]
     assert _policies(tmp_path) == _in_both(expected)
 
 

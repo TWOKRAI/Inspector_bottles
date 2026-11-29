@@ -124,6 +124,56 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+# -- переходная политика ----------------------------------------------------
+
+
+def widen_policy(previous: dict | None, new: dict) -> dict:
+    """Переходный конфиг на время смены топологии: ``new``, где срок и потолок не уже ``previous`` (поправка 80).
+
+    Pre: ``previous`` — последний применённый ``resolved`` или ``None`` (прежней нет); ``new`` — ``resolved``
+        нового рецепта. Входы не меняются.
+    Post: фабрика ``new`` не ``SINK_FACTORY`` или ``config`` не ``dict`` → глубокая копия ``new``. Иначе копия ``new``
+        с ``config`` в форме Д6, где у каждого журнала ``retention_sec`` и ``cap_rows`` (разобранные, как в
+        ``publish_policy``) решены по отдельности: новое ``None`` → ``None``; прежнего журнала нет или прежнее
+        ``None`` → ``None``; прежнее больше нового → прежнее; иначе новое. ``None`` — самое широкое, ``0`` —
+        самое узкое. Прежняя не своей фабрики или без ``config`` — журналов в ней нет. Файлов не открывает.
+    """
+    out = copy.deepcopy(new)
+    if not isinstance(out, dict) or out.get("factory") != SINK_FACTORY or not isinstance(out.get("config"), dict):
+        return out
+    config = _from_old_form(out["config"])
+    if config is out["config"]:
+        config = copy.deepcopy(config)
+    out["config"] = config
+    before: dict[str, dict] = {}
+    if (
+        isinstance(previous, dict)
+        and previous.get("factory") == SINK_FACTORY
+        and isinstance(previous.get("config"), dict)
+    ):
+        before = {
+            name: _limits(raw) for name, raw in _declared(_from_old_form(previous["config"]).get("journals")).items()
+        }
+    journals = config.get("journals")
+    if not isinstance(journals, dict):
+        return out
+    for name, raw in journals.items():
+        if not isinstance(raw, dict):
+            continue
+        limits = _limits(raw)
+        old = before.get(name if isinstance(name, str) else str(name))
+        for key in ("retention_sec", "cap_rows"):
+            raw[key] = _wider(old.get(key) if old is not None else None, limits[key], known=old is not None)
+    return out
+
+
+def _wider(old: Any, new: Any, *, known: bool) -> Any:
+    """Из двух значений срока или потолка — более широкое; ``None`` шире любого числа."""
+    if new is None or not known or old is None:
+        return None
+    return old if old > new else new
+
+
 # -- публикация -------------------------------------------------------------
 
 
