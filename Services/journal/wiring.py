@@ -126,8 +126,9 @@ def _clock_gap(config: dict[str, Any]) -> float:
     if "clock_gap_max_sec" not in config:
         return CLOCK_GAP_MAX_SEC
     value = config["clock_gap_max_sec"]
-    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
-        return float(value)
+    seconds = _seconds(value)
+    if seconds is not None:
+        return seconds
     _log.warning(
         "конфиг журнала: 'clock_gap_max_sec' негоден (%s) — умолчание %s с",
         type(value).__name__,
@@ -154,14 +155,22 @@ def _ts_window(config: dict[str, Any], key: str) -> float | None:
     value = config.get(key)
     if value is None:
         return None
+    seconds = _seconds(value)
+    if seconds is not None:
+        return seconds
+    _log.warning("конфиг журнала: %r негоден (%s) — правило выключено", key, type(value).__name__)
+    return None
+
+
+def _seconds(value: Any) -> float | None:
+    """Конечное число секунд >= 0 (не ``bool``) как ``float``; иное, в том числе целое больше float, — ``None``."""
     if isinstance(value, int | float) and not isinstance(value, bool):
         try:
             seconds = float(value)
-        except OverflowError:  # целое больше float (10**400)
-            seconds = math.nan
+        except OverflowError:
+            return None
         if math.isfinite(seconds) and seconds >= 0:
             return seconds
-    _log.warning("конфиг журнала: %r негоден (%s) — правило выключено", key, type(value).__name__)
     return None
 
 

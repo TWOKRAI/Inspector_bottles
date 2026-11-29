@@ -29,7 +29,17 @@ from typing import Any
 from multiprocess_framework.modules._fallback import FallbackLogger
 
 from .interfaces import FILTER_OPS
-from .storage_query import FILTER_KINDS, SORT_KINDS, BadQuery, ReadPlan, export_cursor, page, plan_read, stored_row
+from .storage_query import (
+    FILTER_KINDS,
+    SORT_KINDS,
+    BadQuery,
+    ReadPlan,
+    export_cursor,
+    page,
+    plan_read,
+    say_or_collect,
+    stored_row,
+)
 
 _log = FallbackLogger(__name__)
 
@@ -105,8 +115,10 @@ class MemoryStorage:
                 self._rows.setdefault(row["journal"], []).append(row)
             if self._cap is not None:  # вытеснение — в той же секции замка, что вставка
                 first_evicted = self._evict(dict.fromkeys(row["journal"] for row in rows))
-        for journal in first_evicted:  # строка лога — после замка: обработчик вправе писать в это хранилище
-            _log.warning(
+        # Строка лога — после замка хранилища; под замками имён журнала её не говорят: забирает сборщик.
+        for journal in first_evicted:
+            say_or_collect(
+                _log,
                 "хранилище журнала в памяти: журнал %r достиг потолка %d строк — старые вытесняются",
                 journal[:128],
                 self._cap,

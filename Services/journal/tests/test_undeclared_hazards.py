@@ -399,3 +399,158 @@ def test_cap_holds_under_concurrent_writers_and_reader():
     assert bad == []
     assert _pos(storage) == list(range(5951, 6001))
     assert storage.evicted("j") == 5950
+
+
+# -- строка вытеснения вне замков имён (ревью стадии 5) ------------------------------
+
+CAP_ONE = {"factory": "Services.journal.memory_storage:make", "config": {"max_rows_per_journal": 1}}
+
+
+class _OnEviction(logging.Handler):
+    """Зовёт ``action(имя)`` на каждую строку о потолке; ``handle`` без замка обработчика."""
+
+    def __init__(self, action) -> None:
+        super().__init__(logging.DEBUG)
+        self.action = action
+        self.names: list[str] = []
+
+    def handle(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        if record.name.startswith("Services.") and "потолка" in message:
+            name = message.split("'")[1]
+            self.names.append(name)
+            self.action(name)
+        return True
+
+
+@pytest.fixture
+def on_eviction(caplog):
+    caplog.set_level(logging.DEBUG, logger="Services")
+    logger = logging.getLogger("Services")
+    added: list[_OnEviction] = []
+
+    def _add(action) -> _OnEviction:
+        handler = _OnEviction(action)
+        logger.addHandler(handler)
+        added.append(handler)
+        return handler
+
+    yield _add
+    for handler in added:
+        logger.removeHandler(handler)
+
+
+def _write(journal, name: str, way: str) -> None:
+    if way == "record":
+        journal.record(name, "x")
+    else:
+        journal.append_records([{"kind": name}])
+
+
+def _free_for_another_thread(journal, name: str) -> bool:
+    """Успевает ли другой поток записать в ``name``: нет — замок имени держит зовущий."""
+    thread = threading.Thread(target=lambda: journal.record(name, "probe"), daemon=True)
+    thread.start()
+    thread.join(2.0)
+    return not thread.is_alive()
+
+
+@pytest.mark.parametrize("way", ["record", "append_records"])
+def test_cross_writing_log_handler_does_not_deadlock(build, on_eviction, way):
+    journal = build({"a": {}, "b": {}}, storages={"mem": CAP_ONE})
+    _bounded(lambda: [_write(journal, name, way) for name in ("a", "b")])
+    both = threading.Barrier(2)
+
+    def action(name: str) -> None:
+        try:
+            both.wait(2.0)  # обе строки сказаны одновременно: каждый поток — со своими замками
+        except threading.BrokenBarrierError:
+            pass
+        _write(journal, "b" if name == "a" else "a", way)
+
+    handler = on_eviction(action)
+    threads = [threading.Thread(target=_write, args=(journal, name, way), daemon=True) for name in ("a", "b")]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(8.0)
+
+    assert [thread.is_alive() for thread in threads] == [False, False]
+    assert sorted(handler.names) == ["a", "b"]
+
+
+@pytest.mark.parametrize("way", ["record", "append_records"])
+def test_eviction_line_once_per_journal_and_outside_name_lock(build, on_eviction, way):
+    journal = build({"a": {}, "b": {}}, storages={"mem": CAP_ONE})
+    free: list[bool] = []
+    handler = on_eviction(lambda name: free.append(_free_for_another_thread(journal, name)))
+
+    _bounded(lambda: [_write(journal, name, way) for name in ("a", "b") for _ in range(3)])
+
+    assert handler.names == ["a", "b"]
+    assert free == [True, True]
+
+
+class _ScriptedStorage(MemoryStorage):
+    """Память с потолком 1: ``before`` — один раз перед записью журнала ``a``; ``fail`` — бросить после записи."""
+
+    def __init__(self) -> None:
+        super().__init__(max_rows_per_journal=1)
+        self.before = None
+        self.fail = False
+
+    def write_batch(self, records: list[dict]) -> int:
+        before = self.before
+        if before is not None and records[0]["journal"] == "a":
+            self.before = None
+            before()
+        written = super().write_batch(records)
+        if self.fail:
+            raise RuntimeError("после записи")
+        return written
+
+
+def make_scripted(config: dict) -> _ScriptedStorage:
+    return _ScriptedStorage()
+
+
+SCRIPTED = {"factory": "Services.journal.tests.test_undeclared_hazards:make_scripted", "config": {}}
+
+
+@pytest.mark.parametrize("way", ["record", "append_records"])
+def test_nested_write_keeps_lines_outside_outer_lock(build, on_eviction, way):
+    """Хранилище пишет в ``b`` изнутри записи ``a``: обе строки — после замка ``a``."""
+    journal = build({"a": {}, "b": {}}, storages={"mem": SCRIPTED})
+    _bounded(lambda: [_write(journal, name, way) for name in ("a", "b")])
+    free: list[bool] = []
+    handler = on_eviction(lambda name: free.append(_free_for_another_thread(journal, "a")))
+    journal._storages["mem"].before = lambda: _write(journal, "b", way)
+
+    _bounded(lambda: _write(journal, "a", way))
+
+    assert sorted(handler.names) == ["a", "b"]
+    assert free == [True, True]
+
+
+@pytest.mark.parametrize("way", ["record", "append_records"])
+def test_raising_write_batch_keeps_line_and_closes_collector(build, on_eviction, way):
+    journal = build({"a": {}}, storages={"mem": SCRIPTED})
+    _bounded(lambda: _write(journal, "a", way))
+    journal._storages["mem"].fail = True
+    handler = on_eviction(lambda name: None)
+
+    _bounded(lambda: _write(journal, "a", way))
+
+    assert handler.names == ["a"]
+    direct = MemoryStorage(max_rows_per_journal=1)
+    _bounded(lambda: direct.write_batch([{"journal": "d"}] * 2))
+    assert handler.names == ["a", "d"]  # сборщик закрыт: прямое обращение пишет строку сразу
+
+
+def test_huge_clock_gap_assembles_with_default(build, logs):
+    journal = build(clock_gap_max_sec=10**400)
+
+    [line] = logs()
+    assert "clock_gap_max_sec" in line and "int" in line
+    assert "0000000000" not in line  # значение в строку не идёт
+    assert journal._clock_gap_max_sec == 5_184_000.0

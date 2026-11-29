@@ -11,14 +11,19 @@
 - ``stored_row(record) -> dict`` — строка хранилища из конверта: все поля конверта кроме ``data``,
   ``data`` текстом JSON; негодная запись → ``ValueError``.
 - ``export_cursor(epoch, row, fields) -> str`` — курсор записи в порядке запроса.
+- ``say_or_collect(log, message, *args)`` и ``collecting_notices()`` — строка лога хранилища, сказанная изнутри
+  ``write_batch``: журнал забирает её и выводит после своих замков (1.5g).
 
-Модуль ничего не хранит и замков не берёт.
+Данных записей модуль не хранит и замков не берёт; состояние — только сборщик строк своего потока.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
+import threading
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -37,12 +42,56 @@ __all__ = [
     "OUTPUT_KEYS",
     "SORT_KINDS",
     "BadQuery",
+    "Notice",
     "ReadPlan",
+    "collecting_notices",
     "export_cursor",
     "page",
     "plan_read",
+    "say_notice",
+    "say_or_collect",
     "stored_row",
 ]
+
+# Отложенная строка лога: (объект лога, шаблон, аргументы).
+type Notice = tuple[Any, str, tuple]
+
+_thread = threading.local()  # .box — открытый сборщик строк этого потока или его нет
+
+
+def say_notice(notice: Notice) -> None:
+    log, message, args = notice
+    log.warning(message, *args)
+
+
+def say_or_collect(log: Any, message: str, *args: Any) -> None:
+    """Строка лога из ``write_batch``: открыт сборщик на этом потоке — отдать ему, иначе сказать сразу."""
+    box = getattr(_thread, "box", None)
+    if box is None:
+        say_notice((log, message, args))
+    else:
+        box.append((log, message, args))
+
+
+@contextlib.contextmanager
+def collecting_notices() -> Iterator[list[Notice]]:
+    """Сборщик строк на время вызова хранилища; зовущий выводит полученный список после своих замков.
+
+    Вложенный сборщик (хранилище пишет в журнал изнутри ``write_batch``) на выходе отдаёт строки внешнему и
+    остаётся пустым: внешние замки ещё держатся. Прежний сборщик восстанавливается и при исключении; уже
+    собранные строки остаются в списке.
+    """
+    previous = getattr(_thread, "box", None)
+    box: list[Notice] = []
+    _thread.box = box
+    try:
+        yield box
+    finally:
+        _thread.box = previous
+        if previous is not None:
+            previous.extend(box)
+            box.clear()
+
 
 # Ключи, которые ставит хранилище; на записи их значения писателя отбрасываются.
 OUTPUT_KEYS = ("pos", "cursor")
