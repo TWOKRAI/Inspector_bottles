@@ -899,8 +899,10 @@ _RESET_TRANSITIONS = frozenset(
 # R2-S1, +7: connect_intent / connect_new / connect_dropped, conn_generation, servo_off_admit / servo_off_pending /
 # servo_off_done — защёлку стопа не сбрасывают (трогают только защёлку движения ``_parked`` и очереди)
 # 2.15a, +4: servo_mark / servo_tlm_put / servo_off_written / servo_view — защёлку стопа не сбрасывают
+# 2.15c, +1: release_park_keep — защёлку стопа не сбрасывает (снимает только защёлку движения ``_parked``)
 _LATCH_EXEMPT = frozenset(
     {
+        "release_park_keep",
         "servo_mark",
         "servo_tlm_put",
         "servo_off_written",

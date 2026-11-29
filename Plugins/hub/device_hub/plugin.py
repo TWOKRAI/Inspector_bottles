@@ -548,10 +548,45 @@ class DeviceHubPlugin(ProcessModulePlugin):
             raise
 
     def resume(self, ctx: PluginContext) -> None:
-        """PAUSED -> RUNNING: ничего не запускает (Task 2.2a, П.4). Движение и лента стартуют своими командами
-        (лента — кнопкой пульта); возобновление не должно само двигать оборудование. Первой строкой снимает флаг
-        ``_pausing`` (2.15a2): иначе причина серво в работе осталась бы ``failure``."""
+        """PAUSED -> RUNNING: снимает защёлку park, записей роботу нет (2.15c); включение серво — 2.15d.
+
+        Движение и лента стартуют своими командами (лента — кнопкой пульта, Task 2.2a, П.4): возобновление само
+        оборудование не двигает. Первой строкой снимает флаг ``_pausing`` (2.15a2): иначе причина серво в работе
+        осталась бы ``failure``. Дальше — по ``_recipe_ids`` с желанием «подключать»: драйвер из ``_servo_drivers``
+        (пишет ``_set_conn``), его ``on_run_start`` (способность вне Protocol SPI, как ``servo_state``); ``None`` или
+        способности нет — пропуск; ответ не ``ok`` или исключение — WARNING ``DeviceHubPlugin.resume: <id>: <message
+        или тип исключения>``, обход продолжается. Идёт под замком сверки оркестратора: только память, без
+        ввода-вывода и без замков реестра. НЕ бросает: брошенный хук оставил бы плагин ``PAUSED``, причина серво
+        стала бы ``failure`` и линия встала бы при любом ``servo_off_running``; видимый сигнал неудачи — причина серво
+        2.15a2 (защёлка осталась — ``"locked"`` / ``"off"``).
+        """
         self._pausing = False
+        drivers = getattr(self, "_servo_drivers", {})  # до configure полей нет — снимать нечего
+        desired = getattr(self, "_desired_connected", {})
+        for dev_id in getattr(self, "_recipe_ids", ()):
+            if not desired.get(dev_id):  # оператор отключил вручную (False) или желания ещё нет (None)
+                continue
+            fn = getattr(drivers.get(dev_id), "on_run_start", None)
+            if not callable(fn):
+                continue
+            try:
+                reply = fn()
+            except Exception as exc:  # no-health: сбой одного драйвера не роняет хук и соседей (C8)
+                self._resume_warn(ctx, f"DeviceHubPlugin.resume: {dev_id}: {type(exc).__name__}")
+                continue
+            if reply is None:
+                continue
+            if not isinstance(reply, dict) or reply.get("status") != "ok":
+                message = reply.get("message") if isinstance(reply, dict) else None
+                self._resume_warn(ctx, f"DeviceHubPlugin.resume: {dev_id}: {message or repr(reply)}")
+
+    @staticmethod
+    def _resume_warn(ctx: PluginContext, text: str) -> None:
+        """WARNING ``resume``; сбой самого лога хук не роняет (2.15c)."""
+        try:
+            ctx.log_warning(text)
+        except Exception:  # no-health: сбой лога не должен нарушить «resume не бросает»
+            pass
 
     def shutdown(self, ctx: PluginContext) -> None:
         """* -> STOPPED: остановка под одним сроком (К1, О8, T5.3 круг 2), отключить всех, сохранить реестр.

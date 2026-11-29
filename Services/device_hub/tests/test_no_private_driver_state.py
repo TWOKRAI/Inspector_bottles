@@ -47,7 +47,9 @@ _OTHER_DRIVER_TESTS = (
 # и +1 — Plugins/.../test_r2s1_plugin_default.py (ревью F5); +1 — test_r2s1_real_transport.py (перенос на main)
 # 2.15a: +2 — test_servo_state.py (слепая приёмка) и test_servo_state_hazards.py (тесты рисков)
 # 2.15a2: +2 — Plugins/.../test_readiness_servo.py (слепая приёмка) и test_readiness_servo_hazards.py (тесты рисков)
-_SCANNED_FILES = 87
+# 2.15c: +3 — test_park_keep_servo.py, Plugins/.../test_resume_run_start.py (слепая приёмка) и
+# test_park_keep_servo_hazards.py (тесты рисков)
+_SCANNED_FILES = 90
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(
@@ -85,6 +87,7 @@ _STATE_FIELDS = frozenset(
         "_park_cancel",
         "_program_kind",
         "_park_home_outcome",
+        "_parked_keep",  # 2.15c
     }
 )
 

@@ -190,6 +190,7 @@ class _RobotDriverCore(BaseDeviceDriver):
         self._param_source = param_source
         self._values, self._epoch = self._load_params()
         self._servo_on, self._do_on_connect = self._parse_on_connect(params.get("on_connect"))
+        servo_off_on_stop = self._parse_servo_off_on_stop(params.get("servo_off_on_stop"), entry.id)
         self._hub_poll_s = float(params.get("poll_interval_s", _HUB_POLL_DEFAULT_S))
 
         self._last_resync = 0.0
@@ -225,6 +226,7 @@ class _RobotDriverCore(BaseDeviceDriver):
             heartbeat=lambda: self._client.kick_heartbeat(),
             record_err=self._record_err,
             log_id=self.entry.id,
+            keep_servo=not servo_off_on_stop,
         )
         self._pick_lead_mm = float(params.get("pick_lead_mm", 0.0))
         self.jobs_sent = 0
@@ -278,6 +280,20 @@ class _RobotDriverCore(BaseDeviceDriver):
             do[ch] = bool(on)
         return (None if servo is None else bool(servo)), do
 
+    @staticmethod
+    def _parse_servo_off_on_stop(raw: Any, dev_id: str) -> bool:
+        """``params.servo_off_on_stop`` (2.15c): True — park пишет SERVO 0 (как до 2.15c), False — серво оставить.
+
+        Нет ключа и ``null`` — True без предупреждения; не ``bool`` — True и одна WARNING (ключ безопасности на
+        негодном значении закрывает, как ``servo_off_running`` 2.15a2).
+        """
+        if raw is None:
+            return True
+        if isinstance(raw, bool):
+            return raw
+        logger.warning(f"робот {dev_id!r}: params.servo_off_on_stop негоден — серво после park выключается")
+        return True
+
     def _ws_params(self) -> dict[str, float]:
         """Инженерные значения параметров для ``compile_program`` / ``run_chunks``: ``to_eng`` (raw / scale)."""
         return {name: to_eng(name, raw) for name, raw in self._values.items()}
@@ -328,6 +344,16 @@ class _RobotDriverCore(BaseDeviceDriver):
         if not self.is_connected:
             return None
         return self._state.servo_view()
+
+    def on_run_start(self) -> dict | None:
+        """START (2.15c): снять защёлку park, оставившего серво (``params.servo_off_on_stop: false``).
+
+        -> ``{"status": "ok", "released": bool}``: ``True`` — защёлка park вида keep стояла и TLM_SERVO = 1 по
+        последнему такту, снята; ``False`` — ничего не изменено (защёлки нет, она от подключения или «ВЫКЛ» оператора,
+        серво не 1). Записей роботу нет; только память, одна секция замка состояния (зовёт ``resume`` хаба под замком
+        сверки оркестратора). Включение серво на START — 2.15d.
+        """
+        return {"status": "ok", "released": self._state.release_park_keep()}
 
     @property
     def state(self) -> RobotState:
