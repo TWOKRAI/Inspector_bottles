@@ -1,0 +1,31 @@
+{
+  "name": "project-hooks",
+  "version": "0.1.0",
+  "description": "Wiring of project-only hooks whose scripts the seed does not ship (machine-gate guard, result-form lint); a plugin absent from the seed survives claude-kit upgrade/sync",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}\"/.claude/plugins/dev/hooks/machine-gate-guard.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}\"/.claude/plugins/dev/hooks/lint-result.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
