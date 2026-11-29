@@ -139,7 +139,7 @@
 - Task R2-S1a: СТОП и записи после обрыва связи (сеанс транспорта, повтор STOP при отключении) [DONE: слита в `main` 2026-11-27] — бриф `tasks/R2-S1a.md`, отчёт `docs/reports/2026-11-27_robot-protocol-v2_R2-S1a.md`.
 - Task R2-S1d: СТОП оператора (`stop`, `abort`) не запирается готовностью драйвера [DONE: слита в `main` 2026-11-28, `e2288ef81`; отчёт `docs/reports/2026-11-28_robot-protocol-v2_R2-S1d.md`] (после R2-S1a) — бриф `tasks/R2-S1d.md`.
 - Task R2-S1c: переподключение после обрыва для тика `GenericModbusDriver` и плагина `Services/modbus` [PENDING] (после R2-S1d).
-- Task R2-S1: после любого connect ПК выключает серво, включает только оператор [PENDING: ветка `fix/robot-servo-intent`] (с 2026-11-28 ведёт отдельный чат «серво», идёт сразу после R2-S1d, раньше R2-S1c); туда же C-108 (снимок `catalog_register_fields.txt`).
+- Task R2-S1: после любого connect ПК выключает серво, включает только оператор [DONE: ветка `fix/robot-servo-intent`, влита 2026-11-29; отчёт `docs/reports/2026-11-29_robot-protocol-v2_R2-S1.md`] (с 2026-11-28 ведёт отдельный чат «серво», идёт сразу после R2-S1d, раньше R2-S1c); C-108 (снимок `catalog_register_fields.txt`) на `main` уже закрыт.
 - Task R2-DAY: рецепты дня с роботом (`on_connect.servo: false`, `robot_v2_manual`) [PENDING: ветка `fix/robot-day-servo-off`] (после R2-S1; раньше сливать нельзя — СТОП в движении отказывает).
 - Task R2-S1b: прощать обрыв до нескольких секунд (`hold_s: 5.0` у `device_hub` в рецептах букв) [PENDING] (решение владельца).
 - Task R2-S1e: «ОСТАНОВИТЬ» (`pause_all`) не пропускает неготового робота [PENDING, до первого авторежима или очереди заданий] (решение владельца 2026-11-27: после дня с роботом; до этого — СТОП на пульте или грибок).

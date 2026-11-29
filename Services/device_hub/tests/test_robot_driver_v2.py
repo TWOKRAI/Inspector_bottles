@@ -86,7 +86,7 @@ def _driver(
         kind="robot",
         protocol="delta_v2",
         transport={"type": "tcp", "host": "127.0.0.1", "port": port, "unit_id": ROBOT_UNIT_ID},
-        params=dict(params or {}),
+        params={"on_connect": {"servo": True}, **(params or {})},
     )
     drv = RobotDriverV2(entry, None, publish=rec, spawn=_SCOPE.spawn, client_factory=clients)
     try:
@@ -556,7 +556,7 @@ def _fake_driver(rec: _Rec, **params: Any) -> tuple[RobotDriverV2, _FakeClient, 
         kind="robot",
         protocol="delta_v2",
         transport={"type": "tcp", "host": "127.0.0.1", "port": 1, "unit_id": ROBOT_UNIT_ID},
-        params=params,
+        params={"on_connect": {"servo": True}, **params},
     )
     transport = _FakeTransport()
     client = _FakeClient()

@@ -137,9 +137,13 @@ class ParkView:
 
 
 class RobotState:
-    """Состояние драйвера робота v2 (T5.3f f1, T5.3g, C-29, T5.3e): 34 поля и 4 поля текущего ``_JogRun`` под замком
-    ``_lock``; в ``view()`` — 23 из 28 (без ``_ready``, ``_connecting``, ``_connect_linked``, ``_stop_linked``,
-    ``_disconnect_requests``).
+    """Состояние драйвера робота v2 (T5.3f f1, T5.3g, C-29, T5.3e, R2-S1): 39 полей и 4 поля текущего ``_JogRun``
+    под замком ``_lock``; в ``view()`` — 23 из 28 (без ``_ready``, ``_connecting``, ``_connect_linked``,
+    ``_stop_linked``, ``_disconnect_requests``; поля park и R2-S1 в ``view()`` тоже не входят).
+
+    Защёлка «движение только после „серво ВКЛ“ оператора» (R2-S1) — поле ``_parked``: ставят её успешное новое
+    подключение при ``on_connect.servo: false``, «серво ВЫКЛ» оператора (до записи) и park с итогом ``done``;
+    снимает только успешное «серво ВКЛ» своего поколения подключения (``servo_on_done``).
 
     Внутреннее, не SPI хаба: переходы зовёт только ``RobotDriverV2``; снаружи — ``view()``.
 
@@ -210,6 +214,15 @@ class RobotState:
         self._park_cancel: str | None = None
         self._program_kind: str | None = None
         self._park_home_outcome: str | None = None
+        # R2-S1: поколение подключения (растёт на каждом успешном НОВОМ подключении) и отложенное «серво ВЫКЛ»
+        # робота, занятого в момент подключения (Д3)
+        self._conn_generation = 0
+        self._servo_off_pending = False
+        # R2-S1: что несёт идущий connect (он один — под _param_lock драйвера): проверка «ещё желаемо» тика, решение
+        # нового подключения (защёлка, отложенное «ВЫКЛ») и число снятого им
+        self._connect_check: Callable[[], bool] | None = None
+        self._connect_plan: tuple[bool, bool] | None = None
+        self._connect_dropped = (0, 0)
 
     # --- без замка: чтения, которые и раньше шли без него ---
 
@@ -324,6 +337,14 @@ class RobotState:
         with self._lock:
             self._ready = value
 
+    def connect_intent(self, still_desired: Callable[[], bool]) -> None:
+        """Путь тика (R2-S1, C-38): «подключение всё ещё желаемо» для ближайшего ``connect_begin``.
+
+        Ручной ``connect()`` не зовёт. Обе стороны — под ``_param_lock`` драйвера, чужой ``connect`` не вклинится.
+        """
+        with self._lock:
+            self._connect_check = still_desired
+
     def connect_begin(self) -> tuple[str, bool]:
         """``connect``: вход. -> (``"shutdown"`` | ``"cancelled"`` | ``"busy"`` | ``"go"``, была ли готовность).
 
@@ -331,11 +352,17 @@ class RobotState:
         если робот был готов (транспорт уже подключён). ``"shutdown"`` готовность не трогает. ``"cancelled"`` (C-29):
         «Отключить» нажато, ``disconnect`` не кончился — ``connect`` не идёт, состояние не трогается; проверка стоит
         до ``"busy"``.
+
+        Проверка ``connect_intent`` (R2-S1, C-38) читается здесь же, под замком состояния; False — ``"cancelled"`` до
+        сброса останова («Отключить» могло отработать целиком, и счётчик уже 0).
         """
         with self._lock:
+            still_desired, self._connect_check = self._connect_check, None
+            self._connect_plan = None
+            self._connect_dropped = (0, 0)
             if self._shutdown:
                 return "shutdown", False
-            if self._disconnect_requests:
+            if self._disconnect_requests or (still_desired is not None and not still_desired()):
                 return "cancelled", False
             if self._job_active or self._activity_alive_locked() or self._parking:
                 return "busy", False  # T5.3e: посреди park connect не синхронизирует и не снимает _stopping
@@ -362,14 +389,34 @@ class RobotState:
             self._ready = was_ready
             return True
 
+    def connect_new(self, *, latch: bool, servo_off_pending: bool) -> None:
+        """Подключение новое (R2-S1): решение, которое ``connect_finish`` применит той же секцией, что и готовность."""
+        with self._lock:
+            self._connect_plan = (latch, servo_off_pending)
+
     def connect_finish(self) -> bool:
-        """``connect``: всё прошло -> готов, «стоп не подтверждён» снят (R2-S1d). False — остановка пришла: не готов."""
+        """``connect``: всё прошло -> готов, «стоп не подтверждён» снят (R2-S1d). False — остановка пришла: не готов.
+
+        Новое подключение (``connect_new``): той же секцией растёт поколение, заново решается отложенное «серво ВЫКЛ»
+        и при ``latch`` ставится защёлка со снятием очередей (число — ``connect_dropped``).
+        """
         with self._lock:
             if self._stopping or self._shutdown:
                 return False
             self._ready = True
             self._stop_unconfirmed = False
+            if self._connect_plan is not None:
+                latch, self._servo_off_pending = self._connect_plan
+                self._connect_plan = None
+                self._conn_generation += 1
+                if latch:
+                    self._connect_dropped = self._latch_motion_locked()
             return True
+
+    def connect_dropped(self) -> tuple[int, int]:
+        """(Снято заданий, снято возвратов) идущим ``connect``."""
+        with self._lock:
+            return self._connect_dropped
 
     def connect_end(self) -> None:
         """``connect``: выход (любой исход)."""
@@ -425,8 +472,9 @@ class RobotState:
             return self._park_refusal_locked()  # T5.3e: enqueue_job, return_job, jog_step
 
     def disconnect_begin(self) -> bool:
-        """``disconnect``: выключение; не выключение — новое поколение защёлки."""
+        """``disconnect``: выключение; не выключение — новое поколение защёлки. Отложенное «серво ВЫКЛ» снимается."""
         with self._lock:
+            self._servo_off_pending = False
             shutdown = self._shutdown
             if not shutdown:
                 # Одно выключение — один стоп: отключение робота открывает новое поколение защёлки, прежние стопы
@@ -621,6 +669,7 @@ class RobotState:
             run = self._jog
             if (
                 self._stopping
+                or self._connecting  # R2-S1: защёлка нового подключения ещё не легла — тик не берёт старую очередь
                 or self._syncing  # тик прошёл _ensure_connected до начала синхронизации другим потоком
                 or self._program_active
                 or self._jog_starting
@@ -641,29 +690,43 @@ class RobotState:
                 return None, job
             return None, None
 
-    def requeue_job(self, job: _Job) -> None:
+    def requeue_job(self, job: _Job) -> bool:
+        """Задание обратно в начало очереди. False (R2-S1) — стоит защёлка: задание отброшено."""
         with self._lock:
+            if self._parked:
+                return False
             self._job_queue.appendleft(job)  # робот занят — повтор следующим тиком (паритет v1)
+            return True
 
     def job_finished(self) -> None:
         with self._lock:
             self._job_active = False
 
-    def requeue_return(self, item: tuple[float, float, float]) -> None:
+    def requeue_return(self, item: tuple[float, float, float]) -> bool:
+        """Возврат обратно в начало очереди. False (R2-S1) — стоит защёлка: возврат отброшен."""
         with self._lock:
+            if self._parked:
+                return False
             self._return_queue.appendleft(item)  # захват перехвачен между секциями — повтор следующим тиком
+            return True
 
     def return_failed(self) -> None:
         with self._lock:
             self._returns_failed += 1
 
-    def enqueue_job(self, job: _Job) -> int:
+    def enqueue_job(self, job: _Job) -> int | None:
+        """Длина очереди после добавления; None (R2-S1) — защёлка легла после ранней проверки операции."""
         with self._lock:
+            if self._parked:
+                return None
             self._job_queue.append(job)  # maxlen: старейшее вытесняется (паритет v1)
             return len(self._job_queue)
 
-    def enqueue_return(self, item: tuple[float, float, float]) -> int:
+    def enqueue_return(self, item: tuple[float, float, float]) -> int | None:
+        """Длина очереди после добавления; None (R2-S1) — стоит защёлка."""
         with self._lock:
+            if self._parked:
+                return None
             self._return_queue.append(item)
             return len(self._return_queue)
 
@@ -834,6 +897,8 @@ class RobotState:
                 own = self._parking and self._park_seq == park_seq and self._park_cancel is None
                 if not own or self._shutdown:
                     return dict(_PARKING)
+                if self._parked:
+                    return dict(_PARKED)  # R2-S1 (Д6): под защёлкой ход домой не запускается — park кончится failed
             else:
                 park = self._park_refusal_locked()
                 if park is not None:
@@ -896,20 +961,23 @@ class RobotState:
     def motion_refusal(self, syncing: bool = False) -> dict | None:
         """Отказ занятости: останов, программа, задание, jog (и синхронизация при ``syncing``)."""
         with self._lock:
-            if self._stopping:
-                return {"status": "error", "message": TEXT_STOPPING}
-            if self._parking:
-                return dict(_PARKING)  # T5.3e: после park (_parked) servo и DO разрешены — «серво ON» снимает запрет
-            if self._program_active:
-                return dict(_BUSY_PROGRAM)
-            if self._job_active:
-                return dict(_BUSY_JOB)
-            run = self._jog
-            if self._jog_starting or self._jog_stopping or (run is not None and run.active):
-                return dict(_BUSY_JOG)
-            if syncing and self._syncing:
-                return {"status": "error", "message": TEXT_SYNCING}
-            return None
+            return self._motion_refusal_locked(syncing)
+
+    def _motion_refusal_locked(self, syncing: bool) -> dict | None:
+        if self._stopping:
+            return {"status": "error", "message": TEXT_STOPPING}
+        if self._parking:
+            return dict(_PARKING)  # T5.3e: после park (_parked) servo и DO разрешены — «серво ON» снимает запрет
+        if self._program_active:
+            return dict(_BUSY_PROGRAM)
+        if self._job_active:
+            return dict(_BUSY_JOB)
+        run = self._jog
+        if self._jog_starting or self._jog_stopping or (run is not None and run.active):
+            return dict(_BUSY_JOG)
+        if syncing and self._syncing:
+            return {"status": "error", "message": TEXT_SYNCING}
+        return None
 
     def program_running(self) -> bool:
         with self._lock:
@@ -1009,7 +1077,53 @@ class RobotState:
                 home_outcome=self._park_home_outcome,
             )
 
-    def servo_on_done(self) -> None:
-        """``robot_servo {on: true}`` записан: запрет движения после park снят (В-4)."""
+    # --- защёлка движения и отложенное «серво ВЫКЛ» (R2-S1) ---
+
+    def _latch_motion_locked(self) -> tuple[int, int]:
+        """Защёлка и снятие очередей. -> (снято заданий, снято возвратов)."""
+        self._parked = True
+        jobs, returns = len(self._job_queue), len(self._return_queue)
+        self._job_queue.clear()
+        self._return_queue.clear()
+        return jobs, returns
+
+    def conn_generation(self) -> int:
+        """Номер последнего успешного нового подключения."""
         with self._lock:
+            return self._conn_generation
+
+    def servo_off_admit(self, connected: Callable[[], bool]) -> tuple[dict | None, int, int]:
+        """«Серво ВЫКЛ» оператора ДО записи: занятость, связь и защёлка одной секцией (тик не берёт задание между).
+
+        -> (отказ или None, снято заданий, снято возвратов). При отказе защёлка и очереди не трогаются.
+        """
+        with self._lock:
+            refusal = self._motion_refusal_locked(False)
+            if refusal is None and not connected():
+                refusal = dict(_NOT_CONNECTED)
+            if refusal is not None:
+                return refusal, 0, 0
+            return (None, *self._latch_motion_locked())
+
+    def servo_off_pending(self) -> int | None:
+        """Поколение подключения, чьё «серво ВЫКЛ» отложено; None — отложенного нет."""
+        with self._lock:
+            return self._conn_generation if self._servo_off_pending else None
+
+    def servo_off_done(self, generation: int) -> None:
+        """Отложенное выполнено (или серво уже выключено). Ответ прошлого поколения новую отметку не снимает."""
+        with self._lock:
+            if generation == self._conn_generation:
+                self._servo_off_pending = False
+
+    def servo_on_done(self, generation: int | None = None) -> bool:
+        """``robot_servo {on: true}`` записан: защёлка (В-4, R2-S1) и отложенное «ВЫКЛ» сняты.
+
+        ``generation`` — поколение, взятое до команды: после нового подключения команда не снимает ничего (False).
+        """
+        with self._lock:
+            if generation is not None and generation != self._conn_generation:
+                return False
             self._parked = False
+            self._servo_off_pending = False
+            return True

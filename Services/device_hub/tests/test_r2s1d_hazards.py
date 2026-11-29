@@ -152,7 +152,8 @@ def _fast_rig(timeout_s: float) -> Iterator[_Rig]:
     drv = None
     try:
         config = ModbusConfig(host="127.0.0.1", port=sim.server.port, unit_id=2, timeout_sec=timeout_s, retries=1)
-        entry = _entry("rv2", "delta_v2", sim.server.port)
+        # R2-S1: умолчание on_connect.servo — false; тест о другом, серво включает подключение
+        entry = _entry("rv2", "delta_v2", sim.server.port, {"on_connect": {"servo": True}})
         drv = RobotDriverV2(entry, None, publish=rec, spawn=scope.spawn, transport=ModbusDevice(config))
         assert run(drv.connect, 60.0) is True
         drv.desired_connected = True

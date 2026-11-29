@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
 import shlex
@@ -155,6 +156,18 @@ def _res(reply: Any) -> dict:
 
 def _ok(res: dict) -> bool:
     return res.get("status") == "ok" or bool(res.get("ok"))
+
+
+def _is_loopback(host: object) -> bool:
+    """``localhost``, 127.0.0.0/8 или ::1. Прочие имена не резолвятся: считаются чужим адресом."""
+    if not isinstance(host, str):
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _fmt_exc(exc: BaseException) -> str:
@@ -393,6 +406,33 @@ class _Alpha:
         if res.get("enabled") is not True:
             raise Precondition("журнал обмена robot_main выключен (enabled не True)")
         self.emit("P2: robot_main connected, P_PICK_RZ -1000, log_tail layout INFO, журнал обмена включён")
+        self._servo_on()
+
+    def _require_loopback_robot(self) -> None:
+        """Серво настоящего робота скрипт не включает: адрес ``robot_main`` обязан быть loopback. Обхода флагом нет.
+
+        Источник — запись реестра работающего бэкенда (``device_describe``). Это не адрес из драйвера: реестр,
+        изменённый после создания драйвера, здесь не виден (команды, отдающей адрес драйвера, нет).
+        """
+        res = self.proto_cmd("devices", "device_describe", dict(_EXCHANGE))
+        entry = res.get("entry") if _ok(res) else None
+        transport = entry.get("transport") if isinstance(entry, dict) else None
+        if not isinstance(transport, dict):
+            raise Precondition(f"адрес robot_main неизвестен (host None), серво не включаю: {res}")
+        kind, host = transport.get("type"), transport.get("host")
+        if kind != "tcp" or not _is_loopback(host):
+            raise Precondition(f"robot_main не на loopback: transport.type {kind!r}, host {host!r} — серво не включаю")
+
+    def _servo_on(self) -> None:
+        """Скрипт здесь за оператора (R2-S1): после подключения серво выключено и задания отклоняются.
+
+        Один раз за прогон: повторное подключение робота ставит защёлку снова, и скрипт её сам не снимает.
+        """
+        self._require_loopback_robot()
+        res = self.proto_cmd("devices", "robot_servo", {**_EXCHANGE, "on": True})
+        if not _ok(res):
+            raise Precondition(f"robot_servo {{on: true}} не принят: {res}")
+        self.emit("P2: серво robot_main включено (robot_servo on вместо оператора)")
 
     def p3(self) -> None:
         assert self.layout is not None
@@ -569,6 +609,11 @@ class _Alpha:
         snap = self.state_value(self.proto, "processes.layout.state.word_layout")
         feed = list(feed_seen.values()) if len(feed_seen) == len(case.discs) else None
         jobs = L.parse_cvt_jobs(exch.texts())
+        if not arrived and len(jobs) < case.jobs:
+            self.emit(
+                f"INFO {cid}: CVT_JOB {len(jobs)} из {case.jobs} — возможна защёлка серво: после переподключения "
+                "робота задания отклоняются, пока не «серво ВКЛ»"
+            )
         result = L.judge_case(
             cid,
             msgs,

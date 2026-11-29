@@ -145,7 +145,13 @@ class _Hub:
                 "timeout_sec": timeout_sec,
                 "retries": 1,
             },
-            "params": {"poll_interval_s": 0.1, **(params or {})},
+            # R2-S1: умолчание on_connect.servo — false; тесты о другом, серво включает подключение (свой on_connect
+            # теста сильнее)
+            "params": {
+                "poll_interval_s": 0.1,
+                **({"on_connect": {"servo": True}} if protocol == "delta_v2" else {}),
+                **(params or {}),
+            },
         }
         reply = self.command("device_upsert", dev=None, **entry)
         assert reply["status"] == "ok", reply
@@ -252,9 +258,18 @@ def _assert_stopped_by_our_stop(sim: _Sim, mark: int) -> None:
 
 
 def _failed_reconnect_while_moving(hub: _Hub, sim: _Sim) -> None:
-    """Устройство с ``on_connect.servo: false``: робот едет, повторный connect получает NAK «занят» на SERVO OFF."""
+    """Устройство с ``on_connect: {servo: false, do: {1: true}}``: робот едет, повторный connect получает NAK «занят»
+    на DO_SET; транспорт остаётся подключённым, драйвер не готов.
+
+    R2-S1 (Д4): повторное «Подключить» SERVO не пишет; DO пишется, только если отличается от цели (Д5, «обеспечить
+    состояние»). Первое подключение (робот стоит) уже выставило DO1, поэтому тест сам снимает бит DO1 в регистрах sim
+    (без операции драйвера). NAK — ответ протокола робота, не Modbus: связь не рвётся. Переподключение тиком, пока
+    робот едет, получает тот же NAK на DO_SET (серво при этом откладывается, Д3) — драйвер остаётся не готов.
+    """
     assert hub.command("robot_servo", on=True)["status"] == "ok"
     _start_motion(hub, sim)
+    with sim.server.store_lock:
+        sim.core.regs[REG["TLM_DO_MASK"]] &= ~1  # DO1 снят: повторный connect пишет DO_SET занятому роботу
     mark = hub.pub.mark()
     assert hub.command("device_connect")["status"] == "ok"
     _wait(lambda: hub.connect_failures(mark) >= 1, 5.0, "повторный connect не удался")
@@ -308,7 +323,7 @@ class _Gate:
 
 @pytest.mark.parametrize("command", _COMMANDS)
 def test_a1_stop_after_failed_repeat_connect_is_written_and_robot_stops(tmp_path: Path, command: str) -> None:
-    with _connected(tmp_path, params={"on_connect": {"servo": False}}) as (hub, sim):
+    with _connected(tmp_path, params={"on_connect": {"servo": False, "do": {"1": True}}}) as (hub, sim):
         _failed_reconnect_while_moving(hub, sim)
         mark = sim.server.mark()
         reply, _ = hub.press(command)
@@ -643,7 +658,7 @@ def test_a8_motion_command_when_not_ready_is_refused_with_zero_frames(tmp_path: 
 def test_a9_stop_between_transport_close_and_open_is_written(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
 ) -> None:
-    with _connected(tmp_path, params={"on_connect": {"servo": False}}) as (hub, sim):
+    with _connected(tmp_path, params={"on_connect": {"servo": False, "do": {"1": True}}}) as (hub, sim):
         # после неудачного connect транспорт открыт, драйвер не готов: следующий connect сначала закрывает сокет
         _failed_reconnect_while_moving(hub, sim)
         gate = _Gate(monkeypatch, "connect", lambda: True)

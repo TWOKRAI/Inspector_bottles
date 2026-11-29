@@ -516,6 +516,11 @@ class FakeDriver:
             w.stream_on = True
             w.stream_next = w.t + World.STREAM_PERIOD
             return {"status": "ok", "ok": True}
+        if command == "device_describe":
+            transport = {"type": "tcp", "host": "127.0.0.1", "port": 5021, "unit_id": 2}
+            return {"status": "ok", "entry": {"id": "robot_main", "kind": "robot", "transport": transport}}
+        if command == "robot_servo":
+            return {"status": "ok"}  # форма настоящего ответа: robot_driver_v2/ops.py ``_servo_enable``
         w.errors.append(f"proto: неизвестная команда {command}")
         return {"status": "error"}
 

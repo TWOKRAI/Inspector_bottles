@@ -242,7 +242,8 @@ def _v2(tmp_path: Path | None = None, mode: str = "fin") -> Iterator[_Rig]:
         save_program(store, _DEV, program, base_rev=None)
     drv = None
     try:
-        entry = _entry(_DEV, "delta_v2", sim.server.port)
+        # R2-S1: умолчание on_connect.servo — false; тест о другом, серво включает подключение
+        entry = _entry(_DEV, "delta_v2", sim.server.port, {"on_connect": {"servo": True}})
         redial = None
         transport = None
         if mode == "fin-reconnected":

@@ -35,6 +35,8 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_BAD_STOP_LEVEL,
     TEXT_NO_STORE,
     TEXT_PARK_CANCELLED,
+    TEXT_SERVO_OFF_DROPPED,
+    TEXT_SERVO_ON_STALE,
     _DO_CHANNELS,
     _LEASE_JOIN_S,
     _NOT_CONNECTED,
@@ -46,6 +48,7 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
 )
 from Services.device_hub.drivers.robot_driver_v2.tlm import _parse_tlm
 from Services.device_hub.robot_data_ops import TEXT_BAD_ARGS
+from Services.robot_comm.core.client_v2 import SessionChanged
 from Services.robot_comm.core.protocol_v2 import STOP_LEVEL
 from Services.robot_comm.errors import RobotTimeout
 from Services.robot_comm.programs import Point
@@ -66,9 +69,9 @@ class OpsMixin:
     """Миксин ``RobotDriverV2``: операции оператора (телеметрия, стоп, servo, DO, jog_step, точка).
 
     Без ``__init__`` и полей: читает атрибуты драйвера ``RobotDriverV2``.
-    Поля и атрибуты базы: ``_client``, ``_park_session``, ``_state``, ``_store``, ``entry``.
-    Методы соседей: ``_admission``, ``_read_tlm``, ``_record_err``, ``_stop_reachable``, ``_store_call``,
-    ``_write_operator_stop``, ``_write_stop``, ``is_connected``.
+    Поля и атрибуты базы: ``_client``, ``_park_session``, ``_servo_lock``, ``_state``, ``_store``, ``entry``.
+    Методы соседей: ``_admission``, ``_publish_warning``, ``_read_tlm``, ``_record_err``, ``_stop_reachable``,
+    ``_store_call``, ``_write_operator_stop``, ``_write_stop``, ``is_connected``.
     """
 
     def _op_get_telemetry(self, _args: dict) -> dict:
@@ -151,14 +154,43 @@ class OpsMixin:
             on = _bool_arg(args, "on")
         except _BadArgs:
             return {"status": "error", "message": TEXT_BAD_ARGS}
+        # Идёт connect или связи нет: замок серво не ждём — его держит участок connect с вводом-выводом (ADR-DH-017)
+        if not self.is_connected:
+            return dict(_NOT_CONNECTED)
+        generation = self._state.conn_generation()  # ДО замка: подключение, на котором нажали «ВКЛ»
+        # R2-S1 (Д3): по очереди с отложенным «ВЫКЛ» тика и с connect — «ВКЛ» оператора выигрывает у «ВЫКЛ» тика
+        with self._servo_lock:
+            return self._servo_enable(generation) if on else self._servo_disable()
+
+    def _servo_enable(self, generation: int) -> dict:
+        """«Серво ВКЛ»: единственное, что снимает защёлку (T5.3e В-4, R2-S1). Под ``_servo_lock``."""
+        stale = {"status": "error", "message": TEXT_SERVO_ON_STALE}
+        if generation != self._state.conn_generation():
+            return stale  # пока ждали замок, связь поднялась заново: роботу «ВКЛ» не пишется
         refusal = self._motion_refusal()
         if refusal is not None:
             return refusal
         if not self.is_connected:
             return dict(_NOT_CONNECTED)
-        self._client.servo(on)
-        if on:
-            self._state.servo_on_done()  # T5.3e (В-4): «серво ON» снимает запрет движения после park
+        try:
+            self._client.servo(True)
+        except SessionChanged:
+            return stale  # связь оборвалась после допуска (R2-S1a): на провод ничего не ушло
+        # Связь прервалась, пока шла команда (connect ждёт этот замок и выключит серво): успехом не отвечаем
+        if not self.is_connected or not self._state.servo_on_done(generation):
+            return stale
+        return {"status": "ok"}
+
+    def _servo_disable(self) -> dict:
+        """«Серво ВЫКЛ» (R2-S1, Д2б): защёлка и снятие очередей ДО записи; запись упала — защёлка остаётся."""
+        refusal, jobs, returns = self._state.servo_off_admit(lambda: self.is_connected)
+        if refusal is not None:
+            return refusal
+        try:
+            self._client.servo(False)  # запись упала — защёлка остаётся, call() отвечает ошибкой
+        finally:  # число снятых — после записи: публикация ей не мешает
+            if jobs or returns:
+                self._publish_warning(TEXT_SERVO_OFF_DROPPED.format(jobs=jobs, returns=returns))
         return {"status": "ok"}
 
     def _op_park(self, args: dict) -> dict:
