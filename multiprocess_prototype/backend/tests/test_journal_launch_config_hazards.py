@@ -500,6 +500,7 @@ def test_successful_switch_shortens_on_next_sweep(tmp_path) -> None:
         rebuilt = _sink(resolved)
         try:
             assert rebuilt.purge_expired(now=sweep_at) == 3
+            assert rebuilt.stats()["storages"]["main"]["policy_current"] is True
             assert {"audit": _rows(rebuilt, "audit"), "verdict": _rows(rebuilt, "verdict")} == {
                 "audit": 1,
                 "verdict": 0,
