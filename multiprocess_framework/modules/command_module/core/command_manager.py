@@ -536,10 +536,32 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         duration = time.perf_counter() - start_time
         ok = self._finish_command(command_name, result, duration)
         if observers := self._live_observers:
-            self._notify(
-                observers, "finished", plan, command_name, message, result=result, ok=ok, dur_ms=duration * 1000.0
-            )
+            if not ok and self._is_unknown(command_name, result):
+                # Задача 1.3f: обработчика нет — только ``refused``; ``("", "")`` — режим по умолчанию и пустой тег.
+                self._notify(observers, "refused", ("", ""), command_name, message, refused_by="unknown_command")
+            else:
+                self._notify(
+                    observers, "finished", plan, command_name, message, result=result, ok=ok, dur_ms=duration * 1000.0
+                )
         return result
+
+    def _is_unknown(self, command_name: Any, result: Any) -> bool:
+        """Команда без обработчика (задача 1.3f): непустое имя, текст «No handler» и обработчика по имени нет.
+
+        Сначала текст, потом поиск: успех и обычная ошибка лишнего поиска не делают. Одного текста мало (чужая
+        ``strategy``, обработчик вернул тот же текст), одного поиска тоже. Сбой поиска — «не знаем» (``False``),
+        ответ команды не меняется. ``reason`` чужой: не ``str`` не сравнивается вовсе, подкласс ``str``
+        сравнивается ``str.__eq__`` — чужой ``__eq__`` не должен менять ответ только из-за наблюдателя.
+        """
+        if not (isinstance(command_name, str) and command_name):
+            return False
+        reason = result.get("reason") if isinstance(result, dict) else None
+        if not (isinstance(reason, str) and str.__eq__(reason, f"No handler for key '{command_name}'")):
+            return False
+        try:
+            return self.dispatcher.get_handler_info(command_name) is None
+        except Exception:  # noqa: BLE001 — ответ команды уже есть, сбой поиска его не меняет
+            return False
 
     def _finish_command(self, command_name: str, result: Any, duration: float | None) -> bool:
         """Блок после диспетчеризации: лог ошибки/успеха, метрики, длительность исполнения.
@@ -648,7 +670,10 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         self._live_observers = entries if self._observers_enabled else ()
 
     def _observe_plan(self, command_name: Any) -> tuple[str, Any] | None:
-        """Режим наблюдения команды: ``(mode, tag)`` или ``None`` для неизвестной команды.
+        """Режим наблюдения команды: ``(mode, tag)`` или ``None``, когда обработчика по имени нет.
+
+        ``None`` снимает ``received`` и ``finished``; ``refused`` неизвестной команды идёт без этого поиска
+        (``_is_unknown``, задача 1.3f).
 
         ``mode`` — ``"full"``, ``"off"`` или ``""`` (умолчание: любое другое значение ``observe``).
         Режим берётся у обработчика, найденного по имени команды; ``dispatch`` с ``strategy`` в
@@ -680,8 +705,9 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         """Вызвать наблюдателей одной фазы по снимку ``observers``; вернуть режим вызова для следующих фаз.
 
         ``refused`` — у любой команды, кроме ``observe == "off"``; ``received`` и ``finished`` — только
-        при ``observe == "full"``; неизвестная команда — ни одной фазы. Каждый подписчик получает
-        свою копию ``ctx``; ``data`` — по ссылке. Исключение подписчика ловится (только ``Exception``).
+        при ``observe == "full"``; у неизвестной команды — только ``refused`` с
+        ``refused_by="unknown_command"`` (вызывающий передаёт готовый ``plan``, задача 1.3f). Каждый подписчик
+        получает свою копию ``ctx``; ``data`` — по ссылке. Исключение подписчика ловится (только ``Exception``).
         """
         if plan is _UNREAD:
             try:

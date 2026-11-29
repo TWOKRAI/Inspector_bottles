@@ -154,8 +154,17 @@ keyword-only `reply`) — подделки CM и `BaseCommandManager` не тр�
   `set_observers_enabled(enabled, /)` (умолчание `True`). `callback(phase, ctx)` — синхронно, без замка, в порядке
   подписки, на потоке события; каждому подписчику своя копия `ctx` из 9 ключей, `data` — по ссылке.
 - Фазы: `refused` (обработчик не запускался) — у любой команды, кроме `metadata["observe"] == "off"`; `received` (до
-  `dispatch`) и `finished` (после учёта исхода, до `reply`) — только при `metadata["observe"] == "full"`. Неизвестная
-  команда — ни одной фазы. Режим и `observe_tag` читаются один раз на вызов, в первой фазе, заставшей подписчиков.
+  `dispatch`) и `finished` (после учёта исхода, до `reply`) — только при `metadata["observe"] == "full"`. Режим и
+  `observe_tag` читаются один раз на вызов, в первой фазе, заставшей подписчиков.
+- Неизвестная команда (изменено задачей 1.3f, 2026-11-29; до неё — ни одной фазы): только `refused` с
+  `refused_by="unknown_command"`, `tag ""`, `result None`, `ok False`, `dur_ms 0.0`; выключатель действует. Только путь
+  без исполнителя и три условия: имя — непустая `str`; `reason` ответа равен `No handler for key '<имя>'`;
+  `dispatcher.get_handler_info(имя) is None`. Сначала текст, потом поиск: успех и обычная ошибка лишнего поиска не
+  делают. Поиск под `try/except Exception` — сбой даёт «не знаем», ответ не меняется. Связка с `dispatch_module` —
+  по тексту ответа (сам модуль не меняется), её держит `tests/test_command_observer_unknown.py`. Команда с чужой
+  `strategy` («No handler», а обработчик есть) пометки не получает: она была бы неправдой.
+  Предел: известная команда, попавшая в окно `overwrite_command` или `shutdown` (обработчик уже снят и при `dispatch`,
+  и при поиске), получает `refused`/`unknown_command` даже при `observe="off"`.
 - Набор — неизменяемый кортеж, заменяется целиком под замком (копия при записи); путь команды замок не берёт и обходит
   снимок, взятый на фазу. Выключатель хранится в том же снимке (`()` при выключенном): без подписчиков или при
   выключателе — одна проверка на фазу, `ctx` не собирается.
@@ -186,4 +195,5 @@ keyword-only `reply`) — подделки CM и `BaseCommandManager` не тр�
 
 **Reversible:** yes (убрать три члена и вызовы `_notify`; правка учёта `success is False` откатывается отдельно).
 **Refs:** `plans/2026-11-27_journal-unified-service/tasks/1.7.md`, `contract-v1.md` «Наблюдатель команд», поправки 15 и 17,
-`tests/test_command_observer.py`, `tests/test_command_observer_hazards.py`.
+`tests/test_command_observer.py`, `tests/test_command_observer_hazards.py`, `tasks/1.3f.md`, `contract-v1.md`
+«Дополнения поправки 86», `tests/test_command_observer_unknown.py`.

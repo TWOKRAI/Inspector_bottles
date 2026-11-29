@@ -141,17 +141,23 @@ cm.remove_observer("my-sink")             # True — снят; False — так�
 
 | Фаза | Когда | Какие команды |
 |---|---|---|
-| `refused` | обработчик не запускался: `key_missing` или отказ исполнителя | любая, кроме `metadata["observe"] == "off"` |
+| `refused` | обработчик не запускался: `key_missing`, отказ исполнителя или обработчика нет (`unknown_command`) | любая, кроме `metadata["observe"] == "off"`; неизвестная — всегда |
 | `received` | перед `dispatch` | только `metadata["observe"] == "full"` |
 | `finished` | после учёта исхода, до `reply`; и когда `dispatch` бросил | только `metadata["observe"] == "full"` |
 
-`ctx` — всегда 9 ключей: `command`, `phase`, `refused_by` (`"key_missing"`, поле `error` ответа исполнителя или
-`"unknown"`; вне `refused` — `""`), `tag` (`metadata["observe_tag"]` как есть или `""`), `sender` (`str` или `""`),
+`ctx` — всегда 9 ключей: `command`, `phase`, `refused_by` (`"key_missing"`, поле `error` ответа исполнителя,
+`"unknown"` — отказ исполнителя без кода, или `"unknown_command"` — обработчика нет; вне `refused` — `""`), `tag` (`metadata["observe_tag"]` как есть или `""`), `sender` (`str` или `""`),
 `data` (по ссылке), `result` (ответ-`dict` в `finished`, иначе `None`), `ok`, `dur_ms` (только `dispatch`, мс; вне
 `finished` — `0.0`). Каждому подписчику своя копия `ctx`.
 
 - Зовётся синхронно, без замка, в порядке подписки, на потоке события: `received`/`finished` с исполнителем — на его
-  потоке; отказ исполнителя — на потоке `submit` или `request_stop`. Неизвестная команда — ни одной фазы.
+  потоке; отказ исполнителя — на потоке `submit` или `request_stop`.
+- Неизвестная команда (задача 1.3f) — одна фаза `refused` с `refused_by="unknown_command"` (`tag ""`, `result None`,
+  `ok False`, `dur_ms 0.0`), без `received` и `finished`; ответ прежний. Только путь без исполнителя и только когда
+  имя — непустая `str`, ответ — `No handler for key '<имя>'` и обработчика по имени в момент проверки нет. Не
+  неизвестна: известная команда с чужой `strategy`, обработчик, сам вернувший тот же текст (пока он зарегистрирован),
+  `strategy: chain`, пустое имя. Команды, снятые до `CommandManager`, фаз не дают. Предел: известная команда в окне
+  `overwrite_command` или `shutdown` получает эту фазу даже при `observe="off"` (ADR-CMD-008).
 - Режим (`observe`, `observe_tag`) читается один раз на вызов; снимок набора и выключатель — на каждую фазу.
   `add_observer`/`remove_observer` из callback разрешены; `remove_observer` не ждёт идущих вызовов.
 - Исключение наблюдателя (`Exception`) ловится: ответ и `reply` не меняются. Метрика `command_manager.observer.errors`

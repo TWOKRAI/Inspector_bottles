@@ -372,8 +372,9 @@ class JournalSinkConfig(SchemaBase):
     ``author_verifier`` = ``{"factory": "модуль:атрибут", "config": {...}}`` — проверяющий автора
     (``IAuthorVerifier``); ``{}`` — проверяющего нет (1.1a).
     ``node`` — линия или узел; журнал ставит его в поле ``node`` каждой записи (1.1d).
-    ``commands`` — маршрут отказов команд (1.3e): ``{"default": str, "routes": {команда: журнал | "" | False}}``;
-    разбирает журнал по строке (``command_events.build_routes``), битая строка выбрасывается одна.
+    ``commands`` — маршрут отказов команд (1.3e): ``{"default": str, "unknown": str,
+    "routes": {команда: журнал | "" | False}}``; ``unknown`` (1.3f) — журнал неизвестных команд, пусто или нет ключа —
+    как ``default``. Разбирает журнал по строке (``command_events.build_routes``), битая строка выбрасывается одна.
     ``clock_gap_max_sec`` (1.5f, только L1) — наибольший разрыв стенных часов за шаг часов возраста, который
     засчитывается; негодное значение фабрика заменяет умолчанием ``CLOCK_GAP_MAX_SEC`` со строкой лога.
     ``undeclared`` (1.5g) — имя без паспорта: ``"default"`` — пишется с паспортом по умолчанию, ``"reject"`` —
@@ -754,6 +755,7 @@ class IJournal(Protocol):
         Pre: ``phase`` — фаза команды; ``ctx`` — dict наблюдателя (contract-v1, «Наблюдатель команд»).
         Post: вызван ``Services.journal.command_events.observe(self, phase, ctx)``; его исключение
             наружу не выходит. Маршрут отказа (1.3e): ``commands.routes[command]`` → непустой ``observe_tag``
-            → ``commands.default`` → нет. Запись — только в объявленный паспортом ``queued``-журнал.
+            → ``commands.default`` → нет. У ``refused_by == "unknown_command"`` (1.3f) после ``routes`` идёт непустой
+            ``commands.unknown``, дальше тот же путь. Запись — только в объявленный паспортом ``queued``-журнал.
         """
         ...
