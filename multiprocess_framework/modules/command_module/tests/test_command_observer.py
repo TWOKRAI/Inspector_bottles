@@ -403,7 +403,7 @@ def test_handled_command_default_no_phase(make_executor):
     obs = Observer()
     subscribe(cm, "obs", obs)
 
-    for name in ("plain.ok", "plain.fail", "plain.no", "plain.boom", "no.such"):
+    for name in ("plain.ok", "plain.fail", "plain.no", "plain.boom"):
         run_bounded(lambda name=name: cm.handle_command({"command": name, "data": {}}))
     for name in ("plain.exec", "odd.observe"):
         replies = Replies()

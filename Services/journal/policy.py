@@ -283,6 +283,6 @@ def _bad_routes(commands: Any, journals: dict[str, dict]) -> list[str]:
     if not isinstance(commands, dict):
         return []
     routes = build_routes(commands)
-    targets = {routes.default, *routes.routes.values()} - {""}
+    targets = {routes.default, routes.unknown, *routes.routes.values()} - {""}
     bad = {t for t in targets if t not in journals or _field(journals[t], "delivery") != DELIVERY_QUEUED}
     return sorted(bad)

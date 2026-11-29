@@ -21,6 +21,8 @@ __all__ = ["observe"]
 _log = FallbackLogger(__name__)
 
 _SUBJECT_MAX = 256
+# Неизвестная команда (1.3f): имя, отправитель и объект приходят от кого угодно — режутся короче обычного.
+_UNKNOWN_MAX = 128
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,30 +30,36 @@ class Routes:
     """Разобранная таблица маршрута; не меняется — ``Journal`` заменяет ссылку целиком.
 
     ``default`` — журнал по умолчанию или ``""``; ``routes`` — команда → журнал или ``""`` («не писать»);
-    ``bad`` — сколько элементов секции выброшено.
+    ``bad`` — сколько элементов секции выброшено; ``unknown`` — журнал неизвестных команд или ``""``
+    (тогда как ``default``).
     """
 
     default: str
     routes: MappingProxyType[str, str]
     bad: int
+    unknown: str = ""
 
 
 def build_routes(raw: dict) -> Routes:
     """Разобрать секцию ``commands`` по строке (чистая функция, кроме строк лога).
 
     Args:
-        raw: dict формы ``{"default": str, "routes": {команда: журнал | "" | False}}``; не меняется.
+        raw: dict формы ``{"default": str, "unknown": str, "routes": {команда: журнал | "" | False}}``;
+            не меняется.
 
     Returns:
         ``Routes``. Битый элемент выбрасывается один: ``bad`` +1 и один WARNING только с именами типов
-        ключа и значения. Нет ключа ``default`` или ``routes`` — не брак.
+        ключа и значения. Нет ключа ``default``, ``unknown`` или ``routes`` — не брак.
     """
     default = ""
+    unknown = ""
     routes: dict[str, str] = {}
     bad = 0
     for key, value in list(raw.items()):
         if isinstance(key, str) and key == "default" and isinstance(value, str):
             default = str.__str__(value)
+        elif isinstance(key, str) and key == "unknown" and isinstance(value, str):
+            unknown = str.__str__(value)
         elif isinstance(key, str) and key == "routes" and isinstance(value, dict):
             for command, target in list(value.items()):
                 good_key = isinstance(command, str) and str.__len__(command) > 0
@@ -64,7 +72,7 @@ def build_routes(raw: dict) -> Routes:
         else:
             bad += 1
             _warn_dropped("commands", key, value)
-    return Routes(default, MappingProxyType(routes), bad)
+    return Routes(default, MappingProxyType(routes), bad, unknown)
 
 
 def _warn_dropped(where: str, key: Any, value: Any) -> None:
@@ -87,6 +95,10 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
         иначе ``default``. «Не писать» растит ``command_route_off``, отсутствие цели — ``command_untagged``,
         негодная цель — ``command_route_bad`` (следующий источник не пробуется); годная включённая цель даёт
         запись ``refuse``. Остальные фазы не делают ничего.
+
+        ``refused_by == "unknown_command"`` (1.3f): между ``routes[command]`` и ``tag`` стоит непустой
+        ``commands.unknown``. Запись — ``op``, ``origin`` до 128 знаков, ``subject`` пустой (объект не входит в
+        ключ серии); объект (до 128) и ``name_len`` имени длиннее 128 — в ``data``.
     """
     if phase != "refused":
         return None
@@ -96,9 +108,13 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
     if target == "":  # маршрут «не писать»: tag и default не смотрятся (target здесь str или None)
         journal._count_command_route_off()
         return None
+    refused_by = ctx.get("refused_by")
+    unknown = isinstance(command, str) and refused_by == "unknown_command"
     if target is None:
         tag = ctx.get("tag")
-        if not (tag is None or (isinstance(tag, str) and not tag)):  # без bool() от чужого объекта
+        if unknown and routes.unknown:
+            target = routes.unknown
+        elif not (tag is None or (isinstance(tag, str) and not tag)):  # без bool() от чужого объекта
             target = tag
         elif routes.default:
             target = routes.default
@@ -111,14 +127,15 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
         return None
     data = ctx.get("data")
     subject = data.get("subject") if isinstance(data, dict) else None
-    refused_by = ctx.get("refused_by")
-    journal.record(
-        name,
-        "refuse",
-        op=command,
-        reason_code=refused_by,
-        origin=ctx.get("sender") or "system",
-        subject=subject[:_SUBJECT_MAX] if isinstance(subject, str) else "",
-        data={"refused_by": refused_by},
-    )
+    op = command
+    origin = ctx.get("sender") or "system"
+    column = subject[:_SUBJECT_MAX] if isinstance(subject, str) else ""
+    extra: dict[str, Any] = {"refused_by": refused_by}
+    if unknown:
+        op, origin, column = command[:_UNKNOWN_MAX], origin[:_UNKNOWN_MAX], ""
+        if isinstance(subject, str) and subject:
+            extra["subject"] = subject[:_UNKNOWN_MAX]
+        if len(command) > _UNKNOWN_MAX:
+            extra["name_len"] = len(command)
+    journal.record(name, "refuse", op=op, reason_code=refused_by, origin=origin, subject=column, data=extra)
     return None
