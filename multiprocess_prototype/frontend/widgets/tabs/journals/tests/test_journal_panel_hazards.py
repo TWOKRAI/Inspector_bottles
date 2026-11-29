@@ -151,6 +151,8 @@ def test_error_on_next_page_clears_table_and_drops_the_cursor(qtbot):
         _page(["a"], next_cursor="c1", has_more=True),
     )
     panel = _panel(qtbot, journal)
+    # Чтение в конструкторе сдвинуло бы очередь страниц, и проверки ниже совпали бы случайно.
+    assert journal.queries == []
     panel.refresh()
 
     panel.next_page()
@@ -167,6 +169,17 @@ def test_error_on_next_page_clears_table_and_drops_the_cursor(qtbot):
     assert _cells(panel) == ["a"]
     assert panel.status_text() == ""
     assert _next_enabled(panel)
+
+
+def test_repeats_without_a_value_reads_as_one(qtbot):
+    """Настоящий журнал всегда кладёт ``repeats``; запись без поля и с ``None`` — только фейком."""
+    journal = _Journal(_page(records=[{"event": "a"}, {"event": "b", "repeats": None}]))
+    journal.passport = lambda name: {"columns": ["repeats"]}
+    panel = _panel(qtbot, journal)
+
+    panel.refresh()
+
+    assert _cells(panel) == ["1", "1"]
 
 
 def test_unformattable_ts_does_not_hurt_the_neighbours(qtbot):
