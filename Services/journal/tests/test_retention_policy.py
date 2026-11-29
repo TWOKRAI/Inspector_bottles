@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import copy
+import importlib
 import logging
 import os
 import sqlite3
@@ -194,11 +195,29 @@ def test_recipe_lengthens_retention_default_process_keeps(tmp_path, build):
     assert _ts_of(db, "audit") == []
 
 
-def test_recipe_shortens_retention_applies_next_sweep(tmp_path, build):
+class _Clock:
+    """Замена модуля ``time`` в ``Services.journal.journal`` (1.5f): часы возраста набираются тактами."""
+
+    def __init__(self, wall: float, mono: float) -> None:
+        self.wall, self.mono = wall, mono
+
+    def time(self) -> float:
+        return self.wall
+
+    def monotonic(self) -> float:
+        return self.mono
+
+    def sleep(self, seconds: float) -> None:
+        return None
+
+
+def test_recipe_shortens_retention_applies_next_sweep(tmp_path, build, monkeypatch):
     """Рецепт укоротил срок: у ``audit`` 2 года → 1 год, у ``verdict`` «без срока» → 1 год.
 
-    Процесс пережил смену: его паспорт прежний. ``verdict`` в нём без срока и без потолка — свой
-    паспорт общего хранилища не читается и для раннего пропуска. Суженный ``journal=`` — то же правило.
+    Процесс пережил смену: его ревизия не та, что в файле (П3, 1.5f) — удаляется только то, что велят и
+    политика, и свой паспорт сборки: старый паспорт (2 года, «без срока») не укорачивает, ``journal=`` — то же
+    правило, ``sweep_policy_mismatch`` +1 за каждый вызов. КОНТРОЛЬ: процесс, собранный из того же разрешения,
+    удаляет обе записи, когда часы возраста набрали год тактами.
     """
     db = tmp_path / "documents.db"
     l1 = _section(
@@ -212,15 +231,25 @@ def test_recipe_shortens_retention_applies_next_sweep(tmp_path, build):
 
     from Services.journal import policy
 
-    _bounded(lambda: policy.publish_policy(policy.resolve_journal_config(l1, None)))
+    resolved = policy.resolve_journal_config(l1, recipe)
+    _bounded(lambda: policy.publish_policy(resolved))
+    assert _bounded(lambda: process.purge_expired(now=_TS_PLUS_1_5_YEARS, journal="audit")) == 0
     assert _bounded(lambda: process.purge_expired(now=_TS_PLUS_1_5_YEARS)) == 0
     assert (_ts_of(db, "audit"), _ts_of(db, "verdict")) == ([_TS], [_TS])
+    assert process.stats()["sweep_policy_mismatch"] == 2
 
-    _bounded(lambda: policy.publish_policy(policy.resolve_journal_config(l1, recipe)))
-    assert _bounded(lambda: process.purge_expired(now=_TS_PLUS_1_5_YEARS, journal="audit")) == 1
-    assert (_ts_of(db, "audit"), _ts_of(db, "verdict")) == ([], [_TS])
-    assert _bounded(lambda: process.purge_expired(now=_TS_PLUS_1_5_YEARS)) == 1
-    assert _ts_of(db, "verdict") == []
+    # КОНТРОЛЬ: процесс из resolve(l1, recipe); часы возраста — тактами по 50 сут (шаг ≤ 60 сут).
+    clock = _Clock(_TS, 1_000_000.0)
+    monkeypatch.setattr(importlib.import_module("Services.journal.journal"), "time", clock)
+    current = build(resolved["config"])
+    removed = [_bounded(current.purge_expired)]
+    for _ in range(8):
+        clock.wall += 50 * 86_400
+        clock.mono += 50 * 86_400
+        removed.append(_bounded(current.purge_expired))
+    assert removed == [0, 0, 0, 0, 0, 0, 0, 0, 2]
+    assert (_ts_of(db, "audit"), _ts_of(db, "verdict")) == ([], [])
+    assert current.stats()["sweep_policy_mismatch"] == 0
 
 
 def test_no_policy_no_delete(tmp_path, build, caplog):
@@ -511,15 +540,16 @@ def test_stats_storages_path_and_policy_rev(tmp_path, _own_cwd, build):
     assert (tmp_path / "hunter2.db").is_file()
 
     stats = process.stats()
+    empty = {"policy_current": False, "age": None, "age_lag_sec": None}  # пять ключей (поправка 78)
     assert stats["storages"] == {
-        "main": {"path": absolute, "policy_rev": ""},
-        "byurl": {"path": "", "policy_rev": ""},
-        "mem": {"path": "", "policy_rev": ""},
+        "main": {"path": absolute, "policy_rev": "", **empty},
+        "byurl": {"path": "", "policy_rev": "", **empty},
+        "mem": {"path": "", "policy_rev": "", **empty},
     }
     assert "hunter2" not in repr(stats)
 
     _set_policy(absolute, {"rev": "abc123", "journals": {}})
-    assert process.stats()["storages"]["main"] == {"path": absolute, "policy_rev": "abc123"}
+    assert process.stats()["storages"]["main"] == {"path": absolute, "policy_rev": "abc123", **empty}
 
 
 def test_publish_migrates_old_documents_file(tmp_path, build):

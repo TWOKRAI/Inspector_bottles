@@ -39,6 +39,7 @@ from multiprocess_framework.modules.channel_routing_module.observability.bounded
 
 from . import command_events
 from .interfaces import (
+    CLOCK_GAP_MAX_SEC,
     AUTHOR_CHECK_BAD_SIGNATURE,
     AUTHOR_CHECK_EXPIRED,
     AUTHOR_CHECK_NO_PASS,
@@ -60,6 +61,7 @@ from .interfaces import (
     QUERY_KEYS,
     RESERVED_PREFIX,
     EnvelopeV1,
+    IAgeClock,
     IAuthorVerifier,
     IJournalStorage,
     JournalPassport,
@@ -415,6 +417,15 @@ class Journal:
         self._bad_field_values = 0
         self._data_normalized = 0
         self._last_sweep_ts: float | None = None
+        # Предохранитель уборки (1.5f, поправка 78). База часов процесса — для хранилищ без IAgeClock;
+        # ставится при сборке и не меняется. Часы — только через атрибут модуля ``time``.
+        self._wall0, self._mono0 = time.time(), time.monotonic()
+        gap = getattr(config, "clock_gap_max_sec", CLOCK_GAP_MAX_SEC)
+        self._clock_gap_max_sec = float(gap) if _is_number(gap) and gap >= 0 else CLOCK_GAP_MAX_SEC
+        self._clock_uncounted = 0
+        self._sweep_policy_mismatch = 0
+        # Хранилище → (верх часов возраста, w − верх) последнего полного такта процесса; под _stats_lock.
+        self._storage_age: dict[str, tuple[float, float]] = {}
         # Последняя ошибка и ключ прошлой строки лога по хранилищу (1.5e), под _stats_lock.
         self._storage_errors: dict[str, dict | None] = dict.fromkeys(self._storages)
         self._storage_voiced: dict[tuple[str, str], tuple[tuple[str, str], float]] = {}  # ключ — (имя, op)
@@ -1214,59 +1225,150 @@ class Journal:
         Суженный вызов — фильтр того же цикла, не вторая копия правила: удаляет ровно то, что такт
         удалил бы у этого журнала, соседей не трогает и ``last_sweep_ts`` не меняет (не полный такт).
 
-        Срок и потолок (Д7, задача 1.5): хранилище в памяти — свой паспорт; общее — только
-        ``storage.policy()["journals"][имя]`` (свой паспорт не читается вовсе), журнала нет в политике —
-        не удаляется; ``policy()`` дал ``{}`` или бросил — без удаления, ``sweep_without_policy`` +1 на
-        хранилище за вызов, строка лога раз на хранилище; ``retention=False`` не убирается.
+        Срок и потолок (Д7, задача 1.5): хранилище в памяти — свой паспорт; общее — ``storage.policy()``
+        ``["journals"][имя]``, журнала нет в политике — не удаляется; ``policy()`` дал ``{}`` или бросил — без
+        удаления, ``sweep_without_policy`` +1 на хранилище за вызов, строка лога раз на хранилище;
+        ``retention=False`` не убирается. П3 (1.5f): ревизия политики не своя — больший из (политика, свой паспорт).
+
+        Часы (1.5f, поправка 78, В3): без ``now`` — отсчёт начала такта для хранилищ без ``IAgeClock`` и
+        ``last_sweep_ts``; у хранилища с ``IAgeClock`` свой отсчёт после возврата ``age_clock()``; оно —
+        ``purge_aged`` по шагу ``age_step``, полный такт затем ``advance_age_clock``; прочие — ``ts`` старше
+        ``min(w, wall0 + (m − mono0)) − срок``. С ``now`` — ``ts`` старше ``now − срок``, часы возраста не трогаются.
         """
         try:
-            moment = time.time() if now is None else float(now)
+            # Отсчёт начала такта: хранилища без IAgeClock и last_sweep_ts (В3); явный now — часы вызывающего.
+            if now is None:
+                wall, mono, moment = time.time(), time.monotonic(), None
+            else:
+                wall = mono = None
+                moment = float(now)
             # Сводки истёкших серий: любой журнал, вид хранилища и паспорт срока не важны; после close — нет.
             if self._enter():
                 try:
                     self._close_expired_series(journal)
                 finally:
                     self._leave()
-            modes: dict[str, str] = {}
-            policies: dict[str, dict | None] = {}  # политика общего хранилища: одно чтение за вызов
-            total = 0
+            groups: dict[str, list[_JournalState]] = {}  # хранилище → его журналы, в порядке паспортов
             for state in list(self._states.values()):
                 if journal is not None and state.name != journal:
                     continue
-                if not state.known or state.storage is None:
-                    continue
-                if state.storage_name not in modes:
-                    modes[state.storage_name] = _purge_mode(state.storage)
-                mode = modes[state.storage_name]
-                if mode == _PURGE_BY_PASSPORT:
-                    retention, cap = state.passport.retention_sec, state.passport.cap_rows
-                elif mode == _PURGE_BY_POLICY:
-                    if state.storage_name not in policies:
-                        policies[state.storage_name] = self._sweep_policy(state.storage_name, state.storage)
-                    limits = _policy_limits(policies[state.storage_name], state.name)
-                    if limits is None:
-                        continue  # политики нет или журнала в ней нет — не удаляется
-                    retention, cap = limits
-                else:
-                    continue  # retention=False или способности не получены — не убирается
-                if retention is None and cap is None:
-                    continue
-                older = moment - retention if retention is not None else None
-                try:
-                    removed = state.storage.purge(state.name, older_than_ts=older, keep_last=cap)
-                except Exception as exc:  # noqa: BLE001 — уборка одного журнала не роняет остальные
-                    self._say_failure(self._note_failure(state, state.storage_name, "purge", exc))
-                    continue
-                count = _written_count(removed)
-                with self._stats_lock:
-                    state.purged += count
-                total += count
+                if state.known and state.storage is not None:
+                    groups.setdefault(state.storage_name, []).append(state)
+            if journal is None:  # полный такт двигает часы и тех общих хранилищ, где у процесса нет журналов
+                for name, storage in self._storages.items():
+                    if storage is not None:
+                        groups.setdefault(name, [])
+            total = 0
+            for storage_name, states in groups.items():
+                total += self._sweep_storage(storage_name, states, moment, wall, mono, full=journal is None)
             if journal is None:
-                self._last_sweep_ts = moment
+                self._last_sweep_ts = moment if moment is not None else wall
             return total
         except Exception:  # noqa: BLE001
             _log.resolve().exception("уборка журнала не удалась")
             return 0
+
+    def _sweep_storage(
+        self,
+        storage_name: str,
+        states: list[_JournalState],
+        moment: float | None,
+        wall: float | None,
+        mono: float | None,
+        *,
+        full: bool,
+    ) -> int:
+        """Уборка одного хранилища за такт; отказ любого шага не роняет соседние хранилища.
+
+        Явный ``moment`` — срез по ``ts`` у всех хранилищ, часы возраста не читаются. Иначе общее хранилище с
+        ``IAgeClock`` — по точкам часов возраста (``purge_aged``), прочие — по ``min(w, wall0 + (m − mono0))``.
+        """
+        storage = self._storages[storage_name]
+        mode = _purge_mode(storage)
+        if mode == _PURGE_NONE:
+            return 0  # retention=False или способности не получены — не убирается
+        aged = moment is None and mode == _PURGE_BY_POLICY and isinstance(storage, IAgeClock)
+        age_now: float | None = None
+        uncounted = 0.0
+        clock: dict | None = None
+        clock_ok = False
+        if aged:
+            try:
+                clock = storage.age_clock()
+                # В3 (вердикт CTO): отсчёт хранилища — после возврата age_clock(), один на хранилище за такт.
+                # Отсчёт до чтения отстаёт от соседа, тикнувшего между ними: его точка даёт ложную перезагрузку
+                # (m < mono точки) или удвоенный счёт после подмены wall/mono верхней.
+                wall, mono = time.time(), time.monotonic()
+                age_now, uncounted = age_step(clock, wall, mono, self._clock_gap_max_sec)
+                clock_ok = True
+            except Exception as exc:  # noqa: BLE001 — по сроку не удаляется, потолок действует
+                self._say_failure(self._note_failure(None, storage_name, "purge", exc))
+        elif moment is None:
+            moment = min(wall, self._wall0 + (mono - self._mono0))
+        policy = self._sweep_policy(storage_name, storage) if mode == _PURGE_BY_POLICY and states else None
+        current = self._policy_is_own(policy)
+        if policy is not None and not current:
+            with self._stats_lock:
+                self._sweep_policy_mismatch += 1  # П3: на хранилище за вызов
+        total = 0
+        for state in states:
+            if mode == _PURGE_BY_PASSPORT:
+                retention, cap = state.passport.retention_sec, state.passport.cap_rows
+            else:
+                limits = _policy_limits(policy, state.name)
+                if limits is None:
+                    continue  # политики нет или журнала в ней нет — не удаляется
+                retention, cap = limits if current else _stale_limits(limits, state.passport)
+            if retention is None and cap is None:
+                continue
+            try:
+                if aged:
+                    before = age_now - retention if age_now is not None and retention is not None else None
+                    removed = storage.purge_aged(state.name, before_age=before, keep_last=cap)
+                else:
+                    older = moment - retention if retention is not None else None
+                    removed = storage.purge(state.name, older_than_ts=older, keep_last=cap)
+            except Exception as exc:  # noqa: BLE001 — уборка одного журнала не роняет остальные
+                self._say_failure(self._note_failure(state, storage_name, "purge", exc))
+                continue
+            count = _written_count(removed)
+            with self._stats_lock:
+                state.purged += count
+            total += count
+        if aged and clock_ok and full:
+            self._advance_age(storage_name, storage, clock, age_now, uncounted, wall, mono)
+        return total
+
+    def _advance_age(
+        self, storage_name: str, storage: IAgeClock, clock: dict | None, age_now: float, uncounted: float, wall, mono
+    ) -> None:
+        """Полный такт: поднять часы возраста; расхождение больше часа — строка лога и ``clock_uncounted`` +1."""
+        if clock is not None and abs(uncounted) > _CLOCK_UNCOUNTED_LOG_SEC:
+            with self._stats_lock:
+                self._clock_uncounted += 1
+            _log.warning(
+                "хранилище журнала %r: часы ПК разошлись с часами возраста на %+.1f сут — не засчитано",
+                storage_name,
+                uncounted / _DAY_SEC,
+            )
+        try:
+            top = float(storage.advance_age_clock(age_now, wall, mono))
+        except Exception as exc:  # noqa: BLE001 — соседние хранилища убираются
+            _log.warning(
+                "хранилище журнала %r: часы возраста не подняты (%s)",
+                storage_name,
+                " ".join(describe_failure(exc)).strip(),
+            )
+            return
+        with self._stats_lock:
+            self._storage_age[storage_name] = (top, wall - top)
+
+    def _policy_is_own(self, policy: dict | None) -> bool:
+        """П3: ревизия политики — ревизия сборки; пустая (у сборки или у политики) своей не считается."""
+        if policy is None or not self._config_rev:
+            return False
+        rev = policy.get("rev")
+        return isinstance(rev, str) and str.__str__(rev) == self._config_rev
 
     def _sweep_policy(self, storage_name: str, storage: IJournalStorage) -> dict | None:
         """Политика общего хранилища для такта; нет её — ``None``, ``sweep_without_policy`` +1."""
@@ -1422,11 +1524,21 @@ class Journal:
                     "storage_errors": {
                         name: dict(error) if error is not None else None for name, error in self._storage_errors.items()
                     },
+                    "clock_uncounted": self._clock_uncounted,
+                    "sweep_policy_mismatch": self._sweep_policy_mismatch,
                 }
-            storages = {  # policy() — вне _stats_lock: вызов хранилища
-                name: {"path": self._storage_paths.get(name, ""), "policy_rev": self._policy_rev(name, storage)}
-                for name, storage in list(self._storages.items())
-            }
+                ages = dict(self._storage_age)
+            storages = {}  # policy() — вне _stats_lock: вызов хранилища
+            for name, storage in list(self._storages.items()):
+                rev = self._policy_rev(name, storage)
+                age, lag = ages.get(name, (None, None))
+                storages[name] = {
+                    "path": self._storage_paths.get(name, ""),
+                    "policy_rev": rev,
+                    "policy_current": bool(rev) and rev == self._config_rev,
+                    "age": age,
+                    "age_lag_sec": lag,
+                }
             return {
                 "process": self._process,
                 "boot": self._boot,
@@ -1571,6 +1683,47 @@ def _record_bytes(record: Any) -> int:
 _PURGE_BY_PASSPORT = "passport"
 _PURGE_BY_POLICY = "policy"
 _PURGE_NONE = "none"
+# Порог строки лога о расхождении часов ПК с часами возраста — постоянная, не ключ (поправка 78).
+_CLOCK_UNCOUNTED_LOG_SEC = 3600.0
+_DAY_SEC = 86_400.0
+
+
+def age_step(clock: dict | None, wall: float, mono: float, gap_max: float) -> tuple[float, float]:
+    """Шаг часов возраста за такт (поправка 78, «Правило такта»). Чистая функция.
+
+    Pre: ``clock`` — ``IAgeClock.age_clock()``: ``None`` или ``{"age", "wall", "mono"}`` (``mono`` — число или
+        ``None``); ``wall``, ``mono`` — отсчёт такта; ``gap_max`` — ``clock_gap_max_sec``.
+    Post: ``(age_now, e_w − delta)``. Точек нет → ``(wall, 0.0)``. Иначе ``e_w = wall − clock.wall``;
+        ``x = e_w``, если ``clock.mono`` ``None`` или ``mono < clock.mono`` (ПК перезагружен), иначе
+        ``min(mono − clock.mono, e_w)``; ``delta = x`` при ``0 ≤ x ≤ gap_max``, иначе 0;
+        ``age_now = clock.age + delta``.
+        Не число или не конечное в ``clock`` → ``ValueError`` (по сроку тогда не удаляется).
+    """
+    if clock is None:
+        return float(wall), 0.0
+    age, last_wall, last_mono = clock["age"], clock["wall"], clock["mono"]
+    numbers_ = (age, last_wall) if last_mono is None else (age, last_wall, last_mono)
+    if not all(_is_number(value) and math.isfinite(value) for value in numbers_):
+        raise ValueError("часы возраста: в верхней точке не конечное число")
+    elapsed = wall - last_wall
+    if last_mono is None or mono < last_mono:
+        step = elapsed
+    else:
+        step = min(mono - last_mono, elapsed)
+    delta = step if 0 <= step <= gap_max else 0.0
+    return float(age + delta), float(elapsed - delta)
+
+
+def _stale_limits(limits: tuple[float | None, int | None], passport: JournalPassport) -> tuple:
+    """П3 (поправки 73, 74): политика не своей ревизии — на журнал больший из (политика, свой паспорт сборки).
+
+    ``None`` хоть у одного — ``None`` (без срока / без потолка): удаляется только то, что велят оба.
+    """
+    retention, cap = limits
+    own_retention, own_cap = passport.retention_sec, passport.cap_rows
+    retention = None if retention is None or own_retention is None else max(retention, float(own_retention))
+    cap = None if cap is None or own_cap is None else max(cap, int(own_cap))
+    return retention, cap
 
 
 def _purge_mode(storage: IJournalStorage) -> str:

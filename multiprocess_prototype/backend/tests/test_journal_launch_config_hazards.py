@@ -458,7 +458,12 @@ def test_rolled_back_switch_keeps_rows_over_new_cap(tmp_path) -> None:
 
 
 def test_successful_switch_shortens_on_next_sweep(tmp_path) -> None:
-    """Принятое укорочение (срок и потолок) — не внутри ``super_apply``, а со следующего такта."""
+    """Принятое укорочение (срок и потолок) — не внутри ``super_apply``, а со следующего такта пересобранного процесса.
+
+    Процесс, переживший смену, собран со старой ревизией: по П3 (1.5f) он не удаляет больше, чем велит его паспорт
+    сборки, и укорочение не применяет (ограничение 1.0 — до перезапуска). Укорочение делает процесс из нового
+    разрешения.
+    """
     from multiprocess_prototype.backend.orchestrator_hooks import (
         apply_topology_with_display_reload,
         resolve_recipe_journal,
@@ -489,8 +494,19 @@ def test_successful_switch_shortens_on_next_sweep(tmp_path) -> None:
         assert after["journals"]["verdict"] == {"retention_sec": 1.0, "cap_rows": None}
         assert after["journals"]["audit"] == {"retention_sec": 1000.0, "cap_rows": 1}
         assert after["rev"] == config_revision(resolved["config"])
-        assert journal.purge_expired(now=sweep_at) == 3
-        assert {"audit": _rows(journal, "audit"), "verdict": _rows(journal, "verdict")} == {"audit": 1, "verdict": 0}
+        # Переживший смену процесс (старая ревизия, П3): укорочение не действует, записи на месте.
+        assert journal.purge_expired(now=sweep_at) == 0
+        assert {"audit": _rows(journal, "audit"), "verdict": _rows(journal, "verdict")} == {"audit": 3, "verdict": 1}
+        rebuilt = _sink(resolved)
+        try:
+            assert rebuilt.purge_expired(now=sweep_at) == 3
+            assert rebuilt.stats()["storages"]["main"]["policy_current"] is True
+            assert {"audit": _rows(rebuilt, "audit"), "verdict": _rows(rebuilt, "verdict")} == {
+                "audit": 1,
+                "verdict": 0,
+            }
+        finally:
+            rebuilt.close()
     finally:
         journal.close()
 
