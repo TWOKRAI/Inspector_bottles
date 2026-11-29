@@ -193,3 +193,11 @@ plugins:
   agent-teams:
     enabled: true
     hooks: true
+  # Memory lessons (plan memory-tidy, task 2.2): `bin/memory.py search` over active + archived
+  # lessons and a PreToolUse/SessionStart hint hook driven by a lesson's trap:/trigger:.
+  # Its two hook entries are declared in its plugin.json; settings.json holds the same entries.
+  memory: {}
+  # Project-only hooks (machine-gate guard, result-form lint). Their scripts live in dev/hooks/,
+  # but dev's plugin.json is overwritten by upgrade/sync, so the wiring is declared here (C-133).
+  # upgrade/sync --apply is STILL unsafe here: it reverts local edits of other seed plugin.json files (C-133).
+  project-hooks: {}

@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Память агентов: схема</title>
+<style>
+:root {
+  --bg: #f7f7f5; --fg: #1d1f21; --muted: #5f6368; --card: #ffffff; --line: #c9ccd1;
+  --box: #ffffff; --box-stroke: #8a8f98;
+  --ok: #2e7d32; --bad: #c62828; --warn: #b26a00; --neutral: #8a8f98;
+  --ok-bg: #e8f5e9; --bad-bg: #fdecea; --warn-bg: #fff4e0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #16181b; --fg: #e6e6e3; --muted: #a3a8af; --card: #1f2226; --line: #3a3f46;
+    --box: #23272c; --box-stroke: #7b828c;
+    --ok: #6cc070; --bad: #ff6b6b; --warn: #f0a845; --neutral: #7b828c;
+    --ok-bg: #1d2e1f; --bad-bg: #3a1f1f; --warn-bg: #3a2d17;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #16181b; --fg: #e6e6e3; --muted: #a3a8af; --card: #1f2226; --line: #3a3f46;
+  --box: #23272c; --box-stroke: #7b828c;
+  --ok: #6cc070; --bad: #ff6b6b; --warn: #f0a845; --neutral: #7b828c;
+  --ok-bg: #1d2e1f; --bad-bg: #3a1f1f; --warn-bg: #3a2d17;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; overflow-wrap: anywhere; }
+h1 { font-size: 24px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 36px 0 8px; }
+p { margin: 6px 0; }
+.meta { color: var(--muted); font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 13px; fill: var(--fg); }
+svg .box { fill: var(--box); stroke: var(--box-stroke); stroke-width: 1.2; }
+svg .frame { fill: none; stroke: var(--box-stroke); stroke-width: 1.2; stroke-dasharray: 5 4; }
+svg .small { font-size: 12px; fill: var(--muted); }
+svg .e-ok { stroke: var(--ok); stroke-width: 2; fill: none; }
+svg .e-bad { stroke: var(--bad); stroke-width: 2; fill: none; stroke-dasharray: 7 5; }
+svg .e-warn { stroke: var(--warn); stroke-width: 2; fill: none; stroke-dasharray: 3 4; }
+svg .e-mute { stroke: var(--neutral); stroke-width: 1.2; fill: none; }
+svg .m-ok { fill: var(--ok); } svg .m-bad { fill: var(--bad); } svg .m-warn { fill: var(--warn); }
+svg .b-ok { fill: var(--ok); } svg .b-bad { fill: var(--bad); } svg .b-warn { fill: var(--warn); }
+svg .bt { fill: #ffffff; font-size: 12px; font-weight: 700; }
+ol.legend { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 4px; }
+ol.legend li { display: grid; grid-template-columns: 26px 1fr; gap: 6px; align-items: start; font-size: 14px; }
+.n { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; }
+.n.ok { background: var(--ok); } .n.bad { background: var(--bad); } .n.warn { background: var(--warn); }
+.keys { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.keys span::before { content: ""; display: inline-block; width: 22px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.k-ok::before { border-color: var(--ok) !important; }
+.k-bad::before { border-top-style: dashed !important; border-color: var(--bad) !important; }
+.k-warn::before { border-top-style: dotted !important; border-color: var(--warn) !important; }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; counter-reset: step; padding: 0; margin: 8px 0 0; list-style: none; }
+.strip li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 14px; position: relative; }
+.strip li::before { counter-increment: step; content: counter(step); display: block; font-weight: 700; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.strip li.unv { border-color: var(--warn); background: var(--warn-bg); }
+.tag { display: inline-block; font-size: 12px; padding: 1px 6px; border-radius: 4px; margin-top: 4px; }
+.tag.unv { background: var(--warn); color: #fff; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; background: var(--card); }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--bg); }
+.tasks { display: grid; gap: 6px; padding: 0; margin: 8px 0 0; list-style: none; }
+.tasks li { display: grid; grid-template-columns: 44px 1fr 96px; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.tasks .id { font-weight: 700; }
+.tasks .tok { text-align: right; color: var(--muted); white-space: nowrap; }
+.tasks li.stop { border-color: var(--ok); }
+.stopline { font-size: 13px; color: var(--ok); font-weight: 600; margin: 2px 0 4px 10px; }
+.note { border-left: 4px solid var(--warn); background: var(--warn-bg); padding: 10px 12px; border-radius: 4px; }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+@media (max-width: 560px) { .tasks li { grid-template-columns: 36px 1fr; } .tasks .tok { grid-column: 2; text-align: left; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Память агентов: как сейчас и как после</h1>
+<p class="meta">Основа — <code>design.md</code> (APPROVED владельцем 2026-11-28). Все числа взяты оттуда. Схемы не масштабные.</p>
+
+<h2>Сейчас</h2>
+<div class="card">
+<svg viewBox="0 0 960 490" role="img" aria-label="Схема памяти сейчас: два дома уроков, кэш, баннер, поиск">
+  <defs>
+    <marker id="a-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-ok" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="a-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-bad" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="a-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-warn" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <!-- edges first, boxes on top -->
+  <path class="e-warn" d="M360,52 L264,58" marker-end="url(#a-warn)"/>
+  <path class="e-bad" d="M360,145 L264,96" marker-end="url(#a-bad)"/>
+  <path class="e-ok" d="M140,40 V12 H820 V36" marker-end="url(#a-ok)"/>
+  <path class="e-ok" d="M140,230 V108" marker-end="url(#a-ok)"/>
+  <path class="e-warn" d="M260,262 L356,262" marker-end="url(#a-warn)"/>
+  <path class="e-ok" d="M600,246 L697,116" marker-end="url(#a-ok)"/>
+  <path class="e-bad" d="M600,262 L696,262" marker-end="url(#a-bad)"/>
+  <path class="e-bad" d="M600,282 L697,425" marker-end="url(#a-bad)"/>
+  <path class="e-bad" d="M260,442 L696,442" marker-end="url(#a-bad)"/>
+  <path class="e-mute" d="M820,124 V230"/>
+
+  <rect class="box" x="20" y="40" width="240" height="64" rx="6"/>
+  <text x="140" y="66" text-anchor="middle">Лид — главная сессия</text>
+  <text class="small" x="140" y="86" text-anchor="middle">эта машина</text>
+
+  <rect class="box" x="20" y="230" width="240" height="64" rx="6"/>
+  <text x="140" y="256" text-anchor="middle">Субагент</text>
+  <text class="small" x="140" y="276" text-anchor="middle">автоматически: 0 Б памяти</text>
+
+  <rect class="box" x="20" y="410" width="240" height="64" rx="6"/>
+  <text x="140" y="436" text-anchor="middle">Сессии второй машины</text>
+  <text class="small" x="140" y="456" text-anchor="middle">Mac</text>
+
+  <rect class="box" x="360" y="20" width="240" height="64" rx="6"/>
+  <text x="480" y="46" text-anchor="middle">Кэш автопамяти (вне git)</text>
+  <text class="small" x="480" y="66" text-anchor="middle">276 .md · MEMORY.md 10 331 Б</text>
+
+  <rect class="box" x="360" y="120" width="240" height="50" rx="6"/>
+  <text x="480" y="150" text-anchor="middle">Баннер SessionStart (core)</text>
+
+  <rect class="box" x="360" y="230" width="240" height="64" rx="6"/>
+  <text x="480" y="256" text-anchor="middle">scripts/memory/search.py</text>
+  <text class="small" x="480" y="276" text-anchor="middle">только верхняя папка канона</text>
+
+  <rect class="box" x="700" y="40" width="240" height="84" rx="6"/>
+  <text x="820" y="64" text-anchor="middle">docs/claude/memory/ — канон</text>
+  <text class="small" x="820" y="84" text-anchor="middle">432 урока · MEMORY.md 9 585 Б</text>
+  <text class="small" x="820" y="104" text-anchor="middle">CRAFT 40 157 Б · BY-MODULE</text>
+
+  <rect class="box" x="700" y="230" width="240" height="64" rx="6"/>
+  <text x="820" y="256" text-anchor="middle">_archive/ — 185 уроков</text>
+  <text class="small" x="820" y="276" text-anchor="middle">внутри канона</text>
+
+  <rect class="box" x="700" y="410" width="240" height="64" rx="6"/>
+  <text x="820" y="436" text-anchor="middle">.claude/memory/ — второй дом</text>
+  <text class="small" x="820" y="456" text-anchor="middle">44 урока · 31 только здесь</text>
+
+  <!-- badges -->
+  <g><circle class="b-warn" cx="312" cy="55" r="11"/><text class="bt" x="312" y="59" text-anchor="middle">1</text></g>
+  <g><circle class="b-bad" cx="312" cy="121" r="11"/><text class="bt" x="312" y="125" text-anchor="middle">2</text></g>
+  <g><circle class="b-ok" cx="650" cy="12" r="11"/><text class="bt" x="650" y="16" text-anchor="middle">3</text></g>
+  <g><circle class="b-ok" cx="140" cy="167" r="11"/><text class="bt" x="140" y="171" text-anchor="middle">4</text></g>
+  <g><circle class="b-warn" cx="308" cy="262" r="11"/><text class="bt" x="308" y="266" text-anchor="middle">5</text></g>
+  <g><circle class="b-ok" cx="649" cy="181" r="11"/><text class="bt" x="649" y="185" text-anchor="middle">6</text></g>
+  <g><circle class="b-bad" cx="649" cy="262" r="11"/><text class="bt" x="649" y="266" text-anchor="middle">7</text></g>
+  <g><circle class="b-bad" cx="649" cy="354" r="11"/><text class="bt" x="649" y="358" text-anchor="middle">8</text></g>
+  <g><circle class="b-bad" cx="480" cy="442" r="11"/><text class="bt" x="480" y="446" text-anchor="middle">9</text></g>
+</svg>
+<div class="keys"><span class="k-ok">работает</span><span class="k-warn">работает плохо</span><span class="k-bad">сломано</span></div>
+<ol class="legend">
+  <li><span class="n warn">1</span><span>Кэш грузится в каждую главную сессию. Он отстал: 366 имён канона в нём нет, <code>MEMORY.md</code> расходится с каноном на 154 строки.</span></li>
+  <li><span class="n bad">2</span><span>Баннер пишет лиду «read .claude/memory/MEMORY.md» и шлёт его во второй дом.</span></li>
+  <li><span class="n ok">3</span><span>Лид пишет урок в канон.</span></li>
+  <li><span class="n ok">4</span><span>Субагент урок не пишет. Он отдаёт лиду блок <code>MEMORY LESSON</code>.</span></li>
+  <li><span class="n warn">5</span><span>Субагент ищет урок сам, только если вспомнит: 232 из 440 транскриптов за 14 дней (грубый подсчёт).</span></li>
+  <li><span class="n ok">6</span><span>Поиск видит верхнюю папку канона.</span></li>
+  <li><span class="n bad">7</span><span>185 уроков архива поиску не видны.</span></li>
+  <li><span class="n bad">8</span><span>31 урок второго дома поиску не виден.</span></li>
+  <li><span class="n bad">9</span><span>Вторая машина пишет во второй дом. Вероятная причина: <code>autoMemoryDirectory</code> в <code>HEAD</code>, строка 115. Это гипотеза.</span></li>
+</ol>
+</div>
+
+<h2>После</h2>
+<div class="card">
+<svg viewBox="0 0 960 460" role="img" aria-label="Схема памяти после: один дом, плагин, хук, журнал, автопамять">
+  <defs>
+    <marker id="b-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-ok" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="b-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-warn" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+  <path class="e-ok" d="M360,52 L264,62" marker-end="url(#b-ok)"/>
+  <path class="e-ok" d="M700,70 L604,52" marker-end="url(#b-ok)"/>
+  <path class="e-warn" d="M264,94 L356,158" marker-start="url(#b-warn)" marker-end="url(#b-warn)"/>
+  <path class="e-warn" d="M264,262 L356,198" marker-start="url(#b-warn)" marker-end="url(#b-warn)"/>
+  <path class="e-ok" d="M480,216 V278" marker-end="url(#b-ok)"/>
+  <path class="e-ok" d="M600,300 L697,148" marker-end="url(#b-ok)"/>
+  <path class="e-ok" d="M600,318 L696,314" marker-end="url(#b-ok)"/>
+  <path class="e-ok" d="M260,290 L356,320" marker-end="url(#b-ok)"/>
+
+  <rect class="frame" x="345" y="118" width="270" height="262" rx="8"/>
+  <text class="small" x="480" y="400" text-anchor="middle">плагин .claude/plugins/memory/</text>
+
+  <rect class="box" x="20" y="40" width="240" height="64" rx="6"/>
+  <text x="140" y="66" text-anchor="middle">Лид — главная сессия</text>
+  <text class="small" x="140" y="86" text-anchor="middle">обе машины</text>
+
+  <rect class="box" x="20" y="250" width="240" height="64" rx="6"/>
+  <text x="140" y="276" text-anchor="middle">Субагент</text>
+  <text class="small" x="140" y="296" text-anchor="middle">любой роли</text>
+
+  <rect class="box" x="360" y="20" width="240" height="64" rx="6"/>
+  <text x="480" y="46" text-anchor="middle">Автопамять Claude Code</text>
+  <text class="small" x="480" y="66" text-anchor="middle">autoMemoryDirectory → канон</text>
+
+  <rect class="box" x="360" y="132" width="240" height="84" rx="6"/>
+  <text x="480" y="156" text-anchor="middle">Хук PreToolUse</text>
+  <text class="small" x="480" y="176" text-anchor="middle">перед Edit · Write · Bash</text>
+  <text class="small" x="480" y="196" text-anchor="middle">≤ 3 строки, урок однажды</text>
+
+  <rect class="box" x="360" y="282" width="240" height="84" rx="6"/>
+  <text x="480" y="306" text-anchor="middle">bin/memory.py (stdlib)</text>
+  <text class="small" x="480" y="326" text-anchor="middle">search · check · build</text>
+  <text class="small" x="480" y="346" text-anchor="middle">hook · stats</text>
+
+  <rect class="box" x="700" y="40" width="240" height="104" rx="6"/>
+  <text x="820" y="64" text-anchor="middle">docs/claude/memory/ — один дом</text>
+  <text class="small" x="820" y="84" text-anchor="middle">уроки + _archive/</text>
+  <text class="small" x="820" y="104" text-anchor="middle">поля trap: и trigger:</text>
+  <text class="small" x="820" y="124" text-anchor="middle">MEMORY.md ≤ 6,5 КБ · CONTENTS</text>
+
+  <rect class="box" x="700" y="282" width="240" height="64" rx="6"/>
+  <text x="820" y="306" text-anchor="middle">hits.jsonl — журнал</text>
+  <text class="small" x="820" y="326" text-anchor="middle">кто, когда, какой урок</text>
+
+  <rect class="box" x="700" y="390" width="240" height="56" rx="6"/>
+  <text x="820" y="414" text-anchor="middle">.claude/memory/ — указатель</text>
+  <text class="small" x="820" y="434" text-anchor="middle">уроков нет</text>
+
+  <g><circle class="b-ok" cx="312" cy="57" r="11"/><text class="bt" x="312" y="61" text-anchor="middle">1</text></g>
+  <g><circle class="b-ok" cx="652" cy="61" r="11"/><text class="bt" x="652" y="65" text-anchor="middle">2</text></g>
+  <g><circle class="b-warn" cx="310" cy="126" r="11"/><text class="bt" x="310" y="130" text-anchor="middle">3</text></g>
+  <g><circle class="b-warn" cx="310" cy="230" r="11"/><text class="bt" x="310" y="234" text-anchor="middle">4</text></g>
+  <g><circle class="b-ok" cx="480" cy="247" r="11"/><text class="bt" x="480" y="251" text-anchor="middle">5</text></g>
+  <g><circle class="b-ok" cx="649" cy="224" r="11"/><text class="bt" x="649" y="228" text-anchor="middle">6</text></g>
+  <g><circle class="b-ok" cx="648" cy="316" r="11"/><text class="bt" x="648" y="320" text-anchor="middle">7</text></g>
+  <g><circle class="b-ok" cx="308" cy="305" r="11"/><text class="bt" x="308" y="309" text-anchor="middle">8</text></g>
+</svg>
+<div class="keys"><span class="k-ok">так задумано в design.md</span><span class="k-warn">задумано, но не проверено</span></div>
+<ol class="legend">
+  <li><span class="n ok">1</span><span>Автопамять грузит в главную сессию <code>MEMORY.md</code> канона, ≤ 6,5 КБ. Кэша и <code>diff</code> руками нет.</span></li>
+  <li><span class="n ok">2</span><span>Автопамять читает канон напрямую (решение владельца 1).</span></li>
+  <li><span class="n warn">3</span><span>Лид зовёт Edit, Write или Bash. Хук отдаёт до 3 строк ловушки, ≈ 1 КБ.</span></li>
+  <li><span class="n warn">4</span><span>То же для субагента. Доходит ли текст хука до модели субагента — не проверено; это приёмка T2.</span></li>
+  <li><span class="n ok">5</span><span>Хук — это <code>memory.py hook</code>, без shell-обёртки.</span></li>
+  <li><span class="n ok">6</span><span>CLI читает уроки, поля <code>trap:</code> и <code>trigger:</code>, строит страницы тем. <code>validate.py</code> зовёт <code>check</code> и <code>build --check</code>.</span></li>
+  <li><span class="n ok">7</span><span>Каждая выдача — строка в журнале. <code>stats</code> показывает, какие уроки сработали.</span></li>
+  <li><span class="n ok">8</span><span>Поиск по желанию: <code>memory.py search</code> видит актив и архив, ответ ≈ 1–2 КБ.</span></li>
+</ol>
+</div>
+
+<h2>Путь одного урока: от ловушки до агента</h2>
+<ol class="strip">
+  <li>Агент наступил на ловушку: правка заняла больше одной попытки.</li>
+  <li>Субагент кладёт блок <code>MEMORY LESSON</code> в отчёт. Файл он не пишет.</li>
+  <li>Лид: <code>memory.py search</code> на дубль. Есть — обновить файл. Нет — новый файл в канон с <code>trap:</code> и <code>trigger:</code>.</li>
+  <li><code>memory.py check</code> в <code>validate.py</code>: метки, <code>trap:</code>, размер <code>MEMORY.md</code>.</li>
+  <li>Позже другой агент зовёт <code>Bash: git add -A</code>.</li>
+  <li>Хук сверяет команду с <code>trigger:</code> всех уроков.</li>
+  <li class="unv">Агент получает строку «ловушка → путь к уроку»: ≤ 3 строки, ≈ 1 КБ, урок однажды.<br><span class="tag unv">не проверено для субагента — приёмка T2</span></li>
+  <li>Строка в <code>hits.jsonl</code>. Через 30 дней <code>memory.py stats</code>: какие уроки сработали, какие нет.</li>
+</ol>
+
+<h2>Решение → почему лучше → чем платим</h2>
+<div class="tablewrap">
+<table>
+  <tr><th>Решение</th><th>Почему лучше</th><th>Чем платим</th></tr>
+  <tr><td>Один дом — канон в git</td><td>Урок не теряется. Поиск видит все уроки.</td><td>T1: разметить 31 урок, прочитать 10 пар.</td></tr>
+  <tr><td>Автопамять смотрит на канон</td><td>Лид грузит тот же <code>MEMORY.md</code>, что лежит в git.</td><td><code>settings.local.json</code> уходит из git: порядок из 6 шагов на второй машине.</td></tr>
+  <tr><td>Хук перед Edit, Write, Bash</td><td>Урок приходит в момент ловушки. Агенту не надо вспоминать про поиск.</td><td>Запуск Python на каждый такой вызов: цель ≤ 150 мс, не замерено. Поле <code>trigger:</code> пишут руками.</td></tr>
+  <tr><td>Не больше 3 строк, урок однажды</td><td>Нет шума.</td><td>Редкий урок может не попасть в тройку.</td></tr>
+  <tr><td>Один CLI на stdlib</td><td>Один вход для <code>validate.py</code>, команд и хука. Переносится в другой проект.</td><td>Свой разбор <code>TAGS.yaml</code> вместо PyYAML.</td></tr>
+  <tr><td>Уроки — обычные <code>.md</code></td><td>Движок можно выбросить, если Claude Code научится выдавать память сам.</td><td>—</td></tr>
+  <tr><td>Журнал <code>hits.jsonl</code></td><td>Впервые видно, доходит ли урок до агента.</td><td>Файл растёт. <code>stats</code> читать раз в 30 дней.</td></tr>
+  <tr><td>Без БД и векторов</td><td>600 файлов grep проходит за доли секунды.</td><td>Поиска по смыслу нет. Вернёмся, если <code>stats</code> покажет много пустых ответов.</td></tr>
+  <tr><td>Страницы тем вместо BY-MODULE и CRAFT</td><td>Найти урок: <code>CONTENTS.md</code> ≈ 3 КБ + страница ≈ 6 КБ, а не файл до 79 513 Б.</td><td>T5: поле <code>trap:</code> для ≈ 600 уроков, ≈ 700 тыс. токенов.</td></tr>
+</table>
+</div>
+
+<h2>Порядок задач</h2>
+<ol class="tasks">
+  <li class="stop"><span class="id">T1</span><span>Второй дом → канон: 31 урок с метками, 10 пар прочитать, 3 копии удалить, указатель вместо индекса.</span><span class="tok">≈ 120 тыс.</span></li>
+</ol>
+<p class="stopline">Можно остановиться: новые уроки перестают теряться.</p>
+<ol class="tasks">
+  <li class="stop"><span class="id">T2</span><span>Срез через все слои: плагин, <code>search</code> по активу и архиву, <code>hook</code>, журнал, <code>trap:</code> и <code>trigger:</code> у 10 уроков.</span><span class="tok">≈ 350 тыс.</span></li>
+</ol>
+<p class="stopline">Можно остановиться и две недели смотреть <code>hits.jsonl</code>.</p>
+<ol class="tasks">
+  <li><span class="id">T3</span><span><code>check</code>: проверки <code>tags.py</code> и <code>memory_lint.py</code> в одном месте, проверка 8 <code>validate.py</code>.</span><span class="tok">≈ 250 тыс.</span></li>
+  <li><span class="id">T4</span><span><code>build</code>: страницы тем вместо <code>by_module.py</code>, деление по слою; проверка 9.</span><span class="tok">≈ 300 тыс.</span></li>
+  <li><span class="id">T5</span><span>Данные: <code>trap:</code> ≈ 600, метки архива, 22 слияния, перенос в <code>_archive/</code>, новый <code>MEMORY.md</code>.</span><span class="tok">≈ 700 тыс.</span></li>
+  <li><span class="id">T6</span><span>Команды плагина вместо <code>core</code>; <code>project-rules</code> §8; старые скрипты — обёртки.</span><span class="tok">≈ 150 тыс.</span></li>
+  <li><span class="id">T7</span><span>Автопамять на канон; <code>settings.local.json</code> из git по безопасному порядку.</span><span class="tok">≈ 60 тыс.</span></li>
+</ol>
+<p class="meta">Итого ≈ 1,9 млн токенов. Перенос в claude_seed сюда не входит.</p>
+
+<h2>Что не проверено</h2>
+<div class="note">
+  <p>Доходит ли текст хука до модели субагента. Есть только косвенная улика: хук бюджета контекста. Проверка — приёмка T2.</p>
+  <p>Грузятся ли <code>.claude/rules</code> с <code>paths:</code> у субагента.</p>
+  <p>Задержка хука: цель ≤ 150 мс не замерена.</p>
+  <p><code>claude-kit upgrade --apply</code> с плагином <code>memory</code> не запускался.</p>
+  <p>Почему вторая машина пишет во второй дом — гипотеза.</p>
+</div>
+</main>
+</body>
+</html>

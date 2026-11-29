@@ -4,6 +4,10 @@
 Реализации тестер не видел. `search.py` зовётся ПОДПРОЦЕССОМ (контракт — CLI); `validate.py`
 грузится по пути, как в test_memory_acceptance.py (A1.12).
 
+Одно правило 2.4j заменено задачей 1.1 из `plans/2026-11-28_memory-tidy/plan.md`: в
+BY-MODULE-mechanism.md урок стоит только под ПЕРВЫМ значением своего `mechanism` (порядок
+frontmatter, не алфавитный), а не под каждым. Остальной контракт 2.4j действует.
+
 Правила файла:
 - ожидаемые значения — литералы из спеки (имена уроков, слоёв, заголовков, граница 80/81 и
   80000/80001), не пересчёт из кода под тестом. Единственное исключение — реальные данные: там
@@ -163,7 +167,8 @@ def index_names(root: Path) -> list[str]:
 
 
 # Литеральная фикстура: шесть уроков, все слои кроме prototype, урок с двумя module одного слоя,
-# с двумя module одного слоя через алиас-значения, с двумя mechanism, без mechanism, без module.
+# с двумя module одного слоя через алиас-значения, с двумя mechanism (первое по frontmatter —
+# fixture-trap, первое по алфавиту — break-injection), без mechanism, без module.
 MAIN_LESSONS = [
     ("alpha-lesson.md", "альфа alpha", ["logger_module"], ["fixture-trap"]),
     (
@@ -219,8 +224,8 @@ MAIN_LAYER_SECTIONS = {
 }
 MAIN_MECH_SECTIONS = [
     (
-        "break-injection (3)",
-        ["- [beta-lesson](beta-lesson.md)", "- [gamma-tool](gamma-tool.md)", "- [zeta-nomod](zeta-nomod.md)"],
+        "break-injection (2)",
+        ["- [gamma-tool](gamma-tool.md)", "- [zeta-nomod](zeta-nomod.md)"],
     ),
     (
         "fixture-trap (3)",
@@ -429,11 +434,94 @@ def test_lesson_with_two_modules_is_under_both_and_counted_once_in_hub(main_repo
     assert (plugins[2], plugins[3]) == ("2", "1")  # 2 значения module, 1 разный урок
 
 
-def test_lesson_with_two_mechanisms_is_under_both(main_repo, tmp_path):
+def test_lesson_with_two_mechanisms_is_only_under_the_first(main_repo, tmp_path):
     write_ok(main_repo, tmp_path)
-    secs = dict(sections(read_text(main_repo, MECH)))
-    beta = "- [beta-lesson](beta-lesson.md)"
-    assert beta in secs["break-injection (3)"] and beta in secs["fixture-trap (3)"]
+    beta = "- [beta-lesson](beta-lesson.md)"  # mechanism: [fixture-trap, break-injection]
+    holders = [h for h, lines in sections(read_text(main_repo, MECH)) for ln in lines if ln == beta]
+    assert holders == ["fixture-trap (3)"]
+
+
+@pytest.mark.parametrize(
+    "mechanism_lines",
+    [
+        "mechanism: [mmm-first, aaa-second, zzz-third]",
+        "mechanism: mmm-first, aaa-second, zzz-third",
+        'mechanism: "mmm-first, aaa-second, zzz-third"',
+        "metadata:\n  mechanism: [mmm-first, aaa-second, zzz-third]",
+    ],
+    ids=["flow-list", "bare-comma", "quoted-comma", "under-metadata"],
+)
+def test_first_value_is_taken_in_frontmatter_order_not_alphabetical(tmp_path, mechanism_lines):
+    # первое значение — среднее по алфавиту: ни min, ни max, ни последнее не совпадут с ним
+    root = tmp_path / "repo"
+    text = f"---\nname: one\ndescription: d\nmodule: tools\n{mechanism_lines}\n---\nBody.\n"
+    write_bytes(root, f"{MEM}/one.md", text.encode("utf-8"))
+    write_ok(root, tmp_path)
+    assert sections(read_text(root, MECH)) == [("mmm-first (1)", ["- [one](one.md)"])]
+
+
+def test_value_that_is_never_first_gets_no_section_and_counts_match_lines(tmp_path):
+    root = tmp_path / "repo"
+    lesson(root, "l1.md", desc="д d", module=["tools"], mechanism=["beta-mech", "never-first"])
+    lesson(root, "l2.md", desc="д d", module=["tools"], mechanism=["gamma-mech", "never-first", "beta-mech"])
+    lesson(root, "l3.md", desc="д d", module=["tools"], mechanism=["beta-mech", "gamma-mech"])
+    write_ok(root, tmp_path)
+    text = read_text(root, MECH)
+    assert sections(text) == [
+        ("beta-mech (2)", ["- [l1](l1.md)", "- [l3](l3.md)"]),
+        ("gamma-mech (1)", ["- [l2](l2.md)"]),
+    ]
+    assert "never-first" not in text
+
+
+def test_empty_mechanism_list_goes_to_the_last_without_mechanism_section(tmp_path):
+    root = tmp_path / "repo"
+    write_bytes(root, f"{MEM}/empty.md", b"---\nname: empty\ndescription: d\nmodule: tools\nmechanism: []\n---\n")
+    lesson(root, "two.md", desc="д d", module=["tools"], mechanism=["zzz-first", "aaa-second"])
+    write_ok(root, tmp_path)
+    assert sections(read_text(root, MECH)) == [
+        ("zzz-first (1)", ["- [two](two.md)"]),
+        ("(без mechanism) (1)", ["- [empty](empty.md)"]),
+    ]
+
+
+def test_two_modules_stay_under_both_while_mechanism_is_only_the_first(tmp_path):
+    root = tmp_path / "repo"
+    lesson(root, "cross.md", desc="кросс cross", module=["services", "tools"], mechanism=["zzz-first", "aaa-second"])
+    write_ok(root, tmp_path)
+    line = item("cross", "кросс cross")
+    assert sections(read_text(root, layer_file("services"))) == [("services (1)", [line])]
+    assert sections(read_text(root, layer_file("tools"))) == [("tools (1)", [line])]
+    _, rows = hub_rows(read_text(root, HUB))
+    assert [(r[0], r[2], r[3]) for r in rows] == [("services", "1", "1"), ("tools", "1", "1")]
+    assert sections(read_text(root, MECH)) == [("zzz-first (1)", ["- [cross](cross.md)"])]
+
+
+@pytest.mark.parametrize(
+    ("value", "found"),
+    [
+        ("break-injection", ["beta-lesson.md", "gamma-tool.md", "zeta-nomod.md"]),  # у beta — второе
+        ("fixture-trap", ["alpha-lesson.md", "beta-lesson.md", "eps-plug.md"]),  # у beta — первое
+    ],
+    ids=["second-tag", "first-tag"],
+)
+def test_search_by_mechanism_still_finds_a_lesson_by_any_of_its_tags(main_repo, tmp_path, value, found):
+    write_ok(main_repo, tmp_path)
+    r = run_search(["--mechanism", value, "--root", str(main_repo)], cwd=_neutral_cwd(tmp_path), tmp_path=tmp_path)
+    assert r.rc == 0, r.explain()
+    assert sorted(ln.split(" — ")[0].rsplit("/", 1)[1] for ln in r.lines) == found, r.explain()
+
+
+def test_extra_mechanism_values_do_not_count_against_the_size_limit(tmp_path):
+    # 1000 строк по 20 байт на значение: под всеми пятью значениями файл был бы > 80000, под первым — ~20 КБ
+    root = tmp_path / "repo"
+    for i in range(1000):
+        lesson(root, f"f{i:04d}.md", mechanism=["m1", "m2", "m3", "m4", "m5"])
+    r = bm(root, tmp_path, "--write")
+    assert r.rc == 0, r.explain()
+    secs = sections(read_text(root, MECH))
+    assert [h for h, _ in secs] == ["m1 (1000)"]
+    assert len(secs[0][1]) == 1000
 
 
 def test_lesson_with_modules_in_two_layers_is_in_both_layer_files(tmp_path):
@@ -543,11 +631,19 @@ def test_module_sections_are_sorted_by_value(tmp_path):
     ]
 
 
-def test_mechanism_sections_are_sorted_by_value(tmp_path):
+def test_mechanism_sections_are_sorted_by_value_and_lines_by_file_name(tmp_path):
     root = tmp_path / "repo"
-    lesson(root, "l.md", desc="д d", module=["tools"], mechanism=["zeta-mech", "alpha-mech", "mid-mech"])
+    # порядок имён файлов обратен порядку разделов; "n-2.md" < "n.md" (по имени файла, не по stem)
+    lesson(root, "a.md", desc="д d", module=["tools"], mechanism=["zeta-mech"])
+    lesson(root, "n.md", desc="д d", module=["tools"], mechanism=["mid-mech"])
+    lesson(root, "n-2.md", desc="д d", module=["tools"], mechanism=["mid-mech"])
+    lesson(root, "z.md", desc="д d", module=["tools"], mechanism=["alpha-mech"])
     write_ok(root, tmp_path)
-    assert [h for h, _ in sections(read_text(root, MECH))] == ["alpha-mech (1)", "mid-mech (1)", "zeta-mech (1)"]
+    assert sections(read_text(root, MECH)) == [
+        ("alpha-mech (1)", ["- [z](z.md)"]),
+        ("mid-mech (2)", ["- [n-2](n-2.md)", "- [n](n.md)"]),
+        ("zeta-mech (1)", ["- [a](a.md)"]),
+    ]
 
 
 # --------------------------------------------------------------------------- описание
@@ -739,6 +835,34 @@ def test_check_body_edit_is_not_stale(main_repo, tmp_path):
 def test_check_mechanism_edit_makes_only_mechanism_file_stale(main_repo, tmp_path):
     write_ok(main_repo, tmp_path)
     lesson(main_repo, "alpha-lesson.md", desc="альфа alpha", module=["logger_module"], mechanism=["break-injection"])
+    r = bm(main_repo, tmp_path, "--check")
+    assert r.rc == 1, r.explain()
+    assert r.lines == [f"stale: {MECH}"], r.explain()
+
+
+def test_check_edit_of_a_non_first_mechanism_is_not_stale(main_repo, tmp_path):
+    write_ok(main_repo, tmp_path)
+    lesson(
+        main_repo,
+        "beta-lesson.md",
+        desc="бета beta",
+        module=["frontend_module/widgets", "logger_module"],
+        mechanism=["fixture-trap", "other-second", "one-more"],
+    )
+    r = bm(main_repo, tmp_path, "--check")
+    assert r.rc == 0, r.explain()
+    assert r.lines == [], r.explain()
+
+
+def test_check_swapping_mechanism_order_makes_only_mechanism_file_stale(main_repo, tmp_path):
+    write_ok(main_repo, tmp_path)
+    lesson(
+        main_repo,
+        "beta-lesson.md",
+        desc="бета beta",
+        module=["frontend_module/widgets", "logger_module"],
+        mechanism=["break-injection", "fixture-trap"],
+    )
     r = bm(main_repo, tmp_path, "--check")
     assert r.rc == 1, r.explain()
     assert r.lines == [f"stale: {MECH}"], r.explain()
@@ -1061,25 +1185,29 @@ def test_real_data_every_module_value_sits_in_its_layer_file_in_sorted_order(tmp
     assert seen == all_values
 
 
-def test_real_data_mechanism_file_covers_every_lesson_and_mechanism(tmp_path_factory):
+def test_real_data_mechanism_file_lists_every_lesson_once_under_its_first_mechanism(tmp_path_factory):
     real_tree = _real_tree(tmp_path_factory)
     root, _, _, stems = real_tree
     lessons = _load_lessons_module()
-    secs = sections(read_text(root, MECH))
-    heads = [_HEAD.match(h)["value"] for h, _ in secs]
-    has_bare = bool(heads) and heads[-1] == "(без mechanism)"
-    named = heads[:-1] if has_bare else heads
-    assert named == sorted(named) and len(set(named)) == len(named)
-    expected_values, bare = set(), set()
-    for s in stems:
+    # ожидание — из самих уроков: первое значение mechanism в порядке frontmatter
+    by_first: dict[str, list[str]] = {}
+    bare: list[str] = []
+    for s in sorted(stems, key=lambda s: f"{s}.md"):  # строки раздела — по имени файла
         mech = lessons.read_lesson(root / MEM / f"{s}.md")["mechanism"]
-        expected_values |= set(mech)
-        if not mech:
-            bare.add(s)
-    assert set(named) == expected_values
-    assert has_bare == bool(bare)
-    covered = {_ITEM.match(ln)["stem"] for _, lines in secs for ln in lines}
-    assert covered == set(stems)
+        line = f"- [{s}]({s}.md)"
+        if mech:
+            by_first.setdefault(mech[0], []).append(line)
+        else:
+            bare.append(line)
+    expected = [(f"{v} ({len(by_first[v])})", by_first[v]) for v in sorted(by_first)]
+    if bare:
+        expected.append((f"(без mechanism) ({len(bare)})", bare))
+
+    secs = sections(read_text(root, MECH))
+    listed = [_ITEM.match(ln)["stem"] for _, lines in secs for ln in lines]
+    assert sorted(listed) == sorted(stems), f"строк {len(listed)}, уроков {len(stems)}"
+    assert [h for h, _ in secs] == [h for h, _ in expected]
+    assert secs == expected
 
 
 def test_real_data_hub_rows_match_the_layer_files(tmp_path_factory):

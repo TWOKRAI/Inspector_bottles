@@ -99,7 +99,8 @@ def _env(fake_clock: FakeClock, client_factory: Any = None) -> Iterator[_Env]:
             kind="robot",
             protocol="delta_v2",
             transport={"type": "tcp", "host": "127.0.0.1", "port": rig.port, "unit_id": ROBOT_UNIT_ID},
-            params={"robot_params": {"P_SPD_DEFAULT": 10}},  # ход домой длиннее вмешательств теста
+            # ход домой длиннее вмешательств теста
+            params={"on_connect": {"servo": True}, "robot_params": {"P_SPD_DEFAULT": 10}},
         )
         drv = RobotDriverV2(
             entry,

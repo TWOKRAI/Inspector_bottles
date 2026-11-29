@@ -123,6 +123,25 @@
   - Level Junior · Assignee docs-writer · Layer docs · Handoff `docs-writer` → `reviewer`(express)
   - FILES: `Services/control_panel/README.md`, `STATUS.md` (дубль «Известные ограничения v1» — убрать), этот план.
 
+### Задача 6.8: причина последнего отказа (идея А8 плана `2026-11-28_foundation-hardening`; 1.0 — предложение manager 2026-11-29)
+
+Номер 6.7 занят: «Пульт 6.7» — «Домой» и «Серво ВКЛ» в β-рецепт (`f1865200f`, слияние `e1cd3f85e`, документы `632ddcbb7`).
+- Task 6.8: **монитор «Последний отказ задания» на Пульте** [PENDING] (стадия 0: раунд 2 CHANGES REQUESTED, Н-6 — исправлено точечно, повторно не проверено; рецепты — файлы чата «серво»: после серво или по согласию; снимок β меняет и ветка журнала)
+  - Level Middle · Assignee developer · Layer prototype · Module contract n/a (конфиг рецепта) · Handoff `developer` → `reviewer`
+  - FILES: `multiprocess_prototype/recipes/letter_robot_sim.yaml`, `multiprocess_prototype/recipes/hikvision_letter_robot.yaml`,
+    `multiprocess_prototype/backend/tests/snapshots/hikvision_letter_robot.build.json`,
+    `multiprocess_prototype/frontend/widgets/tabs/services/control_panel/tests/test_recipe_1_0.py`.
+  - Шаг 0: воспроизвести, работает ли «Лента пуск» при остановленной системе (посылка А8 не проверена) — итог строкой в отчёте.
+  - ACCEPTANCE (сейчас): отказ при постановке — после «Домой» серво выключено (C-104), диск «М» → монитор показывает текст регистра
+    как есть, `"буква 'М', ячейка 0: робот остановлен: включите серво"` (`layout.robot_io.last_dropped_job`, пишет
+    `robot_io/plugin.py:263-286`, метка — `:139`), не позже 2 с. Отказ по зоне сегодня сюда не доходит: драйвер отвечает «ok» (`V2/jobs.py:178`), NAK
+    приходит позже в тике хаба.
+  - ACCEPTANCE (после word-layout P5a): источник монитора — `processes.layout.state.word_layout.last_job_outcome` (P5a публикует; P5a сейчас BLOCKED, отказ при
+    постановке в её кольцо не попадает — стадия 0, Н-1; после дизайна teamlead P5a пишет туда `refused` с причиной,
+    в том числе отказ по зоне); та же проверка с диском вне зоны. Владелец «причины на Пульте» для β11 — эта задача.
+  - OUT OF SCOPE: мониторы «Калибровка», «Модель», «Камера» — отклонены для 1.0: причину «не готов» уже показывает шапка
+    `run_control` (system-run-state 2.3) из `readiness()`, в том числе причину калибровки F8 `camera-robot-calibration.md`.
+
 ### Связи Phase 6
 `plans/2026-10-27_system-run-state/` — Task 2.2 там: STOP останавливает ленту, `resume()` ленту не пускает — пуск лентой
 пульта (6.4); Task 2.3 там — кнопки ЗАПУСТИТЬ/ОСТАНОВИТЬ/Квитировать в главном окне, **влита** (`widgets/chrome/run_control.py:297`; решение Ф, В4 закрыт).
@@ -155,3 +174,7 @@ GUI-путь smoke 6.0 не пройден (qt-mcp, см. 6.0); лишний п�
 ## Вне scope Phase 6
 - Пикер «Наблюдение» для monitor; блокировка контролов по состоянию системы; «режим оператора» без ✕ и формы (В7); дубли кнопок run-state (главное окно);
   перевод β на `delta_v2` (полоса К, R4).
+
+## Бюджет
+
+Фаза 6 — по факту. Task 6.8 ≈ 0,2M (оценка manager 2026-11-29, план `2026-11-28_foundation-hardening`).

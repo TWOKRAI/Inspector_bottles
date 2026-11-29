@@ -277,6 +277,7 @@ def _plugin_with_robots(tmp_path: Path, ports: dict[str, int]) -> tuple[DeviceHu
             "kind": "robot",
             "protocol": "delta_v2",
             "transport": {"type": "tcp", "host": "127.0.0.1", "port": port, "unit_id": ROBOT_UNIT_ID},
+            "params": {"on_connect": {"servo": True}},
         }
         for dev_id, port in ports.items()
     ]

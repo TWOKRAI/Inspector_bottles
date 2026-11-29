@@ -185,7 +185,14 @@ def _transport(port: int) -> dict:
 def _driver(
     rig: _Rig, rec: _Rec, spawn: Any, dev_id: str = "r1", clients: ClientRecorder | None = None
 ) -> RobotDriverV2:
-    entry = DeviceEntry(id=dev_id, name=dev_id, kind="robot", protocol="delta_v2", transport=_transport(rig.port))
+    entry = DeviceEntry(
+        id=dev_id,
+        name=dev_id,
+        kind="robot",
+        protocol="delta_v2",
+        transport=_transport(rig.port),
+        params={"on_connect": {"servo": True}},
+    )
     drv = RobotDriverV2(entry, None, publish=rec, spawn=spawn, client_factory=clients)
     assert bounded(drv.connect, _CONNECT_S) is True
     drv.desired_connected = True
@@ -197,7 +204,14 @@ def _manager(rec: _Rec, spawn: Any, rigs: dict[str, _Rig]) -> tuple[DeviceManage
     drivers = {}
     for dev_id, rig in rigs.items():
         mgr.upsert(
-            {"id": dev_id, "name": dev_id, "kind": "robot", "protocol": "delta_v2", "transport": _transport(rig.port)}
+            {
+                "id": dev_id,
+                "name": dev_id,
+                "kind": "robot",
+                "protocol": "delta_v2",
+                "transport": _transport(rig.port),
+                "params": {"on_connect": {"servo": True}},
+            }
         )
         assert bounded(lambda d=dev_id: mgr.connect(d), _CONNECT_S) is True
         drivers[dev_id] = mgr.get_driver(dev_id)
@@ -270,7 +284,14 @@ def test_one_silent_robot_one_stop_write_within_deadline(tmp_path: Path) -> None
     with _Rig() as rig:
         registry = tmp_path / "devices.yaml"
         recipe = [
-            {"id": "r1", "name": "r1", "kind": "robot", "protocol": "delta_v2", "transport": _transport(rig.port)}
+            {
+                "id": "r1",
+                "name": "r1",
+                "kind": "robot",
+                "protocol": "delta_v2",
+                "transport": _transport(rig.port),
+                "params": {"on_connect": {"servo": True}},
+            }
         ]
         ctx = make_ctx({"registry_path": str(registry), "recipe_devices": recipe}, tmp_registry=registry)
         plugin = DeviceHubPlugin()
@@ -667,7 +688,14 @@ def test_echo_check_bounded_when_peer_read_is_held(tmp_path: Path) -> None:
     with _Rig() as r1, _Rig() as r2:
         registry = tmp_path / "devices.yaml"
         recipe = [
-            {"id": d, "name": d, "kind": "robot", "protocol": "delta_v2", "transport": _transport(r.port)}
+            {
+                "id": d,
+                "name": d,
+                "kind": "robot",
+                "protocol": "delta_v2",
+                "transport": _transport(r.port),
+                "params": {"on_connect": {"servo": True}},
+            }
             for d, r in (("r1", r1), ("r2", r2))
         ]
         ctx = make_ctx({"registry_path": str(registry), "recipe_devices": recipe}, tmp_registry=registry)
@@ -696,7 +724,14 @@ def test_echo_reads_stop_at_budget_boundary_no_stop_thread_survives(tmp_path: Pa
     with _Rig() as rig:
         registry = tmp_path / "devices.yaml"
         recipe = [
-            {"id": "r1", "name": "r1", "kind": "robot", "protocol": "delta_v2", "transport": _transport(rig.port)}
+            {
+                "id": "r1",
+                "name": "r1",
+                "kind": "robot",
+                "protocol": "delta_v2",
+                "transport": _transport(rig.port),
+                "params": {"on_connect": {"servo": True}},
+            }
         ]
         ctx = make_ctx({"registry_path": str(registry), "recipe_devices": recipe}, tmp_registry=registry)
         plugin = DeviceHubPlugin()
@@ -825,7 +860,14 @@ def test_plugin_shutdown_scope_closed_spawn_is_quiet_and_writes_one_stop(
     with _Rig() as rig:
         registry = tmp_path / "devices.yaml"
         recipe = [
-            {"id": "r1", "name": "r1", "kind": "robot", "protocol": "delta_v2", "transport": _transport(rig.port)}
+            {
+                "id": "r1",
+                "name": "r1",
+                "kind": "robot",
+                "protocol": "delta_v2",
+                "transport": _transport(rig.port),
+                "params": {"on_connect": {"servo": True}},
+            }
         ]
         ctx = make_ctx({"registry_path": str(registry), "recipe_devices": recipe}, tmp_registry=registry)
         plugin = DeviceHubPlugin()
@@ -881,7 +923,14 @@ def test_plugin_shutdown_two_idle_robots_one_soft_write_each(tmp_path: Path) -> 
     with _Rig() as r1, _Rig() as r2:
         registry = tmp_path / "devices.yaml"
         recipe = [
-            {"id": dev_id, "name": dev_id, "kind": "robot", "protocol": "delta_v2", "transport": _transport(rig.port)}
+            {
+                "id": dev_id,
+                "name": dev_id,
+                "kind": "robot",
+                "protocol": "delta_v2",
+                "transport": _transport(rig.port),
+                "params": {"on_connect": {"servo": True}},
+            }
             for dev_id, rig in (("r1", r1), ("r2", r2))
         ]
         ctx = make_ctx({"registry_path": str(registry), "recipe_devices": recipe}, tmp_registry=registry)
@@ -961,7 +1010,14 @@ def test_shutdown_after_jog_release_long_ago_writes_one_stop(tmp_path: Path) -> 
     with _Rig() as rig:
         registry = tmp_path / "devices.yaml"
         recipe = [
-            {"id": "r1", "name": "r1", "kind": "robot", "protocol": "delta_v2", "transport": _transport(rig.port)}
+            {
+                "id": "r1",
+                "name": "r1",
+                "kind": "robot",
+                "protocol": "delta_v2",
+                "transport": _transport(rig.port),
+                "params": {"on_connect": {"servo": True}},
+            }
         ]
         ctx = make_ctx({"registry_path": str(registry), "recipe_devices": recipe}, tmp_registry=registry)
         plugin = DeviceHubPlugin()

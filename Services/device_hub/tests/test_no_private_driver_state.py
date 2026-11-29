@@ -42,7 +42,10 @@ _OTHER_DRIVER_TESTS = (
     "test_manager_template_1_2b_3.py",
 )
 # Достижимость: сколько файлов сканируется (все ``*.py`` двух каталогов минус сам сторож и исключения)
-_SCANNED_FILES = 73
+# C-125: +2 vfd_draw_lock; R2-S1d: +2 test_r2s1d (stop_gate_acceptance, hazards);
+# R2-S1: +2 — test_r2s1_servo_intent_acceptance.py и test_r2s1_hazards.py
+# и +1 — Plugins/.../test_r2s1_plugin_default.py (ревью F5); +1 — test_r2s1_real_transport.py (перенос на main)
+_SCANNED_FILES = 83
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(
@@ -103,9 +106,13 @@ _SEAMS = {
     "_park": 3,  # S4b2: там же — ``_park.step`` подменяется на экземпляре
     # T5.5: ``plugin._client`` — мост ПЛАГИНА robot_draw/robot_io в хаб (не поле драйвера; имя совпало с ``base.py``)
     "_client": 2,
+    # R2-S1a: ``_force_order`` (test_r2s1a_hazards) задаёт порядок «запись STOP / ``_link_lost`` тика» после обрыва
+    "_link_lost": 1,
     # C-101: ``plugin_mod._clock`` — часы МОДУЛЯ плагина хаба (test_readiness_pause_v2), не поле драйвера;
     # имя совпало с ``base.py``
     "_clock": 1,
+    # R2-S1 (ревью a45c84682, 4): test_r2s1_real_transport держит замок серво, пока ручной connect его ждёт
+    "_servo_lock": 2,
 }
 
 # Переходы RobotState с общими именами: вне пакета ловятся только через ``<…>.state.<имя>(``

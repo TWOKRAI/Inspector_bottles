@@ -1,6 +1,9 @@
 ---
 name: feedback-uv-sync-prunes-venv
 description: "uv sync сносит всё, чего нет в pyproject (prunes venv) — в этом venv ходить только через --inexact"
+trap: "uv sync без --inexact сносит из .venv всё, чего нет в pyproject (CUDA torch)"
+trigger:
+  commands: ['\buv(?:\.exe)?"?(?:[ \t]+(?:-[A-Za-z]+|--[A-Za-z][\w-]*(?:=\S+|[ \t]+(?!sync\b)[^\s-]\S*)?)){0,20}[ \t]+sync\b(?!(?:[^|;&\n]|\\r?\n){0,300}--inexact)']
 mechanism: [windows-env]
 metadata:
   type: feedback

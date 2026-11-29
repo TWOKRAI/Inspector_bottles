@@ -22,9 +22,12 @@ __all__ = [
     "TEXT_BAD_STOP_LEVEL",
     "TEXT_BELT_HALF",
     "TEXT_BELT_NOT_APPLIED",
+    "TEXT_CONNECT_DROPPED",
+    "TEXT_DEFERRED_OFF_FAILED",
     "TEXT_DISCONNECTING",
     "TEXT_DRAW_TOO_MANY",
     "TEXT_EPOCH_NOT_WRITTEN",
+    "TEXT_JOB_NOT_REQUEUED",
     "TEXT_LEASE_LOST",
     "TEXT_NO_ECHO_WINDOW",
     "TEXT_NO_PROGRAM",
@@ -42,7 +45,10 @@ __all__ = [
     "TEXT_PARK_NOT_HOME",
     "TEXT_PARK_TIMEOUT",
     "TEXT_QUEUE_DROPPED",
+    "TEXT_RETURN_NOT_REQUEUED",
     "TEXT_SCOPE_CLOSED",
+    "TEXT_SERVO_OFF_DROPPED",
+    "TEXT_SERVO_ON_STALE",
     "TEXT_SPAWN_FAILED",
     "TEXT_SPAWN_NAME_BUSY",
     "TEXT_STOPPING",
@@ -51,6 +57,8 @@ __all__ = [
     "TEXT_THREAD_SURVIVED",
     "TEXT_UNKNOWN_PARAM",
     "TEXT_WDG_INTERVAL",
+    "_ACTIVITY_FAULT",
+    "_ACTIVITY_IDLE",
     "_BUSY_JOB",
     "_BUSY_JOG",
     "_BUSY_PROGRAM",
@@ -118,6 +126,9 @@ _DO_CHANNELS = range(1, 17)
 
 _TLM_BASE = REG["TLM_PROTO_VER"]
 _TLM_COUNT = 32  # TLM_PROTO_VER .. TLM_CFG_PENDING + 1 (0x1040..0x105F)
+# Значения TLM_ACTIVITY, при которых прошивка принимает SERVO (protocol-spec.md, busy: deny) — R2-S1, Д3
+_ACTIVITY_IDLE = 0
+_ACTIVITY_FAULT = 5
 _WIRE_SCALE = CONSTANTS["WIRE_SCALE"]
 
 TEXT_LEASE_LOST = "поводок jog прерван: нет связи с роботом"
@@ -169,6 +180,16 @@ TEXT_PARK_HOME_ABORTED = "ход домой прерван"
 TEXT_PARK_HOME_FAILED = "ход домой не выполнен"
 TEXT_PARK_NOT_HOME = "после хода робот не дома"
 TEXT_PARK_DROPPED = "основная остановка: сняты задания: {jobs}, возвраты: {returns}"
+# R2-S1 (Д2): очереди, снятые защёлкой; числа — единственная переменная часть. Элемент, возвращаемый в очередь
+# при стоящей защёлке, отбрасывается своим текстом
+TEXT_CONNECT_DROPPED = "после подключения сняты задания: {jobs}, возвраты: {returns}; включите серво"
+TEXT_SERVO_OFF_DROPPED = "серво выключено оператором: сняты задания: {jobs}, возвраты: {returns}"
+TEXT_JOB_NOT_REQUEUED = "задание снято: робот остановлен, включите серво"
+TEXT_RETURN_NOT_REQUEUED = "возврат снят: робот остановлен, включите серво"
+# «Серво ВКЛ», пережившее обрыв: роботу нового подключения не пишется / защёлку не снимает
+TEXT_SERVO_ON_STALE = "связь с роботом прерывалась: включите серво ещё раз"
+# Отложенное «ВЫКЛ» не проходит: один раз на отметку
+TEXT_DEFERRED_OFF_FAILED = "серво не выключено после подключения: команда не прошла, повторяю"
 _PARKING = {"status": "error", "message": TEXT_PARKING}
 _PARKED = {"status": "error", "message": TEXT_PARKED}
 # Ответы «захват занят» исполнителя: возврат из очереди при таком ответе идёт обратно в её начало (DESIGN п.6).

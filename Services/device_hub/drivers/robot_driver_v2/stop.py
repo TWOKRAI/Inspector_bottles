@@ -9,6 +9,7 @@ Stability: lite
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 from Services.device_hub.drivers.base import logger
 from Services.device_hub.drivers.robot_driver_v2.state import _JogRun
@@ -23,11 +24,21 @@ from Services.robot_comm.core.protocol_v2 import STOP_LEVEL
 __all__ = ["StopMixin"]
 
 
+def _dead_socket(exc: BaseException) -> bool:
+    """Ошибка записи — мгновенный отказ мёртвого сокета: ``__cause__`` — встроенный ``ConnectionError`` (R2-S1d).
+
+    ``ModbusIOError`` SDK хранит причину через ``from exc``. Причины из pymodbus (таймаут, ``ConnectionException``)
+    встроенным ``ConnectionError`` не являются.
+    """
+    return isinstance(exc.__cause__, ConnectionError)
+
+
 class StopMixin:
     """Миксин ``RobotDriverV2``: остановка плагина и процесса, защёлка стопа, проверка эха.
 
     Без ``__init__`` и полей: читает атрибуты драйвера ``RobotDriverV2``.
-    Поля и атрибуты базы: ``_cfg``, ``_client``, ``_jog_tx_lock``, ``_state``, ``_transport``, ``entry``.
+    Поля и атрибуты базы: ``_cfg``, ``_client``, ``_closed_by_disconnect``, ``_jog_tx_lock``, ``_state``,
+    ``_transport``, ``entry``.
     Методы соседей: ``_publish_error``, ``_record_err``, ``_stop_jog``, ``is_connected``.
     """
 
@@ -86,15 +97,29 @@ class StopMixin:
         """Транспорт подключён сейчас (без ``_ready``); замков не берёт — зовётся под замком состояния."""
         return self._transport is not None and bool(self._transport.is_connected)
 
+    def _stop_reachable(self) -> bool:
+        """Писать ли STOP (Д6, ADR-DH-016): связь есть — или прошивка v2 этим клиентом подтверждена и связь не закрыта
+        законченным намеренным ``disconnect()``.
+
+        Готовность, идущая или упавшая проба и неудачный connect не запирают (``firmware_confirmed``, не ``probed``).
+        Без связи запись открывает новое соединение (pymodbus) или падает — тогда «стоп не подтверждён» верно. После
+        законченного ``disconnect()`` — False: стопа и сообщений нет. Замков не берёт (зовётся под замком состояния).
+        """
+        if self.is_connected:
+            return True
+        return getattr(self._client, "firmware_confirmed", False) is True and not self._closed_by_disconnect
+
     def _process_stop(self, deadline: float) -> None:
         """Тело ``request_stop`` (замок перехода jog взят или не взят по сроку): пометки, защёлка, запись."""
-        # is_connected зовётся под замком состояния, в той же ветке, что и раньше (простой робот)
+        # _stop_reachable зовётся под замком состояния, в той же ветке, что и раньше (простой робот)
         level, run, stop_jog = self._state.process_stop_plan(
-            lambda: self.is_connected,
+            self._stop_reachable,
             link_up=self._transport_up,
         )
-        if not level or self._client is None:
-            return  # простой неподключённый робот, стоп уже записан или нет клиента: записи нет
+        if not level or self._client is None or self._closed_by_disconnect:
+            # простой неподключённый робот, стоп уже записан, нет клиента или связь закрыта законченным намеренным
+            # disconnect (R2-S1d, ADR-DH-016: и при оставшемся jog — ни записи, ни «не подтверждён»): записи нет
+            return
         jog_run = run if stop_jog else None
         while True:
             # Повтор — только после упавшей записи и только если запись успеет до срока (не больше двух попыток)
@@ -131,9 +156,62 @@ class StopMixin:
         self._state.stop_written(value, run)
         return value
 
-    def _stop_and_wait(self, level: int, run: _JogRun | None = None) -> None:
-        """Стоп с эхом (пути оператора и обычный disconnect): запись через защёлку + эхо по таймауту клиента."""
-        value = self._write_stop(level, run)
+    def _write_stop_twice(self, level: int, run: _JogRun | None, reported: list[str]) -> int:
+        """Запись стопа обычного ``disconnect``: упала — ровно ещё одна (решение владельца 2026-11-27).
+
+        Обе упали — ``stop_unconfirmed`` и ``TEXT_STOP_UNCONFIRMED``; в ``last_error`` он идёт один раз за отключение
+        (``reported``). Исключение второй записи — наружу.
+        """
+        try:
+            return self._write_stop(level, run)
+        except Exception as exc:
+            self._record_err()
+            logger.warning(f"робот {self.entry.id!r}: стоп не записан, повтор: {type(exc).__name__}: {exc}")
+        try:
+            return self._write_stop(level, run)
+        except Exception:
+            self._state.mark_unconfirmed(TEXT_STOP_UNCONFIRMED)
+            if not reported:
+                reported.append(TEXT_STOP_UNCONFIRMED)
+                self._publish_error(TEXT_STOP_UNCONFIRMED)
+            raise
+
+    def _write_operator_stop(self, level: int) -> int:
+        """Запись стопа оператора (``stop`` / ``abort``, R2-S1d): повтор ровно один и только на мёртвом сокете.
+
+        Повтор — только когда причина первой ошибки (``__cause__``) — встроенный ``ConnectionError`` (10053, 10054,
+        ``BrokenPipeError``): сокет мёртв, SDK его уже закрыл, повтор откроет новый TCP неявным connect pymodbus.
+        Такая ошибка бывает и ПОСЛЕ того, как робот принял кадр (RST вместо ответа): тогда на проводе два кадра
+        ``STOP_REQ`` одного уровня с разным ``stop_seq`` (seq и seq+1). Принято (решение владельца — один повтор):
+        второй кадр того же уровня стоп не ослабляет. На настоящем роботе не проверено (ADR-DH-016).
+        Без повтора: таймаут и прочие причины из pymodbus, ``ModbusIOError`` без причины, ``ModbusConnectionError``,
+        всё прочее (вторая запись по таймауту удвоила бы бюджет нажатия). Итоговая неудача — ``stop_unconfirmed`` и
+        ``TEXT_STOP_UNCONFIRMED`` один раз на вызов; исключение — наружу.
+        """
+        try:
+            try:
+                return self._write_stop(level)
+            except Exception as exc:
+                if not _dead_socket(exc):
+                    raise
+                self._record_err()
+                logger.warning(
+                    f"робот {self.entry.id!r}: стоп оператора не записан, повтор: {type(exc).__name__}: {exc}"
+                )
+            return self._write_stop(level)
+        except Exception:
+            self._state.mark_unconfirmed(TEXT_STOP_UNCONFIRMED)
+            self._publish_error(TEXT_STOP_UNCONFIRMED)
+            raise
+
+    def _stop_and_wait(
+        self, level: int, run: _JogRun | None = None, write: Callable[[int, _JogRun | None], int] | None = None
+    ) -> None:
+        """Стоп с эхом (пути оператора и обычный disconnect): запись через защёлку + эхо по таймауту клиента.
+
+        ``write`` — чем писать; None — одна запись ``_write_stop``.
+        """
+        value = (write or self._write_stop)(level, run)
         written = value & 3
         timeout = self._cfg.soft_echo_timeout_s if written == STOP_LEVEL["SOFT"] else self._cfg.stop_echo_timeout_s
         self._client.await_stop_echo(value, written, deadline=time.monotonic() + timeout)
@@ -182,40 +260,46 @@ class StopMixin:
             run, stop_jog, prog_alive, job_active = self._state.disconnect_stop_plan(
                 program_level, link_up=self._transport_up
             )
-        # _stop_jog снова берёт _jog_tx_lock (не реентерабельный) — замки отпущены
+        # стоп jog ниже снова берёт _jog_tx_lock (не реентерабельный) — замки отпущены
         client = self._client
-        if client is None:
+        if client is None or self._closed_by_disconnect:
+            # R2-S1d (ADR-DH-016): связь закрыта законченным намеренным disconnect — повторный стоп молчит
             return
+        reported: list[str] = []  # «стоп не подтверждён» — один раз за отключение, сколько бы стопов ни упало
+
+        def write(level: int, jog: _JogRun | None = None) -> int:
+            return self._write_stop_twice(level, jog, reported)
+
         if job_active:
             # HARD обрывает ход CVT сразу; SOFT на CVT откладывается до точки захвата (R9). Тик, ждущий wait_done,
             # получает RobotAborted или ошибку транспорта и считает задание неудачным.
             try:
-                self._stop_and_wait(STOP_LEVEL["HARD"])
+                self._stop_and_wait(STOP_LEVEL["HARD"], write=write)
             except Exception as exc:
                 self._record_err()
                 logger.warning(f"робот {self.entry.id!r}: стоп задания не доставлен: {type(exc).__name__}: {exc}")
         if stop_jog and run is not None:
             try:
-                self._stop_jog(run)
+                self._stop_jog(run, write=write)  # с повтором записи
             except Exception as exc:
                 self._record_err()
                 logger.warning(f"робот {self.entry.id!r}: стоп jog не доставлен: {type(exc).__name__}: {exc}")
         if prog_alive:
             try:
-                self._stop_and_wait(program_level)
+                self._stop_and_wait(program_level, write=write)
             except Exception as exc:
                 self._record_err()
                 logger.warning(f"робот {self.entry.id!r}: стоп программы не доставлен: {type(exc).__name__}: {exc}")
         if not (job_active or stop_jog or prog_alive) and self._state.disconnect_soft_plan(
-            lambda: self.is_connected, self._transport_up
+            self._stop_reachable, self._transport_up
         ):
             # Решение владельца 2026-10-19: отключаемый подключённый робот получает стоп и в покое (SOFT);
             # решение владельца 2026-10-21: и робот посреди connect, чья связь была поднята к стоп-секции (снимок
             # _stop_linked, транспорт жив). Защёлка гасит вторую запись в том же выключении (внутри перехода).
             # Только запись SOFT: эхо простого робота не читается (supervisor не ждёт soft_echo_timeout_s),
-            # last_error нет (T5.3c c3)
+            # last_error только когда не прошли обе записи (повтор — решение владельца 2026-11-27)
             try:
-                self._write_stop(STOP_LEVEL["SOFT"])
+                write(STOP_LEVEL["SOFT"])
             except Exception as exc:
                 self._record_err()
                 logger.warning(f"робот {self.entry.id!r}: стоп простого робота не записан: {type(exc).__name__}: {exc}")

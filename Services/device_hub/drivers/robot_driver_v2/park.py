@@ -11,6 +11,8 @@ Public API:
     ``wait_terminal`` — ожидание итога ``seq`` из чужого потока, T5.3e.5a).
 
 Pre/post:
+    R2-S1 (Д6): park ничего не включает и защёлку не обходит. Дома — ``done``; не дома и стоит защёлка — ход домой
+    отказан ``RobotState.admit_launch`` и итог ``failed`` с причиной ``TEXT_PARKED``.
     ``accept`` — после ``RobotState.park_begin`` и пометок release / SOFT; ``abort`` из ``request_stop`` —
     после записи стопа (при выключении итог ставит только он). Порядок замков: ``_mlock`` -> замок состояния;
     ``launch_home``, ``servo_off``, ``heartbeat`` — вне ``_mlock``; после их возврата — сверка ``_active`` / ``seq`` /

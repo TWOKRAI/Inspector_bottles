@@ -12,6 +12,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from Services.device_hub.drivers.base import logger
 from Services.device_hub.drivers.exchange_log import TEXT_BAD_GET_ARGS, TEXT_BAD_KNOBS
 from Services.device_hub.drivers.robot_driver_v2.args import (
     _STORE_ERRORS,
@@ -34,6 +35,8 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_BAD_STOP_LEVEL,
     TEXT_NO_STORE,
     TEXT_PARK_CANCELLED,
+    TEXT_SERVO_OFF_DROPPED,
+    TEXT_SERVO_ON_STALE,
     _DO_CHANNELS,
     _LEASE_JOIN_S,
     _NOT_CONNECTED,
@@ -45,6 +48,7 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
 )
 from Services.device_hub.drivers.robot_driver_v2.tlm import _parse_tlm
 from Services.device_hub.robot_data_ops import TEXT_BAD_ARGS
+from Services.robot_comm.core.client_v2 import SessionChanged
 from Services.robot_comm.core.protocol_v2 import STOP_LEVEL
 from Services.robot_comm.errors import RobotTimeout
 from Services.robot_comm.programs import Point
@@ -56,12 +60,18 @@ if TYPE_CHECKING:
 __all__ = ["OPS", "OpsMixin", "_EXCHANGE_OPS", "_op_exchange_log_get", "_op_exchange_log_set"]
 
 
+def _stop_refusal(message: str) -> dict:
+    """Отказ стопа оператора (R2-S1d): ключи ``message`` и ``error`` (CommandManager читает ``error``)."""
+    return {"status": "error", "message": message, "error": message}
+
+
 class OpsMixin:
     """Миксин ``RobotDriverV2``: операции оператора (телеметрия, стоп, servo, DO, jog_step, точка).
 
     Без ``__init__`` и полей: читает атрибуты драйвера ``RobotDriverV2``.
-    Поля и атрибуты базы: ``_client``, ``_state``, ``_store``, ``entry``.
-    Методы соседей: ``_read_tlm``, ``_store_call``, ``_write_stop``, ``is_connected``.
+    Поля и атрибуты базы: ``_client``, ``_park_session``, ``_servo_lock``, ``_state``, ``_store``, ``entry``.
+    Методы соседей: ``_admission``, ``_publish_warning``, ``_read_tlm``, ``_record_err``, ``_stop_reachable``,
+    ``_store_call``, ``_write_operator_stop``, ``_write_stop``, ``is_connected``.
     """
 
     def _op_get_telemetry(self, _args: dict) -> dict:
@@ -87,7 +97,11 @@ class OpsMixin:
         """Общее тело ``stop`` и ``abort`` (T5.3d DESIGN 3): запись ``STOP_REQ`` через ``_write_stop`` (мимо защёлки
         стопа процесса, но с её учётом), затем опрос эха до ``t0 + 0,8 с``. Замков драйвера не берёт, ``_stopping`` не
         ставит. Итог: ``{"status": "ok", "level": <int>, "echo": bool}``; нет эха к сроку — ``echo: False`` без ошибки
-        (отложенный SOFT до цели хода — норма протокола). Плохой уровень — ``TEXT_BAD_STOP_LEVEL``, робот не тронут."""
+        (отложенный SOFT до цели хода — норма протокола). Плохой уровень — ``TEXT_BAD_STOP_LEVEL``, робот не тронут.
+        R2-S1d: готовность не запирает; отказ без записи — когда не ``_stop_reachable``. Запись —
+        ``_write_operator_stop`` (повтор только на мёртвом сокете); её неудача и отказ — ответ с ``message`` и
+        ``error``. Запись прошла, эхо не прочитано ошибкой транспорта (``ModbusDriverError``, ``OSError``) —
+        ``echo: False`` без ошибки; прочие исключения чтения эха (ошибка программы) — наружу."""
         t0 = time.monotonic()
         if isinstance(raw_level, str) and raw_level.upper() in STOP_LEVEL:
             level = STOP_LEVEL[raw_level.upper()]
@@ -96,14 +110,31 @@ class OpsMixin:
         else:
             return {"status": "error", "message": TEXT_BAD_STOP_LEVEL}
         client = self._client
-        if client is None:
-            return dict(_NOT_CONNECTED)
-        value = self._write_stop(level)  # ошибка записи — наружу: стоп не доставлен
+        # R2-S1d (ADR-DH-016): готовность драйвера стоп не запирает — только подтверждённая прошивка и связь, не
+        # закрытая законченным намеренным disconnect
+        if client is None or not self._stop_reachable():
+            return _stop_refusal(_NOT_CONNECTED["message"])
+        try:
+            value = self._write_operator_stop(level)  # один повтор — только на мёртвом сокете
+        except Exception as exc:
+            self._record_err()
+            return _stop_refusal(f"стоп не доставлен: {type(exc).__name__}: {exc}")
         # T5.3e: удачный стоп оператора любого уровня отменяет идущий park (итог ставит тик)
         self._state.park_cancel(TEXT_PARK_CANCELLED)
+        # Локально, как в client_v2._wr_admitted: импорт модуля драйвера не тянет Services.modbus и pymodbus
+        from Services.modbus.sdk.errors import ModbusDriverError
+
         try:
             client.await_stop_echo(value, value & 3, deadline=t0 + _OPERATOR_ECHO_BUDGET_S)
         except RobotTimeout:
+            return {"status": "ok", "level": level, "echo": False}
+        except (ModbusDriverError, OSError) as exc:
+            # Запись прошла, чтение эха упало транспортом: стоп доставлен, эха нет. Ошибки транспорта:
+            # ModbusDevice — ModbusDriverError (ModbusIOError из SDK _call на ModbusException / OSError и isError,
+            # ModbusConnectionError без клиента SDK; Services/modbus/sdk/client.py::_call, README «Ошибки обмена»);
+            # сырой OSError — транспорт не ModbusDevice (driver.py::_link_lost). Ошибка программы — наружу (call()).
+            self._record_err()
+            logger.warning(f"робот {self.entry.id!r}: эхо стопа оператора не прочитано: {type(exc).__name__}: {exc}")
             return {"status": "ok", "level": level, "echo": False}
         return {"status": "ok", "level": level, "echo": True}
 
@@ -123,14 +154,43 @@ class OpsMixin:
             on = _bool_arg(args, "on")
         except _BadArgs:
             return {"status": "error", "message": TEXT_BAD_ARGS}
+        # Идёт connect или связи нет: замок серво не ждём — его держит участок connect с вводом-выводом (ADR-DH-017)
+        if not self.is_connected:
+            return dict(_NOT_CONNECTED)
+        generation = self._state.conn_generation()  # ДО замка: подключение, на котором нажали «ВКЛ»
+        # R2-S1 (Д3): по очереди с отложенным «ВЫКЛ» тика и с connect — «ВКЛ» оператора выигрывает у «ВЫКЛ» тика
+        with self._servo_lock:
+            return self._servo_enable(generation) if on else self._servo_disable()
+
+    def _servo_enable(self, generation: int) -> dict:
+        """«Серво ВКЛ»: единственное, что снимает защёлку (T5.3e В-4, R2-S1). Под ``_servo_lock``."""
+        stale = {"status": "error", "message": TEXT_SERVO_ON_STALE}
+        if generation != self._state.conn_generation():
+            return stale  # пока ждали замок, связь поднялась заново: роботу «ВКЛ» не пишется
         refusal = self._motion_refusal()
         if refusal is not None:
             return refusal
         if not self.is_connected:
             return dict(_NOT_CONNECTED)
-        self._client.servo(on)
-        if on:
-            self._state.servo_on_done()  # T5.3e (В-4): «серво ON» снимает запрет движения после park
+        try:
+            self._client.servo(True)
+        except SessionChanged:
+            return stale  # связь оборвалась после допуска (R2-S1a): на провод ничего не ушло
+        # Связь прервалась, пока шла команда (connect ждёт этот замок и выключит серво): успехом не отвечаем
+        if not self.is_connected or not self._state.servo_on_done(generation):
+            return stale
+        return {"status": "ok"}
+
+    def _servo_disable(self) -> dict:
+        """«Серво ВЫКЛ» (R2-S1, Д2б): защёлка и снятие очередей ДО записи; запись упала — защёлка остаётся."""
+        refusal, jobs, returns = self._state.servo_off_admit(lambda: self.is_connected)
+        if refusal is not None:
+            return refusal
+        try:
+            self._client.servo(False)  # запись упала — защёлка остаётся, call() отвечает ошибкой
+        finally:  # число снятых — после записи: публикация ей не мешает
+            if jobs or returns:
+                self._publish_warning(TEXT_SERVO_OFF_DROPPED.format(jobs=jobs, returns=returns))
         return {"status": "ok"}
 
     def _op_park(self, args: dict) -> dict:
@@ -159,6 +219,7 @@ class OpsMixin:
                     self._state.jog_release_done()
             if begin.prog_soft:
                 self._write_stop(STOP_LEVEL["SOFT"])
+            self._park_session = self._admission()  # до accept: тик выполнит дом и серво этим сеансом
             self._park.accept(begin.seq, timeout_s)
         except Exception as exc:
             self._record_err()

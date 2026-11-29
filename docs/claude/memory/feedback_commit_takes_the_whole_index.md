@@ -1,6 +1,9 @@
 ---
 name: feedback-commit-takes-the-whole-index
 description: "git commit забирает ВЕСЬ индекс (index) — ранний git rm уезжает в чужой коммит; сорванный pre-commit прячет несохранённые правки в свой патч и при откате auto-fix молча теряет незастейдженные правки; ruff-format в hook → re-stage и новый commit (не amend); commit-msg trailer: хук терпит перенос"
+trap: "git commit берёт весь индекс: ставь только свои пути (git add <файлы>), без add -A / add . и commit -a"
+trigger:
+  commands: ['\bgit(?:\.exe)?"?(?:[ \t]+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env))[ \t]+(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^\s"\x27])+|(?!(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env))[ \t])-{1,2}[A-Za-z][\w-]*(?:=\S+)?)){0,20}[ \t]+add(?:[ \t]+(?:-[a-zA-Z]+|--[\w-]+)){0,20}[ \t]+(?:-[a-zA-Z]*A|--all\b|(?:--[ \t]+)?\./?(?=[\s;&|)"\x27]|$))', '\bgit(?:\.exe)?"?(?:[ \t]+(?:(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env))[ \t]+(?:"[^"\n]*"|\x27[^\x27\n]*\x27|[^\s"\x27])+|(?!(?:-[Cc]|--(?:git-dir|work-tree|namespace|config-env))[ \t])-{1,2}[A-Za-z][\w-]*(?:=\S+)?)){0,20}[ \t]+commit(?![\w-])[^|;&\n]{0,300}[ \t](-[a-zA-Z]*a|--all\b)']
 mechanism: [git, hooks]
 merged_from: [feedback_commit_msg_format, feedback_precommit_rollback_drops_unstaged_edits]
 metadata:

@@ -200,6 +200,7 @@ def test_end_to_end_real_driver_through_router_and_executor(make_rig: Callable[.
             kind="robot",
             protocol="delta_v2",
             transport={"type": "tcp", "host": "127.0.0.1", "port": sim.port, "unit_id": ROBOT_UNIT_ID},
+            params={"on_connect": {"servo": True}},
         )
         drv = RobotDriverV2(entry, clock=clock.clock, sleep=clock.sleep, spawn=_SCOPE.spawn)
         rig.factory("robot", lambda _entry, _proto: drv)

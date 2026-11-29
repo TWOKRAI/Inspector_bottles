@@ -1,0 +1,30 @@
+{
+  "name": "memory",
+  "version": "0.1.0",
+  "description": "Memory lessons: search over active and archived lessons, PreToolUse/SessionStart hint hook from lesson trap/trigger, hit journal",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=${CLAUDE_PLUGIN_ROOT}/bin/memory.py; py=$(command -v python || command -v python3); \"$py\" -I -S \"$p\" hook 2>/dev/null; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=${CLAUDE_PLUGIN_ROOT}/bin/memory.py; py=$(command -v python || command -v python3); \"$py\" -I -S \"$p\" hook 2>/dev/null; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
