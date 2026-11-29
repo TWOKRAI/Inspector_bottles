@@ -18,7 +18,7 @@ from typing import Any
 from multiprocess_framework.modules._fallback import FallbackLogger
 
 from .command_events import build_routes
-from .interfaces import DELIVERY_QUEUED, RESERVED_PREFIX, JournalPassport
+from .interfaces import DELIVERY_QUEUED, RESERVED_PREFIX, JournalPassport, describe_failure
 from .wiring import _build_storage, _clean_journals, _from_old_form, config_revision
 
 _log = FallbackLogger(__name__)
@@ -131,7 +131,7 @@ def publish_policy(resolved: dict) -> dict:
     """Опубликовать срок и потолок всех журналов ``resolved`` в каждое общее хранилище; не бросает.
 
     Pre: ``resolved`` — результат ``resolve_journal_config`` (секция ``{factory, config}``).
-    Post: ``{"published": [имя], "failed": {имя: класс исключения}, "bad_routes": [str]}``.
+    Post: ``{"published": [имя], "failed": {имя: "<причина> <код>"}, "bad_routes": [str]}``.
         Фабрика секции не ``SINK_FACTORY`` → всё пусто, файлы не трогаются. Иначе каждое хранилище
         ``storages`` открывается своей фабрикой (миграция файла 1.4 — здесь), общее с уборкой получает
         ``set_policy({"rev", "journals": {имя: {retention_sec, cap_rows}}})`` со ВСЕМИ журналами и
@@ -180,11 +180,11 @@ _SKIPPED = "\x00skipped"
 
 
 def _publish_one(name: str, spec: Any, policy: dict) -> str:
-    """Открыть, отдать политику, закрыть. Исход — ``_PUBLISHED``, ``_SKIPPED`` или имя класса отказа."""
+    """Открыть, отдать политику, закрыть. Исход — ``_PUBLISHED``, ``_SKIPPED`` или причина и код отказа."""
     try:
         storage = _build_storage(spec if isinstance(spec, dict) else {})
     except Exception as exc:  # noqa: BLE001 — сообщение может нести путь, url и пароль
-        return type(exc).__name__
+        return " ".join(describe_failure(exc)).strip()
     try:
         caps = storage.capabilities()
         if not isinstance(caps, dict):
@@ -194,7 +194,7 @@ def _publish_one(name: str, spec: Any, policy: dict) -> str:
         storage.set_policy(copy.deepcopy(policy))
         return _PUBLISHED
     except Exception as exc:  # noqa: BLE001
-        return type(exc).__name__
+        return " ".join(describe_failure(exc)).strip()
     finally:
         try:
             storage.close()

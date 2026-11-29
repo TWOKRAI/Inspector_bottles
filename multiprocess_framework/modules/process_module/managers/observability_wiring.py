@@ -52,6 +52,7 @@ heartbeat. Отклонённая гейтом запись стоит ~240 нс
 from __future__ import annotations
 
 import importlib
+import re
 import threading
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Tuple, Union, cast
@@ -368,6 +369,15 @@ _DOCS_WITHOUT_SINK_ATTR = "_documents_without_sink"
 #: отсутствие плоскости не имеет права заглушить голос про отказ стока.
 _DOCS_WARNED_NO_SINK_ATTR = "_documents_warned_no_sink"
 _DOCS_WARNED_REFUSED_ATTR = "_documents_warned_refused"
+#: Счёт «без стока» пишут разные потоки (плагины, аудит, команды): «прочитать и увеличить»
+#: без замка теряет инкременты. Под замком только счётчик и флаг, голос — после него.
+_DOCS_WITHOUT_SINK_LOCK = threading.Lock()
+#: 1.5e: плоскость объявлена, но не собрана — ``{"stage", "class", "cause", "code", "ts"}``.
+_DOCS_SINK_ERROR_ATTR = "_documents_sink_error"
+#: Образцы ``failure_cause``/``failure_code`` исключения фабрики (их ставит сторона стока;
+#: импортировать её сюда нельзя). Не по образцу — ``""``: свободный текст в отчёт не идёт.
+_FAILURE_CAUSE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+_FAILURE_CODE = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 
 #: Этап 6, задача 1.1: адрес плоскости stats в конфиге — тот же приём, что у
 #: ``DOCUMENTS_CONFIG_ADDRESS``: оператор получает то, что можно грепнуть.
@@ -1111,22 +1121,91 @@ def note_document_without_sink(svc: Any, kind: str, source: str) -> None:
     предупреждений, а к потоку перестают прислушиваться. Число при этом не
     теряется — его отдаёт :func:`document_plane_report`.
     """
-    try:
-        setattr(svc, _DOCS_WITHOUT_SINK_ATTR, int(getattr(svc, _DOCS_WITHOUT_SINK_ATTR, 0) or 0) + 1)
-    except Exception:  # noqa: BLE001 — иммутабельный дубль в тесте не должен ронять запись
-        return
-    if getattr(svc, _DOCS_WARNED_NO_SINK_ATTR, False):
-        return
-    try:
-        setattr(svc, _DOCS_WARNED_NO_SINK_ATTR, True)
-    except Exception:  # noqa: BLE001
-        pass
+    with _DOCS_WITHOUT_SINK_LOCK:
+        try:
+            setattr(svc, _DOCS_WITHOUT_SINK_ATTR, int(getattr(svc, _DOCS_WITHOUT_SINK_ATTR, 0) or 0) + 1)
+        except Exception:  # noqa: BLE001 — иммутабельный дубль в тесте не должен ронять запись
+            return
+        if getattr(svc, _DOCS_WARNED_NO_SINK_ATTR, False):
+            return
+        try:
+            setattr(svc, _DOCS_WARNED_NO_SINK_ATTR, True)
+        except Exception:  # noqa: BLE001
+            pass
+    error = getattr(svc, _DOCS_SINK_ERROR_ATTR, None)
+    if isinstance(error, dict):  # объявлена, но не собралась (1.5e): причина — в самой строке
+        parts = " ".join(str(error[key]) for key in ("class", "cause", "code") if error.get(key))
+        why = f"плоскость не собрана ({parts}), ключ {DOCUMENTS_CONFIG_ADDRESS}.factory"
+    else:
+        why = f"плоскость не объявлена ({DOCUMENTS_CONFIG_ADDRESS}.factory)"
     _process_warn(
         svc,
-        f"[documents] документ рода {kind!r} от {source!r} писать некуда: плоскость не объявлена "
-        f"({DOCUMENTS_CONFIG_ADDRESS}.factory) — дальше считаем молча, "
+        f"[documents] документ рода {kind!r} от {source!r} писать некуда: {why} — дальше считаем молча, "
         f"счётчик в introspect.observability -> documents.without_sink",
     )
+
+
+def _count_without_sink(svc: Any, kind: str, source: str) -> None:
+    """``note_document_without_sink`` для аудита и отказов команд; не бросает (1.5e).
+
+    Имя берётся из модуля при каждом вызове. Исключение наружу не выходит: иначе аудит
+    пометил бы запись ``document_failed``, а ``CommandManager`` — сбоем наблюдателя.
+    """
+    try:
+        note_document_without_sink(svc, kind, source)
+    except Exception as exc:  # noqa: BLE001 — счёт не меняет ни аудит, ни ответ команды
+        try:
+            process_say(svc, f"[documents] счёт документа без стока не удался ({type(exc).__name__})", "DEBUG")
+        except Exception:  # nosec B110 — сказать нечем
+            pass
+
+
+def _failure_attribute(failure: Any, name: str, pattern: "re.Pattern[str]") -> str:
+    try:
+        value = getattr(failure, name, None)
+        return value if isinstance(value, str) and pattern.fullmatch(value) else ""
+    except Exception:  # noqa: BLE001 — свойство чужого исключения вправе бросить
+        return ""
+
+
+def _note_unassembled_plane(svc: Any, layers: Any, stage: str, class_name: str, failure: Any = None) -> None:
+    """Плоскость объявлена, но не собрана (1.5e): запомнить причину и считать потери.
+
+    Аудит и отказы команд, которые ушли бы в сток, дают +1 ``documents.without_sink``.
+    Только эта ветка ставит счётные функции: у собранной и у необъявленной плоскости их нет.
+    """
+    error = {
+        "stage": stage,
+        "class": class_name,
+        "cause": _failure_attribute(failure, "failure_cause", _FAILURE_CAUSE),
+        "code": _failure_attribute(failure, "failure_code", _FAILURE_CODE),
+        "ts": time.time(),
+    }
+    try:
+        setattr(svc, _DOCS_SINK_ERROR_ATTR, error)
+    except Exception:  # noqa: BLE001 — объект без сеттеров: отчёт останется без причины
+        return
+
+    def count_audit(document: Dict[str, Any]) -> None:
+        # None, а не False: запись аудита не получает document_failed.
+        _count_without_sink(svc, "audit", str(document.get("source") or ""))
+
+    def count_refusal(phase: str, ctx: Dict[str, Any]) -> None:
+        if phase == "refused":  # received и finished идут только в режиме full
+            _count_without_sink(svc, "command_refused", str(ctx.get("command") or ""))
+
+    layers.audit.sink = count_audit
+    layers.audit.source = str(getattr(svc, "name", "") or "")
+    subscribe = getattr(getattr(svc, "command_manager", None), "add_observer", None)
+    if callable(subscribe):
+        try:
+            subscribe(_COMMAND_OBSERVER_NAME, count_refusal)
+        except Exception as exc:  # noqa: BLE001 — громко, но не фатально
+            _process_warn(
+                svc,
+                f"[observability] {DOCUMENTS_CONFIG_ADDRESS}: add_observer отказал "
+                f"({type(exc).__name__}) — отказы команд без плоскости не считаются",
+            )
 
 
 def note_document_refused(svc: Any, kind: str, source: str) -> None:
@@ -1173,6 +1252,9 @@ def document_plane_report(svc: Any) -> Dict[str, Any]:
             "dropped": int(dropped) if isinstance(dropped, int) else None,
         }
     }
+    error = getattr(svc, _DOCS_SINK_ERROR_ATTR, None)
+    if isinstance(error, dict):  # ключ есть только после отказа сборки (1.5e)
+        report["documents"]["sink_error"] = dict(error)
     # Счётчики стока — только если он их отдаёт; отказ виден строкой и не рушит отчёт.
     stats = getattr(sink, "stats", None)
     if callable(stats):
@@ -1325,6 +1407,7 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
             f"{DOCUMENTS_CONFIG_ADDRESS}.factory={factory_path!r} отказала ({exc!r}). "
             "Аудит остаётся кольцом в памяти и строками журнала; документы не пишутся",
         )
+        _note_unassembled_plane(svc, layers, "factory", type(exc).__name__, exc)
         return None
 
     append = getattr(sink, "append", None)
@@ -1343,6 +1426,7 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
             f"{DOCUMENTS_CONFIG_ADDRESS}.factory={factory_path!r} вернула "
             f"{type(sink).__name__} без метода append(dict)",
         )
+        _note_unassembled_plane(svc, layers, "shape", "NoAppend")
         return None
 
     # Сток, который хочет знать имя процесса, получает его ДО подключения аудита,
@@ -1377,6 +1461,7 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
     layers.audit.source = str(getattr(svc, "name", "") or "")
     try:
         setattr(svc, DOCUMENT_SINK_ATTR, sink)
+        setattr(svc, _DOCS_SINK_ERROR_ATTR, None)  # повторная сшивка после отказа: причина снята
         setattr(svc, _PURGE_INTERVAL_ATTR, _purge_interval(config))
         # Срок здесь НЕ ставится: первая уборка идёт на первом же такте. Иначе
         # пришлось бы засеять дедлайн показанием часов, которых сшивка не видит —
