@@ -83,6 +83,8 @@ _LEVEL_NO_MAX = 24
 # Целое поле писателя (``ref_seq``) вне int64 SQL-хранилище не принимает и теряет всю пачку.
 _INT64_BOUND = 2**63
 _TARGET_LOG_CHARS = 128  # сколько символов имени негодной цели идёт в строку WARNING
+_UNDECLARED_NAME_CHARS = 128  # сколько символов отклонённого имени хранится и идёт в строку лога (1.5g)
+_UNDECLARED_NAMES_MAX = 32  # скольким разным отклонённым именам достаётся строка лога (1.5g)
 _FAILURE_REPEAT_SEC = 3600.0  # та же причина отказа повторяет строку лога не раньше (1.5e)
 # op ошибки → слово строки лога и согласованный с ним глагол (поправки 74, 75).
 _FAILURE_WORDS = {
@@ -414,6 +416,13 @@ class Journal:
         self._command_route_off = 0
         self._command_route_bad = self._routes.bad
         self._warned_targets: set[str] = set()  # негодные цели: имя или имя типа, под _stats_lock
+        # Отказ необъявленному (1.5g): режим — со сборки; счётчик и имена со сказанной строкой — под _stats_lock.
+        self._reject_undeclared = getattr(config, "undeclared", "default") == "reject"
+        self._undeclared_rejected = 0
+        self._undeclared_named: set[str] = set()  # не больше _UNDECLARED_NAMES_MAX обрезанных имён
+        # Окно ts писателя (1.5g): None — граница выключена; значения разобраны фабрикой.
+        self._ts_past: float | None = getattr(config, "ts_past_max_sec", None)
+        self._ts_future: float | None = getattr(config, "ts_future_max_sec", None)
         self._bad_field_values = 0
         self._data_normalized = 0
         self._last_sweep_ts: float | None = None
@@ -566,7 +575,7 @@ class Journal:
                 self._count_bad_record()
             elif name.startswith(RESERVED_PREFIX):
                 self._count_reserved()
-            else:
+            elif (name := self._admissible(name)) is not None:
                 state = self._state(name)
                 with self._stats_lock:
                     state.rejected_closed += 1
@@ -581,6 +590,9 @@ class Journal:
                 continue
             if name.startswith(RESERVED_PREFIX):
                 self._count_reserved()
+                continue
+            name = self._admissible(name)
+            if name is None:
                 continue
             try:
                 state = self._state(name)
@@ -679,6 +691,31 @@ class Journal:
         with self._stats_lock:
             self._reserved_rejected += 1
 
+    def _admissible(self, name: str) -> str | None:
+        """Имя, с которым журнал идёт дальше, или ``None`` — отказ необъявленному (1.5g), уже сосчитан.
+
+        Зовётся до ``_state()``: отклонённое имя состояния не создаёт. В режиме ``reject`` состояния есть только
+        у объявленных паспортом имён, поэтому «есть в ``_states``» и «объявлено» — одно и то же.
+        """
+        if not self._reject_undeclared:
+            return name
+        plain = str.__str__(name)  # подкласс str со своим __hash__ не обходит проверку
+        if plain in self._states:
+            return plain
+        self._reject_undeclared_name(plain)
+        return None
+
+    def _reject_undeclared_name(self, name: str) -> None:
+        """``undeclared_rejected`` +1; строка лога — раз на имя, первым 32 именам, вне ``_stats_lock``."""
+        shown = _clean_str(name[:_UNDECLARED_NAME_CHARS])  # замена суррогатов длину не меняет
+        with self._stats_lock:
+            self._undeclared_rejected += 1
+            first = shown not in self._undeclared_named and len(self._undeclared_named) < _UNDECLARED_NAMES_MAX
+            if first:
+                self._undeclared_named.add(shown)  # до строки лога: обработчик вправе писать то же имя
+        if first:
+            _log.warning("журнал %r не объявлен паспортом — запись отклонена (undeclared: reject)", shown)
+
     def _enter(self) -> bool:
         with self._gate:
             if self._closed:
@@ -696,6 +733,9 @@ class Journal:
         """Ядро ``append`` и ``record``: вернуть ``seq`` принятой записи или 0."""
         if name.startswith(RESERVED_PREFIX):  # раньше close и enabled (CTO §B п. 4)
             self._count_reserved()
+            return 0
+        name = self._admissible(name)  # после ``_``-имён и до close: отказ не создаёт состояния
+        if name is None:
             return 0
         if not self._enter():
             state = self._state(name)
@@ -862,10 +902,25 @@ class Journal:
         """Разбор входа и проверка автора (``append``, ``record``, пачка); ``seq`` и ``accepted`` — ``_admit``.
 
         Раздельно с 1.1c: повтор серии проходит разбор и ``verify``, но ``seq`` не расходует (поправка 54).
+        Окно ``ts`` писателя (1.5g) — после проверки автора: ``verify`` получает ``ts`` до замены.
         """
-        envelope, credential = self._envelope(state.name, fields, event, from_record, self._process)
+        envelope, credential, writer_ts = self._envelope(state.name, fields, event, from_record, self._process)
         self._check_author(state, envelope, credential)
+        if writer_ts:  # ts, поставленный самим журналом, окном не проверяется
+            self._apply_ts_window(envelope)
         return envelope
+
+    def _apply_ts_window(self, envelope: dict) -> None:
+        """Число ``ts`` писателя вне ``[now - past, now + future]`` (границы входят) → ``now``, +1 счётчик."""
+        past, future = self._ts_past, self._ts_future
+        if past is None and future is None:
+            return
+        now = time.time()  # один отсчёт на обе границы и замену
+        ts = envelope["ts"]
+        if (past is not None and ts < now - past) or (future is not None and ts > now + future):
+            envelope["ts"] = now
+            with self._stats_lock:
+                self._bad_field_values += 1
 
     def _admit(self, state: _JournalState, envelope: dict) -> None:
         """Запись принята журналом: ``seq`` на ``(process, journal)`` конверта и ``accepted`` +1."""
@@ -1040,8 +1095,9 @@ class Journal:
         if line is not None:
             _log.warning("%s", line)
 
-    def _envelope(self, name: str, fields: dict, event: Any, from_record: bool, process: str) -> tuple[dict, Any]:
-        """Конверт по разбору входа и ``credential`` писателя (только вход: в конверт не идёт)."""
+    def _envelope(self, name: str, fields: dict, event: Any, from_record: bool, process: str) -> tuple[dict, Any, bool]:
+        """Конверт по разбору входа, ``credential`` писателя (только вход: в конверт не идёт) и признак
+        «``ts`` конверта — число писателя»."""
         credential: Any = None
         envelope = dict(ENVELOPE_V1_FIELDS)
         envelope["v"] = 1
@@ -1092,10 +1148,12 @@ class Journal:
         if explicit is None and level_no is not None:
             bad += 1
         envelope["level_no"] = explicit if explicit is not None else _severity(level)
+        writer_ts = False
         if ts is None:
             envelope["ts"] = time.time()
         elif _is_number(ts):
             envelope["ts"] = float(ts)
+            writer_ts = True
         else:
             envelope["ts"] = time.time()
             bad += 1
@@ -1110,7 +1168,7 @@ class Journal:
             with self._stats_lock:
                 self._bad_field_values += bad
                 self._data_normalized += normalized
-        return envelope, credential
+        return envelope, credential, writer_ts
 
     # -- чтение ------------------------------------------------------------
 
@@ -1526,6 +1584,7 @@ class Journal:
                     },
                     "clock_uncounted": self._clock_uncounted,
                     "sweep_policy_mismatch": self._sweep_policy_mismatch,
+                    "undeclared_rejected": self._undeclared_rejected,
                 }
                 ages = dict(self._storage_age)
             storages = {}  # policy() — вне _stats_lock: вызов хранилища

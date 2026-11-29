@@ -460,6 +460,7 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "storage_errors",
         "clock_uncounted",
         "sweep_policy_mismatch",
+        "undeclared_rejected",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top
