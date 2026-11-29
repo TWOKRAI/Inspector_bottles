@@ -209,3 +209,154 @@ def test_repeated_connect_keeps_servo_state(make_rig: Callable[..., _Rig], expec
     rig.connect()
     assert rig.servo_writes(since) == []  # предусловие: повторный connect SERVO не пишет
     assert rig.drv.servo_state() == expected
+
+
+# --- ревью круга 1: П1 порядок чтения и записей, П2 действия при подключении, B ожидание задания -------------
+
+_SERVO_FIELDS = frozenset({"_servo_tlm", "_parked"})
+_JOB = {"x_mm": 300.0, "y_mm": -250.0}
+
+
+def _inside_servo_view(rig: _Rig, action: Callable[[], Any]) -> list[Any]:
+    """Один раз выполнить ``action`` ВНУТРИ ``servo_view``: после первого чтения поля серво, до второго.
+
+    Крючок — на самом чтении атрибута (шпион по записям разорванное чтение не видит). -> журнал результатов action.
+    """
+    log: list[Any] = []
+    armed = [True]
+
+    class _ReadHook(RobotState):
+        def __getattribute__(self, name: str) -> Any:
+            value = super().__getattribute__(name)
+            if armed and name in _SERVO_FIELDS:
+                armed.clear()
+                log.append(action())
+            return value
+
+    rig.drv.state.__class__ = _ReadHook
+    return log
+
+
+def _during_job_wait(rig: _Rig, at_poll: Callable[[int, int], None]) -> list[int]:
+    """Крючок на чтения блока TLM внутри ожидания задания: CVT_JOB принят, ``wait_done`` ещё не вернулся.
+
+    ``at_poll(номер опроса, TLM_SERVO этого чтения)`` зовётся после чтения, до ``on_poll`` драйвера.
+    -> ``[число опросов]``.
+    """
+    original = rig.link.read_registers
+    sent, done = rig.drv.jobs_sent, rig.drv.jobs_done
+    polls = [0]
+
+    def read_registers(address: int, count: int = 1) -> list[int]:
+        values = original(address, count)
+        inside = rig.drv.jobs_sent > sent and rig.drv.jobs_done == done
+        if inside and address <= REG["TLM_SERVO"] < address + count:
+            polls[0] += 1
+            at_poll(polls[0], values[REG["TLM_SERVO"] - address])
+        return values
+
+    rig.link.read_registers = read_registers
+    return polls
+
+
+def test_servo_view_reads_servo_before_latch(make_rig: Callable[..., _Rig]) -> None:
+    """П1: между двумя чтениями — «ВЫКЛ» оператора, TLM_SERVO = 1 извне и такт. Пары «серво 1, защёлки нет» не было:
+    прерванный снимок — не ``"ready"``."""
+    rig = _ready_rig(make_rig)
+    rig.set_reg("TLM_SERVO", 0)
+    rig.tick()
+    assert rig.drv.servo_state() == "off"  # предусловие: защёлки нет, серво 0
+
+    def off_then_robot_on() -> dict:
+        reply = rig.call("servo", {"on": False})
+        rig.set_reg("TLM_SERVO", 1)
+        rig.tick()
+        return reply
+
+    log = _inside_servo_view(rig, off_then_robot_on)
+    interrupted = bounded(rig.drv.servo_state, _CALL_S)
+    assert log == [{"status": "ok"}]  # не-вакуумность: действие прошло внутри снимка
+    assert rig.drv.servo_state() == "locked"
+    assert interrupted == "off"
+
+
+def test_servo_on_done_writes_servo_before_unlatch(make_rig: Callable[..., _Rig]) -> None:
+    """П1: «ВКЛ» оператора из «защёлка, серво 0» — в момент снятия защёлки серво уже ``True`` (снимок ``"ready"``)."""
+    rig = make_rig()
+    rig.connect()
+    rig.tick()
+    assert rig.drv.servo_state() == "off"  # предусловие: защёлка нового подключения, TLM_SERVO = 0
+    seen = _spy_writes(rig)
+    rig.servo(True)
+    assert [snap for name, value, snap in seen if name == "_parked" and value is False] == ["ready"], seen
+
+
+def test_repeated_connect_servo_off_under_latch_is_off_at_once(make_rig: Callable[..., _Rig]) -> None:
+    """П2: ``servo: true``, защёлка, контроллер сам поднял серво; повторное «Подключить» пишет SERVO 0 — ``"off"``
+    без такта."""
+    rig = make_rig(on_connect={"servo": True})
+    rig.connect()
+    rig.tick()
+    assert rig.drv.servo_state() == "ready"
+    rig.servo(False)  # защёлка оператора
+    rig.set_reg("TLM_SERVO", 1)  # робот сам, команды ПК нет
+    rig.tick()
+    assert rig.drv.servo_state() == "locked"  # предусловие
+    since = rig.mark()
+    rig.connect()
+    assert rig.servo_writes(since) == [(0, True)]  # предусловие: действия при подключении записали SERVO 0
+    assert rig.drv.servo_state() == "off"
+
+
+def test_servo_drop_during_job_seen_before_job_ends(make_rig: Callable[..., _Rig]) -> None:
+    """B: серво пропало извне посреди задания — ``servo_state()`` видит ``"off"``, пока такт ещё ждёт задание."""
+    rig = _ready_rig(make_rig)
+    assert rig.call("enqueue_job", _JOB)["status"] == "ok"
+    seen: list[str | None] = []
+
+    def at_poll(n: int, _servo: int) -> None:
+        if n == 1:
+            rig.set_reg("TLM_SERVO", 0)
+        elif n == 3:
+            seen.append(rig.drv.servo_state())
+
+    polls = _during_job_wait(rig, at_poll)
+    since, done_before = rig.mark(), rig.drv.jobs_done
+    rig.tick()
+    assert rig.motion(since) == ["CVT_JOB"]
+    assert polls[0] >= 3  # не-вакуумность: снимок снят внутри ожидания
+    assert rig.drv.jobs_done == done_before + 1  # задание кончилось ПОСЛЕ снимка
+    assert seen == ["off"]
+
+
+@pytest.mark.parametrize("write", ["servo_off_written", "servo_on_done"])
+def test_job_wait_mark_drops_tlm_read_before_own_write(make_rig: Callable[..., _Rig], write: str) -> None:
+    """B: TLM, прочитанный ожиданием задания до своей записи серво, значение после неё не затирает (метка).
+
+    Команды серво оператора во время задания отказаны (занятость), поэтому своя запись ставится переходом состояния
+    между чтением и его ``on_poll`` — ровно в окне, которое держит метка.
+    """
+    rig = _ready_rig(make_rig)
+    assert rig.call("enqueue_job", _JOB)["status"] == "ok"
+    reads: list[int] = []
+    seen: list[str | None] = []
+    state = rig.drv.state
+
+    def at_poll(n: int, servo: int) -> None:
+        if n == 1 and write == "servo_on_done":
+            rig.set_reg("TLM_SERVO", 0)  # следующее чтение вернёт 0
+        elif n == 2:
+            reads.append(servo)
+            if write == "servo_off_written":
+                state.servo_off_written()
+            else:
+                assert state.servo_on_done() is True
+        elif n == 3:
+            seen.append(rig.drv.servo_state())
+
+    polls = _during_job_wait(rig, at_poll)
+    rig.tick()
+    assert polls[0] >= 3
+    # не-вакуумность: прочитанное до записи противоречит записи
+    assert reads == ([1] if write == "servo_off_written" else [0])
+    assert seen == (["off"] if write == "servo_off_written" else ["ready"])

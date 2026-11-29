@@ -321,7 +321,9 @@ class _RobotDriverCore(BaseDeviceDriver):
 
         По последнему TLM и защёлке R2-S1: защёлка стоит и TLM_SERVO = 1 — ``"locked"``; TLM_SERVO не 1 (или после
         нового подключения TLM ещё не читался) — ``"off"``; иначе ``"ready"``. Своя запись SERVO с ACK ставит
-        значение сразу, следующий TLM его поправит. Из команд ПК без ACK значение не выводится.
+        значение сразу («ВКЛ» оператора; SERVO 0 оператора, park, отложенного «ВЫКЛ» и действий при подключении);
+        SERVO 1 действий при подключении — нет, его берёт следующий такт. Следующий TLM значение поправит; такт,
+        занятый заданием, кормит его из ожидания ``wait_done``. Из команд ПК без ACK значение не выводится.
         """
         if not self.is_connected:
             return None
@@ -483,6 +485,9 @@ class _RobotDriverCore(BaseDeviceDriver):
         Д5: действия идемпотентны — «обеспечить состояние». Сначала читается TLM; команда шлётся, только если
         состояние не равно цели. Так переподключение во время jog прошивки, который ещё дожидается срока поводка,
         не получает NAK ``E_BUSY`` на SERVO (``busy: deny``).
+
+        2.15a (ревью, П2): SERVO 0 с ACK — ``servo_off_written`` (``"off"`` сразу, без такта). SERVO 1 из
+        ``on_connect.servo: true`` значение серво не ставит: его берёт следующий такт по TLM.
         """
         servo_on = self._servo_on
         if servo_on is False and not new:
@@ -502,6 +507,8 @@ class _RobotDriverCore(BaseDeviceDriver):
                     if self._sync_cancelled():
                         return None
                     client.servo(servo_on)
+                    if not servo_on:
+                        self._state.servo_off_written()  # П2: запись с ACK; SERVO 1 значение не ставит
                     if not self._await_tlm(lambda tlm: _w(tlm, "TLM_SERVO") == want, "TLM_SERVO"):
                         return None
         for ch, on in self._do_on_connect.items():
