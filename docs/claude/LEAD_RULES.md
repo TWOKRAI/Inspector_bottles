@@ -309,19 +309,19 @@ Servers this machine runs (measured 2026-10-05). A subagent sees only the server
 - `backend-ctl` — live backend control via `backend_ctl` driver (requires `BACKEND_CTL=1`); docs: `.claude/plugins/mcp-backend-ctl/README.md`
   Debug and test the backend through `backend_ctl` (the same router messages as the GUI); `qt-mcp` only to test the GUI itself; no ad-hoc psutil.
 - `graphify` — code graph (read-only; the graph is the main checkout's, not the branch's); docs: `.claude/plugins/mcp-graphify/README.md`
-- `serena` — LSP symbol tools; denied to every role: bound to the main checkout, a mutator writes into the wrong tree
+- `serena` — LSP symbol tools, read-only: kept by developer, teamlead, reviewer, investigator, cto; every writer is denied (bound to the main checkout: from a worktree a writer writes into main)
 - `claude-in-chrome`, `claude-vscode`, `claude_ai_Claude_Docs` — the owner's environment (Chrome, IDE, claude.ai), not the project; denied to every role
 - `sentry` — error-monitoring MCP (marketplace consume plugin, needs Sentry auth via `/mcp`; no local `.claude/plugins/` docs)
 
 | role | servers kept |
 |---|---|
-| developer | qex, context7, qt-mcp, backend-ctl, graphify |
+| developer | qex, context7, qt-mcp, backend-ctl, graphify, serena (read) |
 | debugger | qex, context7, qt-mcp, backend-ctl |
 | tester | qex, context7, qt-mcp, backend-ctl |
-| teamlead | qex, context7, qt-mcp, backend-ctl, sentrux, graphify |
-| reviewer | qex, context7, qt-mcp, backend-ctl, sentrux |
-| investigator | qex, context7, qt-mcp, backend-ctl, sentrux, graphify |
-| cto | qex, qt-mcp, backend-ctl, sentrux, graphify |
+| teamlead | qex, context7, qt-mcp, backend-ctl, sentrux, graphify, serena (read) |
+| reviewer | qex, context7, qt-mcp, backend-ctl, sentrux, graphify, serena (read) |
+| investigator | qex, context7, qt-mcp, backend-ctl, sentrux, graphify, serena (read) |
+| cto | qex, qt-mcp, backend-ctl, sentrux, graphify, context7, serena (read) |
 | integrator | qex, sentrux, graphify |
 | manager | qex, context7, sentrux |
 | tech-writer | qex, context7, sentrux, graphify |
