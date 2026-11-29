@@ -98,7 +98,35 @@ H по **4 углам** (точное), центр — только для repro
 - Task F4: Рецепт `camera_robot_calibration.yaml` + wrap-around в `hsv_mask` [DONE 2026-06-14 — `37d4fc28`; рецепт в `multiprocess_prototype/recipes/`, правка `Plugins/processing/hsv_mask/`] (после F3)
 - Task F5: Отладка на симуляторе [DONE 2026-06-14 — `37d4fc28`; автотест `tests/test_sim_integration.py`; ручной прогон визарда на `sim_robot` по записям не подтверждён] (после F4)
 - Task F6: UI под-вкладка «Калибровка» в Robot [DONE 2026-06-14 — `37d4fc28`; `multiprocess_prototype/frontend/widgets/tabs/services/robot/calibration/`; qt-mcp smoke не подтверждён] (после F3)
-- Task F7: Железо — реальный робот, плата, Hikvision [BLOCKED] — ждёт стенд; по примечанию плана — после Ф7 `robot-protocol-v2`
+- Task F7: Железо — реальный робот, плата, Hikvision [BLOCKED] — ждёт стенд; по примечанию плана — после Ф7 `robot-protocol-v2`; после F8 (manager 2026-11-29)
+- Task F8: ROI и кадр в файле калибровки, отказ `pixel_to_robot` при несовпадении, `readiness()` (идея А4 б, в плана `2026-11-28_foundation-hardening`; 1.0, предложение manager) [PENDING] (сейчас: файлы вне веток)
+  - **Level:** Middle+ · **Assignee:** developer · **Module contract:** public-api-change (формат файла `store.py`)
+  - **Goal:** калибровка помнит, в каком ROI и кадре снята; `pixel_to_robot` пересчитывает сдвиг ROI сам, а при другом размере
+    или без файла говорит «не готов» с причиной.
+  - **Files:** `Plugins/calibration/camera_robot/store.py`, `Plugins/calibration/camera_robot/plugin.py`,
+    `Plugins/processing/pixel_to_robot/plugin.py`, `Plugins/calibration/camera_robot/tests/test_store.py`,
+    новый `Plugins/processing/pixel_to_robot/tests/test_readiness_roi.py`.
+  - **Steps:** 1) визард пишет `roi: {x, y, width, height}` и `frame: {width, height}`; старый файл без них читается (FREEZE),
+    причина-предупреждение «калибровка без ROI»; 2) ROI калибровки может быть другим намеренно (мишень крупнее дисков): другое
+    начало — пересчёт сдвигом, как `roi_offset_x/y`; другой размер кадра — отказ; 3) `readiness()`: при `use_linear: false` нет
+    файла → причина `failure` «нет калибровки cam0»; 4) значения ROI в `hikvision_letter_robot.yaml` и устаревший комментарий
+    `:34` (560, 240, 800, 600) — отдельным шагом после слияния `fix/robot-day-servo-off` (тот же файл).
+  - **Acceptance:** старт рецепта β без `config/calibration/cam0.yaml` → состояние системы «не готов» с причиной от `pixel_to_robot`
+    (`backend_ctl`); файл с другим размером кадра → строка причины называет оба ROI; тот же ROI со сдвигом начала → `pick_xy` равен
+    литералу теста. Правило Г2: у плагина одна причина нездоровья.
+  - **Handoff:** developer(REDS first, break-injection) -> reviewer
+  - **Out of scope:** гомография, визард UI, досягаемость (драйвер, R2-A4).
+- Task F9: сквозной тест зрительной половины на настоящих объектах (идея А7 п. 2; 1.0) [PENDING] (после F8)
+  - **Level:** Middle+ · **Assignee:** developer · **Module contract:** n/a (тест)
+  - **Files:** новый `Plugins/processing/pixel_to_robot/tests/test_e2e_vision_chain.py`.
+  - **Acceptance:** фейковый порт ядра камеры → `roi_crop` → `circle_detector` → `center_crop` → `pixel_to_robot` с файлом, записанным
+    `save_calibration` (не руками, как `tests/test_pixel_to_robot.py:17-18`): `pick_xy` равен литералу; вызов в потоке-демоне со
+    сроком; инъекция «сдвиг ROI не учтён» даёт красный.
+  - **Handoff:** developer -> reviewer
+
+## Бюджет
+
+F1–F6 — по факту, не оценивались. F8 ≈ 0,3M, F9 ≈ 0,3M (оценка manager 2026-11-29); F7 — день с железом №2, токены стенда.
 
 ## Зависимости фаз
 `Ф1∥Ф2 → Ф3 → Ф4(+hsv_mask wrap-fix) → Ф5 → Ф6 → Ф7`. Ф6 можно начинать после Ф3 (контракт команд зафиксирован), интегрировать после Ф5. **Приоритет: Ф1→Ф5 (математика+симулятор) полностью до железа.**

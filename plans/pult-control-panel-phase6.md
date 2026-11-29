@@ -123,6 +123,17 @@
   - Level Junior · Assignee docs-writer · Layer docs · Handoff `docs-writer` → `reviewer`(express)
   - FILES: `Services/control_panel/README.md`, `STATUS.md` (дубль «Известные ограничения v1» — убрать), этот план.
 
+### Задача 6.7: причина последнего отказа (идея А8 плана `2026-11-28_foundation-hardening`; 1.0 — предложение manager 2026-11-29)
+- Task 6.7: **монитор «Последний отказ задания» на Пульте** [PENDING] (рецепт сима — сейчас; рецепт β — после слияния `fix/robot-day-servo-off`, тот же файл)
+  - Level Middle · Assignee developer · Layer prototype · Module contract n/a (конфиг рецепта) · Handoff `developer` → `reviewer`
+  - FILES: `multiprocess_prototype/recipes/letter_robot_sim.yaml`, `multiprocess_prototype/recipes/hikvision_letter_robot.yaml`
+    (после R2-DAY), тест рядом с `test_recipe_1_0.py`.
+  - Шаг 0: воспроизвести, работает ли «Лента пуск» при остановленной системе (посылка А8 не проверена) — итог строкой в отчёте.
+  - ACCEPTANCE: на симе задание вне зоны → монитор показывает «<буква>, ячейка N: <причина>» не позже 2 с; источник —
+    регистр `layout.robot_io.last_dropped_job` (есть с C-104), после word-layout P5a — итог `refused` по ключу.
+  - OUT OF SCOPE: мониторы «Калибровка», «Модель», «Камера» — отклонены для 1.0: причину «не готов» уже показывает шапка
+    `run_control` (system-run-state 2.3) из `readiness()`, в том числе причину калибровки F8 `camera-robot-calibration.md`.
+
 ### Связи Phase 6
 `plans/2026-10-27_system-run-state/` — Task 2.2 там: STOP останавливает ленту, `resume()` ленту не пускает — пуск лентой
 пульта (6.4); Task 2.3 там — кнопки ЗАПУСТИТЬ/ОСТАНОВИТЬ/Квитировать в главном окне, **влита** (`widgets/chrome/run_control.py:297`; решение Ф, В4 закрыт).
@@ -155,3 +166,7 @@ GUI-путь smoke 6.0 не пройден (qt-mcp, см. 6.0); лишний п�
 ## Вне scope Phase 6
 - Пикер «Наблюдение» для monitor; блокировка контролов по состоянию системы; «режим оператора» без ✕ и формы (В7); дубли кнопок run-state (главное окно);
   перевод β на `delta_v2` (полоса К, R4).
+
+## Бюджет
+
+Фаза 6 — по факту. Task 6.7 ≈ 0,15M (оценка manager 2026-11-29, план `2026-11-28_foundation-hardening`).

@@ -567,6 +567,66 @@ P3.2 StateChannel остаётся DEFERRED. Ничего из анти-карг
 - Task F9-23: Шапки = git, BRANCH_MISSING, строка очереди [PENDING]
 - Task F9-24: Линт противоречий между планами [PENDING] (после F9-23)
 
+#### Ф9, добор из `plans/2026-11-28_foundation-hardening/` (идеи В1, В3–В6, В10, Б4; manager 2026-11-29; зона — предложение, не решение владельца)
+
+Мерено на `main` `ae8fc52ea`; карта идей — `plans/2026-11-28_foundation-hardening/amendments.md`. `process_manager_process.py` — файл
+полосы Ф: один писатель, окно по согласию полосы.
+
+- Task F9-25: Храповик размера `process_manager_process.py` (В1 а) [PENDING] — свободный слот, S
+  - **Level:** Junior · **Assignee:** junior
+  - **Files:** новый `multiprocess_framework/modules/process_manager_module/tests/test_pm_file_size_ratchet.py`
+  - **Acceptance:** литерал 6912 строк (`wc -l` на `ae8fc52ea`); файл длиннее → красный с подсказкой «вынести группу (F9-26)»;
+    снижается правкой литерала при выносе. Инъекция: +1 строка → красный. Не `scripts/validate.py`: общий гейт, храповики модуля
+    живут рядом с `modules/tests/test_import_cycles_ratchet.py`.
+  - **Handoff:** junior -> developer(check) -> reviewer(express)
+- Task F9-26: Вынос групп методов `ProcessManagerProcess` к помощникам того же владельца (В1 б) [PENDING] (после F9-25; рядом с F9-8) — 2.0, L по частям
+  - **Level:** Senior · **Assignee:** teamlead
+  - **Files:** `process_manager_process.py` и один новый файл помощника на группу
+    (образцы `run_state.py`, `pre_stop.py`, `observability_broker.py`); группы `_boot_progress_*`, `_broadcast_*`, `_child_action_*`,
+    окно рестарта, бюджет стопа — по одной при касании.
+  - **Acceptance:** вызовы те же, тесты `process_manager_module` зелёные без правки тестов; замок, который делят две группы,
+    остаётся у класса; литерал F9-25 снижен.
+  - **Handoff:** teamlead -> reviewer(concurrency)
+- Task F9-27: Ярусная карта равна коду (В5) [PENDING] — свободный слот, S
+  - **Level:** Middle · **Assignee:** developer
+  - **Files:** `multiprocess_framework/modules/tests/test_module_tiers.py`,
+    `multiprocess_framework/docs/MODULE_TIERS.md`, `process_module/configs/observation_policy.py`.
+  - **Acceptance:** проверка «core не импортирует optional на верхнем уровне»; сегодня красна на `observation_policy.py:80`
+    (`state_store_module`); решение — импорт отложить или поднять `registers_module`/`state_store_module` в core записью в
+    `MODULE_TIERS.md`, выбор — у лида с причиной.
+  - **Handoff:** developer(REDS first) -> reviewer
+- Task F9-28: Разорвать цикл `process_module` ↔ `process_manager_module` ↔ `statistics_module` (В3) [PENDING] — 2.0, M
+  - **Level:** Senior · **Assignee:** teamlead
+  - **Files:** `process_module/__init__.py` (`:119-124`, реэкспорт C-53 FREEZE),
+    `statistics_module/observation/observation_manager.py` (`:135`, `:253`), нижний модуль или `interfaces.py` для общего типа.
+  - **Acceptance:** `SANCTIONED_BASELINE` храповика циклов снижается; старое имя работает переадресацией; список пользователей
+    реэкспорта снят до переноса.
+  - **Handoff:** teamlead -> reviewer
+- Task F9-29: База не тянет наследников: `ObservableMixin` (В4) [PENDING] — 2.0, M–L
+  - **Level:** Senior+ · **Assignee:** teamlead
+  - **Files:** `base_manager/mixins/observable_mixin.py` (`:353`, `:468-470`, `:650`).
+  - **Acceptance:** логгер и менеджер ошибок — регистрацией при старте; аварийный журнал до логгера идёт в stderr, как сейчас;
+    допустимый исход — ADR «оставить» и храповик циклов как сторож.
+  - **Handoff:** teamlead -> reviewer
+- Task F9-30: Приёмочные тесты свойств `dispatch_module` и `chain_module` (В6) [PENDING] — 2.0, M
+  - **Level:** Middle+ · **Assignee:** tester
+  - **Files:** новые тесты в `dispatch_module/tests/`, `chain_module/tests/`.
+  - **Acceptance:** свойства, не строки: порядок шагов, отказ шага, отмена; на каждое свойство инъекция с красным.
+  - **Handoff:** tester -> reviewer
+- Task F9-31: Атомарная запись файлов по назначению (В10) [PENDING] — 2.0, M
+  - **Level:** Middle+ · **Assignee:** developer
+  - **Files:** опись 21 места записи (атлас, правило ADR-175) — первым шагом; правка —
+    начиная с рецептов и конфигов.
+  - **Acceptance:** у каждого места решение «атомарно / не нужно» с причиной; рецепты и конфиги пишутся через tmp + `os.replace`.
+  - **Handoff:** developer -> reviewer
+- Task F9-32: Профили доступа агента на сервере `backend_ctl` (Б4) [PENDING] (после F9-2, F9-12) — 2.0, M
+  - **Level:** Senior · **Assignee:** teamlead
+  - **Files:** `backend_ctl/mcp_tools.py` (класс по инструменту, `:1562-1663`), модуль профиля.
+  - **Acceptance:** профиль (наблюдатель, оператор, наладчик, полный) проверяет сервер по `access` команды; умолчание — полный, как
+    сейчас (решение владельца 30.5); профиль без ограничений стоит одну проверку (`None` — пропуск); для опасных записей — сухой
+    прогон и авто-откат по образцу `confirm_within`.
+  - **Handoff:** teamlead -> reviewer(security)
+
 
 ## Gates (точки решения владельца, с рекомендациями)
 
