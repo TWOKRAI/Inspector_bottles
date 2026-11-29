@@ -80,8 +80,11 @@ pre_report_gate_tests = multiprocess_framework/modules/state_store_module/tests 
 pre_report_gate_base = main                     # merge-base ref for the gate's diff scope; empty = @{upstream} → origin/HEAD → main → master
 report_status = on                              # on | off — off skips the STATUS: line check entirely; independent of pre_report_gate
 
-# Project memory — read by /core:memory:* commands.
+# Project memory — read by /core:memory:* commands and .claude/plugins/memory/bin/memory.py.
 memory_dir = docs/claude/memory                # canonical memory (git, both machines); the local auto-memory folder is a cache
+memory_archive = _archive                       # archived lessons, relative to memory_dir: found by `memory.py search`, never hinted by the hook
+memory_hook_max = 3                             # memory hook: at most N lessons per PreToolUse call; the rest come on the next matching call
+memory_log_dir = .claude/logs/memory            # hook journal hits.jsonl, per-(agent, lesson) marks, errors.log; relative to the main checkout
 
 # Subagent context budget — read by hooks/agent-context-ceiling.sh (PreToolUse).
 agent_context_budget = 100000                   # soft: start + N -> checkpoint (finish or hand off), repeated every +50000; off = none

@@ -1,6 +1,9 @@
 ---
 name: feedback-ruff-strips-unused-import
 description: "PostToolUse-форматтер (ruff --fix) удаляет только что добавленный импорт, если он ещё не используется в этом же Edit — добавлять импорт и его использование ОДНИМ Edit (unused import, formatter hook, Edit)"
+trap: "ruff --fix после Edit удалит ещё не используемый импорт: импорт и его использование — одним Edit"
+trigger:
+  paths: ['*.py']
 mechanism: [hooks]
 metadata:
   node_type: memory

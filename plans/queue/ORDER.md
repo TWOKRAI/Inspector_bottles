@@ -430,9 +430,9 @@ Worktree 81 (с главным деревом). Удаление — тольк�
 - framework-architecture-rework — 1 из 35 · 3%
 - dataset-annotation — 0 из 17 · 0%
 - code-reader-sdk — 3 из 3 · 100%
-- layer-render — 15 из 22 · 68%
+- layer-render — 10 из 23 · 43% · без отметки 3
 - letters-retrain — 2 из 3 · 67%
-- qr-code-reader — 3 из 17 · 18%
+- qr-code-reader — 3 из 9 · 33%
 - 2026-10-02_plans-progress-dashboard — 25 из 34 · 74%
 - 2026-10-03_commit-mechanism — 9 из 11 · 82%
 - 2026-10-04_atlas — 28 из 34 · 82%
@@ -450,15 +450,20 @@ Worktree 81 (с главным деревом). Удаление — тольк�
 - 2026-10-12_stand-recipe-switch — 1 из 19 · 5%
 - 2026-10-13_tooling-machine-gate-hook — 0 из 0
 - 2026-10-13_tooling-machine-gate-hook — 2 из 2 · 100%
-- 2026-10-18_camera-device-service — 11 из 39 · 28% · без статуса 1
+- 2026-10-18_camera-device-service — 19 из 42 · 45% · без статуса 1
 - 2026-10-20_gui-graceful-close — 9 из 9 · 100% · без статуса 6
 - 2026-10-26_recipe-save-noise — 24 из 24 · 100%
-- 2026-10-27_system-run-state — 19 из 31 · 61%
+- 2026-10-27_system-run-state — 32 из 39 · 82%
 - 2026-10-27_tooling-gate-self-service — 0 из 1 · 0% · без отметки 1
 - 2026-11-06_atlas-passport — 21 из 30 · 70%
 - 2026-11-11_dataset-sidecar-truth — 0 из 6 · 0%
 - 2026-11-11_draw-universal — 0 из 12 · 0%
-- 2026-11-21_observability-signal-contracts — 0 из 77 · 0%
+- 2026-11-21_observability-signal-contracts — 17 из 78 · 22%
+- 2026-11-24_gui-frame-path — 0 из 14 · 0%
+- 2026-11-25_multicam-observability — 8 из 18 · 44%
+- 2026-11-26_device-common-base — 7 из 24 · 29%
+- 2026-11-28_foundation-hardening — 0 из 1 · 0%
+- 2026-11-28_memory-tidy — 4 из 4 · 100%
 - app-active-recipe-state — 1 из 1 · 100%
 - code-reader-gui — 0 из 8 · 0%
 - code-reader-gui — 2 из 7 · 29%
