@@ -379,11 +379,22 @@ def test_repeated_device_connect_on_idle_robot_keeps_drive_on(tmp_path: Any) -> 
 )
 def test_operator_stop_reaches_wire_while_connect_holds_servo_lock(op: str, args: dict) -> None:
     """Матрица N5: участок ``connect`` держит замок серво (SERVO 0 переподключения ждёт ACK: ядро sim заморожено на
-    этой записи), стоп оператора доходит до провода не позже 1,0 с."""
+    этой записи), стоп оператора доходит до провода не позже 1,0 с от нажатия и раньше 1,9 с от записи SERVO 0.
+
+    Вторая граница — ревью раунд 2: SERVO 0 без ACK истекает через ``res_timeout_s`` (2,0 с), и замок отпускается сам;
+    стоп, ждавший замок, пришёл бы не раньше этого срока."""
+    at: dict[str, float] = {}
 
     def freeze_on_servo_write(f: Frame) -> bool:
         if f.fc == 16 and f.addr == _CMD_SEQ and f.values[1:2] == (_OP_SERVO,):
+            at["servo"] = time.monotonic()
             sim.frozen.set()  # до записи в регистры: ядро команду не увидит, ACK не придёт
+            return True
+        return False
+
+    def note_stop_frame(f: Frame) -> bool:
+        if f.fc in (6, 16) and f.addr == _STOP_REQ:
+            at["stop"] = time.monotonic()
             return True
         return False
 
@@ -397,10 +408,13 @@ def test_operator_stop_reaches_wire_while_connect_holds_servo_lock(op: str, args
             assert rule.entered.wait(15.0), "SERVO 0 переподключения не дошёл до сервера"
             time.sleep(0.1)  # connect ждёт ACK под замком серво
             mark = sim.server.mark()
+            stop_rule = sim.server.on_next(note_stop_frame, "ok")
             pressed = Call(lambda: drv.call(op, dict(args)))
             _wait(lambda: _stop_frames(sim, mark) != [], 1.0, "STOP_REQ на проводе")
         finally:
             sim.frozen.clear()
+        assert stop_rule.entered.is_set()
+        assert at["stop"] - at["servo"] < 1.9, f"STOP_REQ через {at['stop'] - at['servo']:.2f} с после SERVO 0"
         assert pressed.result(30.0)["status"] == "ok"
         ticking.join(30.0)
 
@@ -408,18 +422,27 @@ def test_operator_stop_reaches_wire_while_connect_holds_servo_lock(op: str, args
 def test_connect_waiting_servo_lock_writes_nothing_on_newer_session() -> None:
     """Ревью a45c84682, 4 (матрица R4): ручной ``connect`` прошёл пробу и ждёт замок серво; за это время связь
     снята и поднята заново (новый сеанс транспорта). DO_SET этого ``connect`` на новом соединении не уходит, connect
-    отвечает неудачей."""
-    from Services.device_hub.tests.test_r2s1d_stop_gate_acceptance import _PROBE_PARAM_ADDR
+    отвечает неудачей именно по смене сеанса (``SessionChanged``), а не по снятой связи.
 
-    with _rig({"on_connect": {"servo": None, "do": {"1": True}}}) as (sim, drv, _rec):
+    Ревью раунд 2: вместо фиксированной паузы — ждём последнее чтение синхронизации (``PMIR_DICT`` после
+    ``TLM_CFG_EPOCH``; метка совпала, записей нет): дальше ``connect`` берёт сеанс и ждёт замок."""
+    from Services.robot_comm.core.protocol_v2 import REG
+
+    def sync_done() -> bool:
+        frames = sim.server.frames(mark)
+        reads = [i for i, f in enumerate(frames) if f.fc in (3, 4)]
+        epoch = next((i for i in reads if frames[i].addr == REG["TLM_CFG_EPOCH"]), None)
+        return epoch is not None and any(frames[i].addr == REG["PMIR_DICT"] for i in reads if i > epoch)
+
+    with _rig({"on_connect": {"servo": None, "do": {"1": True}}}) as (sim, drv, rec):
         with sim.server.store_lock:
             sim.core.regs[_TLM_DO_MASK] &= ~1  # DO1 снят: повторный connect пишет DO_SET
         drv._servo_lock.acquire()
         try:
             mark = sim.server.mark()
             connecting = Call(drv.connect)
-            _wait(lambda: any(f.addr == _PROBE_PARAM_ADDR for f in sim.server.frames(mark)), 10.0, "проба connect")
-            time.sleep(1.0)  # проба и синхронизация кончились: connect ждёт замок серво
+            _wait(sync_done, 15.0, "последнее чтение синхронизации connect")
+            time.sleep(0.3)  # ответ дошёл, connect взял сеанс и ждёт замок серво
             assert connecting.alive(), "connect кончился, не дождавшись замка серво"
             run(drv.transport.disconnect, 10.0)
             assert run(drv.transport.connect, 10.0) is True
@@ -428,3 +451,4 @@ def test_connect_waiting_servo_lock_writes_nothing_on_newer_session() -> None:
             drv._servo_lock.release()
         assert connecting.result(30.0) is False
         assert _commands(sim.server.frames(changed), _OP_DO_SET) == []
+        assert any("SessionChanged" in e for e in rec.errors()), rec.errors()
