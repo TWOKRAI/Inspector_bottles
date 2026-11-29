@@ -412,6 +412,12 @@ def target(name: str, fact: float, limit: float, unit: str, ok: bool) -> bool:
     return ok
 
 
+def not_judged(name: str, good: int, total: int, fact: float | None, limit: float) -> None:
+    """Цель плеча с негодным прогоном. Факт по годным остаётся в строке, чтобы промах не прятался."""
+    seen = "по годным выборок нет" if fact is None else f"по годным {fact:.3f} мс / {limit:g} мс"
+    print(f"ЦЕЛЬ {name}: НЕ СУДИТСЯ: годных {good} из {total}; {seen}")
+
+
 def print_run(repeat: int, run: dict) -> None:
     head = f"[повтор {repeat}] {run['run']}"
     if run["run"] == "purge-lock":
@@ -441,8 +447,39 @@ def print_run(repeat: int, run: dict) -> None:
     sys.stdout.flush()
 
 
+def same_file_conclusion(load: list[dict], same: list[dict], noise: float | None, series_invalid: bool) -> None:
+    """«Отдельный файл защищает» — доказано только по трём условиям сразу (поправка 77)."""
+    if series_invalid:
+        print("same-file: вывода нет — серия негодна")
+        return
+    load = [run for run in load if not run["invalid"]]
+    same = [run for run in same if not run["invalid"]]
+    if not (load and same and noise is not None):
+        print("same-file: вывод не делается — нужны годные quiet (A и B), load и same-file в одном запуске")
+        return
+    load_each, same_each = list(map(verdict_p99, load)), list(map(verdict_p99, same))
+    load_pool = percentile(sorted(samples_of(load, "verdict")), 0.99)
+    same_pool = percentile(sorted(samples_of(same, "verdict")), 0.99)
+    proven = (
+        min(len(load), len(same)) >= 2  # годных повторов обоих плеч не меньше двух
+        and min(same_each) > max(load_each)  # диапазоны по повторам не пересекаются
+        and same_pool - load_pool > noise
+    )
+    print(
+        f"same-file: p99 по повторам same-file {min(same_each):.3f}…{max(same_each):.3f} мс (годных {len(same)}), "
+        f"load {min(load_each):.3f}…{max(load_each):.3f} мс (годных {len(load)})"
+    )
+    print(
+        f"same-file: p99 пулов {same_pool:.3f} против {load_pool:.3f} мс, шум {noise:.3f} мс -> "
+        f"«отдельный файл защищает» {'ДОКАЗАНО' if proven else 'НЕ ДОКАЗАНО'}"
+    )
+
+
 def report(done: dict[str, list[dict]], repeats: int) -> int:
-    """Пулы, цели, шум A/A, вывод по ``same-file``. Возврат 1 — есть FAIL, негодный прогон или серия."""
+    """Пулы, цели, шум A/A, вывод по ``same-file``.
+
+    Возврат 1 — есть FAIL, НЕ СУДИТСЯ, негодный прогон или серия.
+    """
     bad = False
     print("\n== ИТОГ (перцентили — по сырым выборкам пула годных прогонов) ==")
     arms = {
@@ -457,57 +494,65 @@ def report(done: dict[str, list[dict]], repeats: int) -> int:
         good = [run for run in runs if not run["invalid"]]
         print(f"-- {arm}: прогонов {len(runs)}, годных {len(good)}")
         bad |= len(good) < len(runs)
-        if not good:
-            print(f"ЦЕЛЬ {arm}/годные-прогоны: 0 / {len(runs)} FAIL")
-            continue
         verdicts = sorted(samples_of(good, "verdict"))
-        print(f"   вердикт {spread_line(verdicts)}")
-        p99, worst = percentile(verdicts, 0.99), percentile(verdicts, 1.0)
-        bad |= not target(f"{arm}/verdict-p99", p99, VERDICT_P99_MS, " мс", p99 <= VERDICT_P99_MS)
-        bad |= not target(f"{arm}/verdict-max", worst, VERDICT_MAX_MS, " мс", worst <= VERDICT_MAX_MS)
-        queued = sorted(samples_of(good, "hot") + samples_of(good, "storm"))
-        if queued:
-            print(f"   queued-вызов {spread_line(queued)}")
-            p99 = percentile(queued, 0.99)
-            bad |= not target(f"{arm}/record-p99", p99, RECORD_P99_MS, " мс", p99 <= RECORD_P99_MS)
+        if verdicts:
+            print(f"   вердикт {spread_line(verdicts)}")
+        p99, worst = (percentile(verdicts, 0.99), percentile(verdicts, 1.0)) if verdicts else (None, None)
+        if len(good) < len(runs) or not verdicts:  # негодный прогон плеча: цели вердикта не судятся
+            not_judged(f"{arm}/verdict-p99", len(good), len(runs), p99, VERDICT_P99_MS)
+            not_judged(f"{arm}/verdict-max", len(good), len(runs), worst, VERDICT_MAX_MS)
+            bad = True
+        else:
+            bad |= not target(f"{arm}/verdict-p99", p99, VERDICT_P99_MS, " мс", p99 <= VERDICT_P99_MS)
+            bad |= not target(f"{arm}/verdict-max", worst, VERDICT_MAX_MS, " мс", worst <= VERDICT_MAX_MS)
+        # storm: цена вызова судится по каждому сценарию отдельно — общий пул прячет медленный.
+        scenarios = {"quiet": (), "storm": ("storm-a", "storm-b")}.get(arm, (arm,))
+        for name in scenarios:
+            part = done.get(name, [])
+            if not part:
+                continue
+            part_good = [run for run in part if not run["invalid"]]
+            queued = sorted(samples_of(part_good, "hot") + samples_of(part_good, "storm"))
+            p99 = percentile(queued, 0.99) if queued else None
+            if queued:
+                print(f"   queued-вызов {name} {spread_line(queued)}")
+            if len(part_good) < len(part) or p99 is None:  # как у вердикта: негодный прогон — не судится
+                not_judged(f"{name}/record-p99", len(part_good), len(part), p99, RECORD_P99_MS)
+                bad = True
+            else:
+                bad |= not target(f"{name}/record-p99", p99, RECORD_P99_MS, " мс", p99 <= RECORD_P99_MS)
         # Потери и оракул — по всем прогонам, негодные тоже: потерянная запись не перестаёт быть потерянной.
         losses = sum(run["losses"] for run in runs)
         bad |= not target(f"{arm}/losses", losses, 0, "", losses == 0)
         mismatches = sum(len(run["mismatches"]) for run in runs)
         bad |= not target(f"{arm}/oracle", mismatches, 0, " расхождений", mismatches == 0)
 
+    series_invalid = False
+    quiet = [run for run in arms["quiet"] if not run["invalid"]]
+    if quiet:  # разброс — по всем годным quiet, пара A/B для него не нужна
+        spread = max(map(verdict_p99, quiet)) - min(map(verdict_p99, quiet))
+        print(f"quiet: разброс p99 по годным прогонам ({len(quiet)}) {spread:.3f} мс")
+        if spread > QUIET_SPREAD_LIMIT_MS:
+            print(f"СЕРИЯ НЕГОДНА: разброс p99 quiet {spread:.3f} мс > {QUIET_SPREAD_LIMIT_MS:g} мс")
+            series_invalid = bad = True
     noise = None
     pairs = [
         (a, b)
         for a, b in zip(done.get("quiet-A", []), done.get("quiet-B", []))
         if not a["invalid"] and not b["invalid"]
     ]
-    quiet = [run for run in arms["quiet"] if not run["invalid"]]
     if pairs:
         noise = max(abs(verdict_p99(a) - verdict_p99(b)) for a, b in pairs)
-        spread = max(map(verdict_p99, quiet)) - min(map(verdict_p99, quiet))
-        print(f"A/A: шум (max |p99 A - p99 B| по повторам) {noise:.3f} мс; разброс p99 quiet {spread:.3f} мс")
-        if spread > QUIET_SPREAD_LIMIT_MS:
-            print(f"СЕРИЯ НЕГОДНА: разброс p99 quiet {spread:.3f} мс > {QUIET_SPREAD_LIMIT_MS:g} мс")
-            bad = True
-    load = [run for run in arms["load"] if not run["invalid"]]
-    same = [run for run in arms["same-file"] if not run["invalid"]]
-    if load and same and noise is not None:
-        load_p99 = percentile(sorted(samples_of(load, "verdict")), 0.99)
-        same_p99 = percentile(sorted(samples_of(same, "verdict")), 0.99)
-        proven = same_p99 - load_p99 > noise
-        print(
-            f"same-file: p99 {same_p99:.3f} мс против load {load_p99:.3f} мс, шум {noise:.3f} мс -> "
-            f"«отдельный файл защищает» {'доказан' if proven else 'НЕ ДОКАЗАН'}"
-        )
-    elif arms["same-file"]:
-        print("same-file: вывод не делается — нужны годные quiet (A и B), load и same-file в одном запуске")
+        print(f"A/A: шум (max |p99 A - p99 B| по повторам) {noise:.3f} мс")
+    if arms["same-file"]:
+        same_file_conclusion(arms["load"], arms["same-file"], noise, series_invalid)
 
     purge = done.get("purge-lock", [])
     if purge:
         good = sorted(run["seconds"] for run in purge if not run["invalid"])
         bad |= len(good) < len(purge)
         print(f"-- purge-lock: прогонов {len(purge)}, годных {len(good)}")
+        print("   для Р73: проверен только замок короче busy_timeout; замок длиннее этим замером не проверен")
         if good:
             print(
                 f"ВЕЛИЧИНА purge-lock (разброс): min {good[0]:.3f} / медиана {good[len(good) // 2]:.3f} / "
