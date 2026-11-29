@@ -12,7 +12,8 @@ generic-оркестратора, а Inspector-специфика (BlueprintAsse
 * :func:`configure_topology_engine` — seam ``_configure_runtime``: собирает
   прототипный движок горячей замены (unwrap → normalize → assemble + планировщик).
 * :func:`apply_topology_with_display_reload` — override ``apply_topology``:
-  переналивает DisplayRegistry вокруг generic apply.
+  переналивает DisplayRegistry вокруг generic apply и публикует политику срока
+  журнала нового рецепта до него (задача 1.5c).
 """
 
 from __future__ import annotations
@@ -22,6 +23,62 @@ from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from multiprocess_framework.modules.app_module.orchestrator import GenericProcessManagerApp
+
+#: Ключ секции журнала в ``observability`` (L1 ``system.yaml`` и рецепт).
+DOCUMENTS_KEY = "documents"
+
+
+def resolve_recipe_journal(app_documents: object, recipe_section: object) -> tuple[dict, object, list[str]]:
+    """Одно разрешение секции журнала на систему: L1 ⊕ рецепт (задача 1.5c, design.md Д7).
+
+    Правило одно на старт (``launch.SystemBuilder.build``) и смену топологии (``_build_proc_dicts``),
+    поэтому живёт здесь одной функцией: две копии разошлись бы, и пересобранный процесс получил бы
+    не тот срок, что при старте.
+
+    Pre: ``app_documents`` — ``observability.documents`` слоя L1 (``None`` — секции нет);
+        ``recipe_section`` — сырая ``observability`` рецепта (``None`` — секции нет). Входы не меняются.
+    Post: ``(resolved, stripped, dropped)``:
+        - ``resolved = resolve_journal_config(app_documents, <documents рецепта>)``; documents рецепта —
+          короткая форма и ``defaults.documents``, вместе — ``defaults`` сильнее (contract-v1
+          «Дополнения поправки 65»).
+        - ``stripped`` — КОПИЯ ``recipe_section`` без ``documents`` в короткой форме, в ``defaults`` и в
+          каждом ``processes[*]``: слой процесса не перекрывает ``resolved`` (L2 побеждал бы L1).
+          Не ``dict`` — возвращается как есть.
+        - ``dropped`` — имена процессов, у которых ``processes[x].documents`` отброшен, по алфавиту.
+    """
+    from Services.journal import policy
+
+    if not isinstance(recipe_section, dict):
+        return policy.resolve_journal_config(app_documents, None), recipe_section, []
+    stripped = copy.deepcopy(recipe_section)
+    short = stripped.pop(DOCUMENTS_KEY, None)
+    defaults = stripped.get("defaults")
+    from_defaults = defaults.pop(DOCUMENTS_KEY, None) if isinstance(defaults, dict) else None
+    dropped: list[str] = []
+    processes = stripped.get("processes")
+    if isinstance(processes, dict):
+        for name, per_process in processes.items():
+            if isinstance(per_process, dict) and DOCUMENTS_KEY in per_process:
+                per_process.pop(DOCUMENTS_KEY)
+                dropped.append(str(name))
+    if isinstance(short, dict) and isinstance(from_defaults, dict):
+        from multiprocess_framework.modules.data_schema_module import deep_merge
+
+        recipe_documents = deep_merge(short, from_defaults)
+    else:
+        recipe_documents = from_defaults if from_defaults is not None else short
+    return policy.resolve_journal_config(app_documents, recipe_documents), stripped, sorted(dropped)
+
+
+def observability_with_journal(obs_section: dict, resolved: dict) -> dict:
+    """НОВЫЙ dict слоя L1 с разрешённой секцией журнала; ``obs_section`` не меняется.
+
+    ``resolved == {}`` → ключа ``documents`` нет (слой обязан уметь молчать).
+    """
+    out = {key: value for key, value in obs_section.items() if key != DOCUMENTS_KEY}
+    if resolved:
+        out[DOCUMENTS_KEY] = resolved
+    return out
 
 
 def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
@@ -170,6 +227,25 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
             recipe_name = str(bp.get("name") or (Path(recipe_path).stem if recipe_path else ""))
             unwrapped = inject_recipe_devices(unwrapped, recipe_devices, recipe_name)
         topology = normalize_blueprint(unwrapped, sys_config)
+        # Задача 1.5c: то же разрешение секции журнала, что при старте (`launch.SystemBuilder.build`).
+        # НОВЫЙ dict слоя L1 на каждый вызов: `obs_section` один на жизнь PM, и запись в него копила
+        # бы ключи прошлых рецептов. Публикации отсюда нет — сборку зовёт и пробный прогон
+        # (`TopologyManager.diff`); публикует `apply_topology_with_display_reload`.
+        resolved, recipe_observability, dropped = resolve_recipe_journal(
+            obs_section.get(DOCUMENTS_KEY), topology.get("observability")
+        )
+        # Поправка 80, п. 5: вход без раздела рецепта («Перезапустить» редактора, старая форма v2)
+        # журнал не меняет — пересобранный процесс получает последний применённый `resolved`.
+        applied = _journal_documents(orchestrator, _APPLIED_ATTR)
+        if applied is not None and not _has_recipe_section(bp):
+            resolved = copy.deepcopy(applied)
+        for name in dropped:
+            orchestrator._log_warning(
+                f"[topology-engine] журнал: observability.processes.{name}.documents рецепта отброшен — "
+                "секция журнала одна на систему"
+            )
+        if "observability" in topology:
+            topology["observability"] = recipe_observability
         # Task 5.13, шаг 7 — что эта пересборка делает с долькой ОРКЕСТРАТОРА:
         # ничего, и это решение, а не пропуск. Она возвращает proc_dict'ы ДЕТЕЙ,
         # а свой слой оркестратор берёт из конверта switch'а
@@ -187,7 +263,7 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
         # (`ProcessModule._apply_boot_observability_layers`), переживший —
         # в ветке switch'а `config.reload`.
         assembler = BlueprintAssembler(
-            observability_section=obs_section,
+            observability_section=observability_with_journal(obs_section, resolved),
             log_dir=log_dir,
             telemetry_dict=telemetry_dict,
             recipe_path=recipe_path,
@@ -237,7 +313,111 @@ def apply_topology_with_display_reload(
 
     Generic-оркестратор (framework) НЕ знает про display_definitions — это Wire
     prototype-слоя (ADR-130 / Plan displays-in-recipe Task 2.2).
+
+    Задача 1.5c, порядок — поправка 80 (удаление необратимо, откат возвращает только настройку):
+    до ``super_apply`` публикуется переходная политика ``widen_policy(прежняя, новая)`` — процесс новой
+    топологии, убирающий внутри смены, не удалит ничего, что хранит хоть одна из двух. ``success``
+    истинен → точная новая; не истинен или ``super_apply`` бросил → точная прежняя (последняя
+    успешно применённая; до первой смены — ``observability_app.documents`` PM; нет её — восстановления
+    нет), исключение идёт дальше. «Прежняя» обновляется только после успеха с непустым ``published``,
+    «применённый» ``resolved`` (вход без раздела рецепта) — после каждого успеха.
+    ``blueprint is None`` или нет ``sys_config`` → без публикации.
     """
+    resolved = _switch_journal_documents(orchestrator, blueprint)
+    if resolved is None:
+        return _apply_with_display_reload(orchestrator, blueprint, super_apply)
+    from Services.journal import policy
+
+    previous = _journal_documents(orchestrator, _PREVIOUS_ATTR)
+    _publish_journal_policy(orchestrator, policy.widen_policy(previous, resolved), "переходная")
+    try:
+        result = _apply_with_display_reload(orchestrator, blueprint, super_apply)
+    except BaseException:
+        if previous is not None:
+            _publish_journal_policy(orchestrator, previous, "откат после исключения")
+        raise
+    if result.get("success"):
+        setattr(orchestrator, _APPLIED_ATTR, resolved)
+        report = _publish_journal_policy(orchestrator, resolved, "смена топологии")
+        if report.get("published"):
+            setattr(orchestrator, _PREVIOUS_ATTR, resolved)
+    elif previous is not None:
+        _publish_journal_policy(orchestrator, previous, "откат")
+    return result
+
+
+#: Атрибуты оркестратора — два значения, не одно (поправка 80, п. 4 и п. 5; ревью круга 2):
+#: «применённый» ``resolved`` — после КАЖДОЙ успешной смены: его получают процессы, пересобранные по входу
+#: без раздела рецепта; «прежняя» политика — только после успеха с непустым ``published``: от неё считается
+#: переходная и к ней откатывается отвергнутая смена. Смена на секцию без журнала (``factory: ""``)
+#: меняет первое и не трогает второе.
+_APPLIED_ATTR = "_journal_documents_applied"
+_PREVIOUS_ATTR = "_journal_documents_previous"
+
+
+def _journal_documents(orchestrator: "GenericProcessManagerApp", attr: str) -> dict | None:
+    """Значение атрибута ``attr``; до первой смены — ``observability_app.documents`` PM (секция старта)."""
+    value = getattr(orchestrator, attr, None)
+    if value is None:
+        value = (orchestrator.get_config("observability_app") or {}).get(DOCUMENTS_KEY)
+    return value if isinstance(value, dict) else None
+
+
+def _has_recipe_section(blueprint: object) -> bool:
+    """Есть ли у входа раздел рецепта: рецепт v3 (``blueprint`` сверху) или своя ``observability``.
+
+    Нет — у плоской топологии без ``observability`` («Перезапустить» редактора шлёт
+    ``graph_to_blueprint``) и у старой формы v2 (``data.blueprint``): такой вход журнал не меняет.
+    """
+    from multiprocess_framework.modules.recipe.detect import has_top_level_blueprint
+
+    if not isinstance(blueprint, dict):
+        return False
+    return "observability" in blueprint or (has_top_level_blueprint(blueprint) and "processes" not in blueprint)
+
+
+def _switch_journal_documents(orchestrator: "GenericProcessManagerApp", blueprint: dict | None) -> dict | None:
+    """``resolved`` рецепта смены тем же правилом, что при старте; ``None`` — не публиковать.
+
+    L1 — ``sys_config.observability.documents`` PM, рецепт — ``unwrap_recipe(blueprint)["observability"]``.
+    """
+    if blueprint is None:
+        return None
+    sys_config = orchestrator.get_config("sys_config")
+    if not isinstance(sys_config, dict) or not sys_config:
+        return None
+    from multiprocess_prototype.backend.launch import unwrap_recipe
+
+    observability = sys_config.get("observability")
+    app_documents = observability.get(DOCUMENTS_KEY) if isinstance(observability, dict) else None
+    applied = _journal_documents(orchestrator, _APPLIED_ATTR)
+    if applied is not None and not _has_recipe_section(blueprint):
+        return copy.deepcopy(applied)  # поправка 80, п. 5: вход без раздела рецепта журнал не меняет
+    unwrapped = unwrap_recipe(blueprint) if isinstance(blueprint, dict) else {}
+    resolved, _stripped, _dropped = resolve_recipe_journal(app_documents, unwrapped.get("observability"))
+    return resolved
+
+
+def _publish_journal_policy(orchestrator: "GenericProcessManagerApp", documents: dict, why: str) -> dict:
+    """``policy.publish_policy`` (не бросает) и строка лога на каждый отказ: имя и класс, без значений."""
+    from Services.journal import policy
+
+    report = policy.publish_policy(documents)
+    for name, cls in sorted((report.get("failed") or {}).items()):
+        orchestrator._log_warning(f"[apply_topology] журнал ({why}): хранилище {name!r} не получило политику ({cls})")
+    for target in report.get("bad_routes") or []:
+        orchestrator._log_warning(
+            f"[apply_topology] журнал ({why}): цель отказов {target!r} не объявлена или не queued"
+        )
+    return report
+
+
+def _apply_with_display_reload(
+    orchestrator: "GenericProcessManagerApp",
+    blueprint: dict | None,
+    super_apply: Callable[[dict | None], dict],
+) -> dict:
+    """Тело прежнего хука: reload DisplayRegistry вокруг ``super_apply`` и откат метаданных."""
     from dataclasses import asdict
 
     from multiprocess_framework.modules.display_module import DisplayRegistry

@@ -36,14 +36,35 @@ def _via_run_app(recipe: str):
     return build_app(spec)
 
 
+@pytest.fixture
+def published(monkeypatch) -> list:
+    """Подмена ``publish_policy`` (задача 1.5c): фабрика launcher'а публикует политику срока.
+
+    Без подмены сборка через ``run_app`` открыла бы и мигрировала НАСТОЯЩИЙ ``data/documents.db``
+    (пути ``system.yaml`` относительные). Фабрика импортирует модуль внутри функции и зовёт
+    ``policy.publish_policy`` — поэтому подменяется атрибут модуля.
+    """
+    calls: list = []
+
+    def fake_publish(resolved):
+        calls.append(resolved)
+        return {"published": [], "failed": {}, "bad_routes": []}
+
+    monkeypatch.setattr("Services.journal.policy.publish_policy", fake_publish)
+    return calls
+
+
 @pytest.mark.parametrize("recipe", RECIPES)
-def test_recipe_boots_via_run_app_matches_direct(recipe: str) -> None:
+def test_recipe_boots_via_run_app_matches_direct(recipe: str, published: list) -> None:
     direct = _direct_build(recipe)
     via = _via_run_app(recipe)
 
     assert [n for n, _ in via._processes] == [n for n, _ in direct._processes]
     assert via._orchestrator_class_path == direct._orchestrator_class_path
     assert via._orchestrator_class_path == ("multiprocess_prototype.orchestrator.ProcessManagerProcessApp")
+    # Фабрика публикует ровно то, что build() положил на launcher, один раз; прямой build() — нет.
+    assert published == [via.journal_documents]
+    assert via.journal_documents == direct.journal_documents
 
 
 def test_main_applies_env_aliases_before_resolve(monkeypatch, tmp_path) -> None:
