@@ -45,5 +45,5 @@
 
 ## Уборка (не делалась)
 
-Worktree в `.claude/worktrees/`: `memory-t2`, `memory-t2-tester`, `memory-tidy`, `memory-tidy-tester`.
+Worktree в `.claude/worktrees/`: `memory-t1`, `memory-t2`, `memory-t2-tester`, `memory-tidy`, `memory-tidy-tester`.
 Перед удалением посмотреть незакоммиченное: в `memory-t2-tester` лежит отчёт тестера.
