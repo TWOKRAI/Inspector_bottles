@@ -2695,7 +2695,7 @@ Windows. Поймать — повторы с `--tb=long -rf` до первог�
 - Оба были до правки `7091526f2`, она их не вносила (`docs/reviews/2026-11-27_task-1.1-review.md`).
 
 ### 2026-11-27, журнал: три приведения значения к JSON
-- `_boundary_safe` (`multiprocess_framework/modules/process_module/commands/builtin_commands.py:231`), `_json_safe`
+- `_boundary_safe` (`multiprocess_framework/modules/process_module/boundary_safe.py:20`), `_json_safe`
   (`multiprocess_framework/modules/registers_module/core/field_info.py:146`) и нормализатор `Services/journal/journal.py`
   решают одну задачу по-разному. Общего конвертера нет.
 - Долг: свести в одно место framework. Не часть 1.0 журнала; хозяин не назначен.
