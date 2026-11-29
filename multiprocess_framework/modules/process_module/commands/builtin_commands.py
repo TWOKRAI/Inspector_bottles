@@ -15,6 +15,7 @@ import warnings
 from typing import TYPE_CHECKING, Any
 
 from ...channel_routing_module.observability.store_tap import ORIGIN_ERROR_MANAGER, ORIGIN_FIELD
+from ..boundary_safe import _boundary_safe
 
 if TYPE_CHECKING:
     pass
@@ -224,45 +225,12 @@ OBSERVABILITY_TYPED_COMMANDS = frozenset(
     }
 )
 
-#: Что разрешено уехать через IPC как есть. Всё остальное — в ``repr``.
-_BOUNDARY_SCALARS = (str, int, float, bool, type(None))
-
-#: Насколько глубоко разбирать вложенность записи. Глубже — ``repr``: лог-запись
-#: не дерево, а плоский словарь с одним уровнем ``extra``, и неограниченная
-#: рекурсия по чужим данным дороже пользы.
-_BOUNDARY_MAX_DEPTH = 4
-
 #: Имя журнала от вызывающего в ключе аудита режется: кольцо уходит в ``introspect.observability`` целиком.
 _JOURNAL_AUDIT_KEY_CHARS = 256
 
 #: Предел для страницы ``journal.read`` и каталога ``journal.journals``: ``data`` журнала сама вложена до 32 уровней,
-#: плюс обёртка страницы. Прочим командам он не нужен — у них предел выше не меняется.
+#: плюс обёртка страницы. Прочим командам он не нужен — у них предел из ``boundary_safe`` не меняется.
 _JOURNAL_PAGE_MAX_DEPTH = 40
-
-
-def _boundary_safe(value: Any, depth: int = 0, max_depth: int = _BOUNDARY_MAX_DEPTH) -> Any:
-    """Привести значение к сериализуемому виду перед отправкой через IPC.
-
-    Находка ревью 2.9, воспроизведена: ``logger.sink.tail`` отдавал сырой
-    ``extra`` записи, и ОДНА запись с несериализуемым объектом
-    (``logger.info(..., lock=threading.Lock())``) роняла pickle всего ответа —
-    ``TypeError: cannot pickle '_thread.lock' object``. Оператор при этом видел
-    отказ транспорта, далеко от причины, и терял весь хвост, а не одно поле.
-
-    Публичный API логирования принимать объекты в ``extra`` не запрещает, и
-    запрещать поздно — значит чинить на границе, где правило и живёт («Dict at
-    Boundary»). Незнакомое значение заменяется на ``repr``: для разбора инцидента
-    строка полезнее отсутствующего ответа.
-    """
-    if isinstance(value, _BOUNDARY_SCALARS):
-        return value
-    if depth >= max_depth:
-        return repr(value)
-    if isinstance(value, dict):
-        return {str(key): _boundary_safe(item, depth + 1, max_depth) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_boundary_safe(item, depth + 1, max_depth) for item in value]
-    return repr(value)
 
 
 class BuiltinCommands:

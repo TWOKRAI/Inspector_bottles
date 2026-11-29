@@ -68,6 +68,7 @@ from ...channel_routing_module.observability import (
     StoreTapChannel,
     hub_record_to_display,
 )
+from ..boundary_safe import _boundary_safe
 
 # Ф2 (задача 2.2): единственный источник дефолтов истории — схема; см.
 # DEFAULT_HISTORY_* ниже и resolve_history_store_settings. Импорт верхнего
@@ -1178,9 +1179,6 @@ def document_plane_report(svc: Any) -> Dict[str, Any]:
         try:
             st = stats()
             if isinstance(st, dict):
-                # Импорт здесь: builtin_commands берёт из этого модуля свои функции — без цикла на загрузке.
-                from ..commands.builtin_commands import _boundary_safe
-
                 report["documents"]["journal"] = _boundary_safe(st)
             else:
                 report["documents"]["journal"] = {"error": f"stats вернул {type(st).__name__}"}
