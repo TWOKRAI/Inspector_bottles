@@ -236,7 +236,7 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
         )
         # Поправка 80, п. 5: вход без раздела рецепта («Перезапустить» редактора, старая форма v2)
         # журнал не меняет — пересобранный процесс получает последний применённый `resolved`.
-        applied = _applied_journal_documents(orchestrator)
+        applied = _journal_documents(orchestrator, _APPLIED_ATTR)
         if applied is not None and not _has_recipe_section(bp):
             resolved = copy.deepcopy(applied)
         for name in dropped:
@@ -319,7 +319,8 @@ def apply_topology_with_display_reload(
     топологии, убирающий внутри смены, не удалит ничего, что хранит хоть одна из двух. ``success``
     истинен → точная новая; не истинен или ``super_apply`` бросил → точная прежняя (последняя
     успешно применённая; до первой смены — ``observability_app.documents`` PM; нет её — восстановления
-    нет), исключение идёт дальше. «Прежняя» обновляется только после успеха с непустым ``published``.
+    нет), исключение идёт дальше. «Прежняя» обновляется только после успеха с непустым ``published``,
+    «применённый» ``resolved`` (вход без раздела рецепта) — после каждого успеха.
     ``blueprint is None`` или нет ``sys_config`` → без публикации.
     """
     resolved = _switch_journal_documents(orchestrator, blueprint)
@@ -327,7 +328,7 @@ def apply_topology_with_display_reload(
         return _apply_with_display_reload(orchestrator, blueprint, super_apply)
     from Services.journal import policy
 
-    previous = _applied_journal_documents(orchestrator)
+    previous = _journal_documents(orchestrator, _PREVIOUS_ATTR)
     _publish_journal_policy(orchestrator, policy.widen_policy(previous, resolved), "переходная")
     try:
         result = _apply_with_display_reload(orchestrator, blueprint, super_apply)
@@ -336,24 +337,30 @@ def apply_topology_with_display_reload(
             _publish_journal_policy(orchestrator, previous, "откат после исключения")
         raise
     if result.get("success"):
+        setattr(orchestrator, _APPLIED_ATTR, resolved)
         report = _publish_journal_policy(orchestrator, resolved, "смена топологии")
         if report.get("published"):
-            setattr(orchestrator, _LAST_JOURNAL_ATTR, resolved)
+            setattr(orchestrator, _PREVIOUS_ATTR, resolved)
     elif previous is not None:
         _publish_journal_policy(orchestrator, previous, "откат")
     return result
 
 
-#: Атрибут оркестратора: последний успешно применённый ``resolved`` (прежняя политика для отката).
-_LAST_JOURNAL_ATTR = "_journal_documents_applied"
+#: Атрибуты оркестратора — два значения, не одно (поправка 80, п. 4 и п. 5; ревью круга 2):
+#: «применённый» ``resolved`` — после КАЖДОЙ успешной смены: его получают процессы, пересобранные по входу
+#: без раздела рецепта; «прежняя» политика — только после успеха с непустым ``published``: от неё считается
+#: переходная и к ней откатывается отвергнутая смена. Смена на секцию без журнала (``factory: ""``)
+#: меняет первое и не трогает второе.
+_APPLIED_ATTR = "_journal_documents_applied"
+_PREVIOUS_ATTR = "_journal_documents_previous"
 
 
-def _applied_journal_documents(orchestrator: "GenericProcessManagerApp") -> dict | None:
-    """Последний применённый ``resolved``: после смены — атрибут, до неё — ``observability_app.documents`` PM."""
-    applied = getattr(orchestrator, _LAST_JOURNAL_ATTR, None)
-    if applied is None:
-        applied = (orchestrator.get_config("observability_app") or {}).get(DOCUMENTS_KEY)
-    return applied if isinstance(applied, dict) else None
+def _journal_documents(orchestrator: "GenericProcessManagerApp", attr: str) -> dict | None:
+    """Значение атрибута ``attr``; до первой смены — ``observability_app.documents`` PM (секция старта)."""
+    value = getattr(orchestrator, attr, None)
+    if value is None:
+        value = (orchestrator.get_config("observability_app") or {}).get(DOCUMENTS_KEY)
+    return value if isinstance(value, dict) else None
 
 
 def _has_recipe_section(blueprint: object) -> bool:
@@ -383,7 +390,7 @@ def _switch_journal_documents(orchestrator: "GenericProcessManagerApp", blueprin
 
     observability = sys_config.get("observability")
     app_documents = observability.get(DOCUMENTS_KEY) if isinstance(observability, dict) else None
-    applied = _applied_journal_documents(orchestrator)
+    applied = _journal_documents(orchestrator, _APPLIED_ATTR)
     if applied is not None and not _has_recipe_section(blueprint):
         return copy.deepcopy(applied)  # поправка 80, п. 5: вход без раздела рецепта журнал не меняет
     unwrapped = unwrap_recipe(blueprint) if isinstance(blueprint, dict) else {}

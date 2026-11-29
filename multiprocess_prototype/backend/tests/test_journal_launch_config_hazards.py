@@ -577,3 +577,66 @@ def test_previous_is_last_success_with_nonempty_published(tmp_path) -> None:
     apply_topology_with_display_reload(orchestrator, _journal_recipe(audit={"retention_sec": 6000}), bad)
 
     assert _file_policy(tmp_path)["journals"]["audit"] == {"retention_sec": 5000.0, "cap_rows": 10}
+
+
+# ---------------------------------------------------------------------------
+# Ревью круга 2: «прежняя» и «применённый» — разные значения (поправка 80, п. 4 и п. 5)
+# ---------------------------------------------------------------------------
+
+
+def test_rejected_switch_widens_from_last_applied_not_boot_layer(tmp_path) -> None:
+    """Переходная считается от ПОСЛЕДНЕЙ ПРИМЕНЁННОЙ, а не от слоя старта PM.
+
+    Успешная смена на ``audit`` 5000 с → отвергнутая смена на ``audit`` 1 с. Строка возрастом 2000 с внутри
+    ``super_apply`` не удаляется: переходная держит 5000 с. От слоя старта (1000 с) строка была бы удалена.
+    """
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+
+    documents = _l1(tmp_path)
+    _boot_publish(documents)
+    orchestrator = _real_orchestrator(documents)
+    journal = _sink(documents)
+    try:
+        apply_topology_with_display_reload(
+            orchestrator, _journal_recipe(audit={"retention_sec": 5000}), lambda _bp: {"success": True}
+        )
+        journal.record("audit", "set", subject="key-0")
+        journal.flush()
+        sweep_at = time.time() + 2000
+        inside: list = []
+
+        def rejected(_bp):
+            inside.append((journal.purge_expired(now=sweep_at), _file_policy(tmp_path)["journals"]["audit"]))
+            return {"success": False, "rolled_back": True}
+
+        apply_topology_with_display_reload(orchestrator, _journal_recipe(audit={"retention_sec": 1}), rejected)
+
+        assert inside == [(0, {"retention_sec": 5000.0, "cap_rows": 10})]
+        assert _rows(journal, "audit") == 1
+    finally:
+        journal.close()
+
+
+@pytest.mark.parametrize("factory", ["", "Services.documents.wiring:make_document_sink"])
+def test_flat_restart_after_switch_without_published_keeps_applied_documents(tmp_path, factory: str) -> None:
+    """Успешная смена на секцию без журнала (``published`` пуст) → «Перезапустить» (плоский вход).
+
+    «Применённый» обновляется при каждом успехе: пересобранные процессы получают те же ``documents``,
+    что у работающих, а не секцию слоя старта.
+    """
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+    from multiprocess_prototype.backend.tests.test_journal_launch_config import _hook_engine
+    from multiprocess_prototype.backend.tests.test_journal_launch_config import _recipe as _accept_recipe
+
+    orchestrator = _hook_engine(tmp_path)
+    build = orchestrator._full_replace_planner._proc_dicts_fn
+    recipe = _accept_recipe({"defaults": {"documents": {"factory": factory}}}, name="no_journal")
+    running = build(recipe)["worker_probe"]["config"]["observability_app"]["documents"]
+    assert running["factory"] == factory  # предусловие: рецепт действительно снял фабрику журнала
+    apply_topology_with_display_reload(orchestrator, recipe, lambda _bp: {"success": True, "rolled_back": False})
+
+    flat = copy.deepcopy(_accept_recipe()["blueprint"])
+    apply_topology_with_display_reload(orchestrator, flat, lambda _bp: {"success": True, "rolled_back": False})
+    rebuilt = build(flat)["worker_probe"]["config"]["observability_app"]["documents"]
+
+    assert rebuilt == running
