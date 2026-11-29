@@ -640,3 +640,61 @@ def test_flat_restart_after_switch_without_published_keeps_applied_documents(tmp
     rebuilt = build(flat)["worker_probe"]["config"]["observability_app"]["documents"]
 
     assert rebuilt == running
+
+
+@pytest.mark.parametrize("failure", ["rolled-back", "raises"])
+def test_flat_restart_after_rejected_switch_keeps_applied_documents(tmp_path, failure: str) -> None:
+    """Применён рецепт A (``audit`` 5 лет) → отвергнутая смена B (``audit`` 1 с) → «Перезапустить» (плоский вход).
+
+    Отвергнутая смена «применённый» не меняет: пересобранный процесс получает ``documents`` A, как у
+    работающих; ни внутри отказа, ни внутри «Перезапустить» уборка строку возрастом 2000 с не удаляет.
+    """
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+    from multiprocess_prototype.backend.tests.test_journal_launch_config import _hook_engine, _patch
+    from multiprocess_prototype.backend.tests.test_journal_launch_config import _recipe as _accept_recipe
+
+    documents = _documents(tmp_path)
+    _boot_publish(documents)
+    orchestrator = _hook_engine(tmp_path)
+    build = orchestrator._full_replace_planner._proc_dicts_fn
+    journal = _sink(documents)
+    try:
+        recipe_a = _accept_recipe({"documents": _patch(audit={"retention_sec": FIVE_YEARS})}, name="recipe_a")
+        running = build(recipe_a)["worker_probe"]["config"]["observability_app"]["documents"]
+        apply_topology_with_display_reload(orchestrator, recipe_a, lambda _bp: {"success": True, "rolled_back": False})
+        journal.record("audit", "set", subject="key-0")
+        journal.flush()
+        sweep_at = time.time() + 2000
+        inside: list = []
+
+        def rejected(_bp):
+            inside.append((journal.purge_expired(now=sweep_at), _file_policy(tmp_path)["journals"]["audit"]))
+            if failure == "raises":
+                raise RuntimeError("apply broke")
+            return {"success": False, "rolled_back": True}
+
+        recipe_b = _accept_recipe({"documents": _patch(audit={"retention_sec": 1})}, name="recipe_b")
+        if failure == "raises":
+            with pytest.raises(RuntimeError, match="apply broke"):
+                apply_topology_with_display_reload(orchestrator, recipe_b, rejected)
+        else:
+            apply_topology_with_display_reload(orchestrator, recipe_b, rejected)
+
+        flat = copy.deepcopy(_accept_recipe()["blueprint"])
+        restart_inside: list = []
+
+        def restart(_bp):
+            restart_inside.append(journal.purge_expired(now=sweep_at))
+            return {"success": True, "rolled_back": False}
+
+        apply_topology_with_display_reload(orchestrator, flat, restart)
+        rebuilt = build(flat)["worker_probe"]["config"]["observability_app"]["documents"]
+
+        five_years = {"retention_sec": float(FIVE_YEARS), "cap_rows": 10}
+        assert inside == [(0, five_years)]
+        assert restart_inside == [0]
+        assert rebuilt == running
+        assert _file_policy(tmp_path)["journals"]["audit"] == five_years
+        assert (journal.purge_expired(now=sweep_at), _rows(journal, "audit")) == (0, 1)
+    finally:
+        journal.close()
