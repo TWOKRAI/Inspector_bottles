@@ -550,11 +550,13 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
 
         Сначала текст, потом поиск: успех и обычная ошибка лишнего поиска не делают. Одного текста мало (чужая
         ``strategy``, обработчик вернул тот же текст), одного поиска тоже. Сбой поиска — «не знаем» (``False``),
-        ответ команды не меняется.
+        ответ команды не меняется. ``reason`` чужой: не ``str`` не сравнивается вовсе, подкласс ``str``
+        сравнивается ``str.__eq__`` — чужой ``__eq__`` не должен менять ответ только из-за наблюдателя.
         """
         if not (isinstance(command_name, str) and command_name):
             return False
-        if not (isinstance(result, dict) and result.get("reason") == f"No handler for key '{command_name}'"):
+        reason = result.get("reason") if isinstance(result, dict) else None
+        if not (isinstance(reason, str) and str.__eq__(reason, f"No handler for key '{command_name}'")):
             return False
         try:
             return self.dispatcher.get_handler_info(command_name) is None

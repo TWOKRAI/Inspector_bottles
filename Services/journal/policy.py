@@ -279,7 +279,7 @@ def _limits(raw: dict) -> dict:
 
 
 def _bad_routes(commands: Any, journals: dict[str, dict]) -> list[str]:
-    """Цели ``commands.default`` и ``commands.routes``, не объявленные или не ``queued``; ``""`` — не цель."""
+    """Цели ``commands.default``, ``unknown`` и ``routes``, не объявленные или не ``queued``; ``""`` — не цель."""
     if not isinstance(commands, dict):
         return []
     routes = build_routes(commands)

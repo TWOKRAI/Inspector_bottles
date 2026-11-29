@@ -154,9 +154,10 @@ cm.remove_observer("my-sink")             # True — снят; False — так�
   потоке; отказ исполнителя — на потоке `submit` или `request_stop`.
 - Неизвестная команда (задача 1.3f) — одна фаза `refused` с `refused_by="unknown_command"` (`tag ""`, `result None`,
   `ok False`, `dur_ms 0.0`), без `received` и `finished`; ответ прежний. Только путь без исполнителя и только когда
-  имя — непустая `str`, ответ — `No handler for key '<имя>'` и обработчика по имени нет. Не неизвестна: известная
-  команда с чужой `strategy`, обработчик, сам вернувший тот же текст, `strategy: chain`, пустое имя. Команды, снятые
-  до `CommandManager`, фаз не дают.
+  имя — непустая `str`, ответ — `No handler for key '<имя>'` и обработчика по имени в момент проверки нет. Не
+  неизвестна: известная команда с чужой `strategy`, обработчик, сам вернувший тот же текст (пока он зарегистрирован),
+  `strategy: chain`, пустое имя. Команды, снятые до `CommandManager`, фаз не дают. Предел: известная команда в окне
+  `overwrite_command` или `shutdown` получает эту фазу даже при `observe="off"` (ADR-CMD-008).
 - Режим (`observe`, `observe_tag`) читается один раз на вызов; снимок набора и выключатель — на каждую фазу.
   `add_observer`/`remove_observer` из callback разрешены; `remove_observer` не ждёт идущих вызовов.
 - Исключение наблюдателя (`Exception`) ловится: ответ и `reply` не меняются. Метрика `command_manager.observer.errors`

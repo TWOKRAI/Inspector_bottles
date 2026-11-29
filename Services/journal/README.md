@@ -160,16 +160,21 @@ feed = j.read({"journal": ["verdict", "audit", "device_command"], "order": [["ts
 ```yaml
 commands:
   default: command_refusal          # журнал по умолчанию
+  unknown: command_unknown          # команды без обработчика (1.3f); пусто или нет ключа — как default
   routes:
     recipe.apply: verdict           # эта команда — в свой журнал
     robot.ping: off                 # не писать ("" или false; YAML off и no дают false)
 journals:
   command_refusal: {delivery: queued}
+  command_unknown: {delivery: queued}
   verdict: {delivery: queued}
 ```
 
 - Порядок выбора: `routes[команда]` → `observe_tag` команды (не `None` и не `""`) → `default` → никуда.
   Негодная или выключенная цель к следующему источнику не переходит.
+- Неизвестная команда (`refused_by == "unknown_command"`, 1.3f): `routes[имя]` → `unknown` (не пустая) →
+  `observe_tag` → `default`. `unknown` не `str` — брак (`command_route_bad`). Запись: `op` и `origin` до 128 знаков,
+  `subject` пустой, объект (до 128) и `name_len` (имя длиннее 128) — в `data`.
 - Цель годна, только если журнал объявлен в `journals` и у него `delivery: queued` (`sync` держал бы поток
   отказа). Имя на `_` и не строка негодны. Выключенный (`enabled: false`) — записи нет, счётчики не растут.
 - Битая строка секции выбрасывается одна (WARNING только с именами типов); `commands` не `dict` — таблица
@@ -184,7 +189,7 @@ journals:
 | `command_route_bad` | выброшенный элемент секции; отказ с негодной целью (WARNING раз на цель) |
 
 Каталог `journals()["commands"]` — действующая таблица `{"default": str, "routes": {команда: журнал | ""}}`;
-негодные цели показаны как разобраны.
+негодные цели показаны как разобраны. Ключа `unknown` в каталоге пока нет (задача 1.8).
 
 ## Причина отказа (1.5e)
 
