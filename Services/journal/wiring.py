@@ -18,6 +18,7 @@ from typing import Any
 from multiprocess_framework.modules._fallback import FallbackLogger
 
 from .interfaces import (
+    CLOCK_GAP_MAX_SEC,
     ERROR_NOT_WIRED,
     IAuthorVerifier,
     IJournal,
@@ -81,6 +82,7 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         author_verifier=verifier_spec,
         node=str.__str__(node),
         commands=commands,  # как есть, без _str_keys: ключ не str — брак, а не имя команды
+        clock_gap_max_sec=_clock_gap(config),
     )
 
     storages: dict[str, IJournalStorage | None] = {}
@@ -113,6 +115,22 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         config_rev=config_rev,
         storage_failures=failures,
     )
+
+
+def _clock_gap(config: dict[str, Any]) -> float:
+    """``clock_gap_max_sec`` (1.5f): нет ключа — умолчание молча; не число, ``bool``, не конечное, < 0, ``None`` —
+    умолчание и строка лога (без значения)."""
+    if "clock_gap_max_sec" not in config:
+        return CLOCK_GAP_MAX_SEC
+    value = config["clock_gap_max_sec"]
+    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
+        return float(value)
+    _log.warning(
+        "конфиг журнала: 'clock_gap_max_sec' негоден (%s) — умолчание %s с",
+        type(value).__name__,
+        int(CLOCK_GAP_MAX_SEC),
+    )
+    return CLOCK_GAP_MAX_SEC
 
 
 def _mark_failure(exc: BaseException) -> None:

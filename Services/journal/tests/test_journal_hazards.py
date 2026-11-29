@@ -458,6 +458,8 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "command_route_bad",
         "sweep_without_policy",
         "storage_errors",
+        "clock_uncounted",
+        "sweep_policy_mismatch",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top
@@ -476,7 +478,9 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "purged",
         "last_error",
     }
-    assert stats["storages"] == {"mem": {"path": "", "policy_rev": ""}}
+    assert stats["storages"] == {
+        "mem": {"path": "", "policy_rev": "", "policy_current": False, "age": None, "age_lag_sec": None}
+    }
     assert stats["storage_errors"] == {"mem": None}
 
 

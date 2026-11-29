@@ -13,6 +13,11 @@
 Порт есть только у адаптера SQLite с ``connection`` (транзакции); у прочих — как до 1.4, порт
 бросает ``RuntimeError``.
 
+**Часы возраста (задача 1.5f, поправка 78).** Тот же объект реализует ``IAgeClock`` (``age_clock``,
+``advance_age_clock``, ``purge_aged``): таблица ``journal_age`` — контрольные точки ``(age, pos, wall, mono)``;
+удаление по сроку из общего хранилища идёт по точкам, ``ts`` записи не читается. Файл без таблицы получает её
+и посев по бегущему максимуму ``ts`` на шаге схемы после нумерации ``pos``.
+
 **Транзакции.** pysqlite открывает транзакцию только перед изменяющим оператором: ``SELECT``
 первым замка записи не держит, и соседняя запись между ним и ``UPDATE`` теряется. Поэтому
 первый оператор каждой пишущей транзакции здесь — изменяющий (счётчик, отметка уборки).
@@ -102,6 +107,45 @@ _RENUMBER = (
     'WHERE "documents".rowid = numbered."rid"'
 )
 
+# Часы возраста (1.5f, поправка 78). Строка — контрольная точка «записи с pos ≤ pos_k уже были в файле, когда
+# часы возраста показывали age_k»; строка с наибольшим age — состояние часов. Только добавляется.
+_AGE_TABLE = "journal_age"
+_AGE_DDL = (
+    f'CREATE TABLE IF NOT EXISTS "{_AGE_TABLE}" '
+    '("age" REAL PRIMARY KEY, "pos" INTEGER NOT NULL, "wall" REAL NOT NULL, "mono" REAL)'
+)
+_AGE_EMPTY = f'SELECT NOT EXISTS (SELECT 1 FROM "{_AGE_TABLE}")'  # nosec B608 — имя таблицы — константа
+# Строка, годная для посева: номер есть и ``ts`` конечен и больше 0 (9e999 в SQLite — +Inf).
+_SEED_ROW = '"pos" > 0 AND "ts" > 0 AND "ts" < 9e999'
+_HAS_SEED_ROWS = f'SELECT 1 FROM "{_TABLE}" WHERE {_SEED_ROW} LIMIT 1'  # nosec B608
+# Посев одним оператором: бегущий максимум ts по pos (строки с негодным ts не входят вовсе — их время
+# не доказано), точка на сутки бегущего максимума (наибольший максимум, наибольший pos); mono — NULL.
+_AGE_SEED = (
+    f'INSERT INTO "{_AGE_TABLE}" ("age", "pos", "wall", "mono") '  # nosec B608
+    'SELECT MAX(r."run"), MAX(r."pos"), MAX(r."run"), NULL '
+    f'FROM (SELECT "pos", MAX("ts") OVER (ORDER BY "pos") AS "run" FROM "{_TABLE}" WHERE {_SEED_ROW}) AS r '
+    f'WHERE NOT EXISTS (SELECT 1 FROM "{_AGE_TABLE}") '
+    'GROUP BY CAST(r."run" / 86400 AS INTEGER)'
+)
+_AGE_TOP = f'SELECT "age", "wall", "mono" FROM "{_AGE_TABLE}" ORDER BY "age" DESC LIMIT 1'  # nosec B608
+# Первый оператор подъёма — изменяющий: max(age, верх) считается под замком записи, сосед не впишется между.
+# ``WHERE 1`` — обязательная развязка UPSERT после SELECT в SQLite.
+_AGE_ADVANCE = (
+    f'INSERT INTO "{_AGE_TABLE}" ("age", "pos", "wall", "mono") '  # nosec B608
+    f'SELECT MAX(:age, COALESCE((SELECT MAX("age") FROM "{_AGE_TABLE}"), :age)), '
+    '(SELECT CAST("value" AS INTEGER) FROM "journal_meta" WHERE "key" = \'pos\'), :wall, :mono WHERE 1 '
+    'ON CONFLICT ("age") DO UPDATE SET "pos" = excluded."pos", "wall" = excluded."wall", "mono" = excluded."mono"'
+)
+_AGE_MAX = f'SELECT MAX("age") FROM "{_AGE_TABLE}"'  # nosec B608
+_AGE_THIN = (
+    f'DELETE FROM "{_AGE_TABLE}" WHERE "age" < :edge AND "age" NOT IN '  # nosec B608
+    f'(SELECT MAX("age") FROM "{_AGE_TABLE}" WHERE "age" < :edge GROUP BY CAST("age" / 86400 AS INTEGER))'
+)
+_AGE_UPTO = f'SELECT MAX("pos") FROM "{_AGE_TABLE}" WHERE "age" <= :before'  # nosec B608
+#: Точки старше недели от верха прореживаются до одной на сутки.
+AGE_THIN_AFTER_SEC = 604_800.0
+_DAY_SEC = 86_400
+
 
 def _insert_sql(columns: List[str], *, with_pos: bool) -> str:
     names = [*columns, "pos"] if with_pos else list(columns)
@@ -144,6 +188,11 @@ def _purge_age(value: Any) -> Optional[float]:
     except OverflowError:
         return math.inf if value > 0 else -math.inf
     return None if math.isnan(age) else age
+
+
+def _keep(keep_last: Any) -> Optional[int]:
+    """Потолок уборки: ``None`` — без потолка; иначе в ``[0, int64]``."""
+    return None if keep_last is None else max(0, min(int(keep_last), _INT64_MAX))
 
 
 def _utf8_ok(value: str) -> bool:
@@ -302,6 +351,7 @@ class DocumentStore:
             inspector = sqlalchemy.inspect(conn)
             present = {column["name"] for column in inspector.get_columns(_TABLE)}
             has_meta = inspector.has_table("journal_meta")
+            has_age = inspector.has_table(_AGE_TABLE)
             indexes = {row[1] for row in conn.exec_driver_sql(f'PRAGMA index_list("{_TABLE}")')}
             keys = set(conn.execute(text(_META_KEYS)).scalars()) if has_meta else set()
         for name, kind, default in JOURNAL_COLUMNS:
@@ -339,8 +389,25 @@ class DocumentStore:
                 renumbered = conn.execute(text(_RENUMBER)).rowcount
                 if renumbered:
                     conn.execute(text(_POS_BUMP), {"n": renumbered})
+        self._ensure_age_table(has_age)
         with self._adapter.connection() as conn:
             self._epoch = str(conn.execute(text(_META_READ), {"key": "epoch"}).scalar_one())
+
+    def _ensure_age_table(self, has_age: bool) -> None:
+        """Часы возраста (1.5f): таблицы нет — создать; пуста и есть годные строки — посев (после нумерации ``pos``).
+
+        Осмотр — чтением; пишущий оператор только при недостающем. Посев защищён ``NOT EXISTS``: открытие
+        соседом в ту же секунду точек не удваивает.
+        """
+        if not has_age:
+            with self._adapter.connection() as conn:
+                conn.execute(text(_AGE_DDL))
+        with self._adapter.connection() as conn:
+            empty = bool(conn.execute(text(_AGE_EMPTY)).scalar())
+            seedable = empty and conn.execute(text(_HAS_SEED_ROWS)).first() is not None
+        if seedable:
+            with self._adapter.connection() as conn:
+                conn.execute(text(_AGE_SEED))
 
     def _busy_timeout_sec(self) -> float:
         """``busy_timeout`` соединения (его ставит фабрика); не прочесть — 0."""
@@ -614,33 +681,103 @@ class DocumentStore:
         """
         self._require_port()
         older = _purge_age(older_than_ts)
-        keep = None if keep_last is None else max(0, min(int(keep_last), _INT64_MAX))
+        keep = _keep(keep_last)
         if older is None and keep is None:
             return 0
+        aged = None if older is None else ('"ts" < :older', '"ts" >= :older', {"older": older})
+        return self._purge_rows("purge", journal, lambda conn: aged, keep)
+
+    def _purge_rows(
+        self, action: str, journal: str, aged_of: Callable[[Any], Optional[tuple]], keep: Optional[int]
+    ) -> int:
+        """Одна транзакция уборки: отметка (первый оператор — изменяющий), условие срока, удаление, отметка вверх.
+
+        ``aged_of(conn)`` — под замком записи: ``(удаляемые, выжившие, параметры)`` условия срока или ``None``.
+        """
         mark_key = f"purged:{journal}"
-        params: Dict[str, Any] = {"journal": journal}
-        chosen: List[str] = []
-        survivors = f'SELECT "pos" FROM "{_TABLE}" WHERE "kind" = :journal'  # nosec B608
-        if older is not None:
-            chosen.append('"ts" < :older')
-            survivors += ' AND "ts" >= :older'
-            params["older"] = older
-        if keep is not None:
-            chosen.append(f'"pos" NOT IN ({survivors} ORDER BY "pos" DESC LIMIT :keep)')
-            params["keep"] = keep
-        where = f'"kind" = :journal AND ({" OR ".join(chosen)})'
         try:
             with self._lock, self._port_connection() as conn:
                 conn.execute(text(_META_SEED), {"key": mark_key, "value": "0"})
+                aged = aged_of(conn)
+                if aged is None and keep is None:
+                    return 0
+                params: Dict[str, Any] = {"journal": journal}
+                chosen: List[str] = []
+                survivors = f'SELECT "pos" FROM "{_TABLE}" WHERE "kind" = :journal'  # nosec B608
+                if aged is not None:
+                    chosen.append(aged[0])
+                    survivors += f" AND {aged[1]}"
+                    params.update(aged[2])
+                if keep is not None:
+                    chosen.append(f'"pos" NOT IN ({survivors} ORDER BY "pos" DESC LIMIT :keep)')
+                    params["keep"] = keep
+                where = f'"kind" = :journal AND ({" OR ".join(chosen)})'
                 top = conn.execute(text(f'SELECT MAX("pos") FROM "{_TABLE}" WHERE {where}'), params).scalar()  # nosec B608
                 removed = int(conn.execute(text(f'DELETE FROM "{_TABLE}" WHERE {where}'), params).rowcount or 0)  # nosec B608
                 if top is not None:
                     conn.execute(text(_MARK_RAISE), {"key": mark_key, "mark": int(top)})
         except Exception as exc:  # noqa: BLE001 — наружу только имя класса
-            raise _failure("purge", exc) from None
+            raise _failure(action, exc) from None
         if removed:
             self._reclaim_free_pages()
         return removed
+
+    # ------------------------------------------------------------------
+    # IAgeClock (задача 1.5f, поправка 78)
+    # ------------------------------------------------------------------
+
+    def age_clock(self) -> Optional[Dict[str, Any]]:
+        """Верхняя точка ``{"age", "wall", "mono"}``; точек нет — ``None``. Работает и после ``close``."""
+        self._require_port()
+        try:
+            with self._port_connection() as conn:
+                row = conn.execute(text(_AGE_TOP)).first()
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("age_clock", exc) from None
+        if row is None:
+            return None
+        return {"age": float(row[0]), "wall": float(row[1]), "mono": None if row[2] is None else float(row[2])}
+
+    def advance_age_clock(self, age: float, wall: float, mono: float, /) -> float:
+        """Поднять часы: точка ``(max(age, верх), счётчик pos, wall, mono)`` одной транзакцией; возврат — верх.
+
+        Первый оператор — вставка с ``max`` внутри (замок записи до чтения верха и счётчика): два процесса
+        на одном файле не опустят верх и не впишут точку со своим меньшим значением.
+        """
+        self._require_port()
+        values = [float(age), float(wall), float(mono)]
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("advance_age_clock: age, wall, mono — конечные числа")
+        params = {"age": values[0], "wall": values[1], "mono": values[2]}
+        try:
+            with self._lock, self._port_connection() as conn:
+                conn.execute(text(_AGE_ADVANCE), params)
+                top = float(conn.execute(text(_AGE_MAX)).scalar_one())
+                conn.execute(text(_AGE_THIN), {"edge": top - AGE_THIN_AFTER_SEC})
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("advance_age_clock", exc) from None
+        return top
+
+    def purge_aged(self, journal: str, *, before_age: Optional[float], keep_last: Optional[int]) -> int:
+        """Удалить ``pos ≤ upto`` (``upto`` — наибольший ``pos`` точек с ``age ≤ before_age``), затем сверх потолка.
+
+        ``ts`` записей не читается. ``upto`` читается в той же транзакции, после изменяющего первого оператора.
+        """
+        self._require_port()
+        before = _purge_age(before_age)
+        keep = _keep(keep_last)
+        if before is None and keep is None:
+            return 0
+
+        def aged_of(conn: Any) -> Optional[tuple]:
+            if before is None:
+                return None
+            upto = conn.execute(text(_AGE_UPTO), {"before": before}).scalar()
+            if upto is None:
+                return None
+            return '"pos" <= :upto', '"pos" > :upto', {"upto": int(upto)}
+
+        return self._purge_rows("purge", journal, aged_of, keep)
 
     def policy(self) -> Dict[str, Any]:
         """Глубокая копия последней политики; без политики — ``{}``. Работает и после ``close``."""

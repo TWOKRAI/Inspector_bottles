@@ -198,7 +198,11 @@ def test_policy_raises_mid_sweep_other_storage_still_purged(tmp_path, build):
     db_a, db_b = tmp_path / "a.db", tmp_path / "b.db"
     process = build(
         _config(
-            {"first": {"storage": "a", "delivery": "sync"}, "second": {"storage": "b", "delivery": "sync"}},
+            # П3 (1.5f): ревизия r1 не своя — берётся больший из (политика, паспорт): срок нужен и паспорту.
+            {
+                "first": {"storage": "a", "delivery": "sync", "retention_sec": _HOUR},
+                "second": {"storage": "b", "delivery": "sync", "retention_sec": _HOUR},
+            },
             {
                 "a": {"factory": SQL_FACTORY, "config": {"db_path": str(db_a)}},
                 "b": {"factory": f"{_HERE}:make_toggle_policy", "config": {"db_path": str(db_b)}},
@@ -228,7 +232,11 @@ def test_narrowed_sweep_reads_only_its_storage_policy(tmp_path, build):
     db_a, db_b = tmp_path / "a.db", tmp_path / "b.db"
     process = build(
         _config(
-            {"first": {"storage": "a", "delivery": "sync"}, "second": {"storage": "b", "delivery": "sync"}},
+            # П3 (1.5f): ревизия r1 не своя — берётся больший из (политика, паспорт): срок нужен и паспорту.
+            {
+                "first": {"storage": "a", "delivery": "sync", "retention_sec": _HOUR},
+                "second": {"storage": "b", "delivery": "sync", "retention_sec": _HOUR},
+            },
             {
                 "a": {"factory": SQL_FACTORY, "config": {"db_path": str(db_a)}},
                 "b": {"factory": f"{_HERE}:make_toggle_policy", "config": {"db_path": str(db_b)}},
@@ -250,15 +258,8 @@ def test_narrowed_sweep_reads_only_its_storage_policy(tmp_path, build):
 
 def test_purge_failure_of_one_storage_does_not_stop_other(tmp_path, build):
     db_a, db_b = tmp_path / "a.db", tmp_path / "b.db"
-    process = build(
-        _config(
-            {"first": {"storage": "a", "delivery": "sync"}, "second": {"storage": "b", "delivery": "sync"}},
-            {
-                "a": {"factory": f"{_HERE}:make_toggle_purge", "config": {"db_path": str(db_a)}},
-                "b": {"factory": SQL_FACTORY, "config": {"db_path": str(db_b)}},
-            },
-        )
-    )
+    # П3 (1.5f): процесс той же ревизии, что опубликованная политика.
+    process = build(process_config(db_a, db_b))
     assert process.record("first", "x", ts=_NOW - 2 * _HOUR) > 0
     assert process.record("second", "x", ts=_NOW - 2 * _HOUR) > 0
     section = {"factory": SINK_FACTORY, "config": process_config(db_a, db_b)}
@@ -277,7 +278,7 @@ def process_config(db_a, db_b) -> dict:
             "second": {"storage": "b", "delivery": "sync", "retention_sec": _HOUR},
         },
         {
-            "a": {"factory": SQL_FACTORY, "config": {"db_path": str(db_a)}},
+            "a": {"factory": f"{_HERE}:make_toggle_purge", "config": {"db_path": str(db_a)}},
             "b": {"factory": SQL_FACTORY, "config": {"db_path": str(db_b)}},
         },
     )
