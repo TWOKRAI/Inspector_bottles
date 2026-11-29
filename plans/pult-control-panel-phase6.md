@@ -126,17 +126,18 @@
 ### Задача 6.8: причина последнего отказа (идея А8 плана `2026-11-28_foundation-hardening`; 1.0 — предложение manager 2026-11-29)
 
 Номер 6.7 занят: «Пульт 6.7» — «Домой» и «Серво ВКЛ» в β-рецепт (`f1865200f`, слияние `e1cd3f85e`, документы `632ddcbb7`).
-- Task 6.8: **монитор «Последний отказ задания» на Пульте** [PENDING] (рецепты — файлы чата «серво»: после серво или по согласию; снимок β меняет и ветка журнала)
+- Task 6.8: **монитор «Последний отказ задания» на Пульте** [PENDING] (стадия 0: раунд 2 CHANGES REQUESTED, Н-6 — исправлено точечно, повторно не проверено; рецепты — файлы чата «серво»: после серво или по согласию; снимок β меняет и ветка журнала)
   - Level Middle · Assignee developer · Layer prototype · Module contract n/a (конфиг рецепта) · Handoff `developer` → `reviewer`
   - FILES: `multiprocess_prototype/recipes/letter_robot_sim.yaml`, `multiprocess_prototype/recipes/hikvision_letter_robot.yaml`,
     `multiprocess_prototype/backend/tests/snapshots/hikvision_letter_robot.build.json`,
     `multiprocess_prototype/frontend/widgets/tabs/services/control_panel/tests/test_recipe_1_0.py`.
   - Шаг 0: воспроизвести, работает ли «Лента пуск» при остановленной системе (посылка А8 не проверена) — итог строкой в отчёте.
   - ACCEPTANCE (сейчас): отказ при постановке — после «Домой» серво выключено (C-104), диск «М» → монитор показывает текст регистра
-    как есть, `"буква М, ячейка 0: робот остановлен: включите серво"` (`layout.robot_io.last_dropped_job`, пишет
-    `robot_io/plugin.py:263-286`), не позже 2 с. Отказ по зоне сегодня сюда не доходит: драйвер отвечает «ok» (`V2/jobs.py:178`), NAK
+    как есть, `"буква 'М', ячейка 0: робот остановлен: включите серво"` (`layout.robot_io.last_dropped_job`, пишет
+    `robot_io/plugin.py:263-286`, метка — `:139`), не позже 2 с. Отказ по зоне сегодня сюда не доходит: драйвер отвечает «ok» (`V2/jobs.py:178`), NAK
     приходит позже в тике хаба.
-  - ACCEPTANCE (после word-layout P5a): источник монитора — `layout.word_layout.last_job_outcome` (P5a пишет туда `refused` с причиной,
+  - ACCEPTANCE (после word-layout P5a): источник монитора — `processes.layout.state.word_layout.last_job_outcome` (P5a публикует; P5a сейчас BLOCKED, отказ при
+    постановке в её кольцо не попадает — стадия 0, Н-1; после дизайна teamlead P5a пишет туда `refused` с причиной,
     в том числе отказ по зоне); та же проверка с диском вне зоны. Владелец «причины на Пульте» для β11 — эта задача.
   - OUT OF SCOPE: мониторы «Калибровка», «Модель», «Камера» — отклонены для 1.0: причину «не готов» уже показывает шапка
     `run_control` (system-run-state 2.3) из `readiness()`, в том числе причину калибровки F8 `camera-robot-calibration.md`.

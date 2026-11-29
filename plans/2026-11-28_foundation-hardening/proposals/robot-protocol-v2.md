@@ -31,6 +31,12 @@
   «вытеснено из очереди» по ключу и строка журнала на каждое; обрыв после отправки → `unknown`; конец park с заданиями в очереди →
   `cancelled` у каждого (сейчас очередь чистится молча, `state.py:984-985`, `:411-412`); ответ `robot_enqueue_job` —
   `{"status": "ok", "stage": "queued", "position": N, "job_id": …}`, поле `queue_len` остаётся (FREEZE).
+- **Стадия 0:** не пройдена (раунд 2, Н-1, Н-2); дизайн — teamlead после слияния `fix/robot-servo-intent`. Итоги в Acceptance
+  выше — до решения пунктов ниже.
+- **Дизайн открыт:** Н-1 — кольцо не видит итогов, рождённых до драйвера (`dropped` в `robot_io`, отказ хаба при постановке). Н-2 —
+  таймаут транспорта `robot_io` (1 с, `status=error, message=timeout`) должен быть `unknown`; `RobotAborted`, `RobotCommandError` из
+  `wait_done` (`client_v2.py:752-753`) ловятся вместе с `RobotNak` — нужен свой итог; `SessionChanged` до провода — `cancelled`, не
+  `unknown`; «линия — стоп» при `unknown`: драйвер сегодня шлёт роботу HARD, линию не останавливает — исполнителя нет.
 - **Handoff:** lead -> reviewer(stage 0, concurrency) -> tester(RED, blind) -> teamlead(GREEN, break-injection) -> reviewer(concurrency)
 - **Out of scope:** «задание старше срока» (из прежней R2-A2d) — снято: без меры возраста диска на ПК это догадка; вернуть вместе
   с R2-A3, где есть время кадра.

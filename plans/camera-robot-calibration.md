@@ -99,10 +99,10 @@ H по **4 углам** (точное), центр — только для repro
 - Task F5: Отладка на симуляторе [DONE 2026-06-14 — `37d4fc28`; автотест `tests/test_sim_integration.py`; ручной прогон визарда на `sim_robot` по записям не подтверждён] (после F4)
 - Task F6: UI под-вкладка «Калибровка» в Robot [DONE 2026-06-14 — `37d4fc28`; `multiprocess_prototype/frontend/widgets/tabs/services/robot/calibration/`; qt-mcp smoke не подтверждён] (после F3)
 - Task F7: Железо — реальный робот, плата, Hikvision [BLOCKED] — ждёт стенд; по примечанию плана — после Ф7 `robot-protocol-v2`; после F8 (manager 2026-11-29)
-- Task F8: ROI в файле калибровки, сдвиг и отказ `pixel_to_robot` по ROI, `readiness()` (идея А4 б, в плана `2026-11-28_foundation-hardening`; 1.0, предложение manager) [PENDING] (сейчас: файлы вне границ чатов «серво» и журнала; значения в рецепте β — после серво или по согласию чата серво)
+- Task F8: ROI в файле калибровки, сдвиг `pixel_to_robot` по ROI, `readiness()` (идея А4 б, в плана `2026-11-28_foundation-hardening`; 1.0, предложение manager) [PENDING] (стадия 0: раунд 2 CHANGES REQUESTED, Н-9 — исправлено точечно, повторно не проверено; сейчас: файлы вне границ чатов «серво» и журнала; значения в рецепте β — после серво или по согласию чата серво)
   - **Level:** Middle+ · **Assignee:** developer · **Module contract:** public-api-change (формат файла `store.py`, ключи item)
-  - **Goal:** калибровка помнит, в каком ROI снята; `pixel_to_robot` пересчитывает сдвиг начала ROI сам, а при другом размере ROI или
-    без файла говорит «не готов» с причиной.
+  - **Goal:** калибровка помнит, в каком ROI снята; `pixel_to_robot` пересчитывает сдвиг начала ROI сам, а без файла
+    говорит «не готов» с причиной.
   - **Files:** `Plugins/processing/roi_crop/plugin.py`, `Plugins/processing/center_crop/plugin.py`, `Plugins/calibration/camera_robot/store.py`,
     `Plugins/calibration/camera_robot/plugin.py`, `Plugins/processing/pixel_to_robot/plugin.py`, новый
     `Plugins/processing/pixel_to_robot/tests/test_readiness_roi.py` (тесты `store` — там же).
@@ -110,13 +110,15 @@ H по **4 углам** (точное), центр — только для repro
     (размер выреза). 2) `center_crop` переносит эти четыре ключа (`_CARRY_KEYS`, `center_crop/plugin.py:33` — сегодня только `seq_id`,
     `camera_id`, `frame_id`, `timestamp`). 3) Визард пишет `roi: {x, y, width, height}` из item точки (шаг 0 — проверить, что ключи
     доходят до плагина визарда в рецепте `camera_robot_calibration.yaml`). 4) `pixel_to_robot` берёт ROI кадра из item: другое начало —
-    сдвиг `px + (roi_кадра − roi_калибровки)`; другой размер — отказ. 5) Старый файл без `roi` читается (FREEZE).
+    сдвиг `px + (roi_кадра − roi_калибровки)` при любом размере ROI: `roi_crop` только вырезает, масштаба нет (стадия 0, Н-9);
+    отказа по размеру ROI нет — он отверг бы штатную калибровку 734×846 при β 800×481. Отказа по размеру кадра тоже нет: ключа размера
+    кадра в item нет. Сверка ROI — по первому кадру (до него видна только причина «нет калибровки» или «без ROI»). 5) Старый файл без `roi` читается (FREEZE).
   - **Причины `readiness()` (литералы):** `failure` «нет калибровки 'cam0' в config/calibration» при `use_linear: false`
-    (`hikvision_letter_robot.yaml:284`); `failure` «ROI калибровки 734×846 не равен ROI кадра 800×481»; `warning` «калибровка без ROI:
+    (`hikvision_letter_robot.yaml:284`); `warning` «калибровка без ROI:
     сдвиг не проверяется» (warning не роняет работу в fault).
-  - **Acceptance:** старт рецепта β без `config/calibration/cam0.yaml` → система «не готов» с первой причиной (`backend_ctl`); файл с
-    другим размером ROI → вторая причина; тот же размер со сдвигом начала → `pick_xy` равен литералу теста; старый файл → третья
-    причина и прежний `pick_xy`. Правило Г2: у плагина одна причина нездоровья.
+  - **Acceptance:** старт рецепта β без `config/calibration/cam0.yaml` → система «не готов» с первой причиной (`backend_ctl`); файл, снятый
+    в ROI 734×846 с началом (413, 120), при кадре в ROI 800×481 с началом (246, 297) → причин нет, `pick_xy` равен литералу теста;
+    старый файл → причина-предупреждение и прежний `pick_xy`. Правило Г2: у плагина одна причина нездоровья.
   - **Handoff:** developer(REDS first, break-injection) -> reviewer
   - **Out of scope:** гомография, UI визарда, досягаемость (драйвер, R2-A4); значения ROI в `hikvision_letter_robot.yaml` и комментарий
     `:34` (560, 240, 800, 600) — файл чата «серво», отдельным шагом после серво или по согласию.
