@@ -17,3 +17,7 @@ metadata:
 ещё `multiprocess_framework/modules/tests/test_import_cycles_ratchet.py` (без него цикл не виден,
 [[feedback_pytest_import_order_hides_a_cycle]]). Полный прогон — один раз перед `main`, по таблице «Tests before a merge»
 в `.claude/CLAUDE.md`; раньше — только по просьбе владельца.
+
+- Новый ключ конфигурации фреймворка → ещё `multiprocess_prototype/backend/tests` (`a8d9f958f`: ключ уронил их тесты).
+- Каталог тестов `multiprocess_framework/` — timed (`scripts/machine_gate_timed.txt`): без своего окна гейт молча пропускает
+  его («NO WINDOW — skipped»). Ночной прогон так и не состоялся: сначала `machine_gate.sh request` и `wait`.
