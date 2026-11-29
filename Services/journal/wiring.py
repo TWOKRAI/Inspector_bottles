@@ -96,6 +96,10 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
                 storages[name] = None
                 failures[name] = exc
     except Exception:
+        # Журнала не будет — причины уже отказавших прочих хранилищ говорятся здесь (иначе пропадут).
+        for name, failure in failures.items():
+            reason = " ".join(describe_failure(failure)).strip()
+            _log.warning("хранилище журнала %r: открытие не удалось: %s", name, reason)
         _close_all(storages)
         raise
     if verifier_raw is None or verifier_raw == {}:

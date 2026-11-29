@@ -346,7 +346,7 @@ class _JournalState:
         self.rejected_closed = 0
         self.closed_drops = 0  # отказы воркера «закрыт» — их воркер числит вытеснением
         self.last_error: dict | None = None  # последняя ошибка журнала (1.5e), под _stats_lock
-        self.voiced: tuple[tuple[str, str, str], float] | None = None  # (op, cause, code) и monotonic строки
+        self.voiced: dict[str, tuple[tuple[str, str], float]] = {}  # op → (cause, code) и monotonic строки
         self.purged = 0  # сумма возвратов storage.purge
         self.verifier_warned = False  # строка лога об отказе проверяющего — раз на журнал
         self.unknown_keys: list[str] = []  # неизвестные ключи паспорта (для journals())
@@ -417,7 +417,7 @@ class Journal:
         self._last_sweep_ts: float | None = None
         # Последняя ошибка и ключ прошлой строки лога по хранилищу (1.5e), под _stats_lock.
         self._storage_errors: dict[str, dict | None] = dict.fromkeys(self._storages)
-        self._storage_voiced: dict[str, tuple[tuple[str, str, str], float]] = {}
+        self._storage_voiced: dict[tuple[str, str], tuple[tuple[str, str], float]] = {}  # ключ — (имя, op)
         for name, failure in (storage_failures or {}).items():  # фабрика не-default хранилища отказала
             self._say_failure(self._note_failure(None, name, "open", failure))
         for name, raw in config.journals.items():
@@ -997,29 +997,28 @@ class Journal:
     ) -> str | None:
         """Запомнить отказ и вернуть строку лога, которую пора сказать, или ``None``. Не бросает.
 
-        Ставит ``last_error`` журнала (``state``) и ``storage_errors`` хранилища. Строка — по ключу
-        ``(op, cause, code)``: новый ключ или тот же спустя ``_FAILURE_REPEAT_SEC``; ключ свой у журнала,
-        без ``state`` — у хранилища. ``failure`` ``None`` — короткий возврат ``write_batch``. Печатает
-        зовущий (``_say_failure``) вне замков: обработчик логов вправе писать в журнал.
+        Ставит ``last_error`` журнала (``state``) и ``storage_errors`` хранилища. Слот повтора строки —
+        на пару «журнал и операция», без ``state`` — «хранилище и операция» (поправка 84); ключ слота
+        ``(cause, code)``: строка, если он отличен от прошлой строки слота или прошло
+        ``_FAILURE_REPEAT_SEC``. ``failure`` ``None`` — короткий возврат ``write_batch``. Печатает зовущий
+        (``_say_failure``) вне замков: обработчик логов вправе писать в журнал.
         """
         try:
             cause, code = ("ShortWrite", "") if failure is None else describe_failure(failure)
-            key = (op, cause, code)
+            key = (cause, code)
             with self._stats_lock:
                 error = {"op": op, "cause": cause, "code": code, "ts": time.time()}
                 self._storage_errors[storage_name] = error
                 if state is not None:
                     state.last_error = dict(error)
-                    voiced = state.voiced
+                    slots, slot = state.voiced, op
                 else:
-                    voiced = self._storage_voiced.get(storage_name)
+                    slots, slot = self._storage_voiced, (storage_name, op)
+                voiced = slots.get(slot)
                 now = time.monotonic()
                 if voiced is not None and voiced[0] == key and now - voiced[1] < _FAILURE_REPEAT_SEC:
                     return None
-                if state is not None:
-                    state.voiced = (key, now)
-                else:
-                    self._storage_voiced[storage_name] = (key, now)
+                slots[slot] = (key, now)
             subject = f"журнал {state.name!r}" if state is not None else f"хранилище журнала {storage_name!r}"
             word, verb = _FAILURE_WORDS[op]
             return f"{subject}: {word} {verb}: {cause} {code}".rstrip()

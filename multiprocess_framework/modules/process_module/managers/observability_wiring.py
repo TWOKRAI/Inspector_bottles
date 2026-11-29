@@ -1208,6 +1208,31 @@ def _note_unassembled_plane(svc: Any, layers: Any, stage: str, class_name: str, 
             )
 
 
+def _drop_unassembled_plane(svc: Any, layers: Any) -> None:
+    """Снять счётные функции и причину прошлого отказа сборки (повторная сшивка без ``unwire``).
+
+    Плоскость собрана или не объявлена — ни функции, ни наблюдателя. Нет ``sink_error`` — их
+    никто не ставил, делать нечего. Ветки отказа после этого ставят их заново.
+    """
+    if not isinstance(getattr(svc, _DOCS_SINK_ERROR_ATTR, None), dict):
+        return
+    unsubscribe = getattr(getattr(svc, "command_manager", None), "remove_observer", None)
+    if callable(unsubscribe):
+        try:
+            unsubscribe(_COMMAND_OBSERVER_NAME)
+        except Exception as exc:  # noqa: BLE001 — громко, но не фатально
+            _process_warn(
+                svc,
+                f"[observability] {DOCUMENTS_CONFIG_ADDRESS}: remove_observer отказал "
+                f"({type(exc).__name__}) — прошлый счётный наблюдатель остался",
+            )
+    layers.audit.sink = None
+    try:
+        setattr(svc, _DOCS_SINK_ERROR_ATTR, None)
+    except Exception:  # noqa: BLE001  # nosec B110 — объект без сеттеров причину и не получил бы
+        pass
+
+
 def note_document_refused(svc: Any, kind: str, source: str) -> None:
     """Сказать ОДИН раз, что настроенный сток отказал (C3).
 
@@ -1383,6 +1408,9 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
         _process_warn(svc, f"[observability] секция {DOCUMENTS_CONFIG_ADDRESS} не прочитана: {exc!r}")
         return None
 
+    # До всех веток и до новой подписки: повторная сшивка не наследует счётные функции отказа.
+    _drop_unassembled_plane(svc, layers)
+
     # До всех ранних выходов: выключатель наблюдателей действует и без плоскости документов.
     _apply_command_observe_switch(svc, resolved.get("commands"))
 
@@ -1461,7 +1489,6 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
     layers.audit.source = str(getattr(svc, "name", "") or "")
     try:
         setattr(svc, DOCUMENT_SINK_ATTR, sink)
-        setattr(svc, _DOCS_SINK_ERROR_ATTR, None)  # повторная сшивка после отказа: причина снята
         setattr(svc, _PURGE_INTERVAL_ATTR, _purge_interval(config))
         # Срок здесь НЕ ставится: первая уборка идёт на первом же такте. Иначе
         # пришлось бы засеять дедлайн показанием часов, которых сшивка не видит —

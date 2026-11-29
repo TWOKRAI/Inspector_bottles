@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from multiprocess_framework.modules.command_module.core.command_manager import CommandManager
 from multiprocess_framework.modules.process_module.configs.observability_layers import (
     process_observability_layers,
 )
@@ -440,3 +441,104 @@ def test_successful_rewiring_drops_sink_error():
     report = observability_wiring.document_plane_report(svc)["documents"]
     assert report["declared"] is True
     assert "sink_error" not in report
+
+
+# -- правки по ревью стадии 5 --------------------------------------------------
+
+
+class _BusyExecutor:
+    name = "busy"
+
+    def submit(self, action, key, reply) -> None:
+        reply({"success": False, "error": "executor_busy"})
+
+
+def test_rewiring_after_failure_stops_counting_refusals():
+    """Отказ сборки, затем годный сток без ``command_observer`` на том же объекте: отказы больше не потери."""
+    manager = CommandManager("proc")
+    assert manager.initialize() is True
+    assert manager.register_command("job.keyed", lambda data: {}, executor=_BusyExecutor(), key_from="k") is True
+    _SINKS[:] = [object(), _AppendOnly()]
+    svc = _Svc({"factory": f"{_HERE}:make_next_sink"})
+    svc.command_manager = manager
+
+    def two_refusals() -> int:
+        for _ in range(2):
+            assert manager.handle_command({"command": "job.keyed", "data": {}})["error"] == "key_missing"
+        return observability_wiring.document_plane_report(svc)["documents"]["without_sink"]
+
+    try:
+        assert observability_wiring.wire_document_sink(svc) is None
+        assert two_refusals() == 2  # якорь: пока сток не собран, отказы считаются
+        assert observability_wiring.wire_document_sink(svc) is not None
+        assert two_refusals() == 2
+    finally:
+        manager.shutdown()
+
+
+def test_other_storage_reason_is_said_when_default_fails(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG, logger="Services")
+    storages = {}
+    for name in ("hot", "main"):  # прочее хранилище строится раньше default
+        path = tmp_path / f"{name}.db"
+        path.write_bytes(b"this is not a sqlite database " * 200)
+        storages[name] = {"factory": "Services.documents.wiring:make_journal_storage", "config": {"db_path": str(path)}}
+    with pytest.raises(Exception, match="not a database"):
+        make_journal_sink({"default_storage": "main", "storages": storages, "journals": {}})
+    assert _lines(caplog) == ["хранилище журнала 'hot': открытие не удалось: DatabaseError SQLITE_NOTADB"]
+
+
+def test_alternating_write_and_read_failures_say_two_lines(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG, logger="Services")
+    db = tmp_path / "documents.db"
+    journal = make_journal_sink(
+        {
+            "default_storage": "main",
+            "storages": {
+                "main": {"factory": "Services.documents.wiring:make_journal_storage", "config": {"db_path": str(db)}}
+            },
+            "journals": {"verdict": {"delivery": "sync"}},
+        }
+    )
+    try:
+        assert journal.append({"kind": "verdict"}) is True
+        with open(db, "r+b") as handle:  # заголовок затирается на ходу
+            handle.write(b"x" * 100)
+        for _ in range(20):
+            assert journal.append({"kind": "verdict"}) is False
+            assert journal.read({"journal": "verdict"})["error"]["code"] == "storage_error"
+        assert _lines(caplog) == [
+            "журнал 'verdict': запись не удалась: DatabaseError SQLITE_NOTADB",
+            "журнал 'verdict': чтение не удалось: DatabaseError SQLITE_NOTADB",
+        ]
+    finally:
+        journal.close()
+        reset_current_journal()
+
+
+def test_alternating_storage_operations_say_one_line_each(caplog):
+    """У хранилища чередуются ``policy`` (такт уборки) и ``read`` имени, которого журнал не видел."""
+    caplog.set_level(logging.DEBUG, logger="Services")
+    journal = make_journal_sink(
+        {
+            "default_storage": "main",
+            "storages": {"main": {"factory": f"{_HERE}:make_broken", "config": {"broken": "policy", "shared": True}}},
+            "journals": {"verdict": {"delivery": "sync", "cap_rows": 1}},
+        }
+    )
+
+    def broken_read(query):
+        raise OSError("boom")
+
+    journal._storages["main"].read = broken_read
+    try:
+        for _ in range(3):
+            assert journal.purge_expired() == 0
+            assert journal.read({"journal": "unseen"})["error"]["detail"] == "OSError"
+        assert _lines(caplog) == [
+            "хранилище журнала 'main': политика не удалась: OSError",
+            "хранилище журнала 'main': чтение не удалось: OSError",
+        ]
+    finally:
+        journal.close()
+        reset_current_journal()
