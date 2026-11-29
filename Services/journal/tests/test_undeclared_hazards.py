@@ -491,6 +491,32 @@ def test_eviction_line_once_per_journal_and_outside_name_lock(build, on_eviction
     assert free == [True, True]
 
 
+@pytest.mark.parametrize("way", ["record", "append_records"])
+def test_raising_log_handler_does_not_change_write_accounting(build, on_eviction, way):
+    journal = build({"a": {}}, storages={"mem": CAP_ONE})
+
+    def action(name: str) -> None:
+        raise RuntimeError("обработчик бросил")
+
+    handler = on_eviction(action)
+    results: list = []
+
+    def run() -> None:
+        for _ in range(2):  # вторая запись вытесняет первую — строка о потолке
+            if way == "record":
+                results.append(journal.record("a", "x"))
+            else:
+                results.append(journal.append_records([{"kind": "a"}]))
+
+    _bounded(run)
+    stats = journal.stats()
+    row = stats["journals"]["a"]
+
+    assert handler.names == ["a"]
+    assert all(value > 0 for value in results), results
+    assert (row["accepted"], row["written"], row["lost_sink"], stats["bad_records"]) == (2, 2, 0, 0)
+
+
 class _ScriptedStorage(MemoryStorage):
     """Память с потолком 1: ``before`` — один раз перед записью журнала ``a``; ``fail`` — бросить после записи."""
 

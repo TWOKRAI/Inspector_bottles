@@ -21,8 +21,11 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import math
+import sys
 import threading
+import traceback
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -60,8 +63,13 @@ _thread = threading.local()  # .box — открытый сборщик стро
 
 
 def say_notice(notice: Notice) -> None:
+    """Вывести собранную строку. Бросающий обработчик не меняет исход и счёт записи: строка уже после неё."""
     log, message, args = notice
-    log.warning(message, *args)
+    try:
+        log.warning(message, *args)
+    except Exception:  # noqa: BLE001 — как logging.Handler.handleError: сказать в stderr, не бросать дальше
+        if logging.raiseExceptions and sys.stderr:
+            traceback.print_exc()
 
 
 def say_or_collect(log: Any, message: str, *args: Any) -> None:
