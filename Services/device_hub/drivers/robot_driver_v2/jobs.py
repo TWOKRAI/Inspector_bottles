@@ -16,8 +16,11 @@ from Services.device_hub.drivers.robot_driver_v2.state import _Job, _Place
 from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_BAD_JOB_ARGS,
     TEXT_BAD_RETURN_ARGS,
+    TEXT_JOB_NOT_REQUEUED,
+    TEXT_RETURN_NOT_REQUEUED,
     _BUSY_REPLIES,
     _NOT_CONNECTED,
+    _PARKED,
 )
 from Services.device_hub.drivers.robot_driver_v2.tlm import _parse_tlm
 from Services.robot_comm.core.client_v2 import RobotClientV2, SessionChanged
@@ -81,7 +84,8 @@ class JobMixin:
             except RobotNak as exc:
                 if exc.errno != ERR["E_BUSY"]:
                     raise
-                self._state.requeue_job(job)  # робот занят — повтор следующим тиком (паритет v1)
+                if not self._state.requeue_job(job):  # робот занят — повтор следующим тиком (паритет v1)
+                    self._report_not_requeued(TEXT_JOB_NOT_REQUEUED)
                 return
             self.jobs_sent += 1
             client.wait_done(res.seq, on_poll=on_poll)
@@ -143,10 +147,16 @@ class JobMixin:
         if res.get("status") == "ok":
             return
         if res in _BUSY_REPLIES:
-            self._state.requeue_return(item)  # захват перехвачен между секциями — повтор следующим тиком
+            if not self._state.requeue_return(item):  # захват перехвачен между секциями — повтор следующим тиком
+                self._report_not_requeued(TEXT_RETURN_NOT_REQUEUED)
             return
         self._state.return_failed()
         self._publish_error(str(res.get("message")))
+
+    def _report_not_requeued(self, text: str) -> None:
+        """R2-S1: под защёлкой элемент в очередь не возвращается — отказ виден в логе и ``last_error``."""
+        logger.warning(f"робот {self.entry.id!r}: {text}")
+        self._publish_error(text)
 
     def _op_enqueue_job(self, args: dict) -> dict:
         """Задание CVT_JOB в очередь (R1, R3-R6, R8): ключи v1 {x_mm, y_mm, z_mm?, e_capture?, place_x?, place_y?,
@@ -175,6 +185,8 @@ class JobMixin:
             ecap -= round(self._pick_lead_mm / (self._values["P_BELT_FACTOR"] * 1e-5))
         # maxlen: старейшее вытесняется (паритет v1); шестое поле — сеанс допуска, requeue его сохраняет
         n = self._state.enqueue_job((x, y, z, ecap, place, self._admission()))
+        if n is None:  # R2-S1: защёлка легла, пока операция читала TLM
+            return {**_PARKED, "queue_len": self._state.job_queue_len()}
         return {"status": "ok", "queue_len": n}
 
     def _op_return_job(self, args: dict) -> dict:
@@ -197,4 +209,6 @@ class JobMixin:
         if not self.is_connected:
             return {**_NOT_CONNECTED, "return_queue_len": self._state.return_queue_len()}
         n = self._state.enqueue_return((*item, self._admission()))  # четвёртое поле — сеанс допуска
+        if n is None:  # R2-S1: защёлка легла после ранней проверки
+            return {**_PARKED, "return_queue_len": self._state.return_queue_len()}
         return {"status": "ok", "return_queue_len": n}

@@ -62,7 +62,7 @@ PYTHONUTF8=1 PYTHONPATH=<tree> python -m scripts.alpha_sim.run_alpha --tree <tre
 |---|---|---|---|
 | P0 | Сторож слушателей: кто слушает 8766 (`apps/line_sim/run.py`) и 8765 (`multiprocess_prototype/run.py` с `letter_robot_sim`), cwd под `--tree`. Чужой или никого — печать PID, команды, cwd; драйвер не вызывается | до connect | rc 3 |
 | P1 | Connect. Сим: `scene.status`, очередь не в режиме списка с остатком. Прототип: регистр `layout` пуст, `jobs_emitted` 0 | — | rc 3 |
-| P2 | S0: `robot_main` connected. S1: `P_PICK_RZ.raw == -1000`. S2: `log_tail layout INFO`. Журнал обмена включён | 60 с | rc 3 |
+| P2 | S0: `robot_main` connected. S1: `P_PICK_RZ.raw == -1000`. S2: `log_tail layout INFO`. Журнал обмена включён. Затем скрипт вместо оператора шлёт `robot_servo {on: true}` (R2-S1) — только если адрес `robot_main` в реестре бэкенда (`device_describe`) loopback (127.0.0.0/8, ::1, localhost; обхода нет), иначе rc 3. Один раз за прогон: после переподключения робота защёлка встаёт снова, скрипт её не снимает | 60 с | rc 3 |
 | P3 | Сим: `scene.sequence {"random": true}`. Прототип: `vfd_run` 10 Гц. Ждём строку диска в журнале `layout` | 120 с | rc 3, диагностика `recog` |
 | P4 B, D, C | Пауза сима, сцена пуста, хвост прошлого случая, 3,0 с тишины в журнале, сброс журнала обмена и база, слово в регистр, список дисков, снять паузу, сбор, судья. Перед B — `defect_rate 0.0` | 60 / 60 / 3 / 180 с | слово не записано — rc 1; прочие сбои — rc 3; далее уборка |
 | P5 ДОМОЙ | `robot_park_all` (`timeout_s` 30, ответ ждём до 40 с); статус `park` догнал ответ `seq` и `done` | 5 с на статус | FAIL ДОМОЙ |

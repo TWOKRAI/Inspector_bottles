@@ -182,7 +182,7 @@ def make_rig() -> Iterator[Callable[..., _Rig]]:
             kind="robot",
             protocol="delta_v2",
             transport={"type": "tcp", "host": "127.0.0.1", "port": 1, "unit_id": ROBOT_UNIT_ID},
-            params={},
+            params={"on_connect": {"servo": True}},
         )
         transport = _Transport(gate, connected=transport_connected)
         client = _Client(gate)

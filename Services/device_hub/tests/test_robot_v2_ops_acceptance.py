@@ -202,6 +202,7 @@ def _hub(tmp_path: Path, *, with_store: bool = True) -> Iterator[Hub]:
                 "kind": "robot",
                 "protocol": "delta_v2",
                 "transport": {"type": "tcp", "host": "127.0.0.1", "port": rig.port, "unit_id": ROBOT_UNIT_ID},
+                "params": {"on_connect": {"servo": True}},
             }
         )
         try:

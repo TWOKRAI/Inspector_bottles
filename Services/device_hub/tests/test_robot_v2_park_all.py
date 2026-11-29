@@ -441,6 +441,7 @@ def _real() -> Iterator[tuple[_Hub, _Spy, E2eRig]]:
                 "kind": "robot",
                 "protocol": "delta_v2",
                 "transport": {"type": "tcp", "host": "127.0.0.1", "port": rig.port, "unit_id": ROBOT_UNIT_ID},
+                "params": {"on_connect": {"servo": True}},
             }
         )
         assert bounded(lambda: h.mgr.connect("r1"), 60.0) is True

@@ -193,7 +193,7 @@ def _make_driver(
             "timeout_sec": 0.05,
             "retries": 0,
         },
-        params={},
+        params={"on_connect": {"servo": True}},
     )
     transport = _FakeTransport(connected=connected, servo_tlm=servo_tlm)
     client = _FakeClient()

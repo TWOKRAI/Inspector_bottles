@@ -123,7 +123,12 @@ def _transport(port: int) -> dict:
 
 def _entry(port: int, dev_id: str = "r1", params: dict | None = None) -> DeviceEntry:
     return DeviceEntry(
-        id=dev_id, name=dev_id, kind="robot", protocol="delta_v2", transport=_transport(port), params=dict(params or {})
+        id=dev_id,
+        name=dev_id,
+        kind="robot",
+        protocol="delta_v2",
+        transport=_transport(port),
+        params={"on_connect": {"servo": True}, **(params or {})},
     )
 
 
@@ -180,7 +185,7 @@ def _plugin_with_robots(
             "kind": "robot",
             "protocol": "delta_v2",
             "transport": _transport(port),
-            "params": dict(params or {}),
+            "params": {"on_connect": {"servo": True}, **(params or {})},
         }
         for dev_id, port in ports.items()
     ]
