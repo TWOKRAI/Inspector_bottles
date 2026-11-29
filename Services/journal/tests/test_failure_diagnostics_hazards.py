@@ -19,6 +19,8 @@ from multiprocess_framework.modules.process_module.configs.observability_layers 
     process_observability_layers,
 )
 from multiprocess_framework.modules.process_module.managers import observability_wiring
+from Services.documents.store import DocumentStore
+from Services.documents.wiring import make_journal_storage
 from Services.journal.interfaces import StorageFailure, describe_failure
 from Services.journal.memory_storage import make as make_memory
 from Services.journal.wiring import make_journal_sink, reset_current_journal
@@ -271,3 +273,170 @@ def test_concurrent_losses_are_all_counted_and_said_once():
         sys.setswitchinterval(before)
     assert observability_wiring.document_plane_report(svc)["documents"]["without_sink"] == 40_000
     assert len(said) == 1, len(said)
+
+
+# -- отметка каждого вида отказа (дыры матрицы поломок) ------------------------
+
+
+def make_broken(config: dict):
+    """Хранилище в памяти, у которого метод ``config["broken"]`` бросает ``OSError``."""
+    store = make_memory({})
+
+    def broken(*args: Any, **kwargs: Any):
+        raise OSError("boom")
+
+    setattr(store, config["broken"], broken)
+    if config.get("shared"):  # общее хранилище: уборка идёт по policy()
+        caps = {**store.capabilities(), "shared": True}
+        store.capabilities = lambda: dict(caps)
+    return store
+
+
+@pytest.fixture
+def build_broken():
+    opened: list = []
+
+    def _build(**config: Any):
+        journal = make_journal_sink(
+            {
+                "default_storage": "main",
+                "storages": {"main": {"factory": f"{_HERE}:make_broken", "config": config}},
+                "journals": {"verdict": {"delivery": "sync", "cap_rows": 1}},
+            }
+        )
+        opened.append(journal)
+        return journal
+
+    yield _build
+    for journal in opened:
+        journal.close()
+    reset_current_journal()
+
+
+def _what(error: dict) -> tuple:
+    return error["op"], error["cause"], error["code"]
+
+
+def test_sync_short_write_is_named(build, caplog):
+    caplog.set_level(logging.DEBUG, logger="Services")
+    journal = build({"verdict": {"delivery": "sync"}})  # _FAIL пуст: write_batch отдаёт 0 без исключения
+    assert journal.append({"kind": "verdict"}) is False
+    assert _what(journal.stats()["journals"]["verdict"]["last_error"]) == ("write", "ShortWrite", "")
+    assert _lines(caplog) == ["журнал 'verdict': запись не удалась: ShortWrite"]
+
+
+def test_read_failure_is_noted(build_broken, caplog):
+    caplog.set_level(logging.DEBUG, logger="Services")
+    journal = build_broken(broken="read")
+    for _ in range(2):  # вторая такая же причина строки не даёт
+        assert journal.read({"journal": "verdict"})["error"] == {"code": "storage_error", "detail": "OSError"}
+    stats = journal.stats()
+    assert _what(stats["journals"]["verdict"]["last_error"]) == ("read", "OSError", "")
+    assert _what(stats["storage_errors"]["main"]) == ("read", "OSError", "")
+    assert _lines(caplog) == ["журнал 'verdict': чтение не удалось: OSError"]
+
+
+def test_purge_failure_is_noted(build_broken, caplog):
+    caplog.set_level(logging.DEBUG, logger="Services")
+    journal = build_broken(broken="purge")
+    assert journal.append({"kind": "verdict"}) is True
+    assert journal.purge_expired() == 0
+    row = journal.stats()["journals"]["verdict"]
+    assert _what(row["last_error"]) == ("purge", "OSError", "")
+    assert row["purged"] == 0
+    assert _lines(caplog) == ["журнал 'verdict': уборка не удалась: OSError"]
+
+
+def test_sweep_policy_failure_is_noted_on_storage(build_broken, caplog):
+    caplog.set_level(logging.DEBUG, logger="Services")
+    journal = build_broken(broken="policy", shared=True)
+    assert journal.purge_expired() == 0
+    stats = journal.stats()
+    assert _what(stats["storage_errors"]["main"]) == ("policy", "OSError", "")
+    assert stats["journals"]["verdict"]["last_error"] is None
+    assert _lines(caplog) == ["хранилище журнала 'main': политика не удалась: OSError"]
+
+
+def test_closed_store_names_store_closed(tmp_path):
+    store = make_journal_storage({"db_path": str(tmp_path / "documents.db")})
+    store.close()
+    for call in (
+        lambda: store.write_batch([{"journal": "verdict", "event": "e", "ts": 1.0}]),
+        lambda: store.set_policy({}),
+    ):
+        with pytest.raises(StorageFailure) as caught:
+            call()
+        assert (caught.value.failure_cause, caught.value.failure_code) == ("StoreClosed", "")
+
+
+class _NoPortAdapter:
+    """Адаптер без ``connection``: таблица документов есть, порта журнала нет."""
+
+    def execute(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+def test_store_without_port_names_no_port():
+    store = DocumentStore(_NoPortAdapter())
+    with pytest.raises(StorageFailure) as caught:
+        store.capabilities()
+    assert (caught.value.failure_cause, caught.value.failure_code) == ("NoPort", "")
+
+
+# -- плоскость: флаг «сказано» и повторная сшивка ------------------------------
+
+
+def test_two_threads_without_sink_say_one_line():
+    """Чтение флага «уже сказали» отдаёт GIL: проверка и установка вне замка дали бы две строки."""
+    said: list = []
+    reads: list = []
+
+    class Svc(_Svc):
+        flag = False
+
+        def _log_warning(self, message: str, **kwargs: Any) -> None:
+            said.append(message)
+
+    def read_flag(self) -> bool:
+        value = self.flag
+        reads.append(value)
+        time.sleep(0.05)
+        return value
+
+    def write_flag(self, value: bool) -> None:
+        self.flag = value
+
+    setattr(Svc, observability_wiring._DOCS_WARNED_NO_SINK_ATTR, property(read_flag, write_flag))
+    svc = Svc({})
+    barrier = threading.Barrier(2)
+
+    def writer() -> None:
+        barrier.wait(10.0)
+        observability_wiring.note_document_without_sink(svc, "audit", "x")
+
+    _run([writer] * 2)
+    assert len(reads) == 2, reads  # якорь: флаг читается через свойство дублёра
+    assert len(said) == 1, said
+
+
+_SINKS: list = []  # что отдаёт make_next_sink по очереди
+
+
+def make_next_sink(config: dict):
+    return _SINKS.pop(0)
+
+
+class _AppendOnly:
+    def append(self, record: dict) -> bool:
+        return True
+
+
+def test_successful_rewiring_drops_sink_error():
+    _SINKS[:] = [object(), _AppendOnly()]  # сначала без append, затем годный сток
+    svc = _Svc({"factory": f"{_HERE}:make_next_sink"})
+    assert observability_wiring.wire_document_sink(svc) is None
+    assert "sink_error" in observability_wiring.document_plane_report(svc)["documents"]
+    assert observability_wiring.wire_document_sink(svc) is not None
+    report = observability_wiring.document_plane_report(svc)["documents"]
+    assert report["declared"] is True
+    assert "sink_error" not in report
