@@ -412,10 +412,10 @@ def target(name: str, fact: float, limit: float, unit: str, ok: bool) -> bool:
     return ok
 
 
-def not_judged(name: str, good: int, total: int, fact: float | None, limit: float) -> None:
-    """Цель плеча с негодным прогоном. Факт по годным остаётся в строке, чтобы промах не прятался."""
+def not_judged(name: str, why: str, fact: float | None, limit: float) -> None:
+    """Цель при негодном прогоне или серии. Факт по годным остаётся в строке, чтобы промах не прятался."""
     seen = "по годным выборок нет" if fact is None else f"по годным {fact:.3f} мс / {limit:g} мс"
-    print(f"ЦЕЛЬ {name}: НЕ СУДИТСЯ: годных {good} из {total}; {seen}")
+    print(f"ЦЕЛЬ {name}: НЕ СУДИТСЯ: {why}; {seen}")
 
 
 def print_run(repeat: int, run: dict) -> None:
@@ -448,12 +448,14 @@ def print_run(repeat: int, run: dict) -> None:
 
 
 def same_file_conclusion(load: list[dict], same: list[dict], noise: float | None, series_invalid: bool) -> None:
-    """«Отдельный файл защищает» — доказано только по трём условиям сразу (поправка 77)."""
+    """«Отдельный файл защищает»: негодных прогонов в обоих плечах нет, затем три условия поправки 77."""
     if series_invalid:
         print("same-file: вывода нет — серия негодна")
         return
-    load = [run for run in load if not run["invalid"]]
-    same = [run for run in same if not run["invalid"]]
+    broken = sum(1 for run in load + same if run["invalid"])
+    if broken:  # по выжившим не доказывается: негодным прогон мог стать как раз из-за задержек
+        print(f"same-file: вывода нет: негодные прогоны {broken}")
+        return
     if not (load and same and noise is not None):
         print("same-file: вывод не делается — нужны годные quiet (A и B), load и same-file в одном запуске")
         return
@@ -488,6 +490,14 @@ def report(done: dict[str, list[dict]], repeats: int) -> int:
         "same-file": done.get("same-file", []),
         "storm": done.get("storm-a", []) + done.get("storm-b", []),
     }
+    series_invalid = False
+    quiet = [run for run in arms["quiet"] if not run["invalid"]]
+    if quiet:  # разброс — по всем годным quiet, пара A/B для него не нужна
+        spread = max(map(verdict_p99, quiet)) - min(map(verdict_p99, quiet))
+        print(f"quiet: разброс p99 по годным прогонам ({len(quiet)}) {spread:.3f} мс")
+        if spread > QUIET_SPREAD_LIMIT_MS:
+            print(f"СЕРИЯ НЕГОДНА: разброс p99 quiet {spread:.3f} мс > {QUIET_SPREAD_LIMIT_MS:g} мс")
+            series_invalid = bad = True
     for arm, runs in arms.items():
         if not runs:
             continue
@@ -498,9 +508,10 @@ def report(done: dict[str, list[dict]], repeats: int) -> int:
         if verdicts:
             print(f"   вердикт {spread_line(verdicts)}")
         p99, worst = (percentile(verdicts, 0.99), percentile(verdicts, 1.0)) if verdicts else (None, None)
-        if len(good) < len(runs) or not verdicts:  # негодный прогон плеча: цели вердикта не судятся
-            not_judged(f"{arm}/verdict-p99", len(good), len(runs), p99, VERDICT_P99_MS)
-            not_judged(f"{arm}/verdict-max", len(good), len(runs), worst, VERDICT_MAX_MS)
+        if series_invalid or len(good) < len(runs) or not verdicts:  # цели вердикта не судятся
+            why = "серия негодна" if series_invalid else f"годных {len(good)} из {len(runs)}"
+            not_judged(f"{arm}/verdict-p99", why, p99, VERDICT_P99_MS)
+            not_judged(f"{arm}/verdict-max", why, worst, VERDICT_MAX_MS)
             bad = True
         else:
             bad |= not target(f"{arm}/verdict-p99", p99, VERDICT_P99_MS, " мс", p99 <= VERDICT_P99_MS)
@@ -516,8 +527,9 @@ def report(done: dict[str, list[dict]], repeats: int) -> int:
             p99 = percentile(queued, 0.99) if queued else None
             if queued:
                 print(f"   queued-вызов {name} {spread_line(queued)}")
-            if len(part_good) < len(part) or p99 is None:  # как у вердикта: негодный прогон — не судится
-                not_judged(f"{name}/record-p99", len(part_good), len(part), p99, RECORD_P99_MS)
+            if series_invalid or len(part_good) < len(part) or p99 is None:  # как у вердикта
+                why = "серия негодна" if series_invalid else f"годных {len(part_good)} из {len(part)}"
+                not_judged(f"{name}/record-p99", why, p99, RECORD_P99_MS)
                 bad = True
             else:
                 bad |= not target(f"{name}/record-p99", p99, RECORD_P99_MS, " мс", p99 <= RECORD_P99_MS)
@@ -527,14 +539,6 @@ def report(done: dict[str, list[dict]], repeats: int) -> int:
         mismatches = sum(len(run["mismatches"]) for run in runs)
         bad |= not target(f"{arm}/oracle", mismatches, 0, " расхождений", mismatches == 0)
 
-    series_invalid = False
-    quiet = [run for run in arms["quiet"] if not run["invalid"]]
-    if quiet:  # разброс — по всем годным quiet, пара A/B для него не нужна
-        spread = max(map(verdict_p99, quiet)) - min(map(verdict_p99, quiet))
-        print(f"quiet: разброс p99 по годным прогонам ({len(quiet)}) {spread:.3f} мс")
-        if spread > QUIET_SPREAD_LIMIT_MS:
-            print(f"СЕРИЯ НЕГОДНА: разброс p99 quiet {spread:.3f} мс > {QUIET_SPREAD_LIMIT_MS:g} мс")
-            series_invalid = bad = True
     noise = None
     pairs = [
         (a, b)
