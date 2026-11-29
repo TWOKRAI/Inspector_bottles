@@ -115,8 +115,10 @@ _AGE_DDL = (
     '("age" REAL PRIMARY KEY, "pos" INTEGER NOT NULL, "wall" REAL NOT NULL, "mono" REAL)'
 )
 _AGE_EMPTY = f'SELECT NOT EXISTS (SELECT 1 FROM "{_AGE_TABLE}")'  # nosec B608 — имя таблицы — константа
-# Строка, годная для посева: номер есть и ``ts`` конечен и больше 0 (9e999 в SQLite — +Inf).
-_SEED_ROW = '"pos" > 0 AND "ts" > 0 AND "ts" < 9e999'
+# Строка, годная для посева (вердикт CTO 2026-11-29, В1): номер есть и ``0 < ts ≤ w_open``; ``w_open`` —
+# один отсчёт ``time.time()`` на шаг схемы. Строка «из будущего» (часы ПК вперёд, мусор писателя) не входит:
+# иначе верх часов возраста ушёл бы туда, и следующий такт удалил бы всё.
+_SEED_ROW = '"pos" > 0 AND "ts" > 0 AND "ts" <= :w_open'
 _HAS_SEED_ROWS = f'SELECT 1 FROM "{_TABLE}" WHERE {_SEED_ROW} LIMIT 1'  # nosec B608
 # Посев одним оператором: бегущий максимум ts по pos (строки с негодным ts не входят вовсе — их время
 # не доказано), точка на сутки бегущего максимума (наибольший максимум, наибольший pos); mono — NULL.
@@ -128,12 +130,14 @@ _AGE_SEED = (
     'GROUP BY CAST(r."run" / 86400 AS INTEGER)'
 )
 _AGE_TOP = f'SELECT "age", "wall", "mono" FROM "{_AGE_TABLE}" ORDER BY "age" DESC LIMIT 1'  # nosec B608
-# Первый оператор подъёма — изменяющий: max(age, верх) считается под замком записи, сосед не впишется между.
-# ``WHERE 1`` — обязательная развязка UPSERT после SELECT в SQLite.
+# Первый оператор подъёма — изменяющий: сравнение с верхом идёт под замком записи, сосед не впишется между.
+# В2 (вердикт CTO): ``age`` ниже верха — не пишется ничего (ни точки, ни ``pos``/``wall``/``mono`` верхней):
+# отставший вызов не подменяет верхней точке показание часов. Равен верху — заменяются ``pos``, ``wall``, ``mono``.
+# Условие в ``WHERE`` заодно развязывает UPSERT после SELECT в SQLite.
 _AGE_ADVANCE = (
     f'INSERT INTO "{_AGE_TABLE}" ("age", "pos", "wall", "mono") '  # nosec B608
-    f'SELECT MAX(:age, COALESCE((SELECT MAX("age") FROM "{_AGE_TABLE}"), :age)), '
-    '(SELECT CAST("value" AS INTEGER) FROM "journal_meta" WHERE "key" = \'pos\'), :wall, :mono WHERE 1 '
+    'SELECT :age, (SELECT CAST("value" AS INTEGER) FROM "journal_meta" WHERE "key" = \'pos\'), :wall, :mono '
+    f'WHERE :age >= COALESCE((SELECT MAX("age") FROM "{_AGE_TABLE}"), :age) '
     'ON CONFLICT ("age") DO UPDATE SET "pos" = excluded."pos", "wall" = excluded."wall", "mono" = excluded."mono"'
 )
 _AGE_MAX = f'SELECT MAX("age") FROM "{_AGE_TABLE}"'  # nosec B608
@@ -402,12 +406,13 @@ class DocumentStore:
         if not has_age:
             with self._adapter.connection() as conn:
                 conn.execute(text(_AGE_DDL))
+        bound = {"w_open": time.time()}  # В1: один отсчёт на шаг схемы, тот же в проверке и в посеве
         with self._adapter.connection() as conn:
             empty = bool(conn.execute(text(_AGE_EMPTY)).scalar())
-            seedable = empty and conn.execute(text(_HAS_SEED_ROWS)).first() is not None
+            seedable = empty and conn.execute(text(_HAS_SEED_ROWS), bound).first() is not None
         if seedable:
             with self._adapter.connection() as conn:
-                conn.execute(text(_AGE_SEED))
+                conn.execute(text(_AGE_SEED), bound)
 
     def _busy_timeout_sec(self) -> float:
         """``busy_timeout`` соединения (его ставит фабрика); не прочесть — 0."""
@@ -739,10 +744,12 @@ class DocumentStore:
         return {"age": float(row[0]), "wall": float(row[1]), "mono": None if row[2] is None else float(row[2])}
 
     def advance_age_clock(self, age: float, wall: float, mono: float, /) -> float:
-        """Поднять часы: точка ``(max(age, верх), счётчик pos, wall, mono)`` одной транзакцией; возврат — верх.
+        """Поднять часы одной транзакцией; возврат — верхний ``age`` после неё.
 
-        Первый оператор — вставка с ``max`` внутри (замок записи до чтения верха и счётчика): два процесса
-        на одном файле не опустят верх и не впишут точку со своим меньшим значением.
+        ``age`` выше верха — новая точка ``(age, счётчик pos, wall, mono)``; равен верху — у верхней заменяются
+        ``pos``, ``wall``, ``mono``; ниже — не пишется ничего (В2). Первый оператор — вставка со сравнением внутри
+        (замок записи до чтения верха и счётчика): два процесса на одном файле не опустят верх, не впишут точку со
+        своим меньшим значением и не подменят верхней точке показание часов.
         """
         self._require_port()
         values = [float(age), float(wall), float(mono)]

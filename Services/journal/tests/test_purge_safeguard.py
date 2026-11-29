@@ -552,12 +552,12 @@ def test_age_clock_port_and_seed(tmp_path):
         assert first.age_clock() == {"age": 100.0, "wall": 1_000.0, "mono": 10.0}
         assert _age_points(db) == [(100.0, 3, 1_000.0, 10.0)]
         add_documents(2)
-        # Меньшее значение верх не опускает: у той же точки заменяются pos, wall, mono.
+        # Меньшее значение не пишет ничего (В2, вердикт CTO): верхняя точка прежняя целиком.
         assert first.advance_age_clock(50.0, 2_000.0, 20.0) == 100.0
         state = first.age_clock()
-        assert state == {"age": 100.0, "wall": 2_000.0, "mono": 20.0}
+        assert state == {"age": 100.0, "wall": 1_000.0, "mono": 10.0}
         assert type(state["age"]) is float
-        assert _age_points(db) == [(100.0, 5, 2_000.0, 20.0)]
+        assert _age_points(db) == [(100.0, 3, 1_000.0, 10.0)]
 
         # Два объекта на одном файле в двух потоках.
         second = open_store(db)
@@ -587,7 +587,7 @@ def test_age_clock_port_and_seed(tmp_path):
         assert first.age_clock()["age"] == 300.0
         # Тот же случай в заданном порядке: сосед с меньшим значением пишет вторым.
         assert first.advance_age_clock(250.0, 3_000.0, 30.0) == 300.0
-        assert second.age_clock() == {"age": 300.0, "wall": 3_000.0, "mono": 30.0}
+        assert second.age_clock() == {"age": 300.0, "wall": 300.0, "mono": 300.0}
         assert 250.0 not in [row[0] for row in _age_points(db)]
 
         # Прореживание: 200 точек с шагом в час.

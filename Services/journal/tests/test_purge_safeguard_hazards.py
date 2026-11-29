@@ -33,6 +33,9 @@ _M0 = 1_000_000.0
 
 _ADVANCE_RAISES: dict[str, bool] = {}
 _GARBAGE_CLOCK: dict[str, bool] = {}
+# Однократные крючки внутри такта у хранилища ``make_hooked``: ключ — путь файла.
+_READ_HOOK: dict = {}
+_ADVANCE_HOOK: dict = {}
 
 
 class Clock:
@@ -88,16 +91,35 @@ def make_garbage_clock(config: dict):
     return store
 
 
+def make_hooked(config: dict):
+    """Настоящий SQL; ``age_clock`` и ``advance_age_clock`` один раз зовут крючок теста (сосед тикает внутри такта)."""
+    store = make_journal_storage(config)
+    key = config["db_path"]
+    real_read, real_advance = store.age_clock, store.advance_age_clock
+
+    def age_clock():
+        hook = _READ_HOOK.pop(key, None)
+        return real_read() if hook is None else hook(real_read)
+
+    def advance_age_clock(age, wall, mono, /):
+        hook = _ADVANCE_HOOK.pop(key, None)
+        return real_advance(age, wall, mono) if hook is None else hook(real_advance, age, wall, mono)
+
+    store.age_clock = age_clock
+    store.advance_age_clock = advance_age_clock
+    return store
+
+
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     monkeypatch.chdir(cwd)
-    _ADVANCE_RAISES.clear()
-    _GARBAGE_CLOCK.clear()
+    for registry in (_ADVANCE_RAISES, _GARBAGE_CLOCK, _READ_HOOK, _ADVANCE_HOOK):
+        registry.clear()
     yield
-    _ADVANCE_RAISES.clear()
-    _GARBAGE_CLOCK.clear()
+    for registry in (_ADVANCE_RAISES, _GARBAGE_CLOCK, _READ_HOOK, _ADVANCE_HOOK):
+        registry.clear()
 
 
 @pytest.fixture
@@ -416,3 +438,89 @@ def test_seed_skips_rows_with_unproven_time(tmp_path):
         assert _sql(db, "SELECT pos FROM documents") == [(4,)]
     finally:
         store.close()
+
+
+# -- вердикт CTO 2026-11-29: посев (В1) и сосед внутри такта (В2, В3) ---------------------
+
+
+@pytest.mark.parametrize("bad_ts", [_W0 + 34_560_000, _W0 * 1000, 1e300])
+def test_seed_ignores_rows_from_the_future(tmp_path, clock, build, monkeypatch, bad_ts):
+    """В1: строка с ``ts`` позже часов открытия в посев не входит, верх часов возраста туда не уходит.
+
+    Литералы — вердикт CTO: точки ``[(W0 − 3 сут, 2), (W0 − 1, 6)]``; такт — 0; +27 сут — 1; +3 сут — 3.
+    """
+    monkeypatch.setattr(importlib.import_module("Services.documents.store"), "time", clock)
+    db = tmp_path / "documents.db"
+    config = _published({"audit": _verdict(), "verdict": _verdict(_ONE_YEAR)}, {"main": _storage(db)})
+    first = build(config)
+    for name, ts in (
+        ("audit", _W0 - 259_200),
+        ("verdict", _W0 - 259_200),
+        ("audit", _W0 - 60),
+        ("verdict", _W0 - 60),
+        ("audit", bad_ts),
+        ("audit", _W0 - 1),
+    ):
+        assert first.record(name, "e", ts=ts) > 0
+    first.close()
+
+    second = build(config)
+    assert _points(db) == [(1_794_787_200.0, 2), (1_795_046_399.0, 6)]
+    assert _bounded(second.purge_expired) == 0
+    clock.advance(27 * _DAY)
+    assert _bounded(second.purge_expired) == 1
+    clock.advance(3 * _DAY)
+    assert _bounded(second.purge_expired) == 3
+    assert _count(db, "verdict") == 2
+
+
+def _top_age(path) -> float:
+    store = make_journal_storage({"db_path": str(path)})
+    try:
+        return store.age_clock()["age"]
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [("before_read", 4200.0), ("before_advance", 4200.0), ("false_reboot", 3605.0)],
+)
+def test_neighbour_tick_inside_tick_counts_proven_time_once(tmp_path, clock, build, case, expected):
+    """Сосед тикает внутри такта ``A`` (таблица CTO): после следующего такта без хода времени — доказанное время.
+
+    ``before_read`` — между началом такта ``A`` и его ``age_clock()`` (В3); ``before_advance`` — перед его
+    ``advance_age_clock`` (В2); ``false_reboot`` — стенные +20 сут до такта ``A``, исправлены до соседа (В3).
+    """
+    db = tmp_path / "documents.db"
+    plain = _published({"audit": _verdict()}, {"main": _storage(db)})
+    hooked = copy.deepcopy(plain)
+    hooked["storages"]["main"]["factory"] = f"{_HERE}:make_hooked"
+    first, neighbour = build(hooked), build(plain)
+    assert _bounded(first.purge_expired) == 0  # точка (W0, wall W0, mono M0)
+    if case == "false_reboot":
+        clock.wall += 20 * _DAY
+    clock.advance(3600)
+
+    def read_hook(real):
+        if case == "false_reboot":
+            clock.wall -= 20 * _DAY
+            clock.advance(5)
+        else:
+            clock.advance(600)
+        neighbour.purge_expired()
+        return real()
+
+    def advance_hook(real, age, wall, mono):
+        clock.advance(600)
+        neighbour.purge_expired()
+        return real(age, wall, mono)
+
+    if case == "before_advance":
+        _ADVANCE_HOOK[str(db)] = advance_hook
+    else:
+        _READ_HOOK[str(db)] = read_hook
+    assert _bounded(first.purge_expired) == 0
+    assert _READ_HOOK == {} and _ADVANCE_HOOK == {}  # крючок сработал
+    assert _bounded(neighbour.purge_expired) == 0  # время не идёт
+    assert _top_age(db) - _W0 == expected

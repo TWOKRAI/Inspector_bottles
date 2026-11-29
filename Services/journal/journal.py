@@ -1230,12 +1230,13 @@ class Journal:
         удаления, ``sweep_without_policy`` +1 на хранилище за вызов, строка лога раз на хранилище;
         ``retention=False`` не убирается. П3 (1.5f): ревизия политики не своя — больший из (политика, свой паспорт).
 
-        Часы (1.5f, поправка 78): без ``now`` — один отсчёт ``w``, ``m`` на такт; общее хранилище с ``IAgeClock`` —
+        Часы (1.5f, поправка 78, В3): без ``now`` — отсчёт начала такта для хранилищ без ``IAgeClock`` и
+        ``last_sweep_ts``; у хранилища с ``IAgeClock`` свой отсчёт после возврата ``age_clock()``; оно —
         ``purge_aged`` по шагу ``age_step``, полный такт затем ``advance_age_clock``; прочие — ``ts`` старше
         ``min(w, wall0 + (m − mono0)) − срок``. С ``now`` — ``ts`` старше ``now − срок``, часы возраста не трогаются.
         """
         try:
-            # Один отсчёт часов на такт (поправка 78, «Правило такта»); явный now — часы вызывающего.
+            # Отсчёт начала такта: хранилища без IAgeClock и last_sweep_ts (В3); явный now — часы вызывающего.
             if now is None:
                 wall, mono, moment = time.time(), time.monotonic(), None
             else:
@@ -1294,6 +1295,10 @@ class Journal:
         if aged:
             try:
                 clock = storage.age_clock()
+                # В3 (вердикт CTO): отсчёт хранилища — после возврата age_clock(), один на хранилище за такт.
+                # Отсчёт до чтения отстаёт от соседа, тикнувшего между ними: его точка даёт ложную перезагрузку
+                # (m < mono точки) или удвоенный счёт после подмены wall/mono верхней.
+                wall, mono = time.time(), time.monotonic()
                 age_now, uncounted = age_step(clock, wall, mono, self._clock_gap_max_sec)
                 clock_ok = True
             except Exception as exc:  # noqa: BLE001 — по сроку не удаляется, потолок действует
