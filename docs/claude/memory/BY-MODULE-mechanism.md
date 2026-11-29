@@ -541,7 +541,7 @@
 - [project_concurrent_backends_trap](project_concurrent_backends_trap.md)
 - [project_root_gate_misses_framework_modules](project_root_gate_misses_framework_modules.md)
 
-## windows-env (22)
+## windows-env (23)
 
 - [feedback_a_failed_alloc_console_must_not_arm_free_console](feedback_a_failed_alloc_console_must_not_arm_free_console.md)
 - [feedback_a_silent_fallback_hides_a_tool_that_always_fails](feedback_a_silent_fallback_hides_a_tool_that_always_fails.md)
@@ -554,6 +554,7 @@
 - [feedback_python_dash_I_drops_pythonutf8_child_reads_cp1251](feedback_python_dash_I_drops_pythonutf8_child_reads_cp1251.md)
 - [feedback_realpath_one_side_of_a_path_comparison_is_not_join](feedback_realpath_one_side_of_a_path_comparison_is_not_join.md)
 - [feedback_ru_output_encoding_and_wc](feedback_ru_output_encoding_and_wc.md)
+- [feedback_stand_code_copy_long_paths_and_rm_in_chain](feedback_stand_code_copy_long_paths_and_rm_in_chain.md)
 - [feedback_sys_platform_patch_before_import_breaks_watchdog_on_windows](feedback_sys_platform_patch_before_import_breaks_watchdog_on_windows.md)
 - [feedback_tmp_dir_is_inside_a_git_repo_on_main](feedback_tmp_dir_is_inside_a_git_repo_on_main.md)
 - [feedback_uv_sync_prunes_venv](feedback_uv_sync_prunes_venv.md)

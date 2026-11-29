@@ -60,6 +60,7 @@
 - [Стек Win+Jetson](project_py312_torch212_cu132_stack.md) — py3.12, torch 2.12.0 cu132, JP 7.2.2; 3.14 отложен
 - [monotonic 15.6 мс](project_monotonic_resolution_windows.md) — разности меньше 100 мс — на сетку
 - [Молчаливый откат прячет сломанный tar](feedback_a_silent_fallback_hides_a_tool_that_always_fails.md) — `tar -x -f -` + `cwd`, откат в stderr
+- [Копия репо под стенд](feedback_stand_code_copy_long_paths_and_rm_in_chain.md) — только нужные папки (MAX_PATH); `rm -rf` в цепочке рушит всю
 - [qex runbook](feedback_qex_full_rebuild_runbook.md) — полный реиндекс; [модель по платформам](project_qex_model.md)
 - [graphify MCP](project_graphify_mcp_setup.md) — `uv tool install --with mcp`
 - [Запуск qt-mcp](reference_qt_mcp_launch.md) — зонд только с env
