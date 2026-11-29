@@ -7,8 +7,10 @@ from __future__ import annotations
 import copy
 
 import pytest
+from PySide6.QtCore import Qt
 
 from multiprocess_prototype.frontend.widgets.tabs.journals.journal_panel import JournalPanel
+from multiprocess_prototype.frontend.widgets.tabs.observability.observability_tabs import ObservabilityTabs
 from Services.journal import make_journal_sink
 
 
@@ -180,6 +182,55 @@ def test_repeats_without_a_value_reads_as_one(qtbot):
     panel.refresh()
 
     assert _cells(panel) == ["1", "1"]
+
+
+class _EmptySource:
+    """Пустой стор для разделов «Логи»/«Ошибки»/«Статистика»."""
+
+    def list_records(self, kind=None, module=None, severity_in=None, offset=0, limit=100, newest_first=True):
+        return []
+
+    def count(self, kind=None):
+        return 0
+
+    def clear(self, kind=None):
+        return 0
+
+
+def test_selecting_a_section_again_reads_the_journal_again(qtbot):
+    journal = _Journal(_page(["first"]), _page(["other"]), _page(["again"]))
+    tabs = ObservabilityTabs(source=_EmptySource(), journal=journal)
+    qtbot.addWidget(tabs)
+
+    tabs.select_tree_key("device_command")
+    tabs.select_tree_key("command_refusal")
+    tabs.select_tree_key("device_command")
+
+    assert [q["journal"] for q in journal.queries] == ["device_command", "command_refusal", "device_command"]
+    assert _cells(tabs.journal_panel("device_command")) == ["again"]
+
+
+def test_second_refresh_reads_columns_and_titles_again(qtbot):
+    """Поправка 70: ``refresh()`` спрашивает паспорт и каталог каждый раз."""
+    columns = ["event"]
+    envelope = [{"field": "event", "title": "Событие"}]
+    journal = _Journal(_page(records=[{"event": "a", "op": "go"}]))
+    journal.passport = lambda name: {"columns": list(columns)}
+    journal.journals = lambda: {"envelope": list(envelope)}
+    panel = _panel(qtbot, journal)
+
+    def headers():
+        return [panel.model.headerData(i, Qt.Orientation.Horizontal) for i in range(panel.model.columnCount())]
+
+    panel.refresh()
+    assert headers() == ["Событие"]
+
+    columns[:] = ["op", "event"]
+    envelope[:] = [{"field": "op", "title": "Операция"}, {"field": "event", "title": "Что было"}]
+    panel.refresh()
+
+    assert headers() == ["Операция", "Что было"]
+    assert _cells(panel, column=0) == ["go"]
 
 
 def test_unformattable_ts_does_not_hurt_the_neighbours(qtbot):
