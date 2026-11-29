@@ -316,6 +316,17 @@ class _RobotDriverCore(BaseDeviceDriver):
         transport = self._transport
         return self._ready and transport is not None and bool(transport.is_connected)
 
+    def servo_state(self) -> str | None:
+        """Серво робота (2.15a): ``"ready"`` | ``"off"`` | ``"locked"``; связи нет — None. Без замков и ввода-вывода.
+
+        По последнему TLM и защёлке R2-S1: защёлка стоит и TLM_SERVO = 1 — ``"locked"``; TLM_SERVO не 1 (или после
+        нового подключения TLM ещё не читался) — ``"off"``; иначе ``"ready"``. Своя запись SERVO с ACK ставит
+        значение сразу, следующий TLM его поправит. Из команд ПК без ACK значение не выводится.
+        """
+        if not self.is_connected:
+            return None
+        return self._state.servo_view()
+
     @property
     def state(self) -> RobotState:
         """Состояние драйвера (только чтение; внутреннее, не SPI хаба): снимок — ``state.view()``."""
@@ -644,6 +655,7 @@ class _RobotDriverCore(BaseDeviceDriver):
         generation = self._state.conn_generation()  # поколение, чей TLM читается (R2-S1)
         try:
             t0 = self._clock()
+            mark = self._state.servo_mark()  # 2.15a: TLM, прочитанный до своей записи серво, её значение не затрёт
             tlm = self._read_tlm()
             self._record_ok((self._clock() - t0) * 1000)
         except Exception as exc:
@@ -653,6 +665,7 @@ class _RobotDriverCore(BaseDeviceDriver):
             return self.snapshot(quality="bad")
         if tlm is not None:
             telemetry, free, encoder = _parse_tlm(tlm)
+            self._state.servo_tlm_put(mark, telemetry["servo"])
             data = {"telemetry": telemetry, "free": free, "encoder": encoder}
             if _w(tlm, "TLM_CFG_EPOCH") != self._epoch:
                 self._resync_maybe(client)
@@ -712,6 +725,7 @@ class _RobotDriverCore(BaseDeviceDriver):
                     self._report_deferred_failure(generation)
                     self._link_lost()
                     return False
+                self._state.servo_off_written()  # 2.15a: запись с ACK — «off» уже в этом такте
             self._state.servo_off_done(generation)
             return True
         finally:
@@ -769,6 +783,7 @@ class _RobotDriverCore(BaseDeviceDriver):
             return False
         with self._admitted_as(self._park_session):  # сеанс допуска park, не текущий
             self._client.servo(False)
+            self._state.servo_off_written()  # 2.15a: запись с ACK; упавшая бросает раньше
         return True
 
     def _close_after_disconnect(self) -> None:

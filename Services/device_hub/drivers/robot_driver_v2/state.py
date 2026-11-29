@@ -137,9 +137,10 @@ class ParkView:
 
 
 class RobotState:
-    """Состояние драйвера робота v2 (T5.3f f1, T5.3g, C-29, T5.3e, R2-S1): 39 полей и 4 поля текущего ``_JogRun``
-    под замком ``_lock``; в ``view()`` — 23 из 28 (без ``_ready``, ``_connecting``, ``_connect_linked``,
-    ``_stop_linked``, ``_disconnect_requests``; поля park и R2-S1 в ``view()`` тоже не входят).
+    """Состояние драйвера робота v2 (T5.3f f1, T5.3g, C-29, T5.3e, R2-S1, 2.15a): 41 поле и 4 поля текущего
+    ``_JogRun`` под замком ``_lock``; в ``view()`` — 23 из 28 (без ``_ready``, ``_connecting``, ``_connect_linked``,
+    ``_stop_linked``, ``_disconnect_requests``; поля park, R2-S1 и серво 2.15a в ``view()`` тоже не входят).
+    Серво (2.15a) читается без замка ``servo_view()``.
 
     Защёлка «движение только после „серво ВКЛ“ оператора» (R2-S1) — поле ``_parked``: ставят её успешное новое
     подключение при ``on_connect.servo: false``, «серво ВЫКЛ» оператора (до записи) и park с итогом ``done``;
@@ -223,6 +224,10 @@ class RobotState:
         self._connect_check: Callable[[], bool] | None = None
         self._connect_plan: tuple[bool, bool] | None = None
         self._connect_dropped = (0, 0)
+        # 2.15a: серво по последнему TLM (None — нового подключения TLM ещё не читал) и метка записи серво: TLM,
+        # прочитанный до своей записи «ВКЛ» / «ВЫКЛ» или до нового подключения, значение после неё не затирает
+        self._servo_tlm: bool | None = None
+        self._servo_mark = 0
 
     # --- без замка: чтения, которые и раньше шли без него ---
 
@@ -399,10 +404,17 @@ class RobotState:
 
         Новое подключение (``connect_new``): той же секцией растёт поколение, заново решается отложенное «серво ВЫКЛ»
         и при ``latch`` ставится защёлка со снятием очередей (число — ``connect_dropped``).
+
+        2.15a: серво нового подключения забывается (до первого TLM — ``"off"``) ДО ``_ready = True``: ``servo_view``
+        и ``is_connected`` читают без замка, иначе читатель увидел бы готовность со старым ``_servo_tlm = True`` и ещё
+        не поставленной защёлкой — ложное ``"ready"``. Повторное «Подключить» без нового подключения серво не трогает.
         """
         with self._lock:
             if self._stopping or self._shutdown:
                 return False
+            if self._connect_plan is not None:
+                self._servo_tlm = None
+                self._servo_mark += 1  # TLM, прочитанный до этого подключения, значение не ставит
             self._ready = True
             self._stop_unconfirmed = False
             if self._connect_plan is not None:
@@ -1120,10 +1132,48 @@ class RobotState:
         """``robot_servo {on: true}`` записан: защёлка (В-4, R2-S1) и отложенное «ВЫКЛ» сняты.
 
         ``generation`` — поколение, взятое до команды: после нового подключения команда не снимает ничего (False).
+
+        2.15a: серво ``True`` и новая метка — ДО снятия защёлки: читатель без замка между ними видит ``"locked"``,
+        а не ложное ``"ready"`` со старым ``_servo_tlm`` (или ``"off"`` -> ``"ready"`` раньше записи).
         """
         with self._lock:
             if generation is not None and generation != self._conn_generation:
                 return False
+            self._servo_tlm = True
+            self._servo_mark += 1
             self._parked = False
             self._servo_off_pending = False
             return True
+
+    # --- состояние серво (2.15a): последний TLM и своя запись с ACK ---
+
+    def servo_mark(self) -> int:
+        """Метка записи серво; тик берёт её ДО чтения TLM и отдаёт в ``servo_tlm_put``."""
+        with self._lock:
+            return self._servo_mark
+
+    def servo_tlm_put(self, mark: int, on: bool) -> None:
+        """TLM_SERVO из тика. Метка сменилась (своя запись или новое подключение после чтения) — значение не пишется."""
+        with self._lock:
+            if mark == self._servo_mark:
+                self._servo_tlm = on
+
+    def servo_off_written(self) -> None:
+        """SERVO 0 записан с ACK: серво выключено сразу, без тика. Упавшая запись этот переход не зовёт."""
+        with self._lock:
+            self._servo_tlm = False
+            self._servo_mark += 1
+
+    def servo_view(self) -> str:
+        """``"locked"`` | ``"off"`` | ``"ready"`` — БЕЗ замка (зовёт поток снимка готовности, замки там запрещены).
+
+        Два атрибута читаются по одному (каждое чтение атомарно под GIL). Порядок записей переходов (``servo_on_done``:
+        серво раньше защёлки; ``connect_finish``: сброс серво раньше готовности) даёт на одном снимке разрыв только
+        между ``"locked"`` и ``"off"``; ложного ``"ready"`` при переходе нет.
+        """
+        parked = self._parked
+        if self._servo_tlm is not True:
+            return "off"
+        if parked:
+            return "locked"
+        return "ready"

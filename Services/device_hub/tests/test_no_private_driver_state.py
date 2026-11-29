@@ -45,7 +45,8 @@ _OTHER_DRIVER_TESTS = (
 # C-125: +2 vfd_draw_lock; R2-S1d: +2 test_r2s1d (stop_gate_acceptance, hazards);
 # R2-S1: +2 — test_r2s1_servo_intent_acceptance.py и test_r2s1_hazards.py
 # и +1 — Plugins/.../test_r2s1_plugin_default.py (ревью F5); +1 — test_r2s1_real_transport.py (перенос на main)
-_SCANNED_FILES = 83
+# 2.15a: +2 — test_servo_state.py (слепая приёмка) и test_servo_state_hazards.py (тесты рисков)
+_SCANNED_FILES = 85
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(
