@@ -1,6 +1,7 @@
 """Хранилище журнала в памяти ``MemoryStorage`` — реализация ``IJournalStorage``.
 
-Строка фабрики для конфига: ``Services.journal.memory_storage:make``.
+Строка фабрики для конфига: ``Services.journal.memory_storage:make``; ключ конфига ``max_rows_per_journal``
+(1.5g, поправка 73) — потолок строк на журнал, умолчание 100 000, ``None`` — без потолка.
 Литералы — ``contract-v1.md`` плана ``plans/2026-11-27_journal-unified-service``: «Чтение»,
 «Хранилище в памяти», «Порядок и тождество», «Политика хранилища через порт», дополнения
 поправок 35 и 39 (новее всех). Умеет: запись пачкой, чтение с ``where`` / ``since`` / ``until`` /
@@ -25,8 +26,25 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from multiprocess_framework.modules._fallback import FallbackLogger
+
 from .interfaces import FILTER_OPS
-from .storage_query import FILTER_KINDS, SORT_KINDS, BadQuery, ReadPlan, export_cursor, page, plan_read, stored_row
+from .storage_query import (
+    FILTER_KINDS,
+    SORT_KINDS,
+    BadQuery,
+    ReadPlan,
+    export_cursor,
+    page,
+    plan_read,
+    say_or_collect,
+    stored_row,
+)
+
+_log = FallbackLogger(__name__)
+
+# Потолок строк на журнал по умолчанию (1.5g).
+_CAP_DEFAULT = 100_000
 
 # Разбор запроса и строки — ``storage_query.py`` (общий с SQL-хранилищем, задача 1.4); здесь —
 # предикаты отбора, порядок и хранение.
@@ -56,14 +74,20 @@ class MemoryStorage:
     ``epoch`` — uuid экземпляра; ``pos`` — сквозной счётчик, уборка его не сбрасывает.
     ``close`` данных не стирает: чтение и ``policy`` после него работают, ``write_batch`` и
     ``set_policy`` бросают.
+
+    ``max_rows_per_journal`` (1.5g) — потолок строк на каждый журнал (``int`` >= 1) или ``None`` — без
+    потолка; негодные значения конфига отсеивает ``make``. Запись сверх потолка вытесняет самые старые по
+    ``pos`` строки этого журнала; курсор, не видевший вытесненного, читается с ``lost``.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, max_rows_per_journal: int | None = _CAP_DEFAULT) -> None:
+        self._cap = max_rows_per_journal
+        self._evicted: dict[str, int] = {}  # журнал → сколько строк вытеснил потолок (не purge)
         self._lock = threading.Lock()
         self._epoch = uuid.uuid4().hex
         self._pos = 0
         self._rows: dict[str, list[dict]] = {}  # журнал → записи по возрастанию pos
-        self._purged: dict[str, int] = {}  # журнал → наибольшая pos, удалённая уборкой
+        self._purged: dict[str, int] = {}  # журнал → наибольшая pos, удалённая уборкой или потолком
         self._policy = "{}"  # текст JSON последней политики
         self._closed = False
 
@@ -78,8 +102,10 @@ class MemoryStorage:
         ``data`` (поправки 35 и 39). Поле конверта не своего типа (число — конечное ``int``/``float``,
         представимое ``float``, не ``bool``; строка — ``str``; ``bool`` — ``bool``) → ``ValueError``,
         пачка не записана (ревью 1 задачи 1.2).
+        Возврат — длина пачки, даже если потолок тут же вытеснил часть её строк.
         """
         rows = [stored_row(record) for record in list(records)]
+        first_evicted: list[str] = []
         with self._lock:
             if self._closed:
                 raise RuntimeError("MemoryStorage закрыто: запись не принимается")
@@ -87,7 +113,41 @@ class MemoryStorage:
                 self._pos += 1
                 row["pos"] = self._pos
                 self._rows.setdefault(row["journal"], []).append(row)
+            if self._cap is not None:  # вытеснение — в той же секции замка, что вставка
+                first_evicted = self._evict(dict.fromkeys(row["journal"] for row in rows))
+        # Строка лога — после замка хранилища; под замками имён журнала её не говорят: забирает сборщик.
+        for journal in first_evicted:
+            say_or_collect(
+                _log,
+                "хранилище журнала в памяти: журнал %r достиг потолка %d строк — старые вытесняются",
+                journal[:128],
+                self._cap,
+            )
         return len(rows)
+
+    def _evict(self, journals: dict[str, None]) -> list[str]:
+        """Срезать начало списков сверх потолка; вернуть журналы, вытесненные впервые. Зовётся под ``_lock``.
+
+        ``purge`` отсюда не зовётся: замок не реентерабельный, и ``purge`` проходит весь список. Удаление
+        среза на месте безопасно для читателя — ``read`` берёт свою копию списка под этим же замком.
+        """
+        first: list[str] = []
+        for journal in journals:
+            rows = self._rows[journal]
+            excess = len(rows) - self._cap
+            if excess <= 0:
+                continue
+            self._purged[journal] = max(self._purged.get(journal, 0), rows[excess - 1]["pos"])
+            del rows[:excess]
+            if journal not in self._evicted:
+                first.append(journal)
+            self._evicted[journal] = self._evicted.get(journal, 0) + excess
+        return first
+
+    def evicted(self, journal: str) -> int:
+        """Сколько строк журнала вытеснил потолок за жизнь экземпляра (``purge`` не считается); нет такого → 0."""
+        with self._lock:
+            return self._evicted.get(journal, 0)
 
     # -- чтение ------------------------------------------------------------
 
@@ -283,5 +343,17 @@ def _ts_of(row: dict) -> float:
 
 
 def make(config: dict[str, Any]) -> MemoryStorage:
-    """Фабрика хранилища: ``storages.<имя> = {"factory": "...memory_storage:make", "config": {...}}``."""
+    """Фабрика хранилища: ``storages.<имя> = {"factory": "...memory_storage:make", "config": {...}}``.
+
+    ``config["max_rows_per_journal"]``: нет ключа — 100 000; ``int`` >= 1 — потолок; ``None`` — без потолка;
+    иное (в том числе ``bool``) — 100 000 и строка лога с именем типа (без значения).
+    """
+    cap = config.get("max_rows_per_journal", _CAP_DEFAULT)
+    if cap is None or (isinstance(cap, int) and not isinstance(cap, bool) and cap >= 1):
+        return MemoryStorage(cap)
+    _log.warning(
+        "хранилище журнала в памяти: 'max_rows_per_journal' негоден (%s) — потолок %d",
+        type(cap).__name__,
+        _CAP_DEFAULT,
+    )
     return MemoryStorage()

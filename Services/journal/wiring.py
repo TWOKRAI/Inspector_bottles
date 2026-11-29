@@ -83,6 +83,9 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         node=str.__str__(node),
         commands=commands,  # как есть, без _str_keys: ключ не str — брак, а не имя команды
         clock_gap_max_sec=_clock_gap(config),
+        undeclared=_undeclared(config),
+        ts_past_max_sec=_ts_window(config, "ts_past_max_sec"),
+        ts_future_max_sec=_ts_window(config, "ts_future_max_sec"),
     )
 
     storages: dict[str, IJournalStorage | None] = {}
@@ -123,14 +126,52 @@ def _clock_gap(config: dict[str, Any]) -> float:
     if "clock_gap_max_sec" not in config:
         return CLOCK_GAP_MAX_SEC
     value = config["clock_gap_max_sec"]
-    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
-        return float(value)
+    seconds = _seconds(value)
+    if seconds is not None:
+        return seconds
     _log.warning(
         "конфиг журнала: 'clock_gap_max_sec' негоден (%s) — умолчание %s с",
         type(value).__name__,
         int(CLOCK_GAP_MAX_SEC),
     )
     return CLOCK_GAP_MAX_SEC
+
+
+def _undeclared(config: dict[str, Any]) -> str:
+    """``undeclared`` (1.5g): нет ключа — ``"default"``; иное, чем два допустимых слова (и ``None``), —
+    ``"reject"`` и строка лога с именем типа (без значения)."""
+    if "undeclared" not in config:
+        return "default"
+    value = config["undeclared"]
+    if isinstance(value, str) and str.__str__(value) in ("reject", "default"):
+        return str.__str__(value)
+    _log.warning("конфиг журнала: 'undeclared' негоден (%s) — reject", type(value).__name__)
+    return "reject"
+
+
+def _ts_window(config: dict[str, Any], key: str) -> float | None:
+    """Граница окна ``ts`` писателя (1.5g): нет ключа и ``None`` — выключена молча; не число, ``bool``,
+    не конечное, < 0 — выключена и строка лога с ключом и типом (без значения)."""
+    value = config.get(key)
+    if value is None:
+        return None
+    seconds = _seconds(value)
+    if seconds is not None:
+        return seconds
+    _log.warning("конфиг журнала: %r негоден (%s) — правило выключено", key, type(value).__name__)
+    return None
+
+
+def _seconds(value: Any) -> float | None:
+    """Конечное число секунд >= 0 (не ``bool``) как ``float``; иное, в том числе целое больше float, — ``None``."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        try:
+            seconds = float(value)
+        except OverflowError:
+            return None
+        if math.isfinite(seconds) and seconds >= 0:
+            return seconds
+    return None
 
 
 def _mark_failure(exc: BaseException) -> None:

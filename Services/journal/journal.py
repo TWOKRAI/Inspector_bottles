@@ -38,6 +38,7 @@ from multiprocess_framework.modules.channel_routing_module.observability.batch_d
 from multiprocess_framework.modules.channel_routing_module.observability.bounded_channel import DROP_OLDEST
 
 from . import command_events
+from .storage_query import Notice, collecting_notices, say_notice
 from .interfaces import (
     CLOCK_GAP_MAX_SEC,
     AUTHOR_CHECK_BAD_SIGNATURE,
@@ -83,6 +84,8 @@ _LEVEL_NO_MAX = 24
 # Целое поле писателя (``ref_seq``) вне int64 SQL-хранилище не принимает и теряет всю пачку.
 _INT64_BOUND = 2**63
 _TARGET_LOG_CHARS = 128  # сколько символов имени негодной цели идёт в строку WARNING
+_UNDECLARED_NAME_CHARS = 128  # сколько символов отклонённого имени хранится и идёт в строку лога (1.5g)
+_UNDECLARED_NAMES_MAX = 32  # скольким разным отклонённым именам достаётся строка лога (1.5g)
 _FAILURE_REPEAT_SEC = 3600.0  # та же причина отказа повторяет строку лога не раньше (1.5e)
 # op ошибки → слово строки лога и согласованный с ним глагол (поправки 74, 75).
 _FAILURE_WORDS = {
@@ -149,6 +152,8 @@ _NEVER_COLLAPSED = frozenset({"admit", "outcome"})
 _SUMMARY_DEFAULTS = ("job_id", "ref_seq", "dur_ms")
 # Метка в отложенных строках лога: очередь вытеснила запись — голос воркера после замка (поправка 57).
 _QUEUE_OVERFLOW = "\x00queue_overflow"
+# Отложенные строки: готовая строка, метка очереди или строка хранилища из сборщика (1.5g).
+type _Deferred = list[str | Notice]
 
 # ---------------------------------------------------------------------------
 # Журнал процесса для current_journal() (Д5). Здесь, а не в wiring.py: bind_process
@@ -414,6 +419,13 @@ class Journal:
         self._command_route_off = 0
         self._command_route_bad = self._routes.bad
         self._warned_targets: set[str] = set()  # негодные цели: имя или имя типа, под _stats_lock
+        # Отказ необъявленному (1.5g): режим — со сборки; счётчик и имена со сказанной строкой — под _stats_lock.
+        self._reject_undeclared = getattr(config, "undeclared", "default") == "reject"
+        self._undeclared_rejected = 0
+        self._undeclared_named: set[str] = set()  # не больше _UNDECLARED_NAMES_MAX обрезанных имён
+        # Окно ts писателя (1.5g): None — граница выключена; значения разобраны фабрикой.
+        self._ts_past: float | None = getattr(config, "ts_past_max_sec", None)
+        self._ts_future: float | None = getattr(config, "ts_future_max_sec", None)
         self._bad_field_values = 0
         self._data_normalized = 0
         self._last_sweep_ts: float | None = None
@@ -566,7 +578,7 @@ class Journal:
                 self._count_bad_record()
             elif name.startswith(RESERVED_PREFIX):
                 self._count_reserved()
-            else:
+            elif (name := self._admissible(name)) is not None:
                 state = self._state(name)
                 with self._stats_lock:
                     state.rejected_closed += 1
@@ -581,6 +593,9 @@ class Journal:
                 continue
             if name.startswith(RESERVED_PREFIX):
                 self._count_reserved()
+                continue
+            name = self._admissible(name)
+            if name is None:
                 continue
             try:
                 state = self._state(name)
@@ -610,11 +625,14 @@ class Journal:
         with contextlib.ExitStack() as stack:
             for name in sorted(locked):
                 stack.enter_context(locked[name].lock)
-            try:
-                written = _written_count(storage.write_batch(envelopes))
-            except Exception as exc:  # noqa: BLE001 — отказ хранилища: lost_sink группе, без повтора
-                written = 0
-                failure = exc
+            with collecting_notices() as notices:
+                try:
+                    written = _written_count(storage.write_batch(envelopes))
+                except Exception as exc:  # noqa: BLE001 — отказ хранилища: lost_sink группе, без повтора
+                    written = 0
+                    failure = exc
+        for notice in notices:  # строки хранилища — после замков имён
+            say_notice(notice)
         written = min(max(written, 0), len(items))  # короткий возврат: первые n записаны
         losers: dict[str, _JournalState] = {}
         with self._stats_lock:
@@ -679,6 +697,31 @@ class Journal:
         with self._stats_lock:
             self._reserved_rejected += 1
 
+    def _admissible(self, name: str) -> str | None:
+        """Имя, с которым журнал идёт дальше, или ``None`` — отказ необъявленному (1.5g), уже сосчитан.
+
+        Зовётся до ``_state()``: отклонённое имя состояния не создаёт. В режиме ``reject`` состояния есть только
+        у объявленных паспортом имён, поэтому «есть в ``_states``» и «объявлено» — одно и то же.
+        """
+        if not self._reject_undeclared:
+            return name
+        plain = str.__str__(name)  # подкласс str со своим __hash__ не обходит проверку
+        if plain in self._states:
+            return plain
+        self._reject_undeclared_name(plain)
+        return None
+
+    def _reject_undeclared_name(self, name: str) -> None:
+        """``undeclared_rejected`` +1; строка лога — раз на имя, первым 32 именам, вне ``_stats_lock``."""
+        shown = _clean_str(name[:_UNDECLARED_NAME_CHARS])  # замена суррогатов длину не меняет
+        with self._stats_lock:
+            self._undeclared_rejected += 1
+            first = shown not in self._undeclared_named and len(self._undeclared_named) < _UNDECLARED_NAMES_MAX
+            if first:
+                self._undeclared_named.add(shown)  # до строки лога: обработчик вправе писать то же имя
+        if first:
+            _log.warning("журнал %r не объявлен паспортом — запись отклонена (undeclared: reject)", shown)
+
     def _enter(self) -> bool:
         with self._gate:
             if self._closed:
@@ -696,6 +739,9 @@ class Journal:
         """Ядро ``append`` и ``record``: вернуть ``seq`` принятой записи или 0."""
         if name.startswith(RESERVED_PREFIX):  # раньше close и enabled (CTO §B п. 4)
             self._count_reserved()
+            return 0
+        name = self._admissible(name)  # после ``_``-имён и до close: отказ не создаёт состояния
+        if name is None:
             return 0
         if not self._enter():
             state = self._state(name)
@@ -720,7 +766,7 @@ class Journal:
             return 0
         envelope = self._accept(state, fields, event, from_record)  # разбор и verify — вне замка серий
         collapsing = passport.collapse_sec > 0 and envelope["event"] in passport.collapse_events
-        deferred: list[str] = []
+        deferred: _Deferred = []
         try:
             if not collapsing and not state.series:  # сегодняшний путь: замок серий не берётся
                 self._admit(state, envelope)
@@ -730,7 +776,7 @@ class Journal:
         finally:
             self._warn_deferred(state, deferred)  # строки лога — после выхода из замка (поправка 54)
 
-    def _submit_series(self, state: _JournalState, envelope: dict, collapsing: bool, deferred: list[str]) -> int:
+    def _submit_series(self, state: _JournalState, envelope: dict, collapsing: bool, deferred: _Deferred) -> int:
         """Шаги 2.1–2.4 «Запись в журнал со схлопыванием» (поправка 54); зовётся под ``state.lock``."""
         self._close_series(state, _expired(state), deferred)  # 2.1: срок — раньше сравнения ключа
         key = tuple(envelope[field] for field in _SERIES_KEY) if collapsing else None
@@ -758,7 +804,7 @@ class Journal:
         series.result = self._send(state, envelope, deferred)
         return series.result
 
-    def _close_series(self, state: _JournalState, items: list[tuple[tuple, _Series]], deferred: list[str]) -> None:
+    def _close_series(self, state: _JournalState, items: list[tuple[tuple, _Series]], deferred: _Deferred) -> None:
         """Закрыть серии: снять из таблицы, затем сводка при ``repeats >= 1``; зовётся под ``state.lock``."""
         for key, series in items:
             if state.series.get(key) is not series:
@@ -767,7 +813,7 @@ class Journal:
             if series.repeats >= 1:
                 self._write_summary(state, series, deferred)
 
-    def _write_summary(self, state: _JournalState, series: _Series, deferred: list[str]) -> None:
+    def _write_summary(self, state: _JournalState, series: _Series, deferred: _Deferred) -> None:
         """Сводка серии мимо ``_envelope`` и ``verify``: свой ``seq``, путь записи журнала (поправка 54)."""
         envelope = dict(series.first)
         for field in _SUMMARY_DEFAULTS:
@@ -800,7 +846,7 @@ class Journal:
             locked = state.lock.acquire(timeout=min(max(0.0, timeout), threading.TIMEOUT_MAX))
         if not locked:
             return False
-        deferred: list[str] = []
+        deferred: _Deferred = []
         try:
             items = _expired(state) if expired_only else list(state.series.items())
             self._close_series(state, items, deferred)
@@ -849,10 +895,15 @@ class Journal:
             except Exception as exc:  # noqa: BLE001 — сбой сводок не роняет пачку
                 _log.warning("журнал %r: сводки перед пачкой не записаны (%s)", name, type(exc).__name__)
 
-    def _warn_deferred(self, state: _JournalState, deferred: list[str]) -> None:
-        """Отложенные строки лога — после замка серий; метка вытеснения — голос очереди (поправка 57)."""
+    def _warn_deferred(self, state: _JournalState, deferred: _Deferred) -> None:
+        """Отложенные строки лога — после замка серий; метка вытеснения — голос очереди (поправка 57).
+
+        Кортеж — строка хранилища, забранная сборщиком вокруг ``write_batch`` (1.5g).
+        """
         for message in deferred:
-            if message == _QUEUE_OVERFLOW:
+            if isinstance(message, tuple):
+                say_notice(message)
+            elif message == _QUEUE_OVERFLOW:
                 if state.worker is not None:
                     state.worker.voice_overflow()
             else:
@@ -862,10 +913,25 @@ class Journal:
         """Разбор входа и проверка автора (``append``, ``record``, пачка); ``seq`` и ``accepted`` — ``_admit``.
 
         Раздельно с 1.1c: повтор серии проходит разбор и ``verify``, но ``seq`` не расходует (поправка 54).
+        Окно ``ts`` писателя (1.5g) — после проверки автора: ``verify`` получает ``ts`` до замены.
         """
-        envelope, credential = self._envelope(state.name, fields, event, from_record, self._process)
+        envelope, credential, writer_ts = self._envelope(state.name, fields, event, from_record, self._process)
         self._check_author(state, envelope, credential)
+        if writer_ts:  # ts, поставленный самим журналом, окном не проверяется
+            self._apply_ts_window(envelope)
         return envelope
+
+    def _apply_ts_window(self, envelope: dict) -> None:
+        """Число ``ts`` писателя вне ``[now - past, now + future]`` (границы входят) → ``now``, +1 счётчик."""
+        past, future = self._ts_past, self._ts_future
+        if past is None and future is None:
+            return
+        now = time.time()  # один отсчёт на обе границы и замену
+        ts = envelope["ts"]
+        if (past is not None and ts < now - past) or (future is not None and ts > now + future):
+            envelope["ts"] = now
+            with self._stats_lock:
+                self._bad_field_values += 1
 
     def _admit(self, state: _JournalState, envelope: dict) -> None:
         """Запись принята журналом: ``seq`` на ``(process, journal)`` конверта и ``accepted`` +1."""
@@ -875,7 +941,7 @@ class Journal:
             if not state.known:
                 self._unknown_writes += 1
 
-    def _send(self, state: _JournalState, envelope: dict, deferred: list[str]) -> int:
+    def _send(self, state: _JournalState, envelope: dict, deferred: _Deferred) -> int:
         """Доставка принятой записи: её ``seq`` или 0; строки лога — в ``deferred``, вывод после замка."""
         seq = envelope["seq"]
         if state.storage is None:
@@ -955,15 +1021,16 @@ class Journal:
             self._seq[key] = value
         return value
 
-    def _store(self, state: _JournalState, envelope: dict, deferred: list[str]) -> bool:
+    def _store(self, state: _JournalState, envelope: dict, deferred: _Deferred) -> bool:
         storage = state.storage  # не None: проверено в _send
         failure: Exception | None = None
-        with state.lock:
+        with state.lock, collecting_notices() as notices:
             try:
                 written = _written_count(storage.write_batch([envelope]))
             except Exception as exc:  # noqa: BLE001 — отказ хранилища: False и lost_sink
                 written = 0
                 failure = exc
+        deferred.extend(notices)  # строки хранилища — тоже после замка имени (выводит зовущий)
         with self._stats_lock:
             if written >= 1:
                 state.written += 1
@@ -1040,8 +1107,9 @@ class Journal:
         if line is not None:
             _log.warning("%s", line)
 
-    def _envelope(self, name: str, fields: dict, event: Any, from_record: bool, process: str) -> tuple[dict, Any]:
-        """Конверт по разбору входа и ``credential`` писателя (только вход: в конверт не идёт)."""
+    def _envelope(self, name: str, fields: dict, event: Any, from_record: bool, process: str) -> tuple[dict, Any, bool]:
+        """Конверт по разбору входа, ``credential`` писателя (только вход: в конверт не идёт) и признак
+        «``ts`` конверта — число писателя»."""
         credential: Any = None
         envelope = dict(ENVELOPE_V1_FIELDS)
         envelope["v"] = 1
@@ -1092,10 +1160,12 @@ class Journal:
         if explicit is None and level_no is not None:
             bad += 1
         envelope["level_no"] = explicit if explicit is not None else _severity(level)
+        writer_ts = False
         if ts is None:
             envelope["ts"] = time.time()
         elif _is_number(ts):
             envelope["ts"] = float(ts)
+            writer_ts = True
         else:
             envelope["ts"] = time.time()
             bad += 1
@@ -1110,7 +1180,7 @@ class Journal:
             with self._stats_lock:
                 self._bad_field_values += bad
                 self._data_normalized += normalized
-        return envelope, credential
+        return envelope, credential, writer_ts
 
     # -- чтение ------------------------------------------------------------
 
@@ -1526,6 +1596,7 @@ class Journal:
                     },
                     "clock_uncounted": self._clock_uncounted,
                     "sweep_policy_mismatch": self._sweep_policy_mismatch,
+                    "undeclared_rejected": self._undeclared_rejected,
                 }
                 ages = dict(self._storage_age)
             storages = {}  # policy() — вне _stats_lock: вызов хранилища
