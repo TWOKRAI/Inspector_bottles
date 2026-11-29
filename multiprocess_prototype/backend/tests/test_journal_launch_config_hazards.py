@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import copy
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -209,7 +210,7 @@ def test_switch_publish_refusals_are_logged_and_apply_proceeds(tmp_path, monkeyp
 
     assert result == {"success": True, "rolled_back": False}
     assert len(applied) == 1
-    assert [p["config"]["journals"]["audit"]["retention_sec"] for p in published] == [5000]
+    assert [p["config"]["journals"]["audit"]["retention_sec"] for p in published] == [5000, 5000]
     joined = "\n".join(orchestrator.warnings)
     assert "hot_probe" in joined and "PermissionError" in joined
     assert "ghost_target" in joined
@@ -235,7 +236,7 @@ def test_failed_switch_does_not_become_previous(tmp_path, monkeypatch) -> None:
     """Неудачная смена не становится «прежней»: следующий откат возвращает последнюю УСПЕШНУЮ."""
     from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
 
-    published = _fake_publish(monkeypatch)
+    published = _fake_publish(monkeypatch, {"published": ["main"], "failed": {}, "bad_routes": []})
     orchestrator = _switch_orchestrator(tmp_path)
     ok = lambda _bp: {"success": True, "rolled_back": False}  # noqa: E731
     bad = lambda _bp: {"success": False, "rolled_back": True}  # noqa: E731
@@ -245,7 +246,7 @@ def test_failed_switch_does_not_become_previous(tmp_path, monkeypatch) -> None:
     apply_topology_with_display_reload(orchestrator, _recipe(7000), bad)
 
     retention = [p["config"]["journals"]["audit"]["retention_sec"] for p in published]
-    assert retention == [5000, 6000, 5000, 7000, 5000]
+    assert retention == [5000, 5000, 6000, 5000, 7000, 5000]
 
 
 # ---------------------------------------------------------------------------
@@ -304,7 +305,9 @@ def test_switch_takes_app_layer_from_sys_config_not_boot_resolved(tmp_path, monk
     )
 
     assert result == {"success": True, "rolled_back": False}
-    assert published == [_documents(tmp_path)]
+    # Поправка 80: сперва переходная (срок `audit` рецепта старта ещё держится — 5000), затем точная новая.
+    assert [p["config"]["journals"]["audit"]["retention_sec"] for p in published] == [5000, 1000]
+    assert published[-1] == _documents(tmp_path)
     assert switched["worker_probe"]["config"]["observability_app"]["documents"] == _documents(tmp_path)
 
 
@@ -336,3 +339,241 @@ def test_switch_does_not_strip_documents_from_callers_topology(tmp_path, monkeyp
 
     assert seen == [topology]
     assert sent == topology
+
+
+# ---------------------------------------------------------------------------
+# Поправка 80: переходная политика до super_apply (настоящие publish_policy, make_journal_sink, SQLite)
+# ---------------------------------------------------------------------------
+
+VERDICT_L1 = {"storage": "main", "delivery": "sync", "retention_sec": 315360000}
+
+
+def _l1(tmp_path: Path, **journals: dict) -> dict:
+    """Слой приложения: ``audit`` 1000 с / 10 строк, ``device_command`` и названные журналы."""
+    documents = _documents(tmp_path)
+    documents["config"]["journals"].update(copy.deepcopy(journals))
+    return documents
+
+
+def _journal_recipe(**journals: dict) -> dict:
+    return {
+        "name": "r",
+        "blueprint": {"processes": []},
+        "observability": {"documents": {"config": {"journals": journals}}},
+    }
+
+
+def _real_orchestrator(documents: dict) -> _Orchestrator:
+    return _Orchestrator(
+        {"sys_config": {"observability": {"documents": documents}}, "observability_app": {"documents": documents}}
+    )
+
+
+def _file_policy(tmp_path: Path, filename: str = "documents.db") -> dict:
+    from Services.documents.wiring import make_journal_storage
+
+    store = make_journal_storage({"db_path": str(tmp_path / "data" / filename)})
+    try:
+        return store.policy()
+    finally:
+        store.close()
+
+
+def _sink(documents: dict):
+    from Services.journal.wiring import make_journal_sink
+
+    return make_journal_sink(copy.deepcopy(documents["config"]))
+
+
+def _rows(journal, name: str) -> int:
+    return len(journal.read({"journal": name, "limit": 100})["records"])
+
+
+def _boot_publish(documents: dict) -> None:
+    from Services.journal import policy
+
+    assert policy.publish_policy(documents)["published"] == ["hot", "main"]
+
+
+@pytest.mark.parametrize("failure", ["rolled-back", "raises"])
+def test_rolled_back_switch_deletes_nothing(tmp_path, failure: str) -> None:
+    """Отвергнутый рецепт со сроком 1 с не успевает удалить запись ``verdict`` возрастом 100 с."""
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+
+    documents = _l1(tmp_path, verdict=VERDICT_L1)
+    _boot_publish(documents)
+    journal = _sink(documents)
+    try:
+        journal.record("verdict", "ok", subject="bottle-1")
+        journal.flush()
+        sweep_at = time.time() + 100
+        inside: list = []
+
+        def failing_apply(_bp):
+            inside.append((journal.purge_expired(now=sweep_at), _file_policy(tmp_path)["journals"]["verdict"]))
+            if failure == "raises":
+                raise RuntimeError("apply broke")
+            return {"success": False, "rolled_back": True}
+
+        orchestrator = _real_orchestrator(documents)
+        recipe = _journal_recipe(verdict={"retention_sec": 1})
+        if failure == "raises":
+            with pytest.raises(RuntimeError, match="apply broke"):
+                apply_topology_with_display_reload(orchestrator, recipe, failing_apply)
+        else:
+            apply_topology_with_display_reload(orchestrator, recipe, failing_apply)
+
+        assert inside == [(0, {"retention_sec": 315360000.0, "cap_rows": None})]
+        assert _rows(journal, "verdict") == 1
+        assert _file_policy(tmp_path)["journals"]["verdict"] == {"retention_sec": 315360000.0, "cap_rows": None}
+    finally:
+        journal.close()
+
+
+def test_rolled_back_switch_keeps_rows_over_new_cap(tmp_path) -> None:
+    """Отвергнутый рецепт с потолком 1 строка не срезает три записи ``audit`` (потолок прежний — 10)."""
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+
+    documents = _l1(tmp_path)
+    _boot_publish(documents)
+    journal = _sink(documents)
+    try:
+        for n in range(3):
+            journal.record("audit", "set", subject=f"key-{n}")
+        journal.flush()
+        inside: list = []
+
+        def failing_apply(_bp):
+            inside.append((journal.purge_expired(), _file_policy(tmp_path)["journals"]["audit"]))
+            return {"success": False, "rolled_back": True}
+
+        apply_topology_with_display_reload(
+            _real_orchestrator(documents), _journal_recipe(audit={"cap_rows": 1}), failing_apply
+        )
+
+        assert inside == [(0, {"retention_sec": 1000.0, "cap_rows": 10})]
+        assert _rows(journal, "audit") == 3
+    finally:
+        journal.close()
+
+
+def test_successful_switch_shortens_on_next_sweep(tmp_path) -> None:
+    """Принятое укорочение (срок и потолок) — не внутри ``super_apply``, а со следующего такта."""
+    from multiprocess_prototype.backend.orchestrator_hooks import (
+        apply_topology_with_display_reload,
+        resolve_recipe_journal,
+    )
+    from Services.journal.wiring import config_revision
+
+    documents = _l1(tmp_path, verdict=VERDICT_L1)
+    _boot_publish(documents)
+    journal = _sink(documents)
+    try:
+        journal.record("verdict", "ok", subject="bottle-1")
+        for n in range(3):
+            journal.record("audit", "set", subject=f"key-{n}")
+        journal.flush()
+        sweep_at = time.time() + 100
+        inside: list = []
+        recipe = _journal_recipe(verdict={"retention_sec": 1}, audit={"cap_rows": 1})
+
+        def ok_apply(_bp):
+            inside.append(journal.purge_expired(now=sweep_at))
+            return {"success": True, "rolled_back": False}
+
+        apply_topology_with_display_reload(_real_orchestrator(documents), recipe, ok_apply)
+
+        resolved = resolve_recipe_journal(documents, recipe["observability"])[0]
+        after = _file_policy(tmp_path)
+        assert inside == [0]
+        assert after["journals"]["verdict"] == {"retention_sec": 1.0, "cap_rows": None}
+        assert after["journals"]["audit"] == {"retention_sec": 1000.0, "cap_rows": 1}
+        assert after["rev"] == config_revision(resolved["config"])
+        assert journal.purge_expired(now=sweep_at) == 3
+        assert {"audit": _rows(journal, "audit"), "verdict": _rows(journal, "verdict")} == {"audit": 1, "verdict": 0}
+    finally:
+        journal.close()
+
+
+def test_transitional_none_new_journal_and_lengthening(tmp_path) -> None:
+    """Прежнее «без срока» и новый журнал — внутри без срока; удлинение рецепта внутри уже действует."""
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+
+    documents = _l1(tmp_path, verdict={"storage": "main", "delivery": "sync"})
+    _boot_publish(documents)
+    orchestrator = _real_orchestrator(documents)
+    inside: list = []
+
+    def ok_apply(_bp):
+        inside.append(_file_policy(tmp_path)["journals"])
+        return {"success": True, "rolled_back": False}
+
+    extra = {"storage": "main", "delivery": "sync", "retention_sec": 22, "cap_rows": 2}
+    apply_topology_with_display_reload(
+        orchestrator, _journal_recipe(verdict={"retention_sec": 1}, extra=extra), ok_apply
+    )
+    first_inside = inside.pop()
+    assert first_inside["verdict"] == {"retention_sec": None, "cap_rows": None}
+    assert first_inside["extra"] == {"retention_sec": None, "cap_rows": None}
+    assert _file_policy(tmp_path)["journals"]["extra"] == {"retention_sec": 22.0, "cap_rows": 2}
+
+    apply_topology_with_display_reload(
+        orchestrator, _journal_recipe(audit={"retention_sec": 5000, "cap_rows": 50}), ok_apply
+    )
+    assert inside.pop()["audit"] == {"retention_sec": 5000.0, "cap_rows": 50}
+
+
+# ---------------------------------------------------------------------------
+# Находки 2 и 3 ревью стадии 5 (поправка 80, п. 4–5)
+# ---------------------------------------------------------------------------
+
+FIVE_YEARS = 157680000
+
+
+@pytest.mark.parametrize("shape", ["flat-topology", "v2-data"])
+def test_switch_without_recipe_section_keeps_applied_journal(tmp_path, shape: str) -> None:
+    """Вход без раздела рецепта («Перезапустить» редактора, старая форма v2) журнал не меняет.
+
+    После рецепта с ``audit`` 5 лет: политика ``audit`` в файле прежняя, у нового процесса те же ``documents``.
+    """
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+    from multiprocess_prototype.backend.tests.test_journal_launch_config import _hook_engine, _patch
+    from multiprocess_prototype.backend.tests.test_journal_launch_config import _recipe as _accept_recipe
+
+    orchestrator = _hook_engine(tmp_path)
+    ok = lambda _bp: {"success": True, "rolled_back": False}  # noqa: E731
+    recipe_a = _accept_recipe({"documents": _patch(audit={"retention_sec": FIVE_YEARS})}, name="recipe_a")
+    built_a = orchestrator._full_replace_planner._proc_dicts_fn(recipe_a)["worker_probe"]["config"]
+    apply_topology_with_display_reload(orchestrator, recipe_a, ok)
+    assert _file_policy(tmp_path)["journals"]["audit"]["retention_sec"] == float(FIVE_YEARS)
+
+    flat = copy.deepcopy(_accept_recipe()["blueprint"])  # ровно ключи graph_to_blueprint: processes (+wires)
+    restart = flat if shape == "flat-topology" else {"data": {"blueprint": flat}}
+    apply_topology_with_display_reload(orchestrator, restart, ok)
+
+    assert _file_policy(tmp_path)["journals"]["audit"] == {"retention_sec": float(FIVE_YEARS), "cap_rows": 10}
+    if shape == "flat-topology":
+        rebuilt = orchestrator._full_replace_planner._proc_dicts_fn(flat)["worker_probe"]["config"]
+        assert rebuilt["observability_app"]["documents"] == built_a["observability_app"]["documents"]
+
+
+def test_previous_is_last_success_with_nonempty_published(tmp_path) -> None:
+    """A успех → B успех с чужой фабрикой (ничего не опубликовано) → C отказ: в файле политика A, а не C."""
+    from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
+
+    documents = _l1(tmp_path)
+    _boot_publish(documents)
+    orchestrator = _real_orchestrator(documents)
+    ok = lambda _bp: {"success": True, "rolled_back": False}  # noqa: E731
+    bad = lambda _bp: {"success": False, "rolled_back": True}  # noqa: E731
+
+    apply_topology_with_display_reload(orchestrator, _journal_recipe(audit={"retention_sec": 5000}), ok)
+    foreign = {
+        "name": "b",
+        "blueprint": {"processes": []},
+        "observability": {"documents": {"factory": "probe.other:make"}},
+    }
+    apply_topology_with_display_reload(orchestrator, foreign, ok)
+    apply_topology_with_display_reload(orchestrator, _journal_recipe(audit={"retention_sec": 6000}), bad)
+
+    assert _file_policy(tmp_path)["journals"]["audit"] == {"retention_sec": 5000.0, "cap_rows": 10}
