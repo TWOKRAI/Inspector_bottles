@@ -224,6 +224,17 @@ _RANGE_CASES = {
 
 _SECRET = "SECRET-VALUE-7731"
 
+# Отбор ``prefix`` (1.8a): значения поля в порядке записи, условие, метки результата; ``""`` пишется с меткой ``empty``.
+_PREFIX_SOURCE_CASES = {
+    "dot_boundary": (
+        ("Plugins.hub", "Plugins.hub.x", "Plugins.hubX"),
+        {"prefix": "Plugins.hub"},
+        ["Plugins.hub", "Plugins.hub.x"],
+    ),
+    "underscore_and_case": (("a_b", "a_b.c", "axb.c", "A_B.c"), {"prefix": "a_b"}, ["a_b", "a_b.c"]),
+    "with_lt": (("a", "a.b", "a.b.c", "ab", ""), {"prefix": "a", "lt": "a.b.c"}, ["a", "a.b"]),
+}
+
 # Негодный запрос: (ключи поверх {"journal": "j"}, код). Значение ``_SECRET`` не должно попасть в ``detail``.
 _BAD_QUERIES = {
     "no_journal": ({"journal": None}, "bad_query"),
@@ -554,7 +565,41 @@ class StorageContractSuite:
         caps = storage.capabilities()
         assert sorted(caps["filter"]) == sorted(_FILTER_FIELDS)
         assert sorted(caps["sort"]) == sorted(_SORT_FIELDS)
-        assert sorted(caps["filter_ops"]) == ["gt", "gte", "lt", "lte"]
+        assert sorted(caps["filter_ops"]) == ["gt", "gte", "lt", "lte", "prefix"]
+
+    # -- отбор по поддереву ``prefix`` (1.8a) ---------------------------------
+
+    def test_prefix_selects_subtree(self, storage):
+        for group in ("a", "a.b", "a.b.c", "ab", ""):
+            _write(storage, _envelope(group or "empty", group=group))
+        assert _all(storage, where={"group": {"prefix": "a"}}) == ["a", "a.b", "a.b.c"]
+        assert _all(storage, where={"group": {"prefix": "a.b"}}) == ["a.b", "a.b.c"]
+        assert _all(storage, where={"group": {"prefix": ""}}) == ["a", "a.b", "a.b.c", "ab", "empty"]
+
+    @pytest.mark.parametrize("case", list(_PREFIX_SOURCE_CASES))
+    def test_prefix_on_other_string_fields(self, storage, case):
+        sources, condition, expected = _PREFIX_SOURCE_CASES[case]
+        for source in sources:
+            _write(storage, _envelope(source or "empty", source=source))
+        assert _all(storage, where={"source": dict(condition)}) == expected
+
+    def test_prefix_bad_forms(self, storage):
+        _write(storage, _envelope("a", level_no=1, group="a"))
+        for where in (
+            {"level_no": {"prefix": 1}},
+            {"ts": {"prefix": 1.0}},
+            {"level_no": {"prefix": "1"}},
+            {"author_verified": {"prefix": True}},
+            {"group": {"prefix": 5}},
+        ):
+            page = storage.read({"journal": "j", "where": where})
+            assert page["error"] is not None, f"запрос принят: {where} -> {page['records']}"
+            assert (page["error"]["code"], page["records"]) == ("bad_query", []), where
+        page = storage.read({"journal": "j", "where": {"level_no": {"prefix": 7731}}})
+        assert page["error"] is not None, page["records"]
+        assert page["error"]["code"] == "bad_query"
+        assert "7731" not in page["error"]["detail"]
+        assert sorted(storage.capabilities()["filter_ops"]) == ["gt", "gte", "lt", "lte", "prefix"]
 
     # -- уборка --------------------------------------------------------------
 

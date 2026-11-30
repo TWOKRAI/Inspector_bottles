@@ -104,9 +104,14 @@ feed = j.read({"journal": ["verdict", "audit", "device_command"], "order": [["ts
 
 | Хранилище | Где | shared | durable | filter / sort | filter_ops | text | Состояние |
 |---|---|---|---|---|---|---|---|
-| память | `memory_storage.py`, фабрика `Services.journal.memory_storage:make` | нет | нет | поля конверта без `data` / они же и `pos` | `gte`, `lte`, `gt`, `lt` | нет | готово (1.2) |
-| SQL | `Services.documents.wiring:make_journal_storage` | да | да | поля конверта без `data` / они же и `pos` | `gte`, `lte`, `gt`, `lt` | нет | готово (1.4) |
+| память | `memory_storage.py`, фабрика `Services.journal.memory_storage:make` | нет | нет | поля конверта без `data` / они же и `pos` | `gte`, `lte`, `gt`, `lt`, `prefix` | нет | готово (1.2) |
+| SQL | `Services.documents.wiring:make_journal_storage` | да | да | поля конверта без `data` / они же и `pos` | `gte`, `lte`, `gt`, `lt`, `prefix` | нет | готово (1.4) |
 | наблюдаемость | адаптер | да | да | `ts`, `pos` | порог `level_no` | если есть FTS5 | задача 5.1 |
+
+Операция `prefix` — отбор поддерева: `{"where": {"group": {"prefix": "device.robot"}}}`. Подходит значение, равное `p`
+или начинающееся с `p + "."` (регистр и `_` буквальные, `device.robotic` не подходит). `p = ""` — все записи. Только
+строковые поля и значение `str`, иначе `bad_query`; с другими операциями того же dict — «И». Хранилище без этой
+способности не называет `prefix` в `capabilities()["filter_ops"]` и отвечает `unsupported`.
 
 У памяти всегда: `data_filter = false`, `count = false`, `cap = true`, `retention = true`. Память видит только свой процесс;
 `close` её данных не стирает: чтение и `policy` после `close` работают, `write_batch` и `set_policy` бросают.

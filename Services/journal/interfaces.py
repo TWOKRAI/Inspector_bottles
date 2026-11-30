@@ -145,7 +145,7 @@ CAPABILITY_KEYS: tuple[str, ...] = (
     "cap",
     "retention",
 )
-FILTER_OPS: tuple[str, ...] = ("gte", "lte", "gt", "lt")
+FILTER_OPS: tuple[str, ...] = ("gte", "lte", "gt", "lt", "prefix")
 
 # ---------------------------------------------------------------------------
 # Доставка, исходы, проверка автора
