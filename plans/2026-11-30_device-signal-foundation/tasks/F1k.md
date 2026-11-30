@@ -23,11 +23,11 @@ BRIEF-OVERRIDE: 7 путей — README модуля и отдельный фа�
       WARNING (раз до опустевшей очереди): потолок и имя операции, без значения ключа. Счётчик меняется под замком в
       каждом месте, где запись входит в `_pending` или покидает его: постановка, `_take_runnable_locked`,
       `_drain_locked`, `cancel_pending`, замена по имени (Д6). Причина: один прибор не занимает всю общую очередь (F1a).
-  Д2. `cancel_pending(key, *, error: str = PREEMPTED) -> tuple[int, bool]`. `key` приводится `frozenset(key)`. Под
+  Д2. `cancel_pending(key) -> tuple[int, bool]`; `key`, не равный `None`, приводится `frozenset(key)`. Под
       замком исполнителя: снять все ЖДУЩИЕ ОБЫЧНЫЕ записи, чей ключ пересекается с `key`, поправить счётчики,
       `_busy_warned=False` при пустой очереди, `notify_all`, прочитать «занято». Вне замка — на вызывающем потоке, до
-      возврата, в порядке подачи — каждой снятой `reply({"success": False, "error": error})` ровно один раз (инвариант
-      `_reject_all` при `BaseException` сохранить: у него появляется параметр `error`). Служебные записи не снимаются и в
+      возврата, в порядке подачи — каждой снятой `reply({"success": False, "error": PREEMPTED})` ровно один раз (инвариант
+      `_reject_all` при `BaseException` сохранить: параметр `error` появляется только у `_reject_all`). Служебные записи не снимаются и в
       первый элемент не входят — ни по ключу, ни при `None`. Обычные `key=None` по ключу не снимаются;
       `cancel_pending(None)` снимает все обычные, и `key=None`. «Занято»: для ключа — исполняется запись с пересекающимся
       ключом или запись `key=None`, ИЛИ ждёт служебная запись с ключом, пересекающимся с `key` (служебная `key=None` не в
@@ -48,7 +48,8 @@ BRIEF-OVERRIDE: 7 путей — README модуля и отдельный фа�
       (`system_stopping`); (2) под тем же замком ждущая запись с тем же `sticky` и РАВНЫМ ключом снимается, вне замка ей
       `reply({"success": False, "error": "preempted"})` ровно один раз; новая встаёт в хвост; (3) `cancel_pending` её не
       снимает; `request_stop` и `should_reject` снимают, как любую; (4) счётчики ждущих её учитывают. `inline_if_idle`
-      при `sticky` не действует (всегда в очередь); повторный вход из `action` — как сегодня, на месте. Причина: повтор
+      при `sticky` не действует (всегда в очередь); повторный вход из `action` — как сегодня, на месте. Ответ заменённой — на вызывающем потоке, вне замка, до возврата
+      `submit`. При исполнении на месте `sticky` игнорируется, замены по имени нет. Причина: повтор
       СТОП не вправе пропасть от чужого СТОП или паузы (вердикт `cto`, круг 3).
 
 ## FILES (complete list — nothing else; need another file -> stop and ask the lead)
@@ -67,14 +68,16 @@ BRIEF-OVERRIDE: 7 путей — README модуля и отдельный фа�
 
   test_per_key_cap_refuses_only_that_key (A1) ·
   test_cancel_removes_key_only (A2: возврат и «следующая принята»; A3, A4) ·
-  test_cancel_replies_once_preempted (A2: ответы по разу и действия снятых не вызваны; A8) · test_none_key_and_cancel_all (A5, A6, A7) ·
+  test_cancel_replies_once_preempted (A2: ответы по разу и действия снятых не вызваны; A8) · test_none_key_and_cancel_all (A5, A6, A7, A9) ·
   test_sticky_over_ceilings (B1, B2) · test_sticky_survives_cancel (B3, B4, B5) · test_sticky_replaces_same_name (B6) ·
   test_busy_counts_waiting_sticky (B7) · test_close_paths_drop_sticky_and_counters (C1, C2) · test_config_and_describe (C3, C4)
 
 ## ACCEPTANCE
 
-Только публичный API: `KeyedExecutor(name, worker_manager=…, …)`, `submit`, `cancel_pending`, `request_stop`, `shutdown`,
-`WorkerManager.executors()`/`create`/`describe`. Ключи — `frozenset`. «Исполняется» = тест дождался события, выставленного
+Только публичный API: `KeyedExecutor(name, worker_manager=…, …)`, `submit`, `cancel_pending`, `request_stop`,
+`shutdown`; `WorkerManager(manager_name=…, process=None).initialize()/shutdown()`;
+`ExecutorManager(name, worker_manager=…).initialize()/create/get/describe/shutdown`; `ExecutorSpec`
+(`worker_module.executor_manager`). Ключи — `frozenset`. «Исполняется» = тест дождался события, выставленного
 из `action`, и держит `action` на втором событии. «Принят» = `submit` вернул `True`, `reply` не звался. «Провод» — список,
 в который пишут `action`. Любое ожидание — со сроком.
 
@@ -92,9 +95,10 @@ A. Потолок и снятие
     `cancel_pending(None) == (1, True)`, X получил `preempted`. `max_pending_per_key=1`: две подачи `key=None` при блокере
     приняты обе.
   - A6. Пусто: `cancel_pending({"A"}) == (0, False)` и `cancel_pending(None) == (0, False)`.
-  - A7. Одна исполняется, две обычные и одна служебная ждут: `cancel_pending(None) == (2, True)`, повторно `(0, True)`.
-  - A8. Ждут две на A; reply первой бросает `RuntimeError`: `cancel_pending({"A"})` возвращает `(2, True)`, исключение не
+  - A7. `max_workers=1`; одна исполняется, две обычные и одна служебная ждут: `cancel_pending(None) == (2, True)`, повторно `(0, True)`.
+  - A8. Исполняется A, ждут две обычные на A; reply первой бросает `RuntimeError`: `cancel_pending({"A"})` возвращает `(2, True)`, исключение не
     выходит, второй reply получил `preempted` один раз.
+  - A9. Исполняется запись `key=None`: `cancel_pending({"A"}) == (0, True)`.
 B. Служебная запись
   - B1. `max_workers=2, max_pending=2`: исполняются `run` A (после события пишет `run:A`) и медленная B, ждут две B.
     `cancel_pending({"A"}) == (0, True)`; тест сам пишет `stop:A`; подача stop A без `sticky` -> `executor_busy`; с
@@ -108,24 +112,31 @@ B. Служебная запись
   - B4. `move` на D исполняется; служебные `"s1"` (пишет `stop`) и `"s2"` (пишет `clear_queue`) на D;
     `cancel_pending({"D"}) == (0, True)`; освобождение -> `["move", "stop", "clear_queue"]`.
   - B5. D исполняется, ждёт служебная с `key=None`: `cancel_pending({"A"}) == (0, False)`,
-    `cancel_pending(None) == (0, True)`; когда всё исполнилось — `(0, False)`.
+    `cancel_pending(None) == (0, True)`; после освобождения `cancel_pending(None)` опрашивается со сроком 2 с и становится
+    `(0, False)`.
   - B6. `move` на D исполняется; служебные по порядку `"a"` (пишет `a1`), `"b"` (`b1`), `"a"` (`a2`), все на D: reply
-    первой `"a"` — ровно один `{"success": False, "error": "preempted"}`; освобождение -> `["move", "b1", "a2"]`. То же
-    имя на другом ключе прежнюю не заменяет.
+    первой `"a"` — ровно один `{"success": False, "error": "preempted"}`; освобождение -> `["move", "b1", "a2"]`. До освобождения `move` подача `"a"` на ключе E не заменяет ждущие на D: их `reply` этим не звались, провод D после
+    освобождения прежний.
   - B7. `max_workers=1`; `move` на D исполняется; обычная `slowB` на B ждёт; служебная `"p"` на D (пишет `park`);
     освободить `move`, дождаться взятия `slowB`; `cancel_pending({"D"}) == (0, True)`, `cancel_pending({"C"}) == (0, False)`,
     `cancel_pending(None) == (0, True)`; освободить -> провод D `["move", "park"]`.
 C. Закрытие и конфиг
-  - C1. `max_workers=2, max_pending_per_key=1`, `should_reject` управляется тестом; исполняется A, ждёт обычная A и
-    служебная на B: `should_reject` -> `True` -> обе ждущие в пределах 3 с получают `system_stopping`; затем `False` ->
-    подача на A принята (счётчик очищен).
+  - C1. `max_workers=2, max_pending_per_key=1`, `should_reject` управляется тестом; исполняется A, ждут обычная A (принята)
+    и служебная на A (`sticky="s"`, принята): `should_reject` -> `True` -> обе ждущие в пределах 3 с получают
+    `system_stopping`; затем `False` -> подача на A принята (счётчик очищен).
   - C2. После `request_stop` подача со `sticky` -> `False`, reply `system_stopping`; то же после `shutdown`.
   - C3. `KeyedExecutor(…, max_pending_per_key=0)` -> `ValueError`, в тексте нет подстроки `получено`;
     `ExecutorSpec(max_pending_per_key=0)` -> `pydantic.ValidationError`; `manager.create("x", {"max_pending_per_key": 0})`
     -> `ValueError`.
   - C4. `manager.create("io", {"max_workers": 1, "max_pending_per_key": 1, "preempt_on_pause": True})`: в
     `describe()["executors"]["io"]` `preempt_on_pause is True`, `max_pending_per_key == 1`; у `create("d", {})` — `False` и
-    `None`; на `"io"` при блокере A и одной ждущей A следующая -> `executor_busy`.
+    `None`; на `"io"` при блокере A и одной ждущей A (принята) следующая -> `executor_busy`.
+
+## Хазард-тесты автора (обязательны, слепой тест это не держит)
+
+  `BaseException` из `reply` внутри `cancel_pending`: остальные снятые всё равно получают ответ; «занято» для
+  `cancel_pending(None)` при одной только ждущей служебной (через публичный API почти не наблюдаемо — тест или
+  письменное «не проверяем»); подача со `sticky` изнутри `action` того же исполнителя.
 
 ## Инъекции (предсказания лида; набор — по файлу тестера)
 
@@ -134,7 +145,7 @@ C. Закрытие и конфиг
   | J1 | снятие не уменьшает счётчик | test_cancel_removes_key_only |
   | J2 | взятие в работу не уменьшает счётчик | per_key_cap_refuses_only_that_key, cancel_removes_key_only, cancel_replies_once_preempted, close_paths…, config_and_describe |
   | J3 | «занято» считает любую исполняемую, а не по ключу | cancel_removes_key_only, none_key_and_cancel_all, sticky_survives_cancel, busy_counts_waiting_sticky |
-  | J4 | снятая запись остаётся в очереди и исполняется | test_cancel_replies_once_preempted |
+  | J4 | `reply` уходит, запись остаётся в `_pending` (счётчик уменьшен) | cancel_replies_once_preempted, none_key_and_cancel_all |
   | J5 | снятие по ключу задевает `key=None` | test_none_key_and_cancel_all |
   | J6 | служебная не обходит общий потолок | test_sticky_over_ceilings |
   | J7 | `cancel_pending(None)` снимает служебные | sticky_survives_cancel, none_key_and_cancel_all, busy_counts_waiting_sticky |

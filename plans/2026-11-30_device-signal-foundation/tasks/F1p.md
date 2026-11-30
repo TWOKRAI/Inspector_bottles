@@ -33,6 +33,8 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       R7 — `vfd_run` A, `vfd_stop` A, «Стоп» -> `['stop','stop','run','stop','stop']`. ОТКРЫТО (стадия 0 F1p): при висящем
       приборе ждущий барьер `key=None` не даёт начать команды соседних приборов (зонд `cto`) — если после неподтверждённой
       паузы цель сменится на «работу», это запрёт все приборы; вариант — опрос «занято» до срока вместо барьера.
+  Для стадии 0 F1p (ревью F1k, круг 2): `reply` барьера сработает и на `system_stopping` — ответ барьера проверять, а не
+      считать его концом исполнявшегося; стоп из действия того же исполнителя выполнит повтор на месте (F1c).
   Д6. ADR в `process_module/DECISIONS.md`: П-ПАУЗА, два захвата, опровергатели 5–8 (`design.md` §9).
 
 FILES (complete list — nothing else; need another file -> stop and ask the lead):
