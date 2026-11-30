@@ -123,3 +123,26 @@ def test_bad_description_refused_without_value(description):
     assert _SECRET not in repr(error)
     assert error.__cause__ is None
     assert error.__context__ is None
+
+
+@pytest.mark.parametrize("code", ["servO.off", "sErvo", "a.bC"])
+def test_uppercase_inside_segment_refused(code):
+    assert is_valid_code(code.lower()) is True  # якорь: то же в нижнем регистре годно
+    assert is_valid_code(code) is False
+
+
+@pytest.mark.parametrize(
+    ("key", "description", "type_name"),
+    [(_SECRET, "", "str"), (_SecretKey(), None, "_SecretKey")],
+    ids=["str_key_empty_description", "object_key_none_description"],
+)
+def test_bad_code_checked_before_bad_description(key, description, type_name):
+    with pytest.raises(ValueError) as caught:
+        merge_codes({key: description})
+
+    error = caught.value
+    # Сообщение о коде, а не об описании: описательная ветка вставляет в текст непроверенный ключ.
+    assert error.args == (f"негодный код: таблица 0, ключ 0, тип {type_name}",)
+    assert _SECRET not in repr(error)
+    assert error.__cause__ is None
+    assert error.__context__ is None
