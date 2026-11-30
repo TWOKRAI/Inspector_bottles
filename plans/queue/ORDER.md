@@ -28,8 +28,8 @@
 > **Порядок 2026-11-30 принят владельцем** (решение 32 в [`decisions.md`](decisions.md), «пока да на все»). Разбор и вопросы —
 > [`docs/reports/2026-11-30_queue-review.md`](../../docs/reports/2026-11-30_queue-review.md). Прежняя таблица — [`history.md`](history.md).
 > **Цель — прототип 1.0 (решения 29–31 в [`decisions.md`](decisions.md)):** волны 0–6 — 1.0, ниже строки 27a — 2.0.
-> Полоса берёт верхнюю незакрытую строку **своей буквы**: **С** — «серво и пуск» (хаб, драйвер, рецепты), **Ф** — фреймворк,
-> **Ж** — журнал и свободные файлы. Не больше трёх писателей, один писатель на файл.
+> Полоса берёт верхнюю незакрытую строку **своего названия**: **Серво** (хаб, драйвер, рецепты), **Ф** — фреймворк,
+> **Журнал** (журнал и свободные файлы). Буквы §2 ниже — прежние, к волнам не относятся. Не больше трёх писателей, один писатель на файл.
 > **Правила пересечений:** (1) F1c — после слияния ступени 2 журнала. (2) Хаб `plugin.py`: 2.15 → F1a → F1t → P5a/R2-A1d →
 > журнал 4.1 → 4.4 → N7 → F7a. (3) LK1 — в `main` до журнала 4.4. (4) F3 — в `main` до журнала 4.1.
 > (5) F8 не отвергает `job_id`.
@@ -39,41 +39,41 @@
 <!-- owner-queue:begin -->
 | # | План | Задача | Заметка |
 |---|---|---|---|
-| 0.1 | [2026-11-26_device-common-base](../2026-11-26_device-common-base/plan.md) | C0.5 | **1.0 · волна 0 · ⚑ день с железом №1 — ставить сразу, от кода не зависит:** C0.5, C6.3, H6. До визита: `frame_saver` молча затирает кадры и чек-лист дня №1 устарел (`inbox` `bb_1`, `bb_2`, `bb_3` от 11-27) — одна малая задача полосы Ж |
+| 0.1 | [2026-11-26_device-common-base](../2026-11-26_device-common-base/plan.md) | C0.5 | **1.0 · волна 0 · ⚑ день с железом №1 — ставить сразу, от кода не зависит:** C0.5, C6.3, H6. До визита: `frame_saver` молча затирает кадры и чек-лист дня №1 устарел (`inbox` `bb_1`, `bb_2`, `bb_3` от 11-27) — одна малая задача полосы «Журнал» |
 | 0.2 | [robot-protocol-v2](../robot-protocol-v2/plan.md) | T0.3 | 1.0 · волна 0 · ⚑ день №1: `pc_probe.py all` на контроллере — открывает прошивку |
 | 0.3 | [letters-retrain](../letters-retrain/plan.md) | 0.4 | 1.0 · волна 0 · ⚑ день №1: прогон сети на реальных кадрах (на симе измерено, `6ce218163`) |
 | 0.4 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | 0.1 | 1.0 · волна 0 · документы: ответы 1–5 даны (решение 32), остались вопросы 6, 8, 9 и круг 3 ревью; правка карты файлов `design.md` §3 (нет золотых снимков сборки, 0.14b, C-38, C-39; `command_module` — 4 файла, а не 1); P6 и P5a не ставить в хвост цепочки хаба |
 | 0.5 | [2026-11-28_foundation-hardening](../2026-11-28_foundation-hardening/plan.md) |  | 1.0 · волна 0 · документы: дизайн P5a, P5b, P7, R2-A1d у teamlead (условие «после `fix/robot-servo-intent`» выполнено, `33793d801`); завести в плане робота задачи R2-C129, R2-A1d, R2-A4 (сейчас только `proposals/`) |
-| 1.1 | [2026-10-27_system-run-state](../2026-10-27_system-run-state/plan.md) | 2.15 | **1.0 · волна 1 · С:** довести и влить 2.15c и 2.15f (это же R215 плана основания — не делать дважды), с F2. Ветка `feat/run-state-2-15-servo-ready` отстала от `main` на 343 коммита |
-| 1.2 | [2026-11-27_journal-unified-service](../2026-11-27_journal-unified-service/plan.md) | 1.8 | **1.0 · волна 1 · Ж:** 1.8 → 1.8a → 1.5k → 2.1a, затем слияние ступени 2 в `main` (ступень 1 влита `9052c7607`) |
-| 1.3 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F3 | 1.0 · волна 1 · Ф: словарь кодов; в `main` до журнала 4.1. Параллельно С и Ж |
+| 1.1 | [2026-10-27_system-run-state](../2026-10-27_system-run-state/plan.md) | 2.15 | **1.0 · волна 1 · Серво:** довести и влить 2.15c и 2.15f (это же R215 плана основания — не делать дважды), с F2. Ветка `feat/run-state-2-15-servo-ready` отстала от `main` на 343 коммита |
+| 1.2 | [2026-11-27_journal-unified-service](../2026-11-27_journal-unified-service/plan.md) | 1.8 | **1.0 · волна 1 · Журнал:** 1.8 → 1.8a → 1.5k → 2.1a, затем слияние ступени 2 в `main` (ступень 1 влита `9052c7607`) |
+| 1.3 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F3 | 1.0 · волна 1 · Ф: словарь кодов; в `main` до журнала 4.1. Параллельно «Серво» и «Журнал» |
 | 1.4 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1k | 1.0 · волна 1 · Ф: `KeyedExecutor` — первый шаг защиты «Стопа» (C-138) |
 | 1.5 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | N6 | 1.0 · волна 1 · Ф: ADR «путь в дереве состояния есть адрес показания» — только документ, малый |
-| 2.1 | [robot-protocol-v2](../robot-protocol-v2/plan.md) |  | 1.0 · волна 2 · С: **C-104** (задание после «Домой» пропадает молча) |
-| 2.2 | [robot-protocol-v2](../robot-protocol-v2/plan.md) |  | **R2-DAY** · 1.0 · волна 2 · С: рецепты дня с роботом; перед этим rebase (ветка отстала на 631 коммит) |
-| 2.3 | [robot-protocol-v2](../robot-protocol-v2/plan.md) |  | 1.0 · волна 2 · С: **C-38** (после «Отключить» программа не шлёт роботу команды), затем **R2-C129** (замок ПЧ после перезапуска, решение 30.6) |
-| 2.4 | [robot-protocol-v2](../robot-protocol-v2/plan.md) |  | **C-39** · 1.0 · волна 2 · С: режимы «ручной / авто» (решение 31) |
+| 2.1 | [robot-protocol-v2](../robot-protocol-v2/plan.md) |  | 1.0 · волна 2 · Серво: **C-104** (задание после «Домой» пропадает молча) |
+| 2.2 | [robot-protocol-v2](../robot-protocol-v2/plan.md) |  | **R2-DAY** · 1.0 · волна 2 · Серво: рецепты дня с роботом; перед этим rebase (ветка отстала на 631 коммит) |
+| 2.3 | [robot-protocol-v2](../robot-protocol-v2/plan.md) |  | 1.0 · волна 2 · Серво: **C-38** (после «Отключить» программа не шлёт роботу команды), затем **R2-C129** (замок ПЧ после перезапуска, решение 30.6) |
+| 2.4 | [robot-protocol-v2](../robot-protocol-v2/plan.md) |  | **C-39** · 1.0 · волна 2 · Серво: режимы «ручной / авто» (решение 31) |
 | 2.5 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1c | 1.0 · волна 2 · Ф: `preempts` в `CommandManager`; **только после слияния ступени 2 журнала** (общие файлы `command_module`) |
 | 2.6 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1p | 1.0 · волна 2 · Ф: проход паузы (после 1.1 и 2.5); сверить и закрыть старую R2-S1e |
-| 2.7 | [2026-11-27_journal-unified-service](../2026-11-27_journal-unified-service/plan.md) | 1.5a | 1.0 · волна 2 · Ж: 1.5a → 1.5m → 1.5i → 1.5j → 2.6; 1.5h — после приёмки 1.8 |
+| 2.7 | [2026-11-27_journal-unified-service](../2026-11-27_journal-unified-service/plan.md) | 1.5a | 1.0 · волна 2 · Журнал: 1.5a → 1.5m → 1.5i → 1.5j → 2.6; 1.5h — после приёмки 1.8 |
 | 2.8 | [camera-robot-calibration](../camera-robot-calibration.md) | F8 | 1.0 · волна 2 · свободный писатель: F8 (ROI и `readiness`), затем F9 (сквозной тест зрительной половины) |
 | 2.9 | [2026-11-21_observability-signal-contracts](../2026-11-21_observability-signal-contracts/plan.md) | 0.14a | 1.0 · волна 2 · свободный писатель: `state.get` отдаёт возраст значения |
 | 2.10 | [robot-protocol-v2](../robot-protocol-v2/plan.md) | T4.0 | 1.0 · после дня №1 · прошивка: T4.0 → T4.1, T4.6 → T4.5 |
-| 3.1 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1a | **1.0 · волна 3 · С:** команды приборов по ключу, стоп-класс. Вопросы 1–4 плана закрыты (решение 32: как советует план). Сверить и закрыть старую R2-S1f |
-| 3.2 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1b | 1.0 · волна 3 · С: `vfd_stop` с замком и сроком |
-| 3.3 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1s | 1.0 · волна 3 · С: общая безопасная остановка, F1s → F1t (решение владельца 2026-11-30 «в 1.0») |
+| 3.1 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1a | **1.0 · волна 3 · Серво:** команды приборов по ключу, стоп-класс. Вопросы 1–4 плана закрыты (решение 32: как советует план). Сверить и закрыть старую R2-S1f |
+| 3.2 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1b | 1.0 · волна 3 · Серво: `vfd_stop` с замком и сроком |
+| 3.3 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F1s | 1.0 · волна 3 · Серво: общая безопасная остановка, F1s → F1t (решение владельца 2026-11-30 «в 1.0») |
 | 3.4 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | S1 | 1.0 · волна 3 · стенд СТОП, паузы и «Стоп»; **без него F1k–F1b не вливать** |
-| 3.5 | [word-layout](../word-layout.md) | P6 | 1.0 · волна 3 · Ж: потеря задания в `robot_io` громко (хаб не трогает, ждать волну 6 не нужно) |
-| 4.1 | [word-layout](../word-layout.md) | P5a | **1.0 · волна 4 · С:** R2-A1d + P5a → P5b → P7 («слово собрано» только по ответу робота, β11). Раньше журнала 4.1 на общих файлах хаба |
-| 4.2 | [word-layout](../word-layout.md) | P5c | 1.0 · волна 4 · Ж: приёмка α сводит диск и задание по номеру |
+| 3.5 | [word-layout](../word-layout.md) | P6 | 1.0 · волна 3 · Журнал: потеря задания в `robot_io` громко (хаб не трогает, ждать волну 6 не нужно) |
+| 4.1 | [word-layout](../word-layout.md) | P5a | **1.0 · волна 4 · Серво:** R2-A1d + P5a → P5b → P7 («слово собрано» только по ответу робота, β11). Раньше журнала 4.1 на общих файлах хаба |
+| 4.2 | [word-layout](../word-layout.md) | P5c | 1.0 · волна 4 · Журнал: приёмка α сводит диск и задание по номеру |
 | 4.3 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F4 | 1.0 · волна 4 · Ф: F4 → F5 (код причины и действие кнопки; нужны N7) |
 | 4.4 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F8f | 1.0 · волна 4 · Ф: F8f → LK1 (словарь связи; **должен быть в `main` до журнала 4.4**) |
 | 4.5 | [2026-10-27_system-run-state](../2026-10-27_system-run-state/plan.md) | 2.4 | 1.0 · волна 4 · приёмка пуска без железа. Если ей нужна кнопка в шапке (2.15b) — переезжает в волну 6 |
 | 4.6 | [lifecycle-stop-ownership](../lifecycle-stop-ownership.md) |  | 1.0 · волна 4 · приёмка фазы ProcessManager у `cto` (бывшая строка 6а) |
 | 4.7 | [release-1.0](../release-1.0/plan.md) | 2.1 | 1.0 · волна 4 · что из β1–β12 закрыто по git (1.1 и 2.1 в плане `PENDING`, коммиты есть — сверить) |
-| 5.1 | [2026-11-27_journal-unified-service](../2026-11-27_journal-unified-service/plan.md) | 4.1 | **1.0 · волна 5 · хаб переходит к Ж:** 4.1 (вместе с F9: ответ `error` не считать успехом) → (0.14b) → 4.4 → 4.2 (4.2 может закрыться задачей P5a) |
+| 5.1 | [2026-11-27_journal-unified-service](../2026-11-27_journal-unified-service/plan.md) | 4.1 | **1.0 · волна 5 · хаб переходит полосе «Журнал»:** 4.1 (вместе с F9: ответ `error` не считать успехом) → (0.14b) → 4.4 → 4.2 (4.2 может закрыться задачей P5a) |
 | 5.2 | [2026-11-21_observability-signal-contracts](../2026-11-21_observability-signal-contracts/plan.md) | 0.14b | 1.0 · волна 5: метка свежести у `devices.*`, затем 0.15 («пусто» не равно «никто не смотрел») |
-| 5.3 | [pult-control-panel-phase6](../pult-control-panel-phase6.md) |  | **6.8** · 1.0 · волна 5 · С: Пульт показывает причину последнего отказа; там же R2-A4 |
+| 5.3 | [pult-control-panel-phase6](../pult-control-panel-phase6.md) |  | **6.8** · 1.0 · волна 5 · Серво: Пульт показывает причину последнего отказа; там же R2-A4 |
 | 5.4 | [camera-robot-calibration](../camera-robot-calibration.md) | F7 | **1.0 · ⚑ день с железом №2:** калибровка камера ↔ робот; заодно замеры C-30 M1–M3, M5 и промах захвата (идея А3) |
 | 5.5 | [release-1.0](../release-1.0/plan.md) | 2.2 | 1.0 · ⚑ день №2: прогон β по чек-листу, замер β12. **День №2 не ждёт волну 6** |
 | 6.1 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | N7 | 1.0 · волна 6 (решение владельца «в 1.0», путь к дню №2 не держит): условия и кнопки из драйвера |
@@ -333,7 +333,7 @@ line-sim Ф0–Ф3 и Ф5 закрыты (5.5 DEFERRED), Ф6: 6.1 и 6.2 зак�
 - **Прототип не обрастает универсальным:** вынос во framework / `Services` / `Plugins` — по тесту слоя.
 - Планировать не дальше одной фазы вперёд. Сессия целиком в планах — сигнал, а не работа.
 
-## 4. Контроль планов — все 61 план `plans/`
+## 4. Контроль планов — все планы `plans/`
 
 Колонка **Полоса** — буква из §2. **Статус** сверен git'ом 2026-09-26; строки Р и С — 2026-09-29; строки, тронутые 2026-10-01, — по `main` = `23f872bce`; строки Ж и lifecycle-stop-ownership — 2026-10-03, `main` = `8b0eeac41`; строки Р, С (layer-render), Ф (транспорт), М и letters-retrain — 2026-10-03, `main` = `01656f382`.
 Счёт: `ls plans/` без `queue/`, `_archive/`, `README.md`, `QUEUE.md` (файлы и каталоги планов).
@@ -342,8 +342,20 @@ line-sim Ф0–Ф3 и Ф5 закрыты (5.5 DEFERRED), Ф6: 6.1 и 6.2 зак�
 
 | План | Полоса | Статус | Следующий шаг |
 |---|---|---|---|
+| [device-common-base](../2026-11-26_device-common-base/plan.md) | железо | 1.0: камеры; код фазы 1 влит | волна 0: C0.5, C6.3, H6 (день №1) |
+| [robot-protocol-v2](../robot-protocol-v2/plan.md) | Серво | 1.0: робот; прошивка Ф4 не начата | волна 0: T0.3; волна 2: C-104, R2-DAY, C-38, C-39 |
+| [letters-retrain](../letters-retrain/plan.md) | железо | 1.0: сеть; на симе измерена | волна 0: 0.4 на реальных кадрах |
+| [device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | Серво, Ф | 1.0: основание приборов (хаб); DRAFT | волна 0: 0.1; волна 1: F3, F1k, N6 |
+| [foundation-hardening](../2026-11-28_foundation-hardening/plan.md) | документы | 1.0: идеи разложены | волна 0: дизайн P5a, P5b, P7, R2-A1d |
+| [system-run-state](../2026-10-27_system-run-state/plan.md) | Серво | 1.0: пуск и серво; 2.15 на ветке | волна 1: 2.15 |
+| [journal-unified-service](../2026-11-27_journal-unified-service/plan.md) | Журнал | 1.0: журнал; ступень 1 в `main` | волна 1: 1.8; волна 5: 4.1 |
+| [camera-robot-calibration](../camera-robot-calibration.md) | железо | 1.0: калибровка камера ↔ робот | волна 2: F8; волна 5: F7 (день №2) |
+| [observability-signal-contracts](../2026-11-21_observability-signal-contracts/plan.md) | Журнал | в 1.0: 0.14a/b, 0.15; остальное 2.0 | волна 2: 0.14a |
+| [word-layout](../word-layout.md) | Серво | 1.0: «слово собрано» по ответу робота | волна 3: P6; волна 4: P5a |
+| [lifecycle-stop-ownership](../lifecycle-stop-ownership.md) | Ф | 1.0: осталась приёмка | волна 4: приёмка `cto` |
+| [release-1.0](../release-1.0/plan.md) | приёмка | 1.0: приёмка прототипа | волна 4: 2.1; волна 5: 2.2 |
+| [draw-universal](../2026-11-11_draw-universal/plan.md) | — | 2.0, первая строка | 0.1 |
 | [lifecycle-owner-scope](../2026-10-03_lifecycle-owner-scope/plan.md) | Ж | Ф0 начата 2026-10-03 (архитектура принята CTO с условиями; спек 0.1 `41f2822c0`), ветка `feat/lifecycle-owner-scope` | 0.1: ревью спека → тестер → реализация |
-| [robot-protocol-v2](../robot-protocol-v2/plan.md) | Р | T0.1–T2.W в `main` (`0dcffc5e`), T1.2/T1.3 в `main` (`4fd912ccd`); с 09-30 без движения; GATE-0 не оформлен ⚠ шапка «ждёт ревью»; строки задач приведены к эталону 10-03 | О-10 → T2.3 + T2.4 |
 | [line-sim-layer-editor](../line-sim-layer-editor/plan.md) | С | APPROVED 09-27; 1.0, 1.1b, 1.2a, 1.2h, 1.3h-a…d в `main` (`79dda66a9`, `c2a3b876a`); осталось 1.2b → 1.3 (Qt, ждёт И3), 1.1 DEFERRED, 2.1 необязательно | 1.2b после И3 |
 | [line-sim](../line-sim/plan.md) | С | Ф0–Ф3, Ф5 DONE в `main`; Ф6: 6.1 в `main`, 6.2 DONE 09-27; Ф4 на переписывание; 5.5 DEFERRED. Метка `[BLOCKED]` у 1.1 устарела | 6.3 ROI мышью: условие ORDER «после 1.3h-b» снято (`79dda66a9`), но шапка `phase-6-pult-gui.md` держит 6.3 DEFERRED до GUI-загрузки generic-приложений — расхождение, снять при постановке |
 | [gui-constructor](../gui-constructor/plan.md) | И | DRAFT, ревью CTO: ACCEPT WITH CONDITIONS | approve → 1.0 |
@@ -352,14 +364,12 @@ line-sim Ф0–Ф3 и Ф5 закрыты (5.5 DEFERRED), Ф6: 6.1 и 6.2 зак�
 | [transport-single-policy](../transport-single-policy/plan.md) | Ф | Ф4 закрыта (4.7a–d в `main` 10-02); Ф5: 5.5, 5.5c в `main`; 5.2, 5.3, 5.4, 5.6, 5.9a — в `feat/transport-f5`, слияние 10-03; 5.5d SUPERSEDED → Ж 1.4; план в ветке уже в эталонном формате | 5.8s → 5.8a, 5.8b, 5.11 (⛔ О-12) → 5.12 |
 | [pipeline-node-timing](../pipeline-node-timing.md) | И | заведён 09-30 (владелец): время узлов в GUI; дефекты PC-1..4; T1 DONE (`b611e7a7`, слияние `5a83c232` 10-01) | T2 — время узла на графе |
 | [observability-closure](../observability-closure/plan.md) | Ф | Ф0–Ф3 DONE, Ф4: 4.4, 4.11, 4.13 DONE; ветка в `main` | 4.5 / 4.3b |
-| [lifecycle-stop-ownership](../lifecycle-stop-ownership.md) | Ф | Ф1 DONE (merge `ae0eebde`), CTO с условиями; severity DONE 09-29; 3.1 сужена 10-03 (внутрипроцессное → Ж) | условия CTO: флейк `children_exit_hook`, `--backend-live`, два флейка graceful stop; Ф2 ⛔ Ж1 и D1 |
 | [backend-ctl-review-remediation](../backend-ctl-review-remediation.md) | Ф | не начат; Ф3 сделана в gui-service 1.3a, 3.2 = `8fae4034` | Ф1 |
 | [otel-export](../otel-export.md) | Ф | Ф0–Ф2 почти целиком, Ф3 наполовину; в `main` | 2.5 |
 | [framework-architecture-rework](../framework-architecture-rework/plan.md) | Ф | DRAFT ред. 3, ревью 7/10, решения Ф0 не приняты | 2.1 отдельно; остальное ⛔ Р-1 |
 | [dataset-annotation](../dataset-annotation/plan.md) | Д | DRAFT, ревью CTO: ACCEPT WITH CONDITIONS | approve → 1.1 |
 | [code-reader-sdk](../code-reader-sdk.md) | — | дочерний к qr-code-reader (трек B); Task 6.1–6.3 DONE, 6.3 — 09-29 (`909ae5c0f` спека, `f99835753` плагин, `f25ad852b` итог стенда) | простаивает: следующие пункты без номера — `Services/code_reader/STATUS.md:243` («Открыто по коду»: защита от склейки, пустой `bad_code_text`, `last_error` после переподключения) |
 | [layer-render](../layer-render/plan.md) | С | APPROVED 10-01; Ф1 и Ф2 целиком, 5.3, 6.1, 6.4 в `main` (слияние волн 3–6 — `4ce905ef`, 10-03) | 3.1 пресет v2 ∥ 6.2 → 6.3 |
-| [letters-retrain](../letters-retrain/plan.md) | — | IN PROGRESS: 0.2 (`50df705f`), 0.3 (`5ed21461`, `87d50a0f`) в `main`; 0.1 передана в layer-render; условие 0.4 (layer-render 1.3) выполнено 10-02. Вне полос §2 — задача владельца 10-01 | 0.4 базовая линия сети ▶; Ф1 — после layer-render 6.3 |
 | [qr-code-reader](../qr-code-reader.md) | — | Шаг 0 (ingest мануалов) DONE; правка по документам закрыта. Вне полос §2 — новое железо | Ф0 на стенде: IDMVS → ModBus Mode, три Space/Offset/Size, версия прошивки |
 | [2026-10-02_plans-progress-dashboard](../2026-10-02_plans-progress-dashboard/plan.md) | М | ACTIVE; Фазы 1–2, 3.1, 3.2, 3.5, 3.6, 5.1, 5.2 в `main` (`01656f382`); 5.3 — спека в `docs/task-5-3-spec` | 5.3 → 5.5 → 5.6 → 3.3, 3.4, 5.4 |
 | [2026-10-03_commit-mechanism](../2026-10-03_commit-mechanism/plan.md) | М | IN PROGRESS; фазы 1–2 в `main` (`30f8335c9`, 10-05) | 3.2 замер до 10-12; 3.1 — решение владельца |
@@ -370,11 +380,24 @@ line-sim Ф0–Ф3 и Ф5 закрыты (5.5 DEFERRED), Ф6: 6.1 и 6.2 зак�
 
 | План | Остаток | Триггер |
 |---|---|---|
+| [gui-graceful-close](../2026-10-20_gui-graceful-close/plan.md) | 1.0: код влит; в плане есть задачи без статуса | волна 6: стенд L1b/L4 |
+| [pult-control-panel-phase6](../pult-control-panel-phase6.md) | 1.0: задача 6.8 (причина отказа) | волна 5, после P5a |
+| [stand-recipe-switch](../2026-10-12_stand-recipe-switch/plan.md) | горячая смена рецепта | 2.0 |
+| [memory-tidy](../2026-11-28_memory-tidy/plan.md) | 3.1–3.6 | 2.0 |
+| [atlas-passport](../2026-11-06_atlas-passport/plan.md) | незакрытые задачи плана | место не решено |
+| [topology-port-join](../topology-port-join.md) | незакрытые задачи плана | место не решено |
+| [code-reader-gui (каталог)](../code-reader-gui/plan.md) | незакрытые задачи плана | 2.0, считыватель |
+| [code-reader-gui](../code-reader-gui.md) | незакрытые задачи плана | 2.0, считыватель |
+| [dataset-sidecar-truth](../2026-11-11_dataset-sidecar-truth/plan.md) | незакрытые задачи плана | 2.0, группа датасета |
+| [devices-tab-recipe-errors](../devices-tab-recipe-errors/plan.md) | не начат | место не решено |
+| [framework-heartbeat-import-race](../framework-heartbeat-import-race/plan.md) | не начат | место не решено |
+| [r2-env-isolation-defects](../r2-env-isolation-defects/plan.md) | не начат | место не решено |
+| [worker-start-honest](../worker-start-honest/plan.md) | не начат | место не решено |
+| [tooling-gate-self-service](../2026-10-27_tooling-gate-self-service/plan.md) | одна задача в плане не отмечена | инструменты |
+| [tooling-py-modernization](../2026-10-07_tooling-py-modernization.md) | задач в формате плана нет | инструменты |
 | [robot-place-pose](../robot-place-pose.md) | P3 + прошивка укладки (в v2 это `CVT_JOB` с place-аргументами) | Р4 — делать на v2 |
 | [robot-calibration](../robot-calibration.md) | hardware E2E; ops переедут на v2 | Р8 |
-| [camera-robot-calibration](../camera-robot-calibration.md) | Часть 2 px→mm | 🔧 железо |
 | [device-tree-recipe](../device-tree-recipe.md) | Фаза E: удалить `data/devices.yaml` — **конфликт с v2**, который хранит там tool-state, teach-точки, `robot_params` | решение О-7 до Р7 |
-| [word-layout](../word-layout.md) | Phase 3 (проводка `robot_io` на железе), Phase 4 | 🔧 железо |
 | [storage-stack-embedded-first](../storage-stack-embedded-first.md) | этапы 1–3 (поглотил `sql-insert-many-atomic`; дефект `base_repository.py:80` — вставка без транзакции — жив) | долгие прогоны сима / нужда в ретенции |
 | [2026-07-06_constructor-master](../2026-07-06_constructor-master/plan.md) | H.3 Registers⇄StateStore, H.5, H.6 закрытие; два месяца без движения | закрыть таблицей по H.6; H.3 — отдельным планом по нужде |
 
@@ -384,6 +407,7 @@ line-sim Ф0–Ф3 и Ф5 закрыты (5.5 DEFERRED), Ф6: 6.1 и 6.2 зак�
 
 | План | Факт |
 |---|---|
+| [camera-device-service](../2026-10-18_camera-device-service/plan.md) · [gui-frame-path](../2026-11-24_gui-frame-path/plan.md) · [multicam-observability](../2026-11-25_multicam-observability/plan.md) · [recipe-save-noise](../2026-10-26_recipe-save-noise/plan.md) · [k0-framework-quality](../2026-10-07_k0-framework-quality/plan.md) · [tooling-machine-gate-hook](../2026-10-13_tooling-machine-gate-hook.md) · [app-active-recipe-state](../app-active-recipe-state.md) | По шапке или счётчику задач: закрыты или заменены (git 2026-11-30 по ним не сверялся) |
 | [lifecycle-graceful-stop](../lifecycle-graceful-stop.md) | DONE, долги → lifecycle-stop-ownership |
 | [observability-roadmap](../observability-roadmap.md) | DONE как управляющий; этап 9 (fingerprint ошибок, stderr, JSON-сток) → [`backlog.md`](backlog.md) |
 | [observability-unified-routing](../observability-unified-routing.md) · [observability-review-remediation](../observability-review-remediation.md) · [observability-f1-hardening](../observability-f1-hardening.md) | DONE / DONE / SUPERSEDED → roadmap |
