@@ -14,12 +14,13 @@ DESIGN (decided by the lead — you type it, you do not derive it):
   Д1. `register_command(..., preempts: str | None = None)`: имя исполнителя процесса, чьи ждущие операции снимаются.
       Требует ровно одно из `key_from` / `targets="all"`; собственный исполнитель команды необязателен («вне очереди» —
       поток приёма). Правило «`key_from` без `executor` — ошибка» (`:346-347`) снимается только при `preempts`. Нет
-      исполнителя с таким именем -> отказ регистрации с причиной.
+      исполнителя с таким именем ИЛИ у него нет вызываемого `cancel_pending` (адаптеры PM) -> отказ регистрации с причиной.
   Д2. `handle_command` (порядок — п.6 П-СТОП): (а) `cancelled, running = ex.cancel_pending(key)`, ключ — из `key_from`
       данных или `None` при `targets="all"`; (б) обработчик — как без `preempts`, ответ отправителю байт в байт прежний;
-      (в) только при `key_from` и `running` — повтор `ex.submit(..., ceiling_exempt=True)` (F1k Д6) того же сообщения с
-      тем же ключом (ждущий повтор на ключ — один; отказ — только `system_stopping`, WARNING); ответ повтора отправителю
-      не идёт (не `ok` — WARNING). `targets="all"` — снятие всех, повтора нет (поправка `cto` к §8 п.2).
+      (в) только при `key_from` и «занято» (второй элемент, F1k Д2) — повтор `ex.submit(..., sticky="stop:" + <имя
+      команды>)` того же сообщения с тем же ключом (вопрос 10 владельцу: имя `"stop"`, если «только последнюю»); ответ
+      повтора отправителю не идёт: `preempted` (заменён более поздним повтором той же команды) — молча, прочий не-`ok` —
+      WARNING. `targets="all"` — `cancel_pending(None)`, повторы не снимает, своего повтора нет.
   Д3. Наблюдатель: в `ctx` ключ `preempt_repeat: bool` (`True` только у повтора; не `origin`, `sender`, `author`,
       `refused_by`); список ключей — в `interfaces.py` и `README.md`; снятые — фаза `refused`,
       `refused_by = "preempted"` (код F3).
@@ -60,7 +61,17 @@ ACCEPTANCE (настоящие `CommandManager`, `KeyedExecutor`; литерал
      `run` A -> `['stop:A','run:A','stop:A']`; ответ СТОП прежний; WARNING нет
   9. `get_command_info("stop")["metadata"]["preempts"] == <имя исполнителя>`
   Инъекции: убрать снятие -> 1; убрать повтор -> 2 (взят рабочим); снятие после обработчика -> 3; повтор без метки -> 6; повтор без
-  `ceiling_exempt` -> 8.
+  `sticky` -> 8.
+
+Из вердикта `cto` (круг 3), настоящие `CommandManager` и `KeyedExecutor`:
+  10. `move` D исполняется; `stop` D, `clear_queue` D -> `['stop','clear_queue','move','stop','clear_queue']` (ответ
+      владельца «только последнюю» -> `['stop','clear_queue','move','clear_queue']`)
+  11. `run` A исполняется; `stop` A; команда `targets="all"` с `preempts`, обработчик пишет `park` в провод R -> A
+      `['stop','run','stop']`, R `['park']`, WARNING нет
+  12. пять `stop` D при исполняемой `move` -> `['stop','stop','stop','stop','stop','move','stop']`, WARNING нет
+  13. `max_workers=1`: `move` D исполняется, ждёт медленная B; `park` D; `move` дошёл, рабочий занят B; `stop` D;
+      отпустить B -> `['park','move','stop','park','stop']`
+  Инъекции: повтор обычной записью -> 11; имя без команды -> 10; повтор только при «исполняется» -> 13.
 
 TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(git rev-parse --show-toplevel)" bash $M/scripts/machine_gate.sh medium <session> $M/.venv/Scripts/python.exe -m pytest -q --tb=short multiprocess_framework/modules/command_module/tests multiprocess_framework/modules/worker_module/tests`
 
