@@ -23,6 +23,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
+from backend_ctl.journal_ops import overview_hints as journal_overview_hints
+
 # Тот же приём, что в protocol.py: перечень значений — у публикатора, своя копия
 # расходится молча. HealthStatus — контракт health/schema.py, по которому heartbeat
 # и публикует ветку ``processes.<p>.health``.
@@ -292,6 +294,8 @@ def system_overview(drv: Any, *, timeout: Optional[float] = None) -> Dict[str, A
             anomalies.append(
                 {"kind": "observability_loss", "process": proc, "detail": f"плоскость {plane!r}: {detail}"}
             )
+        # Потери и отказ счётчиков журнала — из того же ответа introspect.observability.
+        anomalies.extend(journal_overview_hints(proc, obs.raw))
         # Ф1.1 (C3) — исключение, вышедшее из потока. СВОЙ kind, а не
         # ``observability_loss``: там речь о записях, которых нет, здесь — о
         # записи, которая ЕСТЬ и говорит про упавший поток. Слить их в одну

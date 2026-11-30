@@ -75,6 +75,7 @@ from .protocol import (  # noqa: F401 — re-export для back-compat шима
     unwrap,
 )
 from .conditions import DEFAULT_AWAIT_TIMEOUT, await_condition as _await_condition
+from .journal_feed import JournalFeed
 from .overview import system_overview as _system_overview
 from .subscriptions import _SubscriptionRegistry
 from .events import (  # noqa: F401 — EventCallback/OBSERVABILITY_RECORD_COMMAND re-export
@@ -512,6 +513,12 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         # удалён). Предикат alive — часть контракта hub'а для будущих блокирующих
         # читателей поверх ``_cv``.
         self._hub = EventHub(maxlen=event_queue_maxlen, alive=lambda: self._running or self._reader is not None)
+
+        # Питатель плоскости ``journal`` (опрос journal.read): создаётся первым
+        # events_page("journal") на живой связи, после close() не создаётся.
+        self._journal_feed: JournalFeed | None = None
+        self._journal_feed_lock = threading.Lock()
+        self._journal_feed_closed = False
 
         # F.1: приватный курсор для наблюдательного дефолта observability_records(events=None) —
         # «новое с прошлого вызова» поверх events_page(all), НЕ конкурирует с курсорами
@@ -1590,9 +1597,37 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         Driver уходит — откатывать по закрывающемуся сокету нечем (и не нужно: авто-
         откат это клиентский предохранитель на время жизни сессии). Неподтверждённые
         записи остаются применёнными; таймеры снимаются, чтобы не бить по мёртвому сокету.
+
+        Раньше всего останавливается питатель плоскости ``journal``: он сам шлёт
+        команды по расписанию.
         """
+        with self._journal_feed_lock:
+            self._journal_feed_closed = True
+            feed = self._journal_feed
+        if feed is not None:
+            feed.stop()  # вне лока: ждёт поток до STOP_JOIN_SEC
         self._registers.stop()
         super().close()
+
+    def events_page(
+        self,
+        plane: str | None = None,
+        *,
+        cursor: str | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        """Курсорная страница событий; первое чтение ``journal`` на живой связи запускает опрос.
+
+        Первая такая страница обычно пуста: история журналов не проигрывается.
+        Неподключённый драйвер (replay) опрос не запускает.
+        """
+        if plane == "journal" and self._running:
+            with self._journal_feed_lock:
+                if self._journal_feed is None and not self._journal_feed_closed:
+                    feed = JournalFeed(self, self._hub)
+                    feed.start()
+                    self._journal_feed = feed
+        return super().events_page(plane, cursor=cursor, limit=limit)
 
     # ---- Observability control plane (Ф1 Task 1.4: config.reload / logger.sink.*) ----
 

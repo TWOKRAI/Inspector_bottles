@@ -178,6 +178,72 @@ processes:
       name: introspect.telemetry
       tags:
       - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
+      tags:
+      - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
       name: log.tail.subscribe
       params_schema:
@@ -502,12 +568,28 @@ processes:
       tags:
       - diagnostics
       - stats
-    - description: 'Supervision-снимок: epoch + per-process incarnation/restart_count/last_exit/status/pid/started_at/instance_restarts/stop_outcome.
+    - description: 'Supervision-снимок: epoch + per-process incarnation/restart_count/last_exit/status/pid/started_at/instance_restarts/orphaned_read_locks/stop_outcome.
         Маркер замены инстанса = pid+instance_restarts (считает и ручные, и авто-рестарты supervision
         — они идут той же process.restart). incarnation растёт только при смене identity очередей; restart_count
         — краш-рестарты монитора; stop_outcome — как умер ребёнок при последнем стопе текущего воплощения
         (exited|terminated|killed|handed_over|survived), None — не стопался'
       name: supervision.status
+      tags:
+      - system
+    - description: 'Квитировать аварию: fault -> ready/not_ready (после завершённой остановки в аварии)'
+      name: system.run.ack
+      tags:
+      - system
+    - description: 'Начать работу: ready -> running (кадры идут)'
+      name: system.run.start
+      tags:
+      - system
+    - description: 'Состояние работы системы: state/since/run_gate/start_allowed/reasons/last_fault'
+      name: system.run.status
+      tags:
+      - system
+    - description: 'Остановить работу: running -> stopping -> ready'
+      name: system.run.stop
       tags:
       - system
     - description: Завершить систему
@@ -867,6 +949,72 @@ processes:
       - system
     - description: 'Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval)'
       name: introspect.telemetry
+      tags:
+      - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
       tags:
       - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
@@ -1466,6 +1614,72 @@ processes:
       - system
     - description: 'Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval)'
       name: introspect.telemetry
+      tags:
+      - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
       tags:
       - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
@@ -2200,6 +2414,72 @@ processes:
       name: introspect.telemetry
       tags:
       - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
+      tags:
+      - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
       name: log.tail.subscribe
       params_schema:
@@ -2724,6 +3004,72 @@ processes:
       - system
     - description: 'Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval)'
       name: introspect.telemetry
+      tags:
+      - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
       tags:
       - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
@@ -3270,6 +3616,72 @@ processes:
       name: introspect.telemetry
       tags:
       - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
+      tags:
+      - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
       name: log.tail.subscribe
       params_schema:
@@ -3801,6 +4213,72 @@ processes:
       - system
     - description: 'Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval)'
       name: introspect.telemetry
+      tags:
+      - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
       tags:
       - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
@@ -4336,6 +4814,72 @@ processes:
       name: introspect.telemetry
       tags:
       - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
+      tags:
+      - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
       name: log.tail.subscribe
       params_schema:
@@ -4869,6 +5413,72 @@ processes:
       name: introspect.telemetry
       tags:
       - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
+      tags:
+      - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)
       name: log.tail.subscribe
       params_schema:
@@ -5400,6 +6010,72 @@ processes:
       - system
     - description: 'Readback телеметрийного gate: эффективная publish-секция + per-метрика (enabled, interval)'
       name: introspect.telemetry
+      tags:
+      - system
+    - description: Дожать очереди журналов процесса (timeout до 5 с)
+      name: journal.flush
+      params_schema:
+      - name: timeout
+        required: false
+        type: float
+      tags:
+      - system
+    - description: Каталог журналов и хранилищ процесса
+      name: journal.journals
+      tags:
+      - system
+    - description: Уборка одного журнала по сроку и потолку паспорта
+      name: journal.purge
+      params_schema:
+      - name: journal
+        required: false
+        type: str
+      tags:
+      - system
+    - description: 'Страница журнала процесса: фильтры, курсор, лимит'
+      name: journal.read
+      params_schema:
+      - name: after
+        required: false
+        type: str
+      - name: fields
+        required: false
+        type: List
+      - name: journal
+        required: false
+        type: str | List
+      - name: limit
+        required: false
+        type: int
+      - name: order
+        required: false
+        type: List
+      - name: since
+        required: false
+        type: float
+      - name: text
+        required: false
+        type: str
+      - name: until
+        required: false
+        type: float
+      - name: where
+        required: false
+        type: Dict
+      tags:
+      - system
+    - description: Пробная запись в объявленный незащищённый журнал
+      name: journal.record
+      params_schema:
+      - name: event
+        required: false
+        type: str
+      - name: journal
+        required: false
+        type: str
+      - name: summary
+        required: false
+        type: str
       tags:
       - system
     - description: Подписать адрес на LogRecord'ы процесса с level ≥ порога (router-push)

@@ -727,6 +727,27 @@ class SystemBuilder:
         # никогда не отвечает `framework`. Слой обязан уметь молчать.
         obs_section = sys_config.observability.model_dump(exclude_unset=True)
 
+        # Задача 1.5c (design.md Д7): секция журнала разрешается ОДИН раз на систему — L1 ⊕
+        # documents рецепта (короткая форма и `defaults`). Тот же `resolved` получает каждый процесс
+        # и PM, а `documents` вынимается из КОПИИ секции рецепта: иначе слой процесса L2
+        # (`processes.cam….retention_sec: 7`) побеждал бы L1 у одного процесса, и срок уборки зависел
+        # бы от того, чья уборка прошла последней. Политику build() не публикует и файлов не
+        # трогает — это делает фабрика launcher'а в main.py, до старта процессов.
+        from .orchestrator_hooks import observability_with_journal, resolve_recipe_journal
+
+        journal_documents, recipe_observability, dropped = resolve_recipe_journal(
+            obs_section.get("documents"), bp_dict.get("observability")
+        )
+        for name in dropped:
+            print(
+                f"[launch] журнал: observability.processes.{name}.documents рецепта отброшен — "
+                "секция журнала одна на систему (defaults или короткая форма)",
+                file=sys.stderr,
+            )
+        obs_section = observability_with_journal(obs_section, journal_documents)
+        if "observability" in bp_dict:
+            bp_dict = {**bp_dict, "observability": recipe_observability}
+
         # PC 1.3: глобальный дефолт telemetry.publish → assembler (per-process
         # override живёт в самом blueprint, assembler читает его сам). None, если
         # секция в system.yaml не задана — backward-compat: assembler НЕ кладёт
@@ -779,7 +800,7 @@ class SystemBuilder:
         # Universal-шов вынесен во framework (E3/Task 5.2): конструктор
         # SystemLauncher + add_process-цикл. Прототип-специфика — orchestrator_class_path
         # (DI-параметр, а не хардкод во framework) и содержимое orchestrator_config.
-        return assemble_launcher(
+        launcher = assemble_launcher(
             proc_dicts,
             orchestrator_class_path=_ORCHESTRATOR_CLASS_PATH,
             orchestrator_config={
@@ -829,6 +850,10 @@ class SystemBuilder:
             },
             stop_timeout=sys_config.system.stop_timeout,
         )
+        # Задача 1.5c: разрешённая секция журнала (без секции — `{}`) для фабрики launcher'а —
+        # она публикует политику срока до `launcher.run()` (`main._prototype_launcher_factory`).
+        launcher.journal_documents = journal_documents
+        return launcher
 
     def _print_banner(self, *, n_processes: int, n_plugins: Any, log_dir: str) -> None:
         """Единый startup-баннер: какие файлы реально подхвачены."""

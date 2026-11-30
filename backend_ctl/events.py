@@ -13,7 +13,9 @@ journald cursor.
     ``events()`` удалён в F.1 — см. plans/backend-ctl-debug-console.md);
   * **плоскостные кольца** (:data:`PLANES`) — классифицированные view сообщений с
     плотным per-plane ``seq``: state / logs / errors / stats / telemetry / ui +
-    ``other`` (всё, что не подошло ни под одну классификацию, — НЕ теряется молча);
+    ``other`` (всё, что не подошло ни под одну классификацию, — НЕ теряется молча).
+    Плоскость ``journal`` push-сообщениями не наполняется: её пишет опрос
+    (:mod:`backend_ctl.journal_feed`) через :meth:`EventHub.push_plane`, в ``all`` её нет;
   * **курсор** ``"plane:seq@gen"`` — позиция читателя. ``gen`` — токен поколения
     hub'а: реконнект пересоздаёт driver (и hub), нумерация начинается заново —
     курсор прежнего поколения даёт явный ``reset_required``, а не тихое чтение
@@ -82,7 +84,7 @@ MISSING_MARKER: str = "__MISSING__"
 
 #: Плоскости событий (B.1). ``other`` — сверх плана: события мимо классификации
 #: обязаны остаться видимыми, а не пропасть молча.
-PLANES: Tuple[str, ...] = ("state", "logs", "errors", "stats", "telemetry", "ui", "other")
+PLANES: Tuple[str, ...] = ("state", "logs", "errors", "stats", "telemetry", "ui", "other", "journal")
 
 #: Псевдо-плоскость «все события в порядке прихода» (arrival-кольцо, оригиналы).
 ALL_PLANE: str = "all"
@@ -342,19 +344,7 @@ class EventHub:
                 if self._push_locked(plane, ring, (self._pseq[plane], view), size):
                     evictions.append((plane, self._pseq[plane] - len(ring)))
 
-            # Эпизоды считаются НЕЗАВИСИМО для каждого кольца (arrival и каждая
-            # плоскость свою временную метку). Внутри одного emit() один и тот
-            # же ключ может вытесниться несколько раз (state.changed с k
-            # дельтами вытесняет "telemetry" k раз) — первое вытеснение решает,
-            # нужен ли голос, отметка времени сразу обновляется на "now", и
-            # следующее в этом же вызове видит нулевой зазор → тот же эпизод,
-            # повторного голоса не даёт.
-            voices: List[Tuple[str, int]] = []
-            for key, evicted in evictions:
-                last = self._last_eviction_ts.get(key)
-                if last is None or (now - last) > EVICTION_VOICE_QUIET_SEC:
-                    voices.append((key, evicted))
-                self._last_eviction_ts[key] = now
+            voices = self._eviction_voices_locked(evictions, now)
 
             if _is_restart_boundary(msg):
                 # §8: наблюдаемый процесс пересёк рестарт (supervisor.event) → ротируем
@@ -376,7 +366,59 @@ class EventHub:
         # ровно про то, что читатели отстают, и стоять в очереди ЗА этими же
         # читателями ей нельзя — медленный подписчик задерживал бы сообщение о
         # собственном отставании (находка ревью 2026-08-14, пункт 5).
-        #
+        self._speak_evictions(voices)
+        # Колбэки — вне лока: могут быть медленными и/или звать driver повторно.
+        for cb in subscribers:
+            try:
+                cb(msg)
+            except Exception:  # noqa: BLE001 — контракт: колбэк не роняет reader
+                # Под локом: emit() публичен через dispatch_raw, значит «инкрементит
+                # только reader-поток» больше не гарантия (симметрия с _late_replies).
+                with self._cv:
+                    self._event_errors += 1
+
+    def push_plane(self, plane: str, view: Dict[str, Any]) -> None:
+        """Положить view прямо в кольцо одной плоскости (источник — не push-сообщение).
+
+        Arrival-кольцо, его ``seq`` и подписчики не затрагиваются. Потолки и голос
+        вытеснения — те же, что в :meth:`emit`.
+
+        Raises:
+            ValueError: ``plane`` вне :data:`PLANES`.
+        """
+        if plane not in PLANES:
+            raise ValueError(f"неизвестная плоскость {plane!r}, есть {list(PLANES)}")
+        now = self._clock()
+        size = _estimate_bytes(view)  # вне лока, как в emit()
+        with self._cv:
+            self._pseq[plane] += 1
+            ring = self._rings[plane]
+            evictions: List[Tuple[str, int]] = []
+            if self._push_locked(plane, ring, (self._pseq[plane], view), size):
+                evictions.append((plane, self._pseq[plane] - len(ring)))
+            voices = self._eviction_voices_locked(evictions, now)
+            self._cv.notify_all()
+        self._speak_evictions(voices)
+
+    def _eviction_voices_locked(self, evictions: List[Tuple[str, int]], now: float) -> List[Tuple[str, int]]:
+        """Какие из вытеснений открывают новый эпизод (нужен голос). Только под ``self._cv``."""
+        # Эпизоды считаются НЕЗАВИСИМО для каждого кольца (arrival и каждая
+        # плоскость свою временную метку). Внутри одного emit() один и тот
+        # же ключ может вытесниться несколько раз (state.changed с k
+        # дельтами вытесняет "telemetry" k раз) — первое вытеснение решает,
+        # нужен ли голос, отметка времени сразу обновляется на "now", и
+        # следующее в этом же вызове видит нулевой зазор → тот же эпизод,
+        # повторного голоса не даёт.
+        voices: List[Tuple[str, int]] = []
+        for key, evicted in evictions:
+            last = self._last_eviction_ts.get(key)
+            if last is None or (now - last) > EVICTION_VOICE_QUIET_SEC:
+                voices.append((key, evicted))
+            self._last_eviction_ts[key] = now
+        return voices
+
+    def _speak_evictions(self, voices: List[Tuple[str, int]]) -> None:
+        """WARNING о начале эпизода вытеснения. Зовётся ВНЕ лока."""
         # ОДНО push-сообщение может открыть эпизод сразу у НЕСКОЛЬКИХ колец
         # (arrival + плоскость, в которую классифицируется простое сообщение,
         # эвиктятся синхронно — оба впервые на одном и том же append) — тогда
@@ -402,15 +444,6 @@ class EventHub:
                 "кольца событий начали вытеснять: %s — читатели отстают; нарастающий итог по кольцу — в events_stats()",
                 text,
             )
-        # Колбэки — вне лока: могут быть медленными и/или звать driver повторно.
-        for cb in subscribers:
-            try:
-                cb(msg)
-            except Exception:  # noqa: BLE001 — контракт: колбэк не роняет reader
-                # Под локом: emit() публичен через dispatch_raw, значит «инкрементит
-                # только reader-поток» больше не гарантия (симметрия с _late_replies).
-                with self._cv:
-                    self._event_errors += 1
 
     def _push_locked(
         self, key: str, ring: Deque[Tuple[int, Dict[str, Any]]], entry: Tuple[int, Dict[str, Any]], size: int

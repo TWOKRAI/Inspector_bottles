@@ -97,6 +97,9 @@ class SocketBridgeAdapter:
         host = getattr(getattr(self._router, "process", None), "name", None) or getattr(self._router, "router_id", None)
         if host:
             msg.setdefault("reply_to", host)
+        # Задача 1.3g (поправка 92): вход команды — имя канала сокета, если клиент не поставил
+        # свою метку. setdefault: метку клиента не перетираем (до 2.0 принято владельцем).
+        msg.setdefault("origin", self._channel_name)
 
         try:
             result = self._router.request(msg, timeout=timeout)

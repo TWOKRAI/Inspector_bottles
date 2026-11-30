@@ -56,7 +56,7 @@ class TestDocumentIsEmitted:
         doc = sink.documents[0]
         assert doc["kind"] == "audit"
         assert doc["ts"] == 1234.5
-        assert doc["origin"] == "command:config.reload"
+        assert (doc["origin"], doc["mechanism"]) == ("", "command:config.reload")
         assert doc["key"] == "log_level"
         assert doc["value"] == "DEBUG"
 

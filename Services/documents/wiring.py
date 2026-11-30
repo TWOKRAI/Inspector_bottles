@@ -18,14 +18,15 @@
 from __future__ import annotations
 
 import os
+import time
 from typing import Any, Dict, Optional
 
 from multiprocess_framework.modules._fallback import FallbackLogger
 from Services.sql.core.adapter_factory import create_sync_adapter
 
-from .store import DocumentStore
+from .store import DocumentStore, _is_locked
 
-__all__ = ["make_document_sink", "DEFAULT_DB_PATH", "DEFAULT_BUSY_TIMEOUT_SEC"]
+__all__ = ["make_document_sink", "make_journal_storage", "DEFAULT_DB_PATH", "DEFAULT_BUSY_TIMEOUT_SEC"]
 
 # Task 4.11: адресат этих строк — оператор/интегратор, читающий журнал (цена
 # миграции, отказ, тихий ноль), а не самоотчёт сломавшегося маршрута
@@ -45,6 +46,12 @@ DEFAULT_BUSY_TIMEOUT_SEC = 5.0
 #: Версия схемы файла `documents.db` — гейт разовой миграции `auto_vacuum` (задача 3.1).
 #: Отдельная от `user_version` стора наблюдаемости: файлы разные, счётчик у каждого свой.
 SCHEMA_VERSION = 1
+
+#: Пауза между повторами ``PRAGMA journal_mode=WAL`` при «database is locked» (поправка 51).
+_WAL_RETRY_PAUSE_SEC = 0.05
+
+#: Ключи конфига хранилища журнала; прочие ``make_journal_storage`` не читает (поправка 48).
+_JOURNAL_KEYS = ("db_path", "url", "dialect", "busy_timeout_sec")
 
 
 def make_document_sink(config: Optional[Dict[str, Any]] = None) -> DocumentStore:
@@ -83,6 +90,31 @@ def make_document_sink(config: Optional[Dict[str, Any]] = None) -> DocumentStore
     ``sqlite3.connect`` на каждом открытии.
     """
     cfg = dict(config or {})
+    retention = {str(k): float(v) for k, v in (cfg.get("retention_sec") or {}).items() if v is not None}
+    return _open_store(cfg, retention)
+
+
+def make_journal_storage(config: Optional[Dict[str, Any]] = None) -> DocumentStore:
+    """Хранилище журнала (порт ``IJournalStorage``) на файле документов — задача 1.4.
+
+    Строка фабрики: ``Services.documents.wiring:make_journal_storage``. Ключи ``config``:
+    ``db_path`` (дефолт :data:`DEFAULT_DB_PATH`), ``url``, ``dialect`` (дефолт ``sqlite``),
+    ``busy_timeout_sec`` (дефолт :data:`DEFAULT_BUSY_TIMEOUT_SEC`); прочие ключи (``retention_sec``
+    и др.) не читаются: срок журнала — политика порта, не конфиг стора.
+
+    Открытие — тот же помощник, что у :func:`make_document_sink`: у файла одна дисциплина
+    (WAL, ``busy_timeout``, ``auto_vacuum``, миграция таблицы журнала).
+
+    Raises:
+        ValueError: диалект не ``sqlite`` и нет ``url``.
+        Любой отказ открытия и миграции, кроме гонки ``ADD COLUMN``, — исключением.
+    """
+    cfg = dict(config or {})
+    return _open_store({key: cfg[key] for key in _JOURNAL_KEYS if key in cfg}, {})
+
+
+def _open_store(cfg: Dict[str, Any], retention: Dict[str, float]) -> DocumentStore:
+    """Открыть файл документов: адаптер, ``auto_vacuum``, WAL, затем ``DocumentStore`` (схема и миграция)."""
     dialect = str(cfg.get("dialect") or "sqlite")
     db_path = str(cfg.get("db_path") or DEFAULT_DB_PATH)
     busy_timeout = float(cfg.get("busy_timeout_sec") or DEFAULT_BUSY_TIMEOUT_SEC)
@@ -133,8 +165,7 @@ def make_document_sink(config: Optional[Dict[str, Any]] = None) -> DocumentStore
         # нужен ФАКТ, а не наше пожелание. Отказ принять WAL (сетевая ФС) плоскость
         # не отменяет — она продолжит работать на journal=delete, просто читатель
         # будет блокироваться писателем; режим виден в ``journal_mode``.
-        rows = adapter.query("PRAGMA journal_mode=WAL")
-        journal_mode = str(rows[0].get("journal_mode", "")) if rows else ""
+        journal_mode = _enable_wal(adapter, busy_timeout)
         # ``synchronous=NORMAL`` здесь НЕ ставится, хотя ObservabilityStore его ставит.
         # Он живёт в СОЕДИНЕНИИ, а адаптер берёт новое на каждый вызов: PRAGMA
         # подействовал бы ровно на то соединение, в котором выполнен, и остался бы
@@ -142,11 +173,32 @@ def make_document_sink(config: Optional[Dict[str, Any]] = None) -> DocumentStore
         # Цена честного отказа мала: fsync на commit платится за документ, а
         # документы редки (аудит — единицы на инцидент).
 
-    retention = {str(k): float(v) for k, v in (cfg.get("retention_sec") or {}).items() if v is not None}
-    store = DocumentStore(adapter, retention_sec=retention, dialect=dialect)
+    try:
+        store = DocumentStore(adapter, retention_sec=retention, dialect=dialect)
+    except Exception:
+        adapter.dispose()  # файл не держим: на Windows неотпущенный движок не даёт удалить каталог
+        raise
     store.journal_mode = journal_mode  # type: ignore[attr-defined]
     store.auto_vacuum = auto_vacuum  # type: ignore[attr-defined]
     return store
+
+
+def _enable_wal(adapter: Any, busy_timeout: float) -> str:
+    """``PRAGMA journal_mode=WAL``; режим, который файл ПРИНЯЛ.
+
+    При одновременном открытии нового файла прагма падает ``database is locked``, и
+    ``busy_timeout`` её не ждёт (проба поправки 51: 9 из 120). Повтор — только при этом
+    отказе и только в пределах ``busy_timeout_sec``; прочие отказы выходят исключением.
+    """
+    deadline = time.monotonic() + busy_timeout
+    while True:
+        try:
+            rows = adapter.query("PRAGMA journal_mode=WAL")
+            return str(rows[0].get("journal_mode", "")) if rows else ""
+        except Exception as exc:
+            if not _is_locked(exc) or time.monotonic() >= deadline:
+                raise
+            time.sleep(_WAL_RETRY_PAUSE_SEC)
 
 
 def _migrate_auto_vacuum(adapter: Any, db_path: str) -> int:

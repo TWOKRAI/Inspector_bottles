@@ -26,6 +26,7 @@ from multiprocess_framework.modules.process_module.configs.observability_layers 
     process_observability_layers,
 )
 from multiprocess_framework.modules.process_module.managers.observability_wiring import (
+    document_plane_report,
     sweep_process_documents,
     unwire_document_sink,
     wire_document_sink,
@@ -120,9 +121,12 @@ class TestFactoryFailureIsLoudButDoesNotCrashTheProcess:
         result = wire_document_sink(svc)  # не должно бросать
 
         assert result is None
-        assert process_observability_layers(svc).audit.sink is None
         assert svc.warnings, "молчание тут — дефект: отказ фабрики обязан быть виден"
         assert any("observability.documents" in str(w) for w in svc.warnings)
+        entry = process_observability_layers(svc).audit.record("set", origin="test", key="log_level", value="DEBUG")
+        assert "document_failed" not in entry
+        report = document_plane_report(svc)["documents"]
+        assert (report["declared"], report["without_sink"], report["sink_error"]["stage"]) == (False, 1, "factory")
 
     def test_factory_object_without_append_also_warns_instead_of_crashing(self) -> None:
         """Фабрика импортировалась, но её результат не удовлетворяет ``IDocumentSink``."""
@@ -131,8 +135,11 @@ class TestFactoryFailureIsLoudButDoesNotCrashTheProcess:
         result = wire_document_sink(svc)
 
         assert result is None
-        assert process_observability_layers(svc).audit.sink is None
         assert any("observability.documents" in str(w) for w in svc.warnings)
+        entry = process_observability_layers(svc).audit.record("set", origin="test", key="log_level", value="DEBUG")
+        assert "document_failed" not in entry
+        report = document_plane_report(svc)["documents"]
+        assert (report["declared"], report["without_sink"], report["sink_error"]["stage"]) == (False, 1, "shape")
 
 
 class TestUnwireDetachesTheSink:

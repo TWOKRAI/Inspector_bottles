@@ -20,6 +20,8 @@
 
 from __future__ import annotations
 
+import html
+import importlib
 from typing import Callable
 
 from PySide6.QtCore import Qt
@@ -31,10 +33,14 @@ from PySide6.QtWidgets import (
 )
 
 from multiprocess_framework.modules.frontend_module.widgets.tabs import SectionSpec
+from multiprocess_framework.modules.logger_module import get_std_logger
 from multiprocess_framework.modules.service_module import ServiceLifecycle
 from multiprocess_prototype.domain.app_services import AppServices
 
 from .presenter import ServicesPresenter
+
+# module="gui" → logs/<proc>/gui.log (у голого stdlib-логгера в процессе GUI нет хендлеров).
+logger = get_std_logger("gui")
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +75,11 @@ class _ServiceInfoCard(QWidget):
         Args:
             lifecycle: Новое состояние жизненного цикла.
         """
-        self._status_label.setText(f"<b>Статус:</b> {lifecycle.value}")
+        self.set_status_text(lifecycle.value)
+
+    def set_status_text(self, text: str) -> None:
+        """Показать в статус-лейбле текст дословно: лейбл rich-text, поэтому разметка экранируется."""
+        self._status_label.setText(f"<b>Статус:</b> {html.escape(text)}")
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +96,11 @@ class _ServiceSection:
 
     Lifecycle читается из ServiceRegistry (не из StateProxy) — StateProxy
     недоступен в GUI-процессе. Это MVP; IPC-sync — Phase 4+.
+
+    Если в метаданных сервиса есть ``status_probe`` (строка ``"модуль:функция"``),
+    статус-лейбл показывает ``["summary"]`` её ответа вместо lifecycle. Проба
+    читается при построении карточки, после клика и в ``on_activated``; кнопки
+    по-прежнему следуют lifecycle.
     """
 
     def __init__(
@@ -131,7 +146,9 @@ class _ServiceSection:
                 buttons.append(btn)
         return buttons
 
-    def on_activated(self) -> None: ...
+    def on_activated(self) -> None:
+        self._apply_status_probe()
+
     def on_deactivated(self) -> None: ...
 
     # -------- Internal --------
@@ -140,6 +157,27 @@ class _ServiceSection:
         """Построить виджет-карточку с реактивным статус-лейблом."""
         self._card = _ServiceInfoCard(self._key, self._initial_lifecycle)
         self._widget = self._card
+        self._apply_status_probe()
+
+    def _apply_status_probe(self) -> None:
+        """Заменить статус карточки на ответ ``status_probe``; без пробы ничего не менять."""
+        if self._card is None:
+            return
+        try:
+            spec = self._services.services.resolve(self._key)
+        except Exception as exc:  # noqa: BLE001 — без метаданных карточка остаётся с lifecycle
+            logger.warning("Сервис %s: метаданные не прочитаны (%s)", self._key, type(exc).__name__)
+            return
+        probe = spec.metadata.get("status_probe") if spec is not None else None
+        if not isinstance(probe, str):
+            return
+        try:
+            module_name, _, func_name = probe.partition(":")
+            summary = str(getattr(importlib.import_module(module_name), func_name)()["summary"])
+        except Exception as exc:  # noqa: BLE001 — сбой пробы не роняет вкладку
+            logger.warning("Сервис %s: проба статуса не отработала (%s)", self._key, type(exc).__name__)
+            summary = f"статус недоступен ({type(exc).__name__})"
+        self._card.set_status_text(summary)
 
     def _build_buttons(self) -> None:
         """Построить три кнопки действий и подключить обработчики."""
@@ -188,6 +226,7 @@ class _ServiceSection:
             return
         if self._card is not None:
             self._card.update_status(lifecycle)
+        self._apply_status_probe()  # проба, если есть, заменяет lifecycle в лейбле
         self._refresh_button_state(lifecycle)
 
     def _refresh_button_state(self, lifecycle: ServiceLifecycle | None = None) -> None:

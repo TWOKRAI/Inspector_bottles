@@ -5,7 +5,7 @@ model: sonnet
 effort: high
 omitClaudeMd: true
 skills: project-rules, verify-done
-disallowedTools: mcp__claude-in-chrome, mcp__claude-vscode, mcp__claude_ai_Claude_Docs, mcp__sentrux, mcp__serena
+disallowedTools: mcp__claude-in-chrome, mcp__claude-vscode, mcp__claude_ai_Claude_Docs, mcp__sentrux, mcp__serena__replace_symbol_body, mcp__serena__insert_after_symbol, mcp__serena__insert_before_symbol, mcp__serena__rename_symbol, mcp__serena__safe_delete_symbol, mcp__serena__replace_content, mcp__serena__write_memory, mcp__serena__edit_memory, mcp__serena__delete_memory, mcp__serena__rename_memory, mcp__serena__onboarding, mcp__serena__create_text_file, mcp__serena__replace_lines, mcp__serena__delete_lines, mcp__serena__insert_at_line, mcp__serena__execute_shell_command, mcp__serena__activate_project, mcp__serena__remove_project, mcp__serena__jet_brains_rename, mcp__serena__jet_brains_move, mcp__serena__jet_brains_safe_delete, mcp__serena__jet_brains_inline_symbol, mcp__serena__jet_brains_debug
 ---
 
 ## Role

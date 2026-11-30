@@ -179,6 +179,7 @@ Names are the real paths under `.claude/commands/` (77 on 2026-10-26; recount: `
 Servers per role: `docs/claude/LEAD_RULES.md` → «MCP routing». Before first use `Read` `.claude/plugins/<id>/README.md`; a server absent from `.mcp.json` → `Grep`/`Read`; one server answered → don't re-check another.
 Debug and test the backend through `backend_ctl` (`BACKEND_CTL=1`; the same router messages as the GUI); `qt-mcp` only to test the GUI itself; no ad-hoc psutil.
 Servers with docs: `docs/claude/LEAD_RULES.md` → «MCP routing».
+Refactoring (rename, move, split, API or IPC change) → every code tool: `project-rules` §3 «Refactoring: use every code tool».
 
 ## Behavioral additions (Karpathy + Pocock gap-fill)
 

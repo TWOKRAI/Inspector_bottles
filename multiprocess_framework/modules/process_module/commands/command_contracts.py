@@ -31,7 +31,7 @@ import functools
 import typing
 from typing import Any, Dict, List, Optional, Type, Union
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictFloat
 
 
 class NoParams(BaseModel):
@@ -365,6 +365,53 @@ class DiagWarnParams(BaseModel):
     category: Optional[str] = None
 
 
+class JournalReadParams(BaseModel):
+    """Параметры ``journal.read`` — запрос к журналу процесса.
+
+    Все поля необязательные: обязательность (``journal``) и состав ``where`` судит
+    сам журнал и отвечает ``error.code="bad_query"``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    journal: Optional[Union[str, List[str]]] = None
+    where: Optional[Dict[str, Any]] = None
+    since: Optional[float] = None
+    until: Optional[float] = None
+    text: Optional[str] = None
+    after: Optional[str] = None
+    order: Optional[List[Any]] = None
+    fields: Optional[List[str]] = None
+    limit: Optional[int] = None
+
+
+class JournalFlushParams(BaseModel):
+    """Параметры ``journal.flush``; диапазон ``0 < timeout <= 5`` судит хендлер."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: Строгий: ``"2"`` — отказ разбора, а не две секунды; ``int`` принимается.
+    timeout: Optional[StrictFloat] = None
+
+
+class JournalPurgeParams(BaseModel):
+    """Параметры ``journal.purge``; обязательность имени судит хендлер (``bad_params``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    journal: Optional[str] = None
+
+
+class JournalRecordParams(BaseModel):
+    """Параметры ``journal.record``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    journal: Optional[str] = None
+    event: Optional[str] = None
+    summary: Optional[str] = None
+
+
 #: Реестр контрактов built-in команд: имя команды → Pydantic-схема параметров.
 #: Наполняется в BuiltinCommands._register_message_guards.
 BUILTIN_COMMAND_CONTRACTS: Dict[str, Type[BaseModel]] = {
@@ -388,6 +435,12 @@ BUILTIN_COMMAND_CONTRACTS: Dict[str, Type[BaseModel]] = {
     "introspect.plugins": NoParams,
     "introspect.executors": NoParams,
     "introspect.observability": ObservabilityIntrospectParams,
+    # journal.* — чтение и управление журналом через сток документов
+    "journal.read": JournalReadParams,
+    "journal.journals": NoParams,
+    "journal.flush": JournalFlushParams,
+    "journal.purge": JournalPurgeParams,
+    "journal.record": JournalRecordParams,
     # observability control plane (Ф1 Task 1.4/1.5, Ф5.20b)
     "config.reload": ConfigReloadParams,
     "observability.persist": ObservabilityPersistParams,
@@ -428,8 +481,10 @@ BUILTIN_COMMAND_CONTRACTS: Dict[str, Type[BaseModel]] = {
 
 
 def _type_str(ann: Any) -> str:
-    """Читаемое имя типа поля; ``Optional[X]`` разворачивается в ``X``."""
+    """Читаемое имя типа поля; ``Optional[X]`` и ``Annotated[X, ...]`` разворачиваются в ``X``."""
     origin = typing.get_origin(ann)
+    if origin is typing.Annotated:  # строгие типы Pydantic (``StrictFloat``)
+        return _type_str(typing.get_args(ann)[0])
     if origin is typing.Union:
         non_none = [a for a in typing.get_args(ann) if a is not type(None)]
         if len(non_none) == 1:

@@ -6,6 +6,10 @@
 а не «что происходило». Два рода: аудит смен наблюдаемости (кто, когда, чем менял
 настройку) и вердикты о качестве изделия («деталь N признана браком, уверенность 0.91»).
 
+В документе аудита (задача 1.3g) `origin` — вход смены (`""` у смен командой, иначе `system`), а то, чем меняли
+(`command:config.reload`, `ttl-sweeper`), лежит в `mechanism`. Документ больше 4096 байт режется: крупное поле заменяет
+пометка `_truncated` с размером и началом, `mechanism` остаётся целым.
+
 Отделено от диагностики намеренно и в обе стороны: чистка логов не имеет права унести
 документ, а вечное хранение документов не должно распространяться на диагностику. Срок
 хранения задаётся **по времени** и per-kind.
@@ -135,6 +139,39 @@ store.purge_expired()                                        # → число у
 вообще (ADR-CRM-013, воспроизведено запуском). Здесь правило допуска выражено
 **структурно** — у документа свой приёмник, и попадание в него не зависит от уровня.
 Фильтра, который надо не забыть настроить, нет вовсе.
+
+## Хранилище журнала (задача 1.4)
+
+`DocumentStore` реализует ещё и порт журнала `IJournalStorage` (`Services/journal/interfaces.py`):
+`write_batch`, `read`, `purge`, `policy`, `set_policy`, `close`, `capabilities`. Строка фабрики —
+`Services.documents.wiring:make_journal_storage`; ключи `config`: `db_path` (умолч. `data/documents.db`),
+`url`, `dialect` (умолч. `sqlite`), `busy_timeout_sec` (умолч. 5.0), прочие не читаются. Литералы —
+`contract-v1.md` плана `plans/2026-11-27_journal-unified-service`, «Дополнения поправки 48» и «51».
+
+- **Таблица.** Старая `documents` (6 колонок `DocumentRow`) плюс 23 колонки конверта
+  (`schema.JOURNAL_COLUMNS`, каждая `NOT NULL DEFAULT`), добавленные `ALTER TABLE … ADD COLUMN` по одной;
+  свежий файл проходит тот же путь. `journal` → `kind`, `data` → `payload_json`. Миграция только добавляет.
+- **Порядок открытия.** Колонки → `journal_meta` (`epoch`, `pos`, `policy`, `purged:<журнал>`) → новые индексы
+  (`ix_documents_kind_pos`, `…_kind_subject_ts`, `…_kind_event_ts`, `…_kind_job_id`) → нумерация строк с
+  `pos = 0` одним `UPDATE … FROM` с `ROW_NUMBER() OVER (ORDER BY ts, rowid)`. Гонка `ADD COLUMN` двух
+  процессов различается повторным осмотром новым инспектором.
+- **Открытие без замка (поправка 56).** Схема сперва осматривается только чтением (колонки, `journal_meta`, ключи
+  `epoch`/`pos`, индексы, есть ли строки `pos = 0` — по частичному индексу `ix_documents_pos_unnumbered`). Полная
+  схема — ни одного пишущего оператора: чужой `BEGIN IMMEDIATE` открытию не мешает. Пишущий шаг отказал
+  `database is locked` — шаг повторяется с нового осмотра до `SCHEMA_WAIT_SEC = 60.0` (или `busy_timeout_sec`, если
+  он больше).
+- **`pos`.** Каждая запись (`write_batch` и старый `append`) берёт номер из счётчика `journal_meta.pos` в своей
+  транзакции; первый оператор транзакции — `UPDATE` счётчика (pysqlite не берёт замок на `SELECT`).
+- **Разбор запроса** — общий с памятью: `Services/journal/storage_query.py`. Сверх памяти SQL отказывает
+  целому вне int64 и строке с одиночным суррогатом: на записи — `ValueError`, в запросе и курсоре — `bad_query`.
+- **Отказы** несут только имя класса исключения (`RuntimeError("…(OperationalError)")`), без SQL и значений. Отказ
+  порта — `StorageFailure` (подкласс `RuntimeError`, 1.5e) с `failure_cause` и `failure_code` (`SQLITE_BUSY`);
+  закрытое хранилище — `StoreClosed`, нет порта — `NoPort`.
+- **Открытие файла** у `make_document_sink` и `make_journal_storage` одно (`_open_store`): `auto_vacuum`,
+  затем `PRAGMA journal_mode=WAL` с повтором при `database is locked` в пределах `busy_timeout_sec`.
+- **Ограничения 1.0.** Порт есть только у SQLite-адаптера с `connection()`; иначе — плоскость как до 1.4,
+  порт бросает `RuntimeError`. PostgreSQL не проверен (Д13: `rowid`, `json_each`, `COLLATE "C"`). Старый
+  `purge_expired` отметок `purged:<журнал>` не пишет: курсор порта по такому журналу не узнает о потере.
 
 ## Стабильность
 

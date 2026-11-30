@@ -148,3 +148,8 @@ control-плоскость), чем `queue_data_evicted` (ожидаемое в�
 `None` на пути предка, и форма/порядок аномалий на нескольких процессах разом.
 Полный `backend_ctl/tests`: 618 passed / 6 failed / 44 skipped → 624 passed / 0
 failed / 44 skipped (регрессий нет, прирост ровно на 6 бывших красных).
+
+## Задача 1.3d journal-unified-service (2026-11-28) — плоскость `journal` в `events_page`
+
+`journal_feed.py` опрашивает `journal.read` и кладёт новое в плоскость `journal` (README «Журнал», BCTL-ADR-013).
+Тесты — `tests/test_journal_feed.py` и `tests/test_journal_feed_hazards.py`, на фейке. Живьём не проверено (задача 2.6).

@@ -64,6 +64,7 @@ ACTION_EXPIRE = "expire"  # авто-возврат по истечении ср
 ACTION_PERSIST = "persist"  # ключи переехали из L3 в L2 (срок снят)
 ACTION_LAYER = "layer"  # заменён слой L1/L2 (файл, рецепт)
 ACTION_REBUILD = "rebuild"  # конфиг пересобран из слоёв и применён
+ACTION_JOURNAL = "journal"  # изменяющая команда journal.* (purge, record)
 
 #: «Аргумент не передан» — отдельно от ``None``. Значение ``None`` в слое
 #: осмысленно (маркер снятия правила у троттла), и запись обязана отличать его от
@@ -79,6 +80,7 @@ ACTIONS = (
     ACTION_PERSIST,
     ACTION_LAYER,
     ACTION_REBUILD,
+    ACTION_JOURNAL,
 )
 
 
@@ -95,6 +97,66 @@ def _clip(value: Any) -> Any:
     if len(text) <= _VALUE_CAP:
         return value
     return {"_truncated": True, "size": len(text), "head": text[:_VALUE_CAP]}
+
+
+#: Бюджет документа аудита: байты UTF-8 его JSON без колонок ``kind``/``ts``/``source``/``summary``.
+#: Вдвое ниже потолков приёмников (data журнала — 8192 байт, payload документов — 8192 знака):
+#: больший документ приёмник сворачивает в ``_head`` целиком, и ``mechanism`` пропадает (1.3g).
+_DOC_BUDGET = 4096
+#: Начало обрезанного поля документа, знаков JSON.
+_DOC_HEAD = 256
+#: Поля документа, которые не режутся: идентичность записи и короткие поля смены.
+_DOC_KEEP = frozenset({"kind", "ts", "source", "summary", "action", "origin", "mechanism", "ok", "seq"})
+
+
+def _json_text(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _json_bytes(value: Any) -> int:
+    # surrogatepass: одиночный суррогат (клиент сокета может прислать) мерится 3 байтами, а не бросает.
+    return len(_json_text(value).encode("utf-8", "surrogatepass"))
+
+
+def _fit_document(document: Dict[str, Any]) -> None:
+    """Уложить документ в :data:`_DOC_BUDGET`: крупные поля, от самого большого, — маркер обрезки.
+
+    Маркер — форма :func:`_clip` (``_truncated``, ``size`` — знаков JSON, ``head``), у списка и dict ещё
+    ``count`` — сколько элементов было. Поле заменяется, только если маркер короче него. Меняется только
+    документ; запись кольца — прежняя.
+
+    Никогда не бросает: значение, которое не измерить (ключ dict не строка и т.п.), оставляет документ
+    целиком как до подгонки — замены применяются разом, после всех измерений.
+    """
+    try:
+        cuts = _document_cuts(document)
+    except Exception:  # noqa: BLE001 — подгонка не вправе отменить смену или запись документа
+        return
+    document.update(cuts)
+
+
+def _document_cuts(document: Dict[str, Any]) -> Dict[str, Any]:
+    """Замены полей для :func:`_fit_document`; документ не меняется. Бросает, если значение не измерить."""
+    payload = {name: value for name, value in document.items() if name not in ("kind", "ts", "source", "summary")}
+    total = _json_bytes(payload)
+    cuts: Dict[str, Any] = {}
+    if total <= _DOC_BUDGET:
+        return cuts
+    sizes = {name: _json_bytes(value) for name, value in payload.items() if name not in _DOC_KEEP}
+    for name in sorted(sizes, key=sizes.__getitem__, reverse=True):
+        if total <= _DOC_BUDGET:
+            break
+        value = document[name]
+        text = _json_text(value)
+        marker: Dict[str, Any] = {"_truncated": True, "size": len(text), "head": text[:_DOC_HEAD]}
+        if isinstance(value, (list, tuple, dict)):
+            marker["count"] = len(value)
+        size = _json_bytes(marker)
+        if size >= sizes[name]:
+            continue  # маркер не короче поля: замена только раздула бы документ
+        cuts[name] = marker
+        total += size - sizes[name]
+    return cuts
 
 
 #: Поля, принадлежащие САМОМУ аудиту, а не описываемой смене: они меняются от
@@ -243,7 +305,9 @@ class ObservabilityAudit:
 
         with self._lock:
             last = self.ring[-1] if self.ring else None
-            if last is not None and _same_condition(last, entry):
+            # ``journal`` не схлопывается: это не длящееся условие, а отдельное действие
+            # вызывающего — второй ``journal.purge`` обязан оставить свой след.
+            if last is not None and entry["action"] != ACTION_JOURNAL and _same_condition(last, entry):
                 # Схлопывание ПОДРЯД идущих одинаковых записей (A-A6-1). Повтор —
                 # не новая смена, а то же условие, всё ещё длящееся: подметальщик
                 # повторяет попытку каждый такт, и сотня отказов выедала кольцо за
@@ -341,13 +405,20 @@ class ObservabilityAudit:
         """
         if self.sink is None:
             return
+        # Задача 1.3g (поправка 92): ``origin`` документа — вход в смысле журнала, а не механизм смены.
+        # Механизм уходит ключом ``mechanism`` (журнал кладёт его в ``data``); смена по команде —
+        # вход неизвестен (``""``), прочие механизмы — ``system``. Запись кольца не меняется.
+        mechanism = entry.get("origin", "")
         document = {
             **entry,
             "kind": "audit",
             "ts": entry.get("ts", self.clock()),
             "source": self.source,
             "summary": f"{entry.get('action', '?')} {entry.get('key', '')}".strip(),
+            "mechanism": mechanism,
+            "origin": "" if str(mechanism).startswith("command:") else "system",
         }
+        _fit_document(document)
         try:
             if self.sink(document) is False:
                 entry["document_failed"] = True
@@ -481,6 +552,7 @@ __all__ = [
     "ACTION_PERSIST",
     "ACTION_LAYER",
     "ACTION_REBUILD",
+    "ACTION_JOURNAL",
     "format_entry",
     "make_audit_log",
 ]

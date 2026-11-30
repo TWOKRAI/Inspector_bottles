@@ -90,10 +90,11 @@
 - [feedback_yaml_safe_load_raises_more_than_yamlerror](feedback_yaml_safe_load_raises_more_than_yamlerror.md)
 - [project_metrics_freeze_s27](project_metrics_freeze_s27.md)
 
-## concurrency (11)
+## concurrency (12)
 
 - [feedback_barrier_at_entry_does_not_reproduce_the_race](feedback_barrier_at_entry_does_not_reproduce_the_race.md)
 - [feedback_ctrl_c_does_not_wake_thread_join_on_windows](feedback_ctrl_c_does_not_wake_thread_join_on_windows.md)
+- [feedback_deadlock_test_records_wait_inside_blocked_call](feedback_deadlock_test_records_wait_inside_blocked_call.md)
 - [feedback_gc_saveall_census_under_a_freezing_boundary_keeps_garbage_forever](feedback_gc_saveall_census_under_a_freezing_boundary_keeps_garbage_forever.md)
 - [feedback_protect_the_unit_of_contention](feedback_protect_the_unit_of_contention.md)
 - [feedback_reorder_after_event_set_is_invisible](feedback_reorder_after_event_set_is_invisible.md)
@@ -104,7 +105,7 @@
 - [project_seqlock_contention_semantics](project_seqlock_contention_semantics.md)
 - [project_state_topology_gate](project_state_topology_gate.md)
 
-## config (28)
+## config (29)
 
 - [feedback_a_degenerate_value_is_not_zero_it_is_unknown](feedback_a_degenerate_value_is_not_zero_it_is_unknown.md)
 - [feedback_a_knob_can_be_applied_and_unverifiable](feedback_a_knob_can_be_applied_and_unverifiable.md)
@@ -125,6 +126,7 @@
 - [feedback_recipe_knob_must_be_named_in_from_recipe](feedback_recipe_knob_must_be_named_in_from_recipe.md)
 - [feedback_refusal_after_the_write_poisons_the_neighbour](feedback_refusal_after_the_write_poisons_the_neighbour.md)
 - [feedback_robot_v2_params_need_a_config_epoch_change](feedback_robot_v2_params_need_a_config_epoch_change.md)
+- [feedback_sqlite_index_on_missing_column_becomes_literal](feedback_sqlite_index_on_missing_column_becomes_literal.md)
 - [feedback_switching_off_a_writer_promotes_its_placeholder_to_a_claim](feedback_switching_off_a_writer_promotes_its_placeholder_to_a_claim.md)
 - [feedback_upper_layer_default_disables_the_guard_below](feedback_upper_layer_default_disables_the_guard_below.md)
 - [project_backend_ctl_full_flag_schema_gap](project_backend_ctl_full_flag_schema_gap.md)
@@ -360,7 +362,7 @@
 - [project_stdlib_hybrid_experiment_2_2](project_stdlib_hybrid_experiment_2_2.md)
 - [project_telemetry_gate_off_is_not_zero_ipc](project_telemetry_gate_off_is_not_zero_ipc.md)
 
-## owner-decision (29)
+## owner-decision (35)
 
 - [feedback_always_latest_models](feedback_always_latest_models.md)
 - [feedback_build_from_framework_as_constructor](feedback_build_from_framework_as_constructor.md)
@@ -368,6 +370,7 @@
 - [feedback_explicit_model_per_agent_role](feedback_explicit_model_per_agent_role.md)
 - [feedback_flags_must_not_become_crutches](feedback_flags_must_not_become_crutches.md)
 - [feedback_framework_first](feedback_framework_first.md)
+- [feedback_journal_page_must_match_plan](feedback_journal_page_must_match_plan.md)
 - [feedback_mvp_pattern](feedback_mvp_pattern.md)
 - [feedback_no_crutches_architecture_first](feedback_no_crutches_architecture_first.md)
 - [feedback_no_qt_popups_offscreen](feedback_no_qt_popups_offscreen.md)
@@ -384,9 +387,14 @@
 - [feedback_use_atlas_actively](feedback_use_atlas_actively.md)
 - [project_capacity_planning_goal](project_capacity_planning_goal.md)
 - [project_control_core_vision](project_control_core_vision.md)
+- [project_framework_vision_automation_constructor](project_framework_vision_automation_constructor.md)
 - [project_gui_constructor_layers_2026_09_26](project_gui_constructor_layers_2026_09_26.md)
 - [project_gui_services_composition_2026_09_23](project_gui_services_composition_2026_09_23.md)
 - [project_industrial_standards_packml](project_industrial_standards_packml.md)
+- [project_journal_final_fresh_fable_review](project_journal_final_fresh_fable_review.md)
+- [project_journal_gui_actions_and_undo](project_journal_gui_actions_and_undo.md)
+- [project_journal_read_access](project_journal_read_access.md)
+- [project_journal_records_everything_marked](project_journal_records_everything_marked.md)
 - [project_letters_task_scope](project_letters_task_scope.md)
 - [project_owner_push_and_tools_decisions](project_owner_push_and_tools_decisions.md)
 - [project_priority_engine_first](project_priority_engine_first.md)
@@ -520,13 +528,15 @@
 - [feedback_wired_harness_missing_introspect_commands](feedback_wired_harness_missing_introspect_commands.md)
 - [project_backend_ctl_fake_fidelity_gap](project_backend_ctl_fake_fidelity_gap.md)
 
-## test-infra (18)
+## test-infra (20)
 
 - [feedback_a_background_chain_does_not_see_the_coordinator_pause](feedback_a_background_chain_does_not_see_the_coordinator_pause.md)
 - [feedback_a_late_test_edit_needs_the_whole_test_dir](feedback_a_late_test_edit_needs_the_whole_test_dir.md)
 - [feedback_a_plugin_in_addopts_runs_before_conftest_and_needs_pythonpath](feedback_a_plugin_in_addopts_runs_before_conftest_and_needs_pythonpath.md)
 - [feedback_a_process_wide_throttle_turns_neighbours_vacuous](feedback_a_process_wide_throttle_turns_neighbours_vacuous.md)
+- [feedback_a_registry_scanner_test_needs_a_clean_singleton](feedback_a_registry_scanner_test_needs_a_clean_singleton.md)
 - [feedback_coverage_holds_settrace_not_setprofile](feedback_coverage_holds_settrace_not_setprofile.md)
+- [feedback_full_suite_only_when_branch_is_ready](feedback_full_suite_only_when_branch_is_ready.md)
 - [feedback_gate_extend_adds_minutes](feedback_gate_extend_adds_minutes.md)
 - [feedback_global_rollback_breaks_import_time_state](feedback_global_rollback_breaks_import_time_state.md)
 - [feedback_merge_radius_skips_live_and_contract_tests](feedback_merge_radius_skips_live_and_contract_tests.md)

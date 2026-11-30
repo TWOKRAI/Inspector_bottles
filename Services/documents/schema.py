@@ -3,8 +3,9 @@
 
 Форма взята у ``Services/sql/action_log/schema_ext.py``: примитивные колонки плюс один
 JSON-текст для произвольной части. Причина та же — ``SchemaBaseMapper`` умеет отображать
-только примитивы, а состав полей документа зависит от его рода (у аудита ``origin`` и
-``action``, у вердикта — изделие и уверенность) и в колонки не раскладывается.
+только примитивы, а состав полей документа зависит от его рода и в колонки не раскладывается. У аудита это
+``origin`` — вход (``""`` у смен командой, иначе ``system``), ``mechanism`` — чем меняли, и ``action``; у вердикта —
+изделие и уверенность.
 
 Колонки выбраны по тому, ЧТО спрашивают у документа в инциденте: «какого рода», «когда»,
 «кто/что источник», «чем именно» — и по чему из этого нужен индекс.
@@ -17,7 +18,15 @@ from typing import Any, Dict
 
 from multiprocess_framework.modules.data_schema_module import SchemaBase
 
-__all__ = ["DocumentRow", "to_document_row", "from_document_row"]
+__all__ = [
+    "DocumentRow",
+    "JOURNAL_COLUMNS",
+    "JOURNAL_INDEXES",
+    "from_document_row",
+    "journal_column_ddl",
+    "payload_dict",
+    "to_document_row",
+]
 
 #: Потолок сериализации payload. Документ не имеет права стать вторым местом
 #: хранения конфигурации — та же граница, что у кольца аудита (_VALUE_CAP=1024),
@@ -47,6 +56,69 @@ class DocumentRow(SchemaBase):
     summary: str = ""
     #: Остальное, как JSON-текст. Пусто → "{}".
     payload_json: str = "{}"
+
+
+# -- колонки журнала (задача 1.4, «Дополнения поправки 48») -----------------------------------
+
+#: Колонки конверта журнала поверх шести колонок ``DocumentRow``: ``(имя, вид, умолчание)``.
+#: Добавляются ``ALTER TABLE documents ADD COLUMN`` по одной, у свежего файла тоже — у свежего и
+#: мигрированного файла одна схема. Отображение остальных полей конверта: ``journal`` → ``kind``,
+#: ``data`` → ``payload_json``; ``ts``, ``source``, ``summary`` — свои колонки. Файл вердиктов живёт
+#: годами: миграция только добавляет, порядок и умолчания здесь — часть формата файла.
+JOURNAL_COLUMNS: tuple[tuple[str, str, int | float | str], ...] = (
+    ("v", "int", 0),
+    ("process", "text", ""),
+    ("boot", "text", ""),
+    ("seq", "int", 0),
+    ("event", "text", ""),
+    ("level", "text", ""),
+    ("level_no", "int", 0),
+    ("repeats", "int", 1),
+    ("node", "text", ""),
+    ("origin", "text", ""),
+    ("author", "text", ""),
+    ("author_check", "text", ""),
+    ("author_verified", "int", 0),
+    ("subject", "text", ""),
+    ("subject_kind", "text", ""),
+    ("op", "text", ""),
+    ("job_id", "text", ""),
+    ("ref_seq", "int", 0),
+    ("outcome", "text", ""),
+    ("reason_code", "text", ""),
+    ("reason", "text", ""),
+    ("dur_ms", "real", 0.0),
+    ("pos", "int", 0),
+)
+
+#: Индексы журнала. Создаются только после всех ``ADD COLUMN``: индекс по имени колонки, которой
+#: ещё нет, SQLite строит по строковому литералу в кавычках — молча и неверно.
+JOURNAL_INDEXES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("ix_documents_kind_pos", ("kind", "pos")),
+    ("ix_documents_kind_subject_ts", ("kind", "subject", "ts")),
+    ("ix_documents_kind_event_ts", ("kind", "event", "ts")),
+    ("ix_documents_kind_job_id", ("kind", "job_id")),
+)
+
+# Тип колонки по виду и диалекту. ``postgresql`` не проверен на сервере (Д13); MySQL вне объёма.
+_COLUMN_TYPES: Dict[str, Dict[str, str]] = {
+    "sqlite": {"int": "INTEGER", "text": "TEXT", "real": "REAL"},
+    "postgresql": {"int": "BIGINT", "text": "TEXT", "real": "DOUBLE PRECISION"},
+}
+
+
+def journal_column_ddl(name: str, kind: str, default: int | float | str, dialect: str) -> str:
+    """Определение колонки для ``ADD COLUMN``: ``"имя" ТИП NOT NULL DEFAULT умолчание``.
+
+    Умолчание — литерал из ``JOURNAL_COLUMNS`` (не ввод пользователя); строка у всех — пустая.
+    """
+    types = _COLUMN_TYPES.get(dialect)
+    if types is None:
+        raise ValueError(f"documents: колонки журнала для диалекта {dialect!r} не заданы")
+    literal = "''" if isinstance(default, str) else repr(default)
+    if isinstance(default, str) and default:
+        raise ValueError("documents: непустое строковое умолчание колонки журнала не предусмотрено")
+    return f'"{name}" {types[kind]} NOT NULL DEFAULT {literal}'
 
 
 def to_document_row(document: Dict[str, Any], doc_id: str) -> DocumentRow:
@@ -83,13 +155,7 @@ def from_document_row(row: DocumentRow) -> Dict[str, Any]:
     признаком ``_payload_error``. Инцидент разбирают по документам — потерять всю
     страницу из-за одной испорченной строки хуже, чем отдать её неполной.
     """
-    try:
-        payload = json.loads(row.payload_json)
-        if not isinstance(payload, dict):
-            payload = {"_payload_error": "not_a_dict", "_raw": row.payload_json[:200]}
-    except (ValueError, TypeError):
-        payload = {"_payload_error": "invalid_json", "_raw": row.payload_json[:200]}
-
+    payload = payload_dict(row.payload_json)
     return {
         "doc_id": row.doc_id,
         "kind": row.kind,
@@ -98,3 +164,21 @@ def from_document_row(row: DocumentRow) -> Dict[str, Any]:
         "summary": row.summary,
         **payload,
     }
+
+
+def payload_dict(text: Any) -> Dict[str, Any]:
+    """Разобрать ``payload_json`` в dict; негодный — dict с признаком ``_payload_error``.
+
+    Одна форма на старом ``query`` и на чтении журнала: ``invalid_json`` — текст не JSON,
+    ``not_a_dict`` — JSON не объект; ``_raw`` — первые 200 символов. ``NULL`` (контракт молчит) —
+    ``invalid_json`` с пустым ``_raw``.
+    """
+    if text is None:
+        return {"_payload_error": "invalid_json", "_raw": ""}
+    try:
+        payload = json.loads(text)
+    except (ValueError, TypeError):
+        return {"_payload_error": "invalid_json", "_raw": str(text)[:200]}
+    if not isinstance(payload, dict):
+        return {"_payload_error": "not_a_dict", "_raw": str(text)[:200]}
+    return payload
