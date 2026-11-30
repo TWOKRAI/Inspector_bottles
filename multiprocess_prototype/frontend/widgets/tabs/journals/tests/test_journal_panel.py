@@ -507,6 +507,7 @@ def test_refusal_section_columns_from_yaml(qtbot, make_journal):
         op="start",
         reason_code="no_handler",
         origin="backend_ctl",
+        author="camera_1",
         subject="camera_0",
     )
     _flush(journal)
@@ -523,11 +524,12 @@ def test_refusal_section_columns_from_yaml(qtbot, make_journal):
         "Операция",
         "Код причины",
         "Откуда пришло",
+        "Автор",
         "Объект",
         "Повторов",
     ]
     assert _rows(panel, "command_refusal") == [
-        [_TS_TEXT, "camera_0", "start", "no_handler", "backend_ctl", "camera_0", "1"]
+        [_TS_TEXT, "camera_0", "start", "no_handler", "backend_ctl", "camera_1", "camera_0", "1"]
     ]
 
 

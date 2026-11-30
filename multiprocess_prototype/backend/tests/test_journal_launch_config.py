@@ -400,7 +400,7 @@ def test_system_yaml_enables_journal_factory() -> None:
                     "retention_sec": 2592000,
                     "cap_rows": 100000,
                     "collapse_events": ["refuse"],
-                    "columns": ["ts", "process", "op", "reason_code", "origin", "subject", "repeats"],
+                    "columns": ["ts", "process", "op", "reason_code", "origin", "author", "subject", "repeats"],
                 },
             },
             "commands": {"default": "command_refusal"},
