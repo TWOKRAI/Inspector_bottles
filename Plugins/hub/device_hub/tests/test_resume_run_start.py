@@ -42,7 +42,15 @@ from Services.robot_comm.testing.fake_transport import FakeRobotTransport
 _PARK_S = 30.0
 _JOB = {"x_mm": 300.0, "y_mm": -250.0}
 _REFUSED_TEXT = "робот остановлен: включите серво"
-_OFF_FAILURE = [{"severity": "failure", "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ»"}]
+_OFF_FAILURE = [
+    {"severity": "failure", "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"}
+]
+_LOCKED_OUT_OF_SPEC = [
+    {
+        "severity": "out_of_spec",
+        "reason": "robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+    }
+]
 _MOTION = ("PTP_MOVE", "HOME", "JOG_STEP", "JOG_CONT", "CVT_JOB", "SC_RUN")
 _TCP = {"type": "tcp", "host": "127.0.0.1", "port": 50999, "unit_id": ROBOT_UNIT_ID}
 
@@ -224,12 +232,15 @@ def _spy_run_start(drv: Any) -> list[Any]:
 
 
 def test_keep_park_readiness_empty(make_hub: Callable[..., Hub]) -> None:
-    hub = make_hub(_v2("robot_main"))
+    """Поправка C2 (R215 Д6): ``[]`` — вне ``RUNNING``; в ``RUNNING`` — причина защёлки по C13."""
+    entry = _v2("robot_main")
+    entry["params"]["servo_off_running"] = "warning"
+    hub = make_hub(entry)
     hub.park_keeping_servo("robot_main")
     assert hub.drivers["robot_main"].servo_state() == "ready"
     assert hub.plugin.readiness(hub.ctx) == []
     hub.plugin.state = PluginState.RUNNING
-    assert hub.plugin.readiness(hub.ctx) == []
+    assert hub.plugin.readiness(hub.ctx) == _LOCKED_OUT_OF_SPEC
 
 
 # --- C4: resume снимает защёлку, роботу не пишет -------------------------------------------------------

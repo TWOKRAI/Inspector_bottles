@@ -39,13 +39,19 @@ from Services.robot_comm.server.sim_core_v2 import RobotSimCoreV2
 _DEV = "robot_main"
 _WAIT_S = 8.0
 
-_OFF_TEXT = "robot_main: серво выключено — нажмите «Серво ВКЛ»"
-_LOCKED_TEXT = "robot_main: движение заблокировано — нажмите «Серво ВКЛ»"
+_OFF_TEXT = "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"
+_LOCKED_TEXT = "robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»"
 _BAD_KEY_WARNING = "device_hub: robot_main: params.servo_off_running негоден — в работе остановка"
 
-_OFF_FAILURE = [{"severity": "failure", "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ»"}]
-_OFF_OUT_OF_SPEC = [{"severity": "out_of_spec", "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ»"}]
-_LOCKED_FAILURE = [{"severity": "failure", "reason": "robot_main: движение заблокировано — нажмите «Серво ВКЛ»"}]
+_OFF_FAILURE = [
+    {"severity": "failure", "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"}
+]
+_OFF_OUT_OF_SPEC = [
+    {"severity": "out_of_spec", "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"}
+]
+_LOCKED_FAILURE = [
+    {"severity": "failure", "reason": "robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»"}
+]
 _NOT_CONNECTED = [{"severity": "failure", "reason": "robot_main не подключено"}]
 
 # сторож робота в sim выключен; такт частый; лимит переподключений снят (обрыв длится, пока тест не разрешит связь)
@@ -241,7 +247,18 @@ def test_locked_text(make_servo_scene: Callable[..., ServoScene]) -> None:
 # --- A3: в работе степень по ключу ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("params", [{}, {"servo_off_running": "warning"}], ids=["no_key", "warning"])
+def test_no_key_running_is_failure(make_servo_scene: Callable[..., ServoScene]) -> None:
+    """F2: нет ключа ``servo_off_running`` -> в работе остановка, без WARNING о ключе."""
+    sc = make_servo_scene(state=PluginState.RUNNING)
+    sc.start_worker()
+    until(lambda: sc.readiness() != [], _WAIT_S, "причина серво в readiness")
+    assert [r["severity"] for r in sc.readiness()] == ["failure"]
+    sc.wait_readiness(_OFF_FAILURE, _WAIT_S)
+    sc.stays(_OFF_FAILURE)
+    assert _servo_key_warnings(sc) == []
+
+
+@pytest.mark.parametrize("params", [{"servo_off_running": "warning"}], ids=["warning"])
 def test_running_warning_default(make_servo_scene: Callable[..., ServoScene], params: dict) -> None:
     sc = make_servo_scene(state=PluginState.RUNNING, params=params)
     sc.start_worker()
@@ -273,7 +290,7 @@ def test_bad_key_stop_and_warning(make_servo_scene: Callable[..., ServoScene], v
 
 
 def test_pausing_flag_failure(make_servo_scene: Callable[..., ServoScene], monkeypatch: pytest.MonkeyPatch) -> None:
-    sc = make_servo_scene(state=PluginState.RUNNING)
+    sc = make_servo_scene(state=PluginState.RUNNING, params={"servo_off_running": "warning"})
     sc.start_worker()
     sc.wait_readiness(_OFF_OUT_OF_SPEC, _WAIT_S)
 
@@ -318,7 +335,7 @@ def test_pausing_flag_failure(make_servo_scene: Callable[..., ServoScene], monke
 def test_pausing_flag_cleared_when_pause_raises(
     make_servo_scene: Callable[..., ServoScene], monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
-    sc = make_servo_scene(state=PluginState.RUNNING)
+    sc = make_servo_scene(state=PluginState.RUNNING, params={"servo_off_running": "warning"})
     sc.start_worker()
     sc.wait_readiness(_OFF_OUT_OF_SPEC, _WAIT_S)
     during: list[list[dict]] = []
@@ -342,7 +359,8 @@ def test_pausing_flag_cleared_when_pause_raises(
 
 
 def test_born_running_reconnect_out_of_spec(make_servo_scene: Callable[..., ServoScene]) -> None:
-    sc = make_servo_scene(state=PluginState.RUNNING)  # resume не вызывается ни разу
+    # resume не вызывается ни разу
+    sc = make_servo_scene(state=PluginState.RUNNING, params={"servo_off_running": "warning"})
     sc.start_worker()
     sc.wait_readiness(_OFF_OUT_OF_SPEC, _WAIT_S)
     sc.servo_on()

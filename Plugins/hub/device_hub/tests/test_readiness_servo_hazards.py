@@ -54,11 +54,14 @@ _LOCK_TYPES = (type(threading.Lock()), type(threading.RLock()))
 
 
 def _off(dev_id: str, severity: str) -> dict:
-    return {"severity": severity, "reason": f"{dev_id}: серво выключено — нажмите «Серво ВКЛ»"}
+    return {"severity": severity, "reason": f"{dev_id}: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"}
 
 
 def _locked(dev_id: str, severity: str) -> dict:
-    return {"severity": severity, "reason": f"{dev_id}: движение заблокировано — нажмите «Серво ВКЛ»"}
+    return {
+        "severity": severity,
+        "reason": f"{dev_id}: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+    }
 
 
 class ServoDouble(Double):
@@ -222,7 +225,7 @@ class _Abort(BaseException):
 
 
 def test_pause_base_exception_clears_flag(make_hub: Callable[..., HubScene], monkeypatch: pytest.MonkeyPatch) -> None:
-    sc = make_hub([("r_a", {})], state=PluginState.RUNNING)
+    sc = make_hub([("r_a", {"servo_off_running": "warning"})], state=PluginState.RUNNING)
     sc.start_worker("r_a")
     sc.wait_readiness([_off("r_a", "out_of_spec")], _WAIT_S)
     during: list[list[dict]] = []
@@ -273,7 +276,8 @@ def test_removed_device_old_driver_not_read(make_hub: Callable[..., HubScene]) -
 
 
 def test_two_robots_reason_per_device(make_hub: Callable[..., HubScene]) -> None:
-    sc = make_hub([("r_a", {}), ("r_b", {"servo_off_running": "stop"})], state=PluginState.RUNNING)
+    devices = [("r_a", {"servo_off_running": "warning"}), ("r_b", {"servo_off_running": "stop"})]
+    sc = make_hub(devices, state=PluginState.RUNNING)
     sc.drivers["r_b"].servo = "locked"
     sc.start_worker("r_a")
     sc.start_worker("r_b")

@@ -900,8 +900,10 @@ _RESET_TRANSITIONS = frozenset(
 # servo_off_done — защёлку стопа не сбрасывают (трогают только защёлку движения ``_parked`` и очереди)
 # 2.15a, +4: servo_mark / servo_tlm_put / servo_off_written / servo_view — защёлку стопа не сбрасывают
 # 2.15c, +1: release_park_keep — защёлку стопа не сбрасывает (снимает только защёлку движения ``_parked``)
+# R215 Д6, +1: park_keep_view — чтение, защёлку не сбрасывает
 _LATCH_EXEMPT = frozenset(
     {
+        "park_keep_view",
         "release_park_keep",
         "servo_mark",
         "servo_tlm_put",
