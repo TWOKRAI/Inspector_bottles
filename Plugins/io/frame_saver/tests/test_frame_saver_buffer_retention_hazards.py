@@ -120,11 +120,18 @@ def test_deleted_folder_is_recreated_by_next_save(tmp_path):
 
 
 def test_failed_scan_does_not_mark_folder_as_scanned(tmp_path):
-    """Скан новой папки один раз бросил OSError — следующая запись идёт после максимума на диске."""
+    """Скан новой папки один раз бросил OSError — следующая запись идёт после максимума на диске.
+
+    Сначала удачная запись в другую папку: иначе ``_cur_name is None`` и ветка смены префикса/формата
+    пересканирует сама, маскируя папку, ошибочно отмеченную как разобранная.
+    """
     out = tmp_path / "out"
     out.mkdir()
     cv2.imwrite(str(out / "img_0007.png"), _item(7)["frame"])
-    plugin = _saver(out, save_mode="trigger", buffer_mode="accumulate")
+    plugin = _saver(tmp_path / "before", save_mode="trigger", buffer_mode="accumulate")
+    _feed(plugin, _item(9))
+    assert _save_now(plugin)["saved"] == 1
+    plugin._reg.output_dir = str(out)
     original = plugin._scan_last_index
     scans: list[Path] = []
 
