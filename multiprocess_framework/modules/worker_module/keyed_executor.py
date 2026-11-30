@@ -5,15 +5,20 @@ KeyedExecutor — исполнитель с порядком по ключу (Ta
 Stability: lite. Клиенты знают только протокол ``OrderedExecutor`` (``worker_module.interfaces``).
 
 Public API:
-    - KeyedExecutor — реализация ``OrderedExecutor`` + ``Stoppable`` (submit / request_stop / join_until / shutdown)
-    - SYSTEM_STOPPING, EXECUTOR_BUSY — коды отказа в поле ``error`` ответа
+    - KeyedExecutor — реализация ``OrderedExecutor`` + ``Stoppable``
+      (submit / cancel_pending / request_stop / join_until / shutdown)
+    - SYSTEM_STOPPING, EXECUTOR_BUSY, PREEMPTED — коды отказа в поле ``error`` ответа
 
 Purpose (что делает):
     - операции с пересекающимися ключами исполняются строго в порядке подачи;
     - с непересекающимися — параллельно (до ``max_workers`` одновременно);
     - ``key=None`` — «все ключи»: ждёт всех ранее поданных и задерживает всех поданных позже;
     - ``serial=True`` — один рабочий, все операции в порядке подачи;
-    - ``submit`` никогда не блокирует: на потолке ``max_pending`` — отказ ``executor_busy``;
+    - ``submit`` никогда не блокирует: на потолке ``max_pending`` или ``max_pending_per_key`` — отказ
+      ``executor_busy``;
+    - ``cancel_pending(key)`` снимает ждущие обычные записи ключа, каждой — ``preempted`` (F1k);
+    - ``submit(..., sticky=<имя>)`` — служебная запись: мимо потолков, ``cancel_pending`` её не снимает,
+      новая с тем же именем и равным ключом заменяет ждущую (F1k, ADR-WRK-005 «Дополнение (F1k)»);
     - ``reply`` каждой операции зовётся ровно один раз.
 
 Устройство (D2 брифа T1.9a) — обобщение ``_run_when_child_ready`` (ADR-PMM-024):
@@ -42,12 +47,14 @@ from ..logger_module import get_std_logger
 from .core.thread_config import ThreadConfig
 from .types import ExecutionMode, WorkerType
 
-__all__ = ["KeyedExecutor", "SYSTEM_STOPPING", "EXECUTOR_BUSY"]
+__all__ = ["KeyedExecutor", "SYSTEM_STOPPING", "EXECUTOR_BUSY", "PREEMPTED"]
 
 #: Отказ «исполнитель закрыт / потребитель снимает очередь» (новый dict на каждый ответ).
 SYSTEM_STOPPING = "system_stopping"
-#: Отказ «очередь на потолке max_pending».
+#: Отказ «очередь на потолке max_pending или max_pending_per_key».
 EXECUTOR_BUSY = "executor_busy"
+#: Отказ «ждущая запись снята» (``cancel_pending`` или замена служебной с тем же именем).
+PREEMPTED = "preempted"
 
 # Состояния записи очереди: переход QUEUED→TAKEN или QUEUED→REJECTED — только под локом.
 _QUEUED = 0
@@ -73,14 +80,21 @@ def _label(action: Callable[[], Any]) -> str:
 class _Op:
     """Запись очереди. Поля меняются только под локом исполнителя (кроме неизменных)."""
 
-    __slots__ = ("action", "key", "reply", "state", "label")
+    __slots__ = ("action", "key", "reply", "state", "label", "sticky")
 
-    def __init__(self, action: Callable[[], Any], key: frozenset[str] | None, reply: Callable[[Any], None]) -> None:
+    def __init__(
+        self,
+        action: Callable[[], Any],
+        key: frozenset[str] | None,
+        reply: Callable[[Any], None],
+        sticky: str | None = None,
+    ) -> None:
         self.action = action
         self.key = key
         self.reply = reply
         self.state = _QUEUED
         self.label = _label(action)
+        self.sticky = sticky  # имя служебной записи; None — обычная
 
 
 class KeyedExecutor:
@@ -90,6 +104,11 @@ class KeyedExecutor:
         name: имя исполнителя (имена воркеров ``keyed-<name>-<i>``, имя логгера).
         worker_manager: ``WorkerManager`` процесса — обязателен, потоки только через него.
         max_pending: потолок ЖДУЩИХ операций (исполняемые не считаются); на потолке — ``executor_busy``.
+            Служебные записи (``sticky``) в счёт входят, но сами потолком не ограничены.
+        max_pending_per_key: потолок ждущих записей на строку ключа (F1k); ``None`` — без потолка.
+            Обычная запись отклоняется ``executor_busy``, если хотя бы для одной строки её ключа число
+            ждущих записей с этой строкой ``>=`` потолка. Записи ``key=None`` в счёт не входят и не
+            ограничены; служебные в счёт входят, но сами не ограничены.
         serial: ``True`` — один рабочий, все операции в порядке подачи (``max_workers`` игнорируется).
         max_workers: число постоянных рабочих при ``serial=False``.
         should_reject: ``() -> bool``; ``True`` — новые ``submit`` и вся очередь получают
@@ -97,7 +116,8 @@ class KeyedExecutor:
         log: логгер; ``None`` → ``multiprocess_framework.worker_module.keyed_executor.<name>``.
 
     Raises:
-        ValueError: ``max_pending``/``max_workers`` < 1 или имя воркера занято в ``worker_manager``.
+        ValueError: ``max_pending``/``max_workers``/``max_pending_per_key`` < 1 или имя воркера занято
+            в ``worker_manager``.
 
     После конструктора исполнитель готов (рабочие запущены), отдельного ``start()`` нет.
     """
@@ -112,17 +132,22 @@ class KeyedExecutor:
         max_workers: int = 4,
         should_reject: Callable[[], bool] | None = None,
         log: logging.Logger | None = None,
+        max_pending_per_key: int | None = None,
     ) -> None:
         if worker_manager is None:
             raise ValueError("KeyedExecutor: worker_manager обязателен (потоки только через WorkerManager)")
         if max_pending < 1:
             raise ValueError(f"KeyedExecutor '{name}': max_pending должен быть >= 1, получено {max_pending}")
+        if max_pending_per_key is not None and max_pending_per_key < 1:
+            # Значение в текст не кладётся (Д1 F1k).
+            raise ValueError(f"KeyedExecutor '{name}': max_pending_per_key должен быть >= 1")
         workers = 1 if serial else max_workers
         if workers < 1:
             raise ValueError(f"KeyedExecutor '{name}': max_workers должен быть >= 1, получено {max_workers}")
 
         self.name = name
         self._max_pending = max_pending
+        self._max_pending_per_key = max_pending_per_key
         self._serial = serial
         self._should_reject = should_reject
         # Через logger_module (страж test_std_logger_guard): при поднятом LoggerManager — его каналы,
@@ -133,11 +158,15 @@ class KeyedExecutor:
 
         self._cond = threading.Condition(threading.Lock())
         self._pending: deque[_Op] = deque()
+        # Строка ключа -> число ЖДУЩИХ записей (обычных и служебных), чей ключ её содержит; key=None не входит.
+        # Меняется только под локом: _enqueue_locked / _count_out_locked / _drain_locked (F1k Д1).
+        self._pending_per_key: Counter[str] = Counter()
         self._running: Counter[str] = Counter()
         self._running_all = False
         self._active: list[_Op] = []  # исполняемые сейчас (рабочими и на месте), для join_until и serial
         self._closed = False
         self._busy_warned = False  # один WARNING executor_busy на эпизод (до опустевшей очереди)
+        self._key_busy_warned = False  # то же для потолка на ключ (свой WARNING)
         self._live_workers = workers
         self._local = threading.local()
 
@@ -169,13 +198,16 @@ class KeyedExecutor:
         reply: Callable[[Any], None],
         *,
         inline_if_idle: bool = False,
+        sticky: str | None = None,
     ) -> bool:
         """Подать операцию.
 
         Pre: исполнитель не закрыт и ``should_reject()`` не ``True``; иначе ``reply(system_stopping)``
             сразу на вызывающем потоке, возврат ``False``.
         Post: ``reply`` зовётся ровно один раз — результат ``action``; исключение ``action`` →
-            ``{"success": False, "error": "<тип>: <текст>"}``; отказ → ``system_stopping`` / ``executor_busy``.
+            ``{"success": False, "error": "<тип>: <текст>"}``; отказ → ``system_stopping`` / ``executor_busy``
+            (потолок ``max_pending`` или ``max_pending_per_key``) / ``preempted`` (ждущая снята
+            ``cancel_pending`` или заменена служебной с тем же именем).
             Исключение внутри ``reply`` — ``log.error``, исполнитель живёт.
 
         Returns:
@@ -185,6 +217,12 @@ class KeyedExecutor:
         Повторный вход (вызов из ``action`` этого исполнителя): ключ ⊆ ключа текущей операции
         (при ``serial=True`` — любой) → исполнение на месте как часть родителя; иначе обычная постановка.
         ``action`` не вправе ждать ``reply`` вложенной операции.
+
+        ``sticky=<имя>`` — служебная запись (F1k Д6): всегда в очередь (``inline_if_idle`` не действует),
+        мимо ``max_pending`` и ``max_pending_per_key``, но в счёт обоих входит; ждущая служебная с тем же
+        именем и РАВНЫМ ключом снимается (ей ``preempted`` на вызывающем потоке, вне лока, до возврата),
+        новая встаёт в хвост; ``cancel_pending`` её не снимает, закрытие и ``should_reject`` — снимают.
+        При исполнении на месте (повторный вход) ``sticky`` игнорируется, замены по имени нет.
         """
         if key is not None:
             key = frozenset(key)
@@ -196,6 +234,7 @@ class KeyedExecutor:
         parent: Any = getattr(self._local, "op_key", _NO_OP)
         if parent is not _NO_OP and (self._serial or parent is None or (key is not None and key <= parent)):
             # Вложенная операция — часть родителя: его ключи уже заняты, очередь не трогаем.
+            # sticky здесь игнорируется (Д6): ни очереди, ни замены по имени.
             with self._cond:
                 closed = self._closed
             if closed:
@@ -204,12 +243,19 @@ class KeyedExecutor:
                 self._execute(action, key, reply, _label(action))
             return False
 
-        op = _Op(action, key, reply)
+        op = _Op(action, key, reply, sticky)
         refusal: str | None = None
         warn_busy = False
+        warn_key_busy = False
+        replaced: list[_Op] = []
         with self._cond:
             if self._closed:
                 refusal = SYSTEM_STOPPING
+            elif sticky is not None:
+                # Служебная: мимо потолков и inline_if_idle; замена ждущей с тем же именем и равным ключом.
+                replaced = self._remove_sticky_locked(sticky, key)
+                self._enqueue_locked(op)
+                self._cond.notify_all()
             elif inline_if_idle and self._idle_for_locked(key):
                 # Решение «свободен → на месте» и захват ключа — под одним локом.
                 op.state = _TAKEN
@@ -218,10 +264,19 @@ class KeyedExecutor:
                 refusal = EXECUTOR_BUSY
                 warn_busy = not self._busy_warned
                 self._busy_warned = True
+            elif self._key_capped_locked(key):
+                refusal = EXECUTOR_BUSY
+                warn_key_busy = not self._key_busy_warned
+                self._key_busy_warned = True
             else:
-                self._pending.append(op)
+                self._enqueue_locked(op)
                 self._cond.notify_all()
                 return True
+
+        if sticky is not None and refusal is None:
+            # Ответ заменённой — вне лока, до возврата submit (Д6 п.2).
+            self._reject_all(replaced, PREEMPTED)
+            return True
 
         if refusal is not None:
             if warn_busy:
@@ -230,6 +285,15 @@ class KeyedExecutor:
                     "следующий WARNING — после опустевшей очереди",
                     self.name,
                     self._max_pending,
+                    op.label,
+                )
+            if warn_key_busy:
+                # Без значения ключа (Д1): ключ может нести имя прибора/данные клиента.
+                self._log.warning(
+                    "KeyedExecutor '%s': потолок на ключ max_pending_per_key=%d — отказ executor_busy "
+                    "(операция '%s'); следующий WARNING — после опустевшей очереди",
+                    self.name,
+                    self._max_pending_per_key,
                     op.label,
                 )
             self._deliver(reply, _refusal(refusal), op.label)
@@ -243,6 +307,45 @@ class KeyedExecutor:
                 self._unmark_running_locked(op)
                 self._cond.notify_all()
         return False
+
+    def cancel_pending(self, key: frozenset[str] | None) -> tuple[int, bool]:
+        """Снять ЖДУЩИЕ обычные записи ключа (F1k Д2, основа правила П-СТОП).
+
+        ``key`` — снимаются обычные записи, чей ключ пересекается с ``key`` (записи ``key=None`` — нет);
+        ``None`` — снимаются все обычные, и ``key=None`` тоже. Служебные (``sticky``) не снимаются никогда.
+        Исполняемые не прерываются. Никогда не блокирует; после ``request_stop`` не бросает.
+
+        Post: к возврату каждой снятой ``reply({"success": False, "error": "preempted"})`` вызван ровно
+            один раз — на вызывающем потоке, вне лока, в порядке подачи. Исключение ``reply`` —
+            ``log.error``; ``BaseException`` пробрасывается ПОСЛЕ ответа остальным снятым.
+
+        Returns:
+            ``(снято, занято)``. «Занято» для ключа: исполняется запись с пересекающимся ключом или
+            запись ``key=None``, ИЛИ ждёт служебная с пересекающимся ключом (служебная ``key=None`` не
+            в счёт); для ``None``: исполняется хоть что-то ИЛИ ждёт хоть одна служебная.
+        """
+        if key is not None:
+            key = frozenset(key)
+        with self._cond:
+            kept: list[_Op] = []
+            dropped: list[_Op] = []
+            for op in self._pending:
+                if op.sticky is None and (key is None or (op.key is not None and not op.key.isdisjoint(key))):
+                    op.state = _REJECTED
+                    self._count_out_locked(op)
+                    dropped.append(op)
+                else:
+                    kept.append(op)
+            if dropped:
+                self._pending.clear()
+                self._pending.extend(kept)
+            if not self._pending:
+                self._reset_busy_warned_locked()
+            # Снятая могла держать более поздние записи того же ключа — рабочие перепроверяют.
+            self._cond.notify_all()
+            busy = self._busy_for_locked(key)
+        self._reject_all(dropped, PREEMPTED)
+        return len(dropped), busy
 
     # ------------------------------------------------------------------
     # Stoppable
@@ -392,14 +495,15 @@ class KeyedExecutor:
                 "KeyedExecutor '%s': reply операции '%s' бросил исключение", self.name, label, exc_info=True
             )
 
-    def _reject_all(self, ops: list[_Op]) -> None:
-        """Отказ ``system_stopping`` КАЖДОЙ снятой записи — ровно раз, даже если чей-то ``reply`` бросил
-        ``BaseException``: записи уже вне очереди, другого ответа у них не будет. Первая ``BaseException``
-        пробрасывается после цикла (``Exception`` логирует ``_deliver``). Ревью ветки, п.1."""
+    def _reject_all(self, ops: list[_Op], error: str = SYSTEM_STOPPING) -> None:
+        """Отказ ``error`` (``system_stopping`` / ``preempted``) КАЖДОЙ снятой записи — ровно раз, даже если
+        чей-то ``reply`` бросил ``BaseException``: записи уже вне очереди, другого ответа у них не будет.
+        Первая ``BaseException`` пробрасывается после цикла (``Exception`` логирует ``_deliver``).
+        Ревью ветки, п.1."""
         first: BaseException | None = None
         for op in ops:
             try:
-                self._deliver(op.reply, _refusal(SYSTEM_STOPPING), op.label)
+                self._deliver(op.reply, _refusal(error), op.label)
             except BaseException as exc:
                 self._log.error(
                     "KeyedExecutor '%s': reply операции '%s' бросил %s при снятии очереди",
@@ -431,10 +535,68 @@ class KeyedExecutor:
     def _drain_locked(self) -> list[_Op]:
         dropped = list(self._pending)
         self._pending.clear()
+        self._pending_per_key.clear()  # очередь пуста — ждущих ни на одном ключе (F1k Д1)
         for op in dropped:
             op.state = _REJECTED
-        self._busy_warned = False
+        self._reset_busy_warned_locked()
         return dropped
+
+    def _reset_busy_warned_locked(self) -> None:
+        """Очередь опустела — эпизоды executor_busy (общий и по ключу) окончены."""
+        self._busy_warned = False
+        self._key_busy_warned = False
+
+    def _enqueue_locked(self, op: _Op) -> None:
+        """Единственный вход записи в ``_pending``: хвост очереди + счётчик ждущих по ключу."""
+        self._pending.append(op)
+        if op.key is not None:
+            self._pending_per_key.update(op.key)
+
+    def _count_out_locked(self, op: _Op) -> None:
+        """Запись покинула ``_pending`` (взята, снята, заменена): снять её со счётчика ждущих по ключу.
+
+        Удаление записи из самой ``_pending`` — на вызывающем (у каждого места свой способ).
+        """
+        if op.key is None:
+            return
+        for k in op.key:
+            left = self._pending_per_key[k] - 1
+            if left > 0:
+                self._pending_per_key[k] = left
+            else:
+                self._pending_per_key.pop(k, None)
+
+    def _key_capped_locked(self, key: frozenset[str] | None) -> bool:
+        """Обычная запись ``key`` упирается в потолок на ключ (``key=None`` и потолок ``None`` — никогда)."""
+        cap = self._max_pending_per_key
+        if cap is None or key is None:
+            return False
+        return any(self._pending_per_key[k] >= cap for k in key)
+
+    def _remove_sticky_locked(self, sticky: str, key: frozenset[str] | None) -> list[_Op]:
+        """Снять из ``_pending`` ждущие служебные с тем же именем и РАВНЫМ ключом (Д6 п.2).
+
+        По построению такая запись не больше одной; ответ снятым — на вызывающем, вне лока.
+        """
+        removed = [op for op in self._pending if op.sticky == sticky and op.key == key]
+        for op in removed:
+            self._pending.remove(op)
+            op.state = _REJECTED
+            self._count_out_locked(op)
+        return removed
+
+    def _busy_for_locked(self, key: frozenset[str] | None) -> bool:
+        """«Занято» для ``cancel_pending`` (Д2): исполняемые по ключу или ждущая служебная.
+
+        ``key=None``: исполняется хоть что-то или ждёт хоть одна служебная. Ключ: исполняется запись с
+        пересекающимся ключом или запись ``key=None``, или ждёт служебная с пересекающимся ключом
+        (служебная ``key=None`` не в счёт).
+        """
+        if key is None:
+            return bool(self._active) or any(op.sticky is not None for op in self._pending)
+        if self._key_busy_locked(key):
+            return True
+        return any(op.sticky is not None and op.key is not None and not op.key.isdisjoint(key) for op in self._pending)
 
     def _mark_running_locked(self, op: _Op) -> None:
         self._active.append(op)
@@ -495,8 +657,9 @@ class KeyedExecutor:
             return None
         op = self._pending[idx]
         del self._pending[idx]
+        self._count_out_locked(op)
         op.state = _TAKEN
         self._mark_running_locked(op)
         if not self._pending:
-            self._busy_warned = False  # эпизод executor_busy окончен
+            self._reset_busy_warned_locked()  # эпизод executor_busy окончен
         return op
