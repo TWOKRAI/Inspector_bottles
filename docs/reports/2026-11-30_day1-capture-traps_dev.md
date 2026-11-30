@@ -60,7 +60,7 @@
 
 ```
 plugins_discovered: 68
-framework: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\day1-traps\multiprocess_framework\modules\process_manager_module\topology\blueprint.py
+framework: multiprocess_framework/modules/process_manager_module/topology/blueprint.py (дерево ветки)
 processes: [('gui', []), ('camera_0', ['gui', 'saver']), ('saver', [])]
 wires: [{'source': 'camera_0.hikvision.frame', 'target': 'saver.frame_saver.frame'}]
 check(): []
