@@ -58,7 +58,7 @@
 - [project_topology_event_ordering](project_topology_event_ordering.md)
 - [project_vfd_bridge_robot_reboot](project_vfd_bridge_robot_reboot.md)
 
-## break-injection (29)
+## break-injection (30)
 
 - [feedback_a_fix_that_narrows_input_unguards_the_condition_below](feedback_a_fix_that_narrows_input_unguards_the_condition_below.md)
 - [feedback_a_test_that_pins_a_hole_is_green_both_ways](feedback_a_test_that_pins_a_hole_is_green_both_ways.md)
@@ -80,6 +80,7 @@
 - [feedback_predict_injections_after_writing_tests](feedback_predict_injections_after_writing_tests.md)
 - [feedback_property_unchecked_at_the_second_party](feedback_property_unchecked_at_the_second_party.md)
 - [feedback_rename_injection_substring_trap](feedback_rename_injection_substring_trap.md)
+- [feedback_runtime_rebind_injection_needs_live_globals](feedback_runtime_rebind_injection_needs_live_globals.md)
 - [feedback_safety_net_masks_primary_fix](feedback_safety_net_masks_primary_fix.md)
 - [feedback_scripted_patch_needs_a_unique_anchor](feedback_scripted_patch_needs_a_unique_anchor.md)
 - [feedback_suffix_rename_is_a_blind_injection](feedback_suffix_rename_is_a_blind_injection.md)
