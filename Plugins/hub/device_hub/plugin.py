@@ -62,8 +62,8 @@ TEXT_STOP_UNCONFIRMED = "стоп не подтверждён роботом"
 TEXT_STATE_UNAVAILABLE = "device_hub: состояние устройств недоступно"
 TEXT_PAUSE_FAILED = "pause: сбой останова устройств"
 # Причины серво робота (2.15a2): ``{id}`` — id устройства; текст — контракт шапки GUI (2.15b)
-TEXT_SERVO_OFF = "{id}: серво выключено — нажмите «Серво ВКЛ»"
-TEXT_SERVO_LOCKED = "{id}: движение заблокировано — нажмите «Серво ВКЛ»"
+TEXT_SERVO_OFF = "{id}: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"
+TEXT_SERVO_LOCKED = "{id}: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»"
 # Часы плагина: возраст связи. Модульное имя — точка подмены в тестах; срок ``pause_all`` берёт
 # ``time.monotonic()`` (часы менеджера)
 _clock = time.monotonic
@@ -227,9 +227,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
         self._tick_ok_at: dict[str, float] = {}
         self._conn_stale_s: dict[str, float] = {}
         # Серво (2.15a2): драйвер подключённого устройства по id (его ``servo_state`` читает ``readiness``) и степень
-        # причины серво в работе по ``params.servo_off_running`` (True — ``failure``, False — ``out_of_spec``). Пишет
-        # ``_set_conn`` при переходе в ``connected`` до записи снимка, снимает ``cmd_device_remove``; ``readiness``
-        # читает ``.get`` без замков
+        # причины серво в работе по ``params.servo_off_running`` (True — ``failure``: ``"stop"``, нет ключа и негодное;
+        # False — ``out_of_spec``: только ``"warning"``, F2). Пишет ``_set_conn`` при переходе в ``connected`` до записи
+        # снимка, снимает ``cmd_device_remove``; ``readiness`` читает ``.get`` без замков
         self._servo_drivers: dict[str, Any] = {}
         self._servo_run_stop: dict[str, bool] = {}
         # Идёт ``pause()``: ``PAUSED`` оркестратор ставит только после возврата хука, а снимок готовности читает
@@ -500,12 +500,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
         """Ключ ``params.servo_off_running`` при записи драйвера серво (2.15a2): True — серво выключено в работе даёт
         ``failure`` (остановка), False — ``out_of_spec``.
 
-        ``"warning"`` и нет ключа (``None``) — False; ``"stop"`` — True; иное — True и одна WARNING на запись драйвера:
-        на негодном значении ключ безопасности закрывает (правило 2.7d M1). Сбой лога не мешает записи связи.
+        ``"warning"`` — False; ``"stop"`` и нет ключа (``None``) — True (F2: умолчание — остановка, рецепт, которому
+        нужно предупреждение, пишет ``"warning"`` явно); иное — True и одна WARNING на запись драйвера: на негодном
+        значении ключ безопасности закрывает (правило 2.7d M1). Сбой лога не мешает записи связи.
         """
-        if value is None or value == "warning":
+        if value == "warning":
             return False
-        if value == "stop":
+        if value is None or value == "stop":
             return True
         if self._ctx:
             try:

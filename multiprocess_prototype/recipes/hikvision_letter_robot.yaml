@@ -69,6 +69,7 @@ devices:
       feed_poll_s: 0.05
       telemetry_interval_s: 0.5
       max_reconnect_attempts: 0  # без лимита: хаб сам переподключается (решение владельца 2026-11-20)
+      servo_off_running: warning  # F2: серво выключено в работе — предупреждение (умолчание ключа — остановка)
   - id: vfd_belt
     name: ПЧ лента
     kind: vfd

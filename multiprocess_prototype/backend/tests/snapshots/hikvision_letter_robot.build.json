@@ -83,6 +83,7 @@
                     "params": {
                       "feed_poll_s": 0.05,
                       "max_reconnect_attempts": 0,
+                      "servo_off_running": "warning",
                       "telemetry_interval_s": 0.5,
                       "word_order": "little"
                     },
@@ -1861,6 +1862,7 @@
                 "params": {
                   "feed_poll_s": 0.05,
                   "max_reconnect_attempts": 0,
+                  "servo_off_running": "warning",
                   "telemetry_interval_s": 0.5,
                   "word_order": "little"
                 },
