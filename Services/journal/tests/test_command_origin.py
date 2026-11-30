@@ -632,6 +632,86 @@ def test_audit_mechanism_survives_large_event_in_documents(tmp_path) -> None:
         store.close()
 
 
+def _audit_journal() -> Any:
+    journal = make_journal_sink(
+        {"default_storage": "mem", "storages": MEMORY, "journals": {"audit": {"delivery": "sync"}}}
+    )
+    journal.bind_process("proc_a")
+    return journal
+
+
+def test_audit_fit_survives_lone_surrogate() -> None:
+    """Одиночный суррогат (клиент сокета может прислать): смена не бросает, строка аудита есть, крупная — ужата."""
+    from multiprocess_framework.modules.process_module.commands.builtin_commands import BuiltinCommands
+    from multiprocess_framework.modules.process_module.configs.observability_layers import (
+        process_observability_layers,
+    )
+    from multiprocess_framework.modules.process_module.managers.observability_wiring import DOCUMENT_SINK_ATTR
+    from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
+
+    journal = _audit_journal()
+    try:
+        svc = MockProcessServices(name="proc_s")
+        svc._log_debug = svc.log_debug
+        svc.command_manager = _manager()
+        setattr(svc, DOCUMENT_SINK_ATTR, journal)
+        audit = process_observability_layers(svc).audit
+        audit.sink = journal.append
+
+        reply = _bounded(lambda: BuiltinCommands(svc)._cmd_journal_record({"journal": "a\ud800"}))
+        assert reply.get("reason") == "undeclared", reply
+        entries = [
+            _bounded(lambda: audit.record("set", origin="switch", key="k\ud800")),
+            _bounded(lambda: audit.record("clear", origin="ttl-sweeper", key="k\ud800", keys=_MANY_KEYS)),
+        ]
+        assert [e.get("document_failed", NO_KEY) for e in entries] == [NO_KEY, NO_KEY]
+
+        rows = _rows(journal, "audit")
+        assert [(r["origin"], r["data"]["mechanism"], r["data"].get("error", NO_KEY)) for r in rows] == [
+            ("", "command:journal.record", "undeclared"),
+            ("system", "switch", NO_KEY),
+            ("system", "ttl-sweeper", NO_KEY),
+        ]
+        assert [r["data"].get("_truncated", NO_KEY) for r in rows] == [NO_KEY] * 3
+        assert (rows[2]["data"]["keys"]["_truncated"], rows[2]["data"]["keys"]["count"]) == (True, 400)
+    finally:
+        _bounded(journal.close)
+        reset_current_journal()
+
+
+def test_audit_fit_leaves_unmeasurable_document_as_before() -> None:
+    """Ключ dict не строка — документ не измерить: он уходит как до подгонки, смена не бросает."""
+    documents: list[dict] = []
+    audit = ObservabilityAudit(sink=documents.append)
+    _bounded(lambda: audit.record("set", origin="switch", key="k", value={(1, 2): 3}))
+    _bounded(lambda: audit.record("clear", origin="ttl-sweeper", keys=_MANY_KEYS, value={(1, 2): 3}))
+
+    assert [(d["mechanism"], d["value"]) for d in documents] == [("switch", {(1, 2): 3}), ("ttl-sweeper", {(1, 2): 3})]
+    assert documents[1]["keys"] == _MANY_KEYS  # не измерен — не тронут
+
+    journal = _audit_journal()  # тот же вход через журнал: строка пишется, как до подгонки
+    try:
+        entry = _bounded(
+            lambda: ObservabilityAudit(sink=journal.append).record("set", origin="switch", key="k", value={(1, 2): 3})
+        )
+        assert "document_failed" not in entry, entry
+        assert [r["data"]["mechanism"] for r in _rows(journal, "audit")] == ["switch"]
+    finally:
+        _bounded(journal.close)
+        reset_current_journal()
+
+
+def test_audit_fit_never_grows_small_fields() -> None:
+    """220 коротких полей: маркер длиннее поля — поле остаётся как есть, документ не растёт."""
+    extras = {f"x{n:03d}": "abcdefghijkl" for n in range(220)}
+    documents: list[dict] = []
+    ObservabilityAudit(sink=documents.append).record("set", origin="switch", key="k", **extras)
+
+    [document] = documents
+    assert document["mechanism"] == "switch"
+    assert {name: document[name] for name in extras} == extras
+
+
 # ---------------------------------------------------------------------------
 # 10. команда окна в чужой процесс через реле PM
 # ---------------------------------------------------------------------------

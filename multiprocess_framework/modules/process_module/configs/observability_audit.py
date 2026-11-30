@@ -113,17 +113,36 @@ def _json_text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+def _json_bytes(value: Any) -> int:
+    # surrogatepass: одиночный суррогат (клиент сокета может прислать) мерится 3 байтами, а не бросает.
+    return len(_json_text(value).encode("utf-8", "surrogatepass"))
+
+
 def _fit_document(document: Dict[str, Any]) -> None:
     """Уложить документ в :data:`_DOC_BUDGET`: крупные поля, от самого большого, — маркер обрезки.
 
     Маркер — форма :func:`_clip` (``_truncated``, ``size`` — знаков JSON, ``head``), у списка и dict ещё
-    ``count`` — сколько элементов было. Меняется только документ; запись кольца — прежняя.
+    ``count`` — сколько элементов было. Поле заменяется, только если маркер короче него. Меняется только
+    документ; запись кольца — прежняя.
+
+    Никогда не бросает: значение, которое не измерить (ключ dict не строка и т.п.), оставляет документ
+    целиком как до подгонки — замены применяются разом, после всех измерений.
     """
-    payload = {name: value for name, value in document.items() if name not in ("kind", "ts", "source", "summary")}
-    total = len(_json_text(payload).encode("utf-8"))
-    if total <= _DOC_BUDGET:
+    try:
+        cuts = _document_cuts(document)
+    except Exception:  # noqa: BLE001 — подгонка не вправе отменить смену или запись документа
         return
-    sizes = {name: len(_json_text(value).encode("utf-8")) for name, value in payload.items() if name not in _DOC_KEEP}
+    document.update(cuts)
+
+
+def _document_cuts(document: Dict[str, Any]) -> Dict[str, Any]:
+    """Замены полей для :func:`_fit_document`; документ не меняется. Бросает, если значение не измерить."""
+    payload = {name: value for name, value in document.items() if name not in ("kind", "ts", "source", "summary")}
+    total = _json_bytes(payload)
+    cuts: Dict[str, Any] = {}
+    if total <= _DOC_BUDGET:
+        return cuts
+    sizes = {name: _json_bytes(value) for name, value in payload.items() if name not in _DOC_KEEP}
     for name in sorted(sizes, key=sizes.__getitem__, reverse=True):
         if total <= _DOC_BUDGET:
             break
@@ -132,8 +151,12 @@ def _fit_document(document: Dict[str, Any]) -> None:
         marker: Dict[str, Any] = {"_truncated": True, "size": len(text), "head": text[:_DOC_HEAD]}
         if isinstance(value, (list, tuple, dict)):
             marker["count"] = len(value)
-        document[name] = marker
-        total += len(_json_text(marker).encode("utf-8")) - sizes[name]
+        size = _json_bytes(marker)
+        if size >= sizes[name]:
+            continue  # маркер не короче поля: замена только раздула бы документ
+        cuts[name] = marker
+        total += size - sizes[name]
+    return cuts
 
 
 #: Поля, принадлежащие САМОМУ аудиту, а не описываемой смене: они меняются от
