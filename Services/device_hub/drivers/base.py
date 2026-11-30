@@ -227,6 +227,14 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         """
         return None
 
+    def park_keep_latched(self) -> bool:
+        """Стоит защёлка park, которую снимет START (R215 Д6). Умолчание — False: у вида такой защёлки нет.
+
+        Способность вне Protocol SPI, как ``servo_state``: хаб читает её через ``getattr`` в ``readiness``. Без
+        ввода-вывода и без замков (поток снимка готовности). Временная частная вставка серво — уйдёт в драйвер с N7.
+        """
+        return False
+
     def on_run_start(self) -> dict | None:
         """Действие драйвера в начале прогона (объявление для 2.15c/2.15d): ответ операции или None — действия нет.
 

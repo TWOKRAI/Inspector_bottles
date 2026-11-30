@@ -345,6 +345,15 @@ class _RobotDriverCore(BaseDeviceDriver):
             return None
         return self._state.servo_view()
 
+    def park_keep_latched(self) -> bool:
+        """Стоит мягкая защёлка park, оставившего серво (R215 Д6): ``True`` — START её снимет. Без замков и I/O.
+
+        Хаб читает её в ``readiness`` при ``servo_state() == "ready"`` в работе: «Домой» в «Работает» оставил серво,
+        но движение заблокировано до «серво ВКЛ» или START. Строгая защёлка (подключение, «ВЫКЛ» оператора) —
+        ``False``: её вид ``servo_state()`` уже ``"locked"``. Временная частная способность серво (уйдёт с N7).
+        """
+        return self._state.park_keep_view()
+
     def on_run_start(self) -> dict | None:
         """START (2.15c): снять защёлку park, оставившего серво (``params.servo_off_on_stop: false``).
 

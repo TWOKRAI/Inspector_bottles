@@ -1221,3 +1221,16 @@ class RobotState:
         if not parked or keep:
             return "ready"
         return "locked" if self._parked else "ready"
+
+    def park_keep_view(self) -> bool:
+        """Мягкая защёлка park стоит: ``_parked and _parked_keep`` — БЕЗ замка (R215 Д6, поток снимка готовности).
+
+        Порядок чтения несущий: СНАЧАЛА ``_parked``, ПОТОМ ``_parked_keep``. ``park_end`` пишет ``_parked_keep``
+        раньше ``_parked``: увиденная новая защёлка несёт свой вид. Снятие (``release_park_keep``,
+        ``servo_on_done``) пишет ``_parked = False`` раньше ``_parked_keep = False``; ``_latch_motion_locked`` пишет
+        ``_parked_keep = False`` раньше ``_parked = True``. Обратный порядок чтения отдал бы старый вид при новой
+        защёлке: «ВЫКЛ» оператора между чтениями — ``True`` («START снимет»), хотя защёлка уже строгая (C11). Снятие
+        между чтениями даёт ``False`` при любом порядке (тесты рисков (5) в ``test_park_keep_servo_hazards.py``).
+        """
+        parked = self._parked
+        return parked and self._parked_keep

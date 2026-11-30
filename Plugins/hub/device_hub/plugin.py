@@ -400,8 +400,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
         любой обрыв связи — потеря готовности. Возраст — только по успешному такту (``_tick_ok_at``): повторная запись
         ``connected`` кем угодно его не освежает; порог выключен, пока ``conn_stale_s`` не задан (ADR-PH-004).
         ``connected`` без причины возраста — ещё причина серво (``_servo_reason``, 2.15a2): серво ``off`` / ``locked``
-        у драйвера из ``_servo_drivers``; ``failure`` вне ``RUNNING`` и во время ``pause()``, в работе — по
-        ``servo_off_running``.
+        у драйвера из ``_servo_drivers``, а в работе (``RUNNING``, не ``pause()``) ещё ``ready`` с защёлкой park,
+        которую снимет START (R215 Д6: «Домой» в «Работает» — «движение заблокировано»); ``failure`` вне ``RUNNING``
+        и во время ``pause()``, в работе — по ``servo_off_running``.
         Не бросает: сбой чтения — один ``failure`` с постоянным текстом; в лог идёт только первый сбой серии.
         До ``configure`` — ``[]``.
         """
@@ -445,24 +446,37 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
         Драйвер — из ``_servo_drivers`` (пишет ``_set_conn``), не ``get_driver`` (замок реестра). ``servo_state`` —
         способность вне Protocol SPI, как ``pause_action``: драйвер не от базы без неё причины не даёт.
-        ``"off"`` / ``"locked"`` -> ``TEXT_SERVO_OFF`` / ``TEXT_SERVO_LOCKED``. Степень: ``failure``, пока плагин не
-        ``RUNNING`` или идёт ``pause()``; в работе — по ``params.servo_off_running`` (``failure`` по умолчанию, пока
-        воркер ключ не прочитал). Без замков и ввода-вывода; исключение ``servo_state`` — у ``readiness``.
+        ``"off"`` / ``"locked"`` -> ``TEXT_SERVO_OFF`` / ``TEXT_SERVO_LOCKED``. R215 Д6: ``"ready"`` в работе
+        (``RUNNING``, не ``pause()``) при ``park_keep_latched() is True`` (способность вне Protocol SPI, как
+        ``servo_state``) — тоже ``TEXT_SERVO_LOCKED``: «Домой» оставил серво, но задания отклоняются до «серво ВКЛ»
+        или START; вне работы и во время ``pause()`` такая защёлка причины не даёт (START её снимет). Степень:
+        ``failure``, пока плагин не ``RUNNING`` или идёт ``pause()``; в работе — по ``params.servo_off_running``
+        (``failure`` по умолчанию, пока воркер ключ не прочитал). Без замков и ввода-вывода; исключение драйвера —
+        у ``readiness``.
         """
         drv = self._servo_drivers.get(dev_id)
         fn = getattr(drv, "servo_state", None)
         st = fn() if callable(fn) else None
+        running = self.state is PluginState.RUNNING and not self._pausing
         if st == "off":
             text = TEXT_SERVO_OFF
         elif st == "locked":
             text = TEXT_SERVO_LOCKED
+        elif st == "ready" and running and self._park_keep_latched(drv):
+            text = TEXT_SERVO_LOCKED  # R215 Д6: «Домой» в работе при servo_off_on_stop: false
         else:
             return None
-        if self.state is not PluginState.RUNNING or self._pausing:
+        if not running:
             severity = "failure"
         else:
             severity = "failure" if self._servo_run_stop.get(dev_id, True) else "out_of_spec"
         return {"severity": severity, "reason": text.format(id=dev_id)}
+
+    @staticmethod
+    def _park_keep_latched(drv: Any) -> bool:
+        """``drv.park_keep_latched() is True`` (R215 Д6); способности нет — False. Без замков и ввода-вывода."""
+        fn = getattr(drv, "park_keep_latched", None)
+        return callable(fn) and fn() is True
 
     def _register_servo(self, dev_id: str) -> None:
         """Драйвер устройства и степень его причины серво — для ``readiness`` (2.15a2, ревью круг 1 замечание 1).
@@ -558,7 +572,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
         или тип исключения>``, обход продолжается. Идёт под замком сверки оркестратора: только память, без
         ввода-вывода и без замков реестра. НЕ бросает: брошенный хук оставил бы плагин ``PAUSED``, причина серво
         стала бы ``failure`` и линия встала бы при любом ``servo_off_running``; видимый сигнал неудачи — причина серво
-        2.15a2 (защёлка осталась — ``"locked"`` / ``"off"``).
+        2.15a2 (защёлка осталась — ``"locked"`` / ``"off"``). R215 Д6: снятая здесь защёлка park, оставившего серво,
+        причины «движение заблокировано» в работе больше не даёт; строгая защёлка (подключение, «ВЫКЛ» оператора, park
+        поверх них — R215 Д2) не снимается и остаётся ``"locked"`` до «серво ВКЛ».
         """
         self._pausing = False
         drivers = getattr(self, "_servo_drivers", {})  # до configure полей нет — снимать нечего

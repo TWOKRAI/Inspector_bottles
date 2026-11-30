@@ -8,7 +8,9 @@ Purpose:
         вида; читатель без замка после любой записи видит ``"ready"``, не ``"locked"``;
     (3) порядок чтения ``servo_view``: защёлка раньше вида; снятие между чтениями (START, «ВКЛ» оператора) — снимок
         ``"ready"`` (повторное чтение защёлки), «ВЫКЛ» оператора между чтениями — не ``"ready"``;
-    (4) повторный ``on_run_start`` — ``released: False``, записей роботу нет.
+    (4) повторный ``on_run_start`` — ``released: False``, записей роботу нет;
+    (5) R215 Д6, порядок чтения ``park_keep_latched`` (``park_keep_view``): защёлка раньше вида; «ВЫКЛ» оператора между
+        чтениями — ``False`` (защёлка стала строгой), снятие между чтениями — ``False`` (нет ложного «заблокировано»).
     Стенд — из приёмки R2-S1 (``_Rig``): настоящий драйвер, клиент и ядро sim v2, подменён только транспорт. Каждый
     вызов драйвера — в daemon-потоке с дедлайном (``_Rig`` зовёт ``bounded``).
 
@@ -223,3 +225,47 @@ def test_keep_park_finish_between_reads_is_ready(make_rig: Callable[..., _Rig]) 
     assert len(log) == 1 and [(v["state"], v["servo"]) for v in log[0]] == [("done", True)], log
     assert interrupted == "ready"
     assert rig.call("enqueue_job", _JOB) == _JOB_REFUSED  # защёлка стоит: снимок не обошёл её
+
+
+# --- (5) порядок чтения park_keep_latched (R215 Д6) --------------------------------------------------------
+
+
+def test_operator_off_between_keep_reads_is_not_keep(make_rig: Callable[..., _Rig]) -> None:
+    """«ВЫКЛ» оператора между двумя чтениями ``park_keep_latched``: защёлка стала строгой — снимок ``False``.
+
+    Защёлка читается первой, её вид — после: «ВЫКЛ» пишет вид раньше защёлки, второе чтение видит новый вид. Обратный
+    порядок чтения отдал бы старый вид (``True``: «START снимет»), а START такую защёлку уже не снимает (C11).
+    """
+    rig = _parked_keep(make_rig)
+    assert bounded(rig.drv.park_keep_latched, _CALL_S) is True  # не-вакуумность: мягкая защёлка стоит
+
+    log = _inside_servo_view(rig, frozenset(_LATCH_FIELDS), lambda: rig.drv.call("servo", {"on": False}))
+    interrupted = bounded(rig.drv.park_keep_latched, _CALL_S)
+    assert log == [{"status": "ok"}]  # не-вакуумность: «ВЫКЛ» прошло внутри снимка
+    assert interrupted is False
+    assert rig.drv.park_keep_latched() is False
+    rig.set_reg("TLM_SERVO", 1)  # робот сам поднял серво: защёлка всё равно строгая
+    rig.tick()
+    assert rig.drv.servo_state() == "locked"
+    assert _run_start(rig) == _NOT_RELEASED
+
+
+@pytest.mark.parametrize("how", ["run_start", "operator_on"])
+def test_unlatch_between_keep_reads_is_not_keep(make_rig: Callable[..., _Rig], how: str) -> None:
+    """Снятие мягкой защёлки между двумя чтениями ``park_keep_latched``: снимок ``False``, не ложное «заблокировано».
+
+    Хаб зовёт ``park_keep_latched`` после ``servo_state() == "ready"``: ``True`` здесь дало бы причину «движение
+    заблокировано» после START / «серво ВКЛ», хотя задание уже доходит до робота.
+    """
+    rig = _parked_keep(make_rig)
+
+    def unlatch() -> Any:
+        if how == "run_start":
+            return rig.drv.on_run_start()
+        return rig.drv.call("servo", {"on": True})
+
+    log = _inside_servo_view(rig, frozenset(_LATCH_FIELDS), unlatch)
+    interrupted = bounded(rig.drv.park_keep_latched, _CALL_S)
+    assert log == [_RELEASED if how == "run_start" else {"status": "ok"}]  # не-вакуумность: снятие внутри снимка
+    assert interrupted is False
+    rig.assert_new_job_reaches_robot()
