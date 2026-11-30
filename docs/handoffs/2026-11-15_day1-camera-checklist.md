@@ -3,6 +3,7 @@
 > Составлен 2026-11-15, ветка `feat/camera-device-w2-core` (от `main` 506eea281). Камера вернётся ≈ 2026-11-22 (слово владельца в брифе).
 > Правило документа: шаг без источника в коде/плане помечен «ИСТОЧНИКА НЕТ → вопрос»; числа-предложения помечены **[НА УТВЕРЖДЕНИЕ ЛИДА]**; прогнозов «успеем» нет.
 > обновлено 2026-11-30: узла `color_convert` нет (камера отдаёт BGR); проверка цвета (§4.4, шаг 0); нумерация (§4.1). Рецепт §4.3 прошёл `SystemBlueprint.check`, не запускался.
+> Набор снимать по `docs/reports/2026-11-27_letters-day1-instruction.md` (`day1_raw/<БУКВА>`, префикс `a000`, поворот потом размечает `label_angle`): он новее; схема 4.2–4.4 (угол в префиксе, `day1`) — прежняя.
 > Обозначения как в `plans/2026-10-18_camera-device-service/checklist-0.5.md`: `G` = `bash "$(git rev-parse --path-format=absolute --git-common-dir)/../scripts/machine_gate.sh" heavy <session>` (стенд — окно `stand`/`heavy`; `<session>` — имя полосы, спросить лида), `<MAIN>` = `D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles` (путь из checklist-0.5).
 
 ## 1. Что уже сделано (по git) и что осталось от 0.5
@@ -39,7 +40,7 @@
 
 ## 3. Запуск стенда на старом пути
 
-Рецепты: `multiprocess_prototype/recipes/hikvision_inspect.yaml` (камера `camera_0` -> `gui`, дисплей `main`; камера отдаёт BGR, узла `color_convert` нет; `camera_0` `fps: 25`, `resolution_width/height: 1440/1080`, `auto_start: true`; `gui` — `HeadlessGuiProcess`) и `hikvision_letter_robot.yaml` (боевой тракт робота; `camera_0` с `restart_policy`, :131; для записи кадров не нужен).
+Рецепты: `multiprocess_prototype/recipes/hikvision_inspect.yaml` (камера `camera_0` -> `gui`, дисплей `main`; камера отдаёт BGR, узла `color_convert` нет; `camera_0` `source_target_fps: 25`, `frame_rate: 25.0`, `resolution_width/height: 1440/1080`, `auto_start: true`; `gui` — `HeadlessGuiProcess`) и `hikvision_letter_robot.yaml` (боевой тракт робота; `camera_0` с `restart_policy`, :131; для записи кадров не нужен).
 
 Запуск (аргумент — имя рецепта: `multiprocess_prototype/main.py:176-180`, `frontend/run.py:81-86`):
 ```
@@ -61,7 +62,7 @@ G env BACKEND_CTL=1 INSPECTOR_GUI_UNATTENDED=1 INSPECTOR_LOG_DIR=logs_live/mvs_<
 
 - Имя файла жёстко: `<filename_prefix>_<индекс:0{index_padding}d>.<ext>` (`plugin.py:379`, `_frame_path`). Шаблона каталога/имени (`subfolder_template`) НЕТ — это Task 3.1 плана DS-1, DEFERRED (DS-В4). `save_when` — тоже DEFERRED (Task 2.2).
 - Каталог: `output_dir` [+ `<YYYY-MM-DD>` при `subfolder_by_date=true`]. Формат `png|jpeg|bmp|tiff|webp`. Запись атомарная (`*.tmp` + rename). `output_dir`, `filename_prefix`, `image_format` читаются из регистра на каждом сохранении — меняются на ходу (`plugin.py:269`, `_resolve_dir` :395).
-- Нумерация (`counter`): новая папка — максимум в ней + 1. Смена префикса или формата в той же папке номер заново не начинает (после `a000_000003` — `a045_000004`).
+- Нумерация (`counter`): при входе в папку — максимум среди файлов текущих префикса и формата + 1. Пока плагин в этой папке, смена префикса или формата номер не понижает. После возврата в папку или перезапуска номера под разными префиксами могут повторяться; файлы не затираются.
 - Занятое имя (картинка или `<то же имя>.json`) не затирается: берётся следующий номер. Имя по `frame_id` из кадра не проверяется (в этом рецепте `counter`).
 - `.json`-sidecar (`write_sidecar`) пишется ТОЛЬКО если во входном item есть dict `item["sidecar"]` (`_write_sidecar`: «payload не dict -> return»). Кадр камеры его не несёт (его делает `center_crop`: `Plugins/processing/center_crop/plugin.py:196`). Вывод: **для кадров камеры без crop sidecar не появится**; буква и угол живут только в пути и имени.
 - Режимы: `stream` (каждый N-й кадр) и `trigger` (буфер `last`/`accumulate` до команды `save_now`; `buffer_size` читается в `configure()` — менять только в рецепте, не на ходу, `plugin.py:154`).
@@ -73,7 +74,7 @@ G env BACKEND_CTL=1 INSPECTOR_GUI_UNATTENDED=1 INSPECTOR_LOG_DIR=logs_live/mvs_<
 data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 пример: data/mvs_stand/day1/П/a045_000003.png
 ```
-Буква — подкаталог (одна заглавная кириллическая буква; так же читает `ml_train` источник `folder`: класс = имя подкаталога, `Services/ml_train/data.py:97-112`), угол в градусах — в префиксе. Реализация: рецепт `subfolder_by_date: false`; оператор на ходу меняет два регистра — `output_dir` (`.../day1/<БУКВА>`) и `filename_prefix` (`a<УГОЛ>`). Номер сквозной по папке (§4.1), повторная съёмка ячейки не затирает старое. Таблица-журнал не нужна, пока оператор следует схеме; скрипт-проверка (4.6) ловит неверные имена.
+Буква — подкаталог (одна заглавная кириллическая буква; так же читает `ml_train` источник `folder`: класс = имя подкаталога, `Services/ml_train/data.py:97-112`), угол в градусах — в префиксе. Реализация: рецепт `subfolder_by_date: false`; оператор на ходу меняет два регистра — `output_dir` (`.../day1/<БУКВА>`) и `filename_prefix` (`a<УГОЛ>`). Повторная съёмка ячейки не затирает старое (номера — §4.1). Таблица-журнал не нужна, пока оператор следует схеме; скрипт-проверка (4.6) ловит неверные имена.
 
 Не совпадает с DS-1: там `.json` несёт `truth` (буква, угол сима) и `pred`, метка обучения только через `training_label()` из `Services/line_sim/tools/join_frame_truth.py` — файла в `main` и в этой ветке НЕТ (DS-1 1.1a/1.1b не влиты, `docs/reports/2026-11-12_release-1.0_alpha-rerun.md:76`). Ручная метка реальных кадров — DS-В4, DEFERRED: схему метки не придумываю.
 
@@ -150,13 +151,13 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 | 6 | Яркость (среднее по каналам) | 60…230 из 255 [НА УТВЕРЖДЕНИЕ ЛИДА; 0.5 ≈ 28 = тёмная] | скрипт |
 | 7 | Доля плохих/нечитаемых кадров | ≤ 0,10 [НА УТВЕРЖДЕНИЕ ЛИДА] | скрипт |
 | 8 | Единый размер кадра, имена по схеме | 1 размер, 0 BAD_NAME | скрипт |
-| 9 | Дамп `--dump` до/после стенда | `diff` пуст по всем узлам, кроме трёх, которые плагин пишет по рецепту: `AcquisitionFrameRate` (20->25), `AcquisitionFrameRateEnable` (False->True), `GevSCPSPacketSize` (8164->1500), и узлов, которые оператор менял осознанно (экспозиция/усиление — записать). Счётчики/температура/время могут плыть (`checklist-0.5.md` §4) | зонд `P --dump --serial <SN> --out ...`; сравнение — однострочник из `checklist-0.5.md` §4 |
+| 9 | Дамп `--dump` до/после стенда | `diff` пуст по всем узлам, кроме девяти, что плагин пишет по рецепту: `TriggerMode`=Off, `ExposureAuto`=Off, `ExposureTime`=40000, `GainAuto`=Off, `Gain`=0.0, `AcquisitionFrameRateEnable`=True, `AcquisitionFrameRate`=25, `GevSCPSPacketSize`=1500, `GevSCPD`=400, и тех, что оператор менял осознанно (записать). Счётчики/температура/время могут плыть (`checklist-0.5.md` §4) | зонд `P --dump --serial <SN> --out ...`; сравнение — однострочник из `checklist-0.5.md` §4 |
 
 `P` = `PYTHONUTF8=1 PYTHONPATH=<КОРЕНЬ_ДЕРЕВА> <MAIN>/.venv/Scripts/python.exe -m Services.hikvision_camera.tools.mvs_probe` (`mvs_probe.py:861-872`: `--dump`, `--serial`, `--out`). Если дамп «до» сегодняшнего дня уже показывает 25/True/1500 — это остаток 0.5, не регрессия.
 
 ## 6. Проверка без железа (до дня)
 
-- `frame_saver`: `G`-класс light: `bash ".../machine_gate.sh" light <session> env PYTHONPATH=$PWD .../.venv/bin/python -m pytest Plugins/io/frame_saver/tests -q --tb=short` -> **53 passed** (2026-11-15, Mac, эта ветка; в этой выборке живая смена `output_dir`/`filename_prefix` через `set_register` на процессе не проверена — это мой пробел).
+- `frame_saver`: `G`-класс light: `bash ".../machine_gate.sh" light <session> env PYTHONPATH=$PWD .../.venv/bin/python -m pytest Plugins/io/frame_saver/tests -q --tb=short` -> **65 passed** (2026-11-30, Windows, `fix/day1-capture-traps`; в этой выборке живая смена `output_dir`/`filename_prefix` через `set_register` на процессе не проверена — это мой пробел).
 - Скрипт набора: `.../python -m pytest scripts/tests/test_day1_capture_check.py -q --tb=short` -> **7 passed**; инъекция (знак сравнения резкости перевернут) -> 3 failed; на синтетическом наборе 5×8×6 = 240 кадров `-I` прогон -> `ИТОГ: PASS`.
 - Зонд: `mvs_probe.py --fake` (FakeMvCamera, `:872`) — без железа; прогон не делал.
 - Источники для репетиции на Mac: `bridge_synth.yaml` / `dualcam_synth.yaml` (`SyntheticFrameSourcePlugin`), либо `letter_robot_sim.yaml` (кадр от `apps/line_sim` по MJPEG `127.0.0.1:8091`). Репетиция «блок `saver` из 4.3 + `set_register` + `save_now` на синтетике» **не выполнена** — предлагаю сделать до дня (процесс: `saver`, команда `save_now`, регистр `frame_saver` проверить `introspect_*`).
@@ -196,7 +197,7 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 - Резкость: метод 0.5 неизвестен, порог 100 из воздуха (честно: взят как стартовая точка). Размер диска в пикселях скриптом не проверяется; расчёт 337 px / 164 px — арифметика по плановым числам при допущении, что кадр сима 1440×1080.
 - Угол «истинный» при ручной укладке на реальном диске: способ задания и его точность не определены; без этого проверка ошибки угла в 0.4 нечестная.
 - Скрипт-тест: 7 passed, инъекция 3 failed — это синтетика, не реальные кадры камеры; на PNG с железа не гонялся.
-- Права/версия MVS SDK/объектив/диаметр диска — ИСТОЧНИКА НЕТ. Модель `mobilenet_v3` ожидает кропы дисков, набор — полные кадры; нарезка — отдельный шаг, не описан.
+- Права/версия MVS SDK/объектив/диаметр диска — ИСТОЧНИКА НЕТ. Модель `mobilenet_v3` ожидает кропы дисков, набор — полные кадры; нарезает их `letters_baseline.py dir --crop pipeline`.
 
 ### Вопросы лиду / владельцу
 
