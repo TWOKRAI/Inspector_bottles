@@ -72,7 +72,7 @@
 - Task 1.3d: Плоскость `journal` в событиях `backend_ctl` [DONE] `1046b6c23`
 - Task 1.3e: Маршрут отказов всех команд в журнал [DONE] `0eb409f63`
 - Task 1.3f: Неизвестная команда пишется в журнал с пометкой, ключ `commands.unknown` [DONE] `5ffee3a69`
-- Task 1.3g: Вход и отправитель: `origin` — вход, `author` — кто отправил [PENDING] (до 1.8; поправки 92, 93)
+- Task 1.3g: Вход и отправитель: `origin` — вход, `author` — кто отправил [DONE] `3ff25dedf`
 - Task 1.4: `DocumentStore` как SQL-хранилище: миграция, `pos`, политика в `journal_meta` [DONE] `29112a3f9`
 - Task 1.4b: Старая форма конфига журнала [DONE] `7e0006b84`
 - Task 1.5: Разрешение срока, `set_policy`, уборка по `policy()` [DONE] `d6f64358c`
