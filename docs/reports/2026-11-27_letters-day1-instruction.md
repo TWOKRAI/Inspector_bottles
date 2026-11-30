@@ -77,9 +77,11 @@ data\mvs_stand\day1_raw\<БУКВА>\a000_<номер>.png
 .venv\Scripts\python.exe -X utf8 scripts\letters_baseline.py dir data\mvs_stand\day1 --crop pipeline --recipe multiprocess_prototype\recipes\hikvision_letter_robot.yaml --models-dir data\models --json-out data\mvs_stand\day1_result.json
 ```
 
-`--crop pipeline` писать обязательно: без него на полных кадрах получатся нули без единой ошибки.
+`--crop pipeline` писать обязательно: без него на полных кадрах скрипт остановится с кодом 2, таблицы и файла результата не будет.
 
 ## Как читать итог
+
+Если диск не найден **ни на одном** кадре, не будет ни таблицы, ни строки `диск не найден: N`: только ошибка «круг не найден ни на одном из N кадров» и код 2. Покажите её помощнику.
 
 | Строка в выводе | Что значит |
 |---|---|

@@ -32,6 +32,8 @@
                             center_crop). Если на кадре несколько кругов — берётся первый (сильнейший по Хафу);
                             ``line_filter`` (триггер пересечения линии) не воспроизводится. ``color_convert`` рецепта
                             (RGB→BGR камеры) не применяется: кадры берутся как лежат в файле.
+           Режим ``--crop`` сверяется с набором (код 2, без таблицы и ``--json-out``): ``none`` не берёт кадр с большей
+           стороной > 512 px, ``pipeline`` — не берёт ≤ 512 px и останавливается, если круг не найден ни на одном кадре.
 
 Вход сети — как в приложении: тот же ``Services.ml_inference.InferenceEngine`` (stretch 128×128, RGB, нормализация
 из .yaml модели), ``threshold=0.0`` у движка, порог применяется здесь как в ``MLInferencePlugin._mark_below_threshold``:
@@ -76,6 +78,9 @@ DEFAULT_PRESET = "Services/line_sim/presets/letters_layered.yaml"
 DEFAULT_RECIPE = "multiprocess_prototype/recipes/letter_robot_sim.yaml"
 TOLERANCES_DEG = (5.0, 10.0, 15.0)
 TOP_K = 5
+# Граница «вырез диска / полный кадр камеры» по большей стороне: вырезы по рецептам не больше
+# 2·230 + 2·14 = 488 (hikvision_letter_robot.yaml:211,265), у полных кадров большая сторона от 640.
+FULL_FRAME_MIN_SIDE = 512
 
 
 # --------------------------------------------------------------------------- #
@@ -432,7 +437,10 @@ def load_sim_preset(preset_path: Path, data_root: Path | None):
 
     preset = ScenePreset.from_yaml(preset_path)
     if data_root is not None:
-        base = data_root.resolve().parent / preset_path.resolve().parent.relative_to(REPO_ROOT)
+        preset_dir = preset_path.resolve().parent
+        if not preset_dir.is_relative_to(REPO_ROOT):
+            raise ValueError(f"--data-root работает только с пресетом внутри {REPO_ROOT}")
+        base = data_root.resolve().parent / preset_dir.relative_to(REPO_ROOT)
         if not base.is_dir():
             raise ValueError(f"--data-root: рядом с ним нет каталога {base} (нужно дерево репозитория с data/)")
         preset = preset.model_copy(update={"base_dir": str(base)})
@@ -450,7 +458,8 @@ def iter_sim_frames(preset, letters: list[str], angles: list[float], per_cell: i
         names = gen.class_names
         for li, letter in enumerate(letters):
             if letter not in names:
-                raise ValueError(f"буква {letter!r} нет в каталоге сима ({len(names)} классов)")
+                catalog = (Path(preset.base_dir) / preset.catalog_dir).resolve()
+                raise ValueError(f"буква {letter!r} нет в каталоге сима {catalog}; есть: {', '.join(names)}")
             rng = np.random.default_rng([seed, ai, li])
             for _ in range(per_cell):
                 rgb, label = gen.generate_sample(class_index=names.index(letter), rng=rng)
@@ -485,16 +494,36 @@ def classify_frame(
 
 
 def run_dir(engine: Any, frames: list[DirFrame], cropper: RecipePipeline | None) -> tuple[list[FrameResult], int]:
-    """(результаты, нечитаемых файлов). cropper=None — кадр уже вырез."""
+    """(результаты, нечитаемых файлов). cropper=None — кадр уже вырез.
+
+    ValueError — режим ``--crop`` не соответствует набору: размер кадра не того рода (``FULL_FRAME_MIN_SIDE``)
+    или (pipeline) круг не найден ни на одном прочитанном кадре.
+    """
     results: list[FrameResult] = []
     unreadable = 0
+    discs = 0
     for fr in frames:
         img = read_image(fr.path)
         if img is None:
             unreadable += 1
             continue
+        height, width = img.shape[:2]
+        is_full = max(height, width) > FULL_FRAME_MIN_SIDE
+        if cropper is None and is_full:
+            raise ValueError(
+                f"{fr.path}: кадр {width}×{height} больше {FULL_FRAME_MIN_SIDE} px — это полный кадр камеры, "
+                "а не вырез диска; запустите с --crop pipeline"
+            )
+        if cropper is not None and not is_full:
+            raise ValueError(
+                f"{fr.path}: кадр {width}×{height} не больше {FULL_FRAME_MIN_SIDE} px — это уже вырез диска; "
+                "запустите с --crop none"
+            )
         crop = cropper.crop(img) if cropper is not None else img
+        discs += crop is not None
         results.append(classify_frame(engine, crop, fr.letter, float(fr.angle), float(fr.angle)))
+    if results and not discs:
+        raise ValueError(f"круг не найден ни на одном из {len(results)} кадров")
     return results, unreadable
 
 
@@ -576,7 +605,16 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _force_utf8_output() -> None:
+    """``python -I`` не читает PYTHONUTF8, а труба на Windows идёт в cp1251: переводим вывод в UTF-8 сами."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _force_utf8_output()
     args = build_parser().parse_args(argv)
     models_dir = Path(args.models_dir)
     try:
