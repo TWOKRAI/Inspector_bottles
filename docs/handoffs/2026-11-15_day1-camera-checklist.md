@@ -3,7 +3,7 @@
 > Составлен 2026-11-15, ветка `feat/camera-device-w2-core` (от `main` 506eea281). Камера вернётся ≈ 2026-11-22 (слово владельца в брифе).
 > Правило документа: шаг без источника в коде/плане помечен «ИСТОЧНИКА НЕТ → вопрос»; числа-предложения помечены **[НА УТВЕРЖДЕНИЕ ЛИДА]**; прогнозов «успеем» нет.
 > обновлено 2026-11-30: узла `color_convert` нет (камера отдаёт BGR); проверка цвета (§4.4, шаг 0); нумерация (§4.1). Рецепт §4.3 прошёл `SystemBlueprint.check`, не запускался.
-> Набор снимать по `docs/reports/2026-11-27_letters-day1-instruction.md` (`day1_raw/<БУКВА>`, префикс `a000`, поворот потом размечает `label_angle`): он новее; схема 4.2–4.4 (угол в префиксе, `day1`) — прежняя.
+> Набор снимать по `docs/reports/2026-11-27_letters-day1-instruction.md` (`day1_raw/<БУКВА>`, префикс `a000`, поворот потом размечает `label_angle`): он новее; схема 4.2–4.4 (угол в префиксе, `day1`) — прежняя. То же — `day1/` в §4.6, §7.
 > Обозначения как в `plans/2026-10-18_camera-device-service/checklist-0.5.md`: `G` = `bash "$(git rev-parse --path-format=absolute --git-common-dir)/../scripts/machine_gate.sh" heavy <session>` (стенд — окно `stand`/`heavy`; `<session>` — имя полосы, спросить лида), `<MAIN>` = `D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles` (путь из checklist-0.5).
 
 ## 1. Что уже сделано (по git) и что осталось от 0.5
@@ -93,7 +93,7 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
         - plugin_class: Plugins.io.frame_saver.plugin.FrameSaverPlugin
           plugin_name: frame_saver
           category: output
-          output_dir: data/mvs_stand/day1/_start
+          output_dir: data/mvs_stand/_start
           filename_prefix: a000
           subfolder_by_date: false
           image_format: png
