@@ -1,0 +1,750 @@
+<title>Журналы: сейчас и потом</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: одна колонка. Проблема, вердикт, система, окно, блоки, план, вопрос */
+:root{--bg:#f4f6f7;--panel:#ffffff;--fg:#17222b;--muted:#566571;--line:#d5dde2;--accent:#0b7285;--bad:#a6341f;--good:#2b6a3f;--warn:#8a5a00;
+--font:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10171c;--panel:#172128;--fg:#e4ecf0;--muted:#9cadb8;--line:#2b3942;--accent:#58c4d8;--bad:#f0907c;--good:#82c99a;--warn:#e4b862;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10171c;--panel:#172128;--fg:#e4ecf0;--muted:#9cadb8;--line:#2b3942;--accent:#58c4d8;--bad:#f0907c;--good:#82c99a;--warn:#e4b862;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 var(--font)}
+main{max-width:1040px;margin:0 auto;padding-block:32px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:28px;margin:0 0 8px;text-wrap:balance}
+h2{font-size:20px;margin:44px 0 6px;text-wrap:balance}
+h3{font-size:16px;margin:24px 0 4px}
+p,li{max-width:70ch}
+.lead{color:var(--muted);margin:0}
+nav{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:16px;font-size:14px}
+a{color:var(--accent)}
+.fig{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;margin:12px 0;overflow-x:auto}
+.fig pre{margin:0;min-width:0}
+.scroll{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 14px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:500 12px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+td.n{font-family:var(--mono);color:var(--accent);white-space:nowrap}
+code{font-family:var(--mono);font-size:.92em}
+.bad{color:var(--bad);font-weight:600}.good{color:var(--good);font-weight:600}.warn{color:var(--warn);font-weight:600}
+.win{background:var(--panel);border:1px solid var(--line);border-radius:6px;margin:12px 0;overflow:hidden}
+.tabs{display:flex;flex-wrap:wrap;gap:4px 18px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:14px;color:var(--muted)}
+.tabs b{color:var(--fg);border-bottom:2px solid var(--accent)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);font:400 13px var(--mono);color:var(--muted)}
+.tools span{border:1px solid var(--line);border-radius:4px;padding:2px 8px}
+.win .scroll{margin:0;padding:0 14px 6px}
+.win td{font:400 13px var(--mono);white-space:nowrap}
+.note{font-size:13px;color:var(--muted);margin-top:4px}
+.ask{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:6px;padding:4px 18px;margin:12px 0}
+.flow{display:block;width:100%;max-width:480px;height:auto;margin:0 auto;font-family:var(--font)}
+.flow text{fill:var(--fg);font-size:12px}.flow .h{font-size:14px;font-weight:600}.flow .b{font-weight:600}.flow .s{font-size:11px}.flow .mid{text-anchor:middle}
+.flow rect{fill:var(--panel)}.flow .box{stroke:var(--accent);stroke-width:1.5}.flow .ok{stroke:var(--good);stroke-width:2.5}
+.flow .part{stroke:var(--warn);stroke-width:2.5;stroke-dasharray:10 5}.flow .no{stroke:var(--bad);stroke-width:2;stroke-dasharray:2 4}.flow .later{stroke:var(--muted);stroke-width:1}
+.flow .a-ok,.flow .a-no,.flow .a-box{fill:none;stroke-width:2}.flow .a-ok{stroke:var(--good)}.flow .a-no{stroke:var(--bad);stroke-dasharray:2 4}.flow .a-box{stroke:var(--muted)}
+.flow .m-ok{fill:var(--good)}.flow .m-no{fill:var(--bad)}.flow .m-box{fill:var(--muted)}
+summary{cursor:pointer;font-weight:600;margin:14px 0 4px}details{margin:6px 0}
+.tree{font-size:14px;padding-left:18px}.tree ul{padding-left:20px}
+</style>
+<main>
+<h1>Журналы: сейчас и потом</h1>
+<p class="lead">Журнал — это место, где система записывает, что в ней происходило, чтобы потом это найти. Состояние на 29.11.2026: он строится. В основной программе его ещё нет.</p>
+<p class="note">Версия v33, 29.11.2026: выбор группы в окне вошёл в 1.0, проверка правила ушла после 1.0, добавлены ступени слияния; первый экран переписан простыми словами.</p>
+<nav><a href="#can">Что ты сможешь</a><a href="#window">Окно</a><a href="#how">Как работает</a><a href="#now">Где мы сейчас</a><a href="#details">Подробности</a><a href="#ask">Решения и вопросы</a></nav>
+
+<h2 id="can">Что ты сможешь в первой версии (1.0)</h2>
+<p><b>Сможешь:</b></p>
+<ul>
+<li>открыть окно «Журналы» и увидеть, каким командам программа отказала и по какой причине;</li>
+<li>отдельно увидеть неизвестные команды — вызовы того, чего программа не знает;</li>
+<li>выбрать группу из списка (например, «Приборы») и увидеть только её записи;</li>
+<li>читать группу в окне русским названием;</li>
+<li>после перезапуска программы найти записи на месте.</li>
+</ul>
+<p><b>Пока не сможешь:</b></p>
+<ul>
+<li>сортировать и фильтровать столбцы, выгружать в таблицу, искать по тексту;</li>
+<li>видеть в окне вердикты брака и смену настроек (они пишутся, но в окне их нет);</li>
+<li>видеть дерево групп слева: в 1.0 это простой выпадающий список;</li>
+<li>менять язык окна и настройки журнала без перезапуска;</li>
+<li>видеть ход команд роботу, пока не готова часть про приборы: она ждёт соседнюю работу по роботу.</li>
+</ul>
+
+<h2 id="window">Как будет выглядеть окно в 1.0</h2>
+<p>Набросок раздела «Отказы команд». Строки выдуманы для примера. Столбцы и слова — те, что будут в 1.0: причина и операция показаны кодами программы.</p>
+<div class="win">
+  <div class="tabs"><span>Команды приборов</span><b>Отказы команд</b><span>Неизвестные команды</span></div>
+  <div class="tools"><span>Все группы ▾</span><span>Обновить</span><span>Дальше</span></div>
+  <div class="scroll"><table>
+    <tr><th>Время</th><th>Процесс</th><th>Операция</th><th>Код причины</th><th>Откуда пришло</th><th>Объект</th><th>Повторов</th><th>Группа</th></tr>
+    <tr><td>2026-12-01 14:03:41</td><td>devices</td><td>robot_point_list</td><td>key_missing</td><td>backend_ctl</td><td></td><td>4</td><td>Приборы</td></tr>
+    <tr><td>2026-12-01 14:03:40</td><td>devices</td><td>robot_point_list</td><td>key_missing</td><td>backend_ctl</td><td></td><td>1</td><td>Приборы</td></tr>
+  </table></div>
+</div>
+<p class="note"><code>key_missing</code> — команде не передали обязательное значение. Одинаковые отказы подряд склеиваются: «Повторов» говорит, сколько их было. Сегодня в окне два раздела («Команды приборов» и «Отказы команд»), без групп. «Команды приборов» будут пустыми, пока не сделана часть про робота.</p>
+
+<h2 id="how">Как работает журнал: группы и поиск</h2>
+<p>Запись идёт сверху вниз. Кто-то пишет. Журнал ставит ей группу по правилам. Запись ложится в свой журнал, журнал — в базу. Потом её ищут. Это устройство, на котором мы сошлись. Построена только часть: у каждого блока это подписано.</p>
+<div class="fig">
+<svg class="flow" viewBox="0 0 360 1312" role="img" aria-label="Путь записи: кто пишет, сортировщик в журнале ставит группу, журналы со сроком и потолком, базы, поиск. У каждого блока подписано, сделан он или нет.">
+<defs><marker id="ah-ok" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path class="m-ok" d="M0,0 L8,4 L0,8 z"/></marker><marker id="ah-no" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path class="m-no" d="M0,0 L8,4 L0,8 z"/></marker><marker id="ah-box" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path class="m-box" d="M0,0 L8,4 L0,8 z"/></marker></defs>
+<text x="180" y="15" class="h mid">1. Кто пишет</text>
+<rect class="ok" x="20" y="24" width="320" height="78" rx="5"/>
+<text x="32" y="43" class="b">УЖЕ ПИШЕТ (в ветке журнала)</text>
+<text x="32" y="61">• отказы команд</text>
+<text x="32" y="77">• аудит: кто сменил настройки</text>
+<text x="32" y="93">• вердикты брака (robot_control)</text>
+<rect class="no" x="20" y="110" width="320" height="62" rx="5"/>
+<text x="32" y="129" class="b">В 1.0, ЕЩЁ НЕ СДЕЛАНО</text>
+<text x="32" y="147">• неизвестные команды (1.3f)</text>
+<text x="32" y="163">• ход команд роботу и ПЧ (фаза 4)</text>
+<rect class="later" x="20" y="180" width="320" height="94" rx="5"/>
+<text x="32" y="199" class="b">ПОСЛЕ 1.0: в журнал пока не идёт</text>
+<text x="32" y="217">• действия людей в окне (5.5)</text>
+<text x="32" y="233">• аудит входа (5.3)</text>
+<text x="32" y="249">• логи, ошибки, статистика: сегодня</text>
+<text x="42" y="265">своя база; перенос записи в 2.0</text>
+<path class="a-ok" d="M20,63 H8 V318 H18" marker-end="url(#ah-ok)"/>
+<path class="a-no" d="M340,141 H352 V318 H342" marker-end="url(#ah-no)"/>
+<rect class="box" x="20" y="290" width="320" height="180" rx="5"/>
+<text x="180" y="311" class="h mid">2. Журнал (в каждом процессе)</text>
+<rect class="ok" x="32" y="322" width="296" height="32" rx="5"/>
+<text x="180" y="343" class="mid">Единая форма записи: есть</text>
+<path class="a-box" d="M180,354 V362" marker-end="url(#ah-box)"/>
+<rect class="no" x="32" y="364" width="296" height="48" rx="5"/>
+<text x="180" y="383" class="mid b">Сортировщик ставит группу</text>
+<text x="180" y="401" class="mid">журнал не выбирает; 1.8, НЕТ</text>
+<path class="a-box" d="M180,412 V420" marker-end="url(#ah-box)"/>
+<rect class="ok" x="32" y="422" width="296" height="36" rx="5"/>
+<text x="180" y="445" class="mid">Отправка: сразу или через очередь</text>
+<path class="a-box" d="M40,470 V510" marker-end="url(#ah-box)"/>
+<path class="a-box" d="M320,470 V510" marker-end="url(#ah-box)"/>
+<text x="180" y="495" class="h mid">3. Журналы: как хранить</text>
+<text x="90" y="524" class="mid s">пишутся сразу</text>
+<text x="270" y="524" class="mid s">через очередь</text>
+<rect class="ok" x="4" y="532" width="172" height="54" rx="5"/>
+<text x="12" y="549" class="b">Вердикты</text>
+<text x="12" y="565" class="s">10 лет, защищён</text>
+<text x="12" y="579" class="s">пишется</text>
+<rect class="ok" x="4" y="592" width="172" height="54" rx="5"/>
+<text x="12" y="609" class="b">Аудит настроек</text>
+<text x="12" y="625" class="s">1 год, защищён</text>
+<text x="12" y="639" class="s">пишется</text>
+<rect class="later" x="4" y="652" width="172" height="54" rx="5"/>
+<text x="12" y="669" class="b">Аудит входа</text>
+<text x="12" y="685" class="s">1 год, защищён</text>
+<text x="12" y="699" class="s">пуст: пишущий после 1.0</text>
+<rect class="ok" x="184" y="532" width="172" height="54" rx="5"/>
+<text x="192" y="549" class="b">Отказы команд</text>
+<text x="192" y="565" class="s">30 дней, 100 тыс. строк</text>
+<text x="192" y="579" class="s">пишется</text>
+<rect class="later" x="184" y="592" width="172" height="54" rx="5"/>
+<text x="192" y="609" class="b">Команды приборов</text>
+<text x="192" y="625" class="s">90 дней, 500 тыс., защищён</text>
+<text x="192" y="639" class="s">пуст до фазы 4</text>
+<rect class="later" x="184" y="652" width="172" height="54" rx="5"/>
+<text x="192" y="669" class="b">Действия людей</text>
+<text x="192" y="685" class="s">90 дней, 500 тыс. строк</text>
+<text x="192" y="699" class="s">пуст: пишущий после 1.0</text>
+<rect class="no" x="184" y="712" width="172" height="54" rx="5"/>
+<text x="192" y="729" class="b">Неизвестные команды</text>
+<text x="192" y="745" class="s">30 дней, 20 тыс. строк</text>
+<text x="192" y="759" class="s">НЕТ: задача 1.5k</text>
+<text x="180" y="790" class="h mid">4. Базы</text>
+<path class="a-box" d="M90,706 V804" marker-end="url(#ah-box)"/>
+<path class="a-box" d="M270,766 V804" marker-end="url(#ah-box)"/>
+<rect class="ok" x="4" y="806" width="172" height="48" rx="5"/>
+<text x="90" y="826" class="mid b">documents.db</text>
+<text x="90" y="843" class="mid s">файл SQLite</text>
+<rect class="ok" x="184" y="806" width="172" height="48" rx="5"/>
+<text x="270" y="826" class="mid b">journal_hot.db</text>
+<text x="270" y="843" class="mid s">файл SQLite, частые записи</text>
+<path class="a-box" d="M90,854 V868 H180 V896" marker-end="url(#ah-box)"/>
+<path class="a-box" d="M270,854 V868 H180"/>
+<text x="180" y="916" class="h mid">5. Найти запись</text>
+<rect class="ok" x="20" y="928" width="320" height="42" rx="5"/>
+<text x="32" y="946" class="b">Отбор по полям — без окна</text>
+<text x="32" y="962" class="s">есть: инструмент backend_ctl</text>
+<rect class="part" x="20" y="976" width="320" height="42" rx="5"/>
+<text x="32" y="994" class="b">Окно: «Обновить» и «Дальше»</text>
+<text x="32" y="1010" class="s">код есть, НЕ принят (2.1)</text>
+<rect class="no" x="20" y="1024" width="320" height="42" rx="5"/>
+<text x="32" y="1042" class="b">В окне: выбор группы из списка</text>
+<text x="32" y="1058" class="s">в 1.0, НЕТ (2.1a)</text>
+<rect class="no" x="20" y="1072" width="320" height="42" rx="5"/>
+<text x="32" y="1090" class="b">Вся группа с подгруппами</text>
+<text x="32" y="1106" class="s">в 1.0, НЕТ (1.8a)</text>
+<rect class="later" x="20" y="1120" width="320" height="42" rx="5"/>
+<text x="32" y="1138" class="b">Проверка: какое правило победит</text>
+<text x="32" y="1154" class="s">после 1.0 (1.8b)</text>
+<rect class="later" x="20" y="1168" width="320" height="42" rx="5"/>
+<text x="32" y="1186" class="b">Сортировка, фильтры, выгрузка в окне</text>
+<text x="32" y="1202" class="s">после 1.0 (2.2, 2.4)</text>
+<rect class="later" x="20" y="1216" width="320" height="42" rx="5"/>
+<text x="32" y="1234" class="b">Поиск по тексту</text>
+<text x="32" y="1250" class="s">после 1.0 (5.11, карточки ещё нет)</text>
+<rect class="later" x="20" y="1264" width="320" height="42" rx="5"/>
+<text x="32" y="1282" class="b">«Умный поиск»</text>
+<text x="32" y="1298" class="s">позже: задачи в плане нет</text>
+</svg>
+</div>
+<p class="note">Рамки видны и без цвета. Сплошная толстая — работает в ветке журнала (в <code>main</code> этого нет). Длинный пунктир — код есть, не принят. Точки — входит в 1.0, ещё не сделано. Тонкая — после 1.0 или пока пусто. Сортировщик только подписывает группу; в какой журнал ляжет запись, решает тот, кто пишет. «Защищён» — рецепт не может ослабить хранение; сама эта защита доделывается (1.5a, 1.5m). «Потолок» — предел числа строк, лишние самые старые убираются. «backend_ctl» — инструменты управления программой без окна. Пока 1.8 не сделана, у записей группы нет.</p>
+
+<h3>Три разных понятия</h3>
+<div class="scroll"><table>
+<tr><th>Понятие</th><th>На что отвечает</th><th>Пример</th><th>Где задаётся</th></tr>
+<tr><td><b>Журнал</b></td><td>Как хранить: база, срок, потолок, сразу или через очередь, защита</td><td>«Отказы команд»: 30 дней, 100 тыс. строк</td><td>настройка журналов (есть)</td></tr>
+<tr><td><b>Группа</b></td><td>Про что запись. Это путь любой глубины, части через точку</td><td><code>commands.refused.unknown</code></td><td>список групп и правила в настройке (1.8, 1.5k). Группа говорит только «про что»</td></tr>
+<tr><td><b>Раздел окна</b></td><td>Что и как показать на экране</td><td>вкладка «Отказы команд» со своими колонками</td><td>список разделов окна; сохранённые виды — после 1.0 (2.9)</td></tr>
+</table></div>
+<p>Нужен другой срок или потолок — это новый журнал. Нужно различать записи по смыслу — это группа. Нужно показать вместе записи разных журналов — это раздел окна, после 1.0.</p>
+
+<h3>Дерево групп (задача 1.5k)</h3>
+<p>Группа отвечает только на вопрос «про что» запись. Что случилось (отказ, неизвестная команда), уже говорят сам журнал и код причины. Групп «Отказы» поэтому нет.</p>
+<p><b>Языки (решено 29.11).</b> Идентификатор группы — строчные латинские буквы, цифры и «_», уровни через точку. Название на экране — русское, оно живёт в настройке. Запись хранит только идентификатор. В 1.0 окно показывает название.</p>
+<p><b>Заложено на рост, ещё не построено:</b> в настройке есть место для названий на других языках (<code>title_i18n</code>). Позже язык можно будет сменить; группы и поля настраиваются через конфиги <code>data_schema</code> (общее описание полей и настроек в одном месте). Надписи самих кнопок и название столбца «Время» пока заданы в коде.</p>
+<div class="ask"><p><b class="warn">Дерево ниже — предложение, не решение.</b> Менять можно в любой момент. Новое название действует и на старые записи — без их переписывания, после перезапуска.</p>
+<ul class="tree">
+<li><code>system</code> «Система»
+<ul>
+<li><code>system.config</code> «Настройка»</li>
+<li><code>system.routing</code> «Маршруты»</li>
+<li><code>system.journal</code> «Журнал»</li>
+</ul></li>
+<li><code>devices</code> «Приборы»</li>
+<li>пусто — «Без группы» (не подошло ни одно правило; такие записи считаются)</li>
+</ul></div>
+
+<h3>Как запись получает группу: один пример</h3>
+<p>Пришла команда <code>config.reload</code>, а обработчика у процесса нет. Запись ляжет в журнал «Неизвестные команды» — это говорит, что случилось. Группу ставят правила, по порядку; побеждает первое подошедшее.</p>
+<div class="scroll"><table>
+<tr><th>№</th><th>Правило: если</th><th>то группа</th><th>Для этой записи</th></tr>
+<tr><td class="n">1</td><td>операция начинается с <code>config.</code></td><td><code>system.config</code></td><td><span class="good">подошло, на этом всё</span></td></tr>
+<tr><td class="n">2</td><td>операция начинается с <code>routing.</code></td><td><code>system.routing</code></td><td>не дошли</td></tr>
+<tr><td class="n">3</td><td>операция начинается с <code>journal.</code></td><td><code>system.journal</code></td><td>не дошли</td></tr>
+<tr><td class="n">4</td><td>операция <code>get_all_devices</code> или <code>robot_point_list</code></td><td><code>devices</code></td><td>не дошли</td></tr>
+<tr><td class="n">5</td><td>журнал = <code>device_command</code></td><td><code>devices</code></td><td>не дошли</td></tr>
+</table></div>
+<p>Итог: группа «Настройка». Выдуманная команда <code>stand_no_such_command</code> не подойдёт ни под одно правило и останется «Без группы». Если ни одно правило не подошло, берётся подсказка того, кто писал; нет и её — «Без группы». После смены правил старые записи остаются в старых группах. Пересортировка — после 1.0 (5.12).</p>
+
+<h3>Неизвестные команды — в свой журнал</h3>
+<p>Неизвестная команда — это вызов имени, для которого нет обработчика. Она пишется в отдельный журнал «Неизвестные команды»: 30 дней, 20 000 строк. Зачем отдельный: в пробе 10 000 разных выдуманных имён в общем журнале с потолком 100 вытеснили настоящий отказ. В отдельном журнале настоящий отказ остался. <span class="bad">Сегодня этого нет.</span> Сначала 1.3f начнёт писать такие команды (до 1.5k — в «Отказы команд»), потом 1.5k включит свой журнал и свой раздел окна.</p>
+
+<h2 id="now">Где мы сейчас</h2>
+<ul>
+<li>В 1.0 <b>38 задач: принято 19, осталось 19</b>.</li>
+<li>Предохранитель уборки (не даёт стереть записи раньше срока из-за неверных часов) сделан, ревью его одобрило, он влит в ветку журнала. <span class="warn">Ждёт проверки на живом стенде, ещё не принят.</span></li>
+<li>Защита от опечаток в именах и от роста памяти сейчас пишется (1.5g).</li>
+<li>Окно слито в ветку журнала, не принято.</li>
+<li>Групп и выбора группы ещё нет.</li>
+</ul>
+<p><b>Когда журнал попадёт в основную программу.</b> Ступенями, каждая — только по твоему слову:</p>
+<ol>
+<li>включённый журнал, предохранитель уборки и окно с отказами команд — после приёмки 1.5f, 1.5g, 2.1;</li>
+<li>группы, неизвестные команды и выбор группы — после 1.8, 1.8a, 1.5k, 2.1a;</li>
+<li>конец частей про сам журнал и окно — после проверки на стенде и пересмотра всей системы;</li>
+<li>ход команд роботу и преобразователю частоты — отдельно, когда откроется работа по роботу.</li>
+</ol>
+<p class="note">«Ветка» — отдельная рабочая копия кода; основная программа — <code>main</code>. Сейчас в <code>main</code> из журнала ничего не влито.</p>
+
+<h2 id="details">Подробности для разработки</h2>
+<p>Дальше техническая часть. Её можно не читать. Номера вида 1.5g — это номера задач плана.</p>
+
+<h2 id="today">Что есть и чего нет сегодня</h2>
+<div class="fig"><pre class="mermaid">
+flowchart TB
+  NOTE["В main проекта из журнала не слито ничего.<br/>Живые прогоны были только на симуляторе, из ветки журнала."]
+
+  subgraph WR["кто пишет"]
+    direction LR
+    AUD["ВЛИТО<br/>аудит настроек наблюдаемости"]
+    VER["ВЛИТО<br/>robot_control: вердикты"]
+    REF["ВЛИТО<br/>отказы команд"]
+    ROB["НЕТ<br/>робот и ПЧ: ход команд"]
+    UNK["НЕТ<br/>неизвестная команда (1.3f)"]
+  end
+
+  CORE["ВЛИТО<br/>библиотека журнала в процессе<br/>Services/journal"]
+  ON["ВЛИТО<br/>включение в программе (1.5c)"]
+  DIAG["ВЛИТО<br/>причина отказа (1.5e)"]
+  STORE[("ВЛИТО<br/>хранилище: память и файл базы")]
+  CMD["ВЛИТО<br/>команды journal.*"]
+  MCP["ВЛИТО<br/>инструменты MCP backend_ctl"]
+  WIN["СЛИТО, НЕ ПРИНЯТО<br/>окно Журналы (2.1)"]
+  MEAS["НЕТ ИТОГА<br/>замеры 1.6 и 1.7"]
+  GUARD["НЕТ<br/>прочие защиты, один уборщик,<br/>счёт всех потерь"]
+  SAFE["ВЛИТО В ВЕТКУ, НЕ ПРИНЯТО<br/>предохранитель уборки (1.5f),<br/>ждёт стенда"]
+  TYPO["ПИШЕТСЯ<br/>опечатки, память, время (1.5g)"]
+  GRP["НЕТ<br/>группы и сортировщик<br/>(1.8, 1.8a, 2.1a)"]
+
+  AUD --> CORE
+  VER --> CORE
+  REF --> CORE
+  ROB -.->|фаза 4| CORE
+  ON -->|включает| CORE
+  DIAG -->|даёт причину| CORE
+  CORE -->|пишет и читает| STORE
+  CMD -->|читают и управляют| CORE
+  MCP -->|зовёт| CMD
+  WIN -.->|читает| CORE
+  MEAS -.->|измерят| STORE
+  GUARD -.-> STORE
+  SAFE -.-> STORE
+  TYPO -.-> CORE
+  UNK -.-> CORE
+  GRP -.-> CORE
+  NOTE ~~~ AUD
+
+  classDef done stroke:#2f8a4c,stroke-width:3px
+  classDef branch stroke:#c08a00,stroke-width:3px,stroke-dasharray:10 5
+  classDef none stroke:#c0452e,stroke-width:2px,stroke-dasharray:2 4
+  classDef note stroke:#c0452e,stroke-width:4px
+  class AUD,VER,REF,CORE,STORE,CMD,MCP,ON,DIAG done
+  class WIN,SAFE,TYPO branch
+  class ROB,UNK,MEAS,GUARD,GRP none
+  class NOTE note
+</pre></div>
+<p class="note">Три отметки, видны и без цвета. <b>ВЛИТО</b>, сплошная рамка: принято и влито в ветку журнала. <b>НЕ ПРИНЯТО</b>, длинный пунктир: код есть, приёмки нет (окно и 1.5f — в ветке журнала, 1.5g пишется). <b>НЕТ</b>, точечный пунктир: ещё не сделано. Влитое проверено тестами и ревью. 1.5c и 1.5e 29.11 прогнаны живьём на симуляторе, окно программы без экрана, настоящих приборов не было.</p>
+<div class="scroll"><table>
+<tr><th>Часть</th><th>Состояние</th></tr>
+<tr><td>Формат записи, паспорт журнала, запись, потери, порт проверки автора (1.1, 1.1a, 1.1b, 1.1d)</td><td><span class="good">принято</span></td></tr>
+<tr><td>Отказы команд попадают в журнал (1.3c), настройкой задаётся какой отказ куда (1.3e), инструменты <code>backend_ctl</code> (1.3b)</td><td><span class="good">принято</span></td></tr>
+<tr><td>Журнал в списке сервисов и его состояние в карточке (1.2a)</td><td><span class="good">принято; что показывает карточка после включения (1.5c), на стенде не смотрели</span></td></tr>
+<tr><td>Живой поток новых записей в событиях <code>backend_ctl</code> (1.3d)</td><td><span class="good">принято; живая проверка в 2.6</span></td></tr>
+<tr><td>Команды <code>journal.*</code> и шов фреймворка (1.3, 1.3a)</td><td><span class="good">принято, проверено на стенде</span></td></tr>
+<tr><td>Старая форма настроек (1.4b), место под права чтения (1.1f)</td><td><span class="good">принято; самих прав пока нет</span></td></tr>
+<tr><td>Склейка повторов, отдельно по каждой команде (1.1c)</td><td><span class="good">принята; в программе с 1.5c, склейку живьём отдельно не проверяли</span></td></tr>
+<tr><td>Отбор и сортировка записей, общий набор проверок хранилища (1.2)</td><td><span class="good">принято</span></td></tr>
+<tr><td>Хранение в файле базы (1.4)</td><td><span class="good">принято; включено с 1.5c</span></td></tr>
+<tr><td>Один расчёт срока на всю систему и уборка по нему (1.5)</td><td><span class="good">принято; с 1.5c программа его зовёт</span></td></tr>
+<tr><td>Включение в программе (1.5c), причина отказа (1.5e)</td><td><span class="good">принято, проверено на симуляторе</span></td></tr>
+<tr><td>Окно (2.1)</td><td><span class="warn">слито в ветку журнала, не принято: приёмка идёт на отказе известной команды (1.3f больше не ждёт)</span></td></tr>
+<tr><td>Неизвестная команда пишется с пометкой (1.3f)</td><td><span class="bad">кода нет</span></td></tr>
+<tr><td>Группы записей, отбор по группе, выбор группы в окне (1.8, 1.8a, 2.1a)</td><td><span class="bad">кода нет</span></td></tr>
+<tr><td>Предохранитель уборки (1.5f): не удалять раньше срока при неверных часах и по чужим настройкам</td><td><span class="warn">сделан, ревью одобрило, влит в ветку журнала; ждёт проверки на стенде, не принят</span></td></tr>
+<tr><td>Замер под нагрузкой (1.6)</td><td><span class="warn">скрипт написан на ветке, замера нет</span></td></tr>
+<tr><td>Крючок в <code>command_manager</code> (1.7)</td><td><span class="warn">код влит, цена не доказана: пробный прогон итога не дал</span></td></tr>
+<tr><td>Опечатки в именах, потолок памяти, время записи (1.5g)</td><td><span class="warn">пишется</span></td></tr>
+<tr><td>Прочие защиты и надёжность (1.5k, 1.5a, 1.5m, 1.5i, 1.5j), чистый текст правил (1.5h), приёмка окна (2.6)</td><td><span class="bad">кода нет</span></td></tr>
+<tr><td>Команды робота и ПЧ (фаза 4)</td><td><span class="bad">кода нет; ждёт ветки и согласия полосы робота</span></td></tr>
+</table></div>
+<p>Цикл импортов, который нашёл полный прогон тестов фреймворка, разорван и влит.</p>
+
+<h2 id="arch">Как построен сейчас: модули и зачем</h2>
+<div class="fig"><pre class="mermaid">
+flowchart TB
+  subgraph FW["фреймворк (о журнале по имени не знает)"]
+    CM["command_module<br/>крючок команд"]
+    PM["process_module<br/>создаёт журнал, команды journal.*"]
+    SCH["data_schema_module<br/>описание полей"]
+    CR["channel_routing_module<br/>очередь, шкала важности"]
+    FL["FallbackLogger"]
+  end
+  subgraph SV["Services/journal"]
+    I["interfaces.py<br/>договор"]
+    W["wiring.py<br/>сборка из конфига"]
+    J["journal.py<br/>ядро"]
+    CE["command_events.py<br/>отказ команды в запись"]
+    M["memory_storage.py<br/>хранилище в памяти"]
+    POL["policy.py<br/>общий срок"]
+  end
+  DS["Services/documents<br/>хранилище в файле базы"]
+  BC["backend_ctl<br/>journal_ops.py"]
+
+  PM -->|строка фабрики| W
+  W --> J
+  W -->|строка фабрики| M
+  CM -->|отказ| CE --> J
+  J --> I
+  M --> I
+  I --> SCH
+  DS --> I
+  POL -.->|срок и потолок| DS
+  J --> CR
+  J --> FL
+  BC -->|команды по сети| PM
+</pre></div>
+<div class="scroll"><table>
+<tr><th>Что используется</th><th>Зачем</th></tr>
+<tr><td><code>data_schema_module</code></td><td>поля записи и настройки описаны один раз; из этих описаний потом строятся столбцы окна</td></tr>
+<tr><td><code>channel_routing_module</code></td><td>готовые очередь с фоновой записью и единая шкала важности, чтобы не писать вторые</td></tr>
+<tr><td><code>FallbackLogger</code></td><td>свои жалобы журнал пишет в обычный лог, а не сам в себя</td></tr>
+<tr><td><code>process_module</code></td><td>по строке из конфига создаёт журнал в каждом процессе и отдаёт команды чтения и управления</td></tr>
+<tr><td><code>command_module</code></td><td>крючок видит отказ команды раньше, чем дело дошло до обработчика</td></tr>
+<tr><td><code>backend_ctl</code></td><td>читать журнал и управлять им без окна</td></tr>
+<tr><td><code>documents</code>, <code>sql</code>, <code>service_module</code>, таблицы <code>frontend_module</code></td><td><span class="warn">частично</span>: <code>documents</code> и <code>sql</code> хранят записи (1.4), <code>service_module</code> ведёт учёт сервиса (1.2a); окно «Журналы» слито в ветку журнала, но не принято (2.1), выгрузка через таблицы <code>frontend_module</code> — после 1.0 (2.4)</td></tr>
+</table></div>
+<p>Три разъёма: <code>IJournal</code> — что видит пишущий; <code>IJournalStorage</code> — куда класть; <code>IAuthorVerifier</code> — кто проверяет автора. Отдельного процесса журнала нет: это библиотека внутри каждого процесса. Фреймворк не импортирует <code>Services</code>, он получает строку с именем фабрики.</p>
+<p class="note">Размер: пакет около 4000 строк без тестов, из них <code>journal.py</code> — 1804. Это большой файл.</p>
+
+<h2 id="better">Чем он лучше того, что есть</h2>
+<p>Сравнение с нынешними журналами этой системы. С готовыми сторонними продуктами (journald, Loki, ELK) замеров и сравнения не делали.</p>
+<div class="scroll"><table>
+<tr><th>Что</th><th>Сейчас в системе</th><th>Новый журнал</th><th>Готовность</th></tr>
+<tr><td>Формат записи</td><td>у каждого свой</td><td>один: кто, что, где, исход, причина, свободные данные</td><td><span class="good">есть</span></td></tr>
+<tr><td>Новый журнал</td><td>новый код</td><td>одна запись паспорта в настройках</td><td><span class="good">есть</span></td></tr>
+<tr><td>Частое вытесняет редкое</td><td>один потолок на диагностику</td><td>у каждого журнала своя очередь, свой срок и потолок</td><td><span class="warn">расчёт общего срока принят (1.5) и включён в ветке журнала (1.5c)</span></td></tr>
+<tr><td>Потери</td><td>по-разному, часто не видны</td><td>считаются и видны в отчёте процесса</td><td><span class="warn">на стенде проверено при занятом файле базы; под нагрузкой нет (1.6); причина отказа видна (1.5e), полный счёт потерь — 1.5j</span></td></tr>
+<tr><td>Отказ команды</td><td>списка нет</td><td>запись с причиной</td><td><span class="warn">принято (1.3e), включено в ветке журнала (1.5c)</span></td></tr>
+<tr><td>Дочитывание новых записей</td><td>запрос по роду и времени</td><td>курсор, который говорит, что часть записей уже убрана</td><td><span class="warn">есть в памяти и в файле базы; курсор живьём не проверяли</span></td></tr>
+<tr><td><b>Хранение после перезапуска</b></td><td><span class="good">есть</span></td><td><span class="warn">включено в ветке журнала; в <code>main</code> нет</span></td><td>1.5c принята</td></tr>
+<tr><td><b>Окно</b></td><td><span class="good">есть для логов, ошибок, статистики</span></td><td><span class="warn">слито в ветку журнала, не принято</span></td><td>2.1, 2.6</td></tr>
+<tr><td><b>Проверен в работе</b></td><td><span class="good">да</span></td><td><span class="warn">частично: прогоны на симуляторе без нагрузки и настоящих приборов</span></td><td>1.6, 2.6</td></tr>
+</table></div>
+<p><b>Итог на сегодня:</b> в ветке журнала он включён и работает на симуляторе; до <code>main</code> не дошёл, окно не принято, предохранитель уборки не принят, прочие защиты не готовы, групп нет. Логи, ошибки и статистику в 1.0 он не заменяет.</p>
+
+<h2 id="universal">Будет ли он универсальным и гибким</h2>
+<div class="scroll"><table>
+<tr><th>Что захочется</th><th>Что надо сделать</th><th>Проверено?</th></tr>
+<tr><td>Новый журнал</td><td>запись паспорта: срок, потолок, способ записи, столбцы</td><td><span class="good">тестами</span>; паспорта в <code>system.yaml</code> включены (1.5c)</td></tr>
+<tr><td>Новый пишущий (плагин, сервис)</td><td>вызвать <code>record(журнал, событие, поля)</code></td><td><span class="warn">вне пакета ещё никто не вызывает</span></td></tr>
+<tr><td>Другая база</td><td>переходник под <code>IJournalStorage</code> и строка фабрики</td><td><span class="good">две реализации (память и SQLite) проходят общий набор проверок</span></td></tr>
+<tr><td>Другое приложение на этом фреймворке</td><td>взять <code>Services/journal</code>: от прототипа и плагинов он не зависит</td><td><span class="warn">по импортам да, не пробовали</span></td></tr>
+<tr><td>Своё поле в записи</td><td>положить в <code>data</code></td><td><span class="warn">отбирать и сортировать по нему нельзя, только по общим полям</span></td></tr>
+</table></div>
+<p>Где гибкость кончается: <code>data</code> больше 8 КБ обрезается; при жёстком падении процесса последние ~0,1 с очереди теряются; команды, отброшенные до <code>command_manager</code>, не пишутся; PostgreSQL и Redis никто не запускал, MySQL с нынешним построителем таблиц не работает; общей ленты всех журналов и чужих баз в одном окне в 1.0 нет.</p>
+
+<h2 id="problem">В чём проблема</h2>
+<div class="fig"><pre class="mermaid">
+flowchart LR
+  L["логи, ошибки, статистика"]
+  DEC["вердикты брака,<br/>смены настроек"]
+  CMD["команды роботу и ПЧ"]
+  AU["действия людей"]
+
+  OS[("observability.db<br/>один потолок на всё")]
+  DOC[("documents.db")]
+  ADB[("база auth")]
+
+  TABS["вкладки Логи, Ошибки,<br/>Статистика"]
+  NOREAD["окна нет"]
+  NOJ["списка нет"]
+
+  L --> OS --> TABS
+  DEC --> DOC -.-> NOREAD
+  CMD -.-> NOJ
+  AU -.->|запись не подключена| ADB
+
+  classDef broken stroke:#c0452e,stroke-width:3px
+  class NOREAD,NOJ,ADB broken
+</pre></div>
+<div class="scroll"><table>
+<tr><th>Что не так</th><th>Чем это оборачивается</th></tr>
+<tr><td><span class="bad">Команды приборам не пишутся в список</span></td><td>Робот не поехал, а почему, посмотреть негде</td></tr>
+<tr><td><span class="bad">Вердикты и аудит пишутся, но не показываются</span></td><td>Данные есть, человек их не видит</td></tr>
+<tr><td><span class="warn">Один потолок на диагностику</span></td><td>Частая статистика вытесняет редкие ошибки</td></tr>
+<tr><td><span class="warn">Около десяти своих «журналов» в разных местах</span></td><td>Новый журнал означает новый код, новое окно, новые правила срока</td></tr>
+<tr><td><span class="warn">Действия людей не доходят до базы</span></td><td>Кто что нажал, не узнать</td></tr>
+</table></div>
+
+<details id="history"><summary>История: что советовал и что нашёл Fable (можно не читать)</summary>
+<h2 id="verdict">Вердикт Fable о плане (до постройки)</h2>
+<p><b>Фундамент оставить, не перестраивать.</b> Достроить несколько частей. Одобрено с условиями; часть советов после проверки снята, таблица ниже показывает итог. Fable запуском проверил: запись и чтение на настоящих объектах работают, слои не нарушены.</p>
+<div class="scroll"><table>
+<tr><th>Было в плане</th><th>Станет</th><th>Зачем</th></tr>
+<tr><td>Журнал команд пишется только в плагине хаба приборов</td><td>Хаб пишет по-прежнему. Добавляется крючок в <code>command_manager</code>: он ловит отказы до обработчика у объявленных команд, а по объявлению может писать и весь ход команды любого плагина</td><td>Хаб не видит отказ «прибор занят», а без крючка механизм годится только хабу</td></tr>
+<tr><td>Выключатель журнала команд придумывается заново</td><td>Ключ в уже готовых настройках <code>observability.commands</code></td><td>Дорога включения на ходу уже есть. Выключенный крючок стоит 0,03 мкс</td></tr>
+<tr><td>Правила срока хранятся записью в самом журнале</td><td>Отдельные служебные данные хранилища</td><td>Замер: при 150 журналах такая запись обрезается, и очистка по сроку молча встала бы</td></tr>
+<tr><td>Защита срока защищённых журналов</td><td><span class="good">Остаётся как в плане</span></td><td>Fable предлагал упростить и после проверки совет снял</td></tr>
+<tr><td>В записи нет метки машины</td><td>Поле <code>node</code> и счётчик повторов <code>repeats</code> сразу</td><td>Сейчас это одна строка, позже пришлось бы переделывать каждую базу</td></tr>
+</table></div>
+
+<h2 id="check">Спор с Fable и чем он кончился</h2>
+<p>Я передал ему пять замечаний. Он проверил их по коду и плану и принял все пять, но по первому предложил решение лучше моего, а в одном месте возразил нам обоим.</p>
+<div class="scroll"><table>
+<tr><th>Замечание</th><th>Ответ Fable</th><th>Итог</th></tr>
+<tr><td>Зависшая на вызове прибора команда пропала бы из журнала</td><td>Согласен. Но «поступила» от крючка испортила бы склейку отказов: на каждый отказ выходило бы две записи</td><td>Хаб пишет «принята» <b>до</b> обращения к прибору, как в плане. Крючок по умолчанию пишет только отказы, случившиеся до обработчика</td></tr>
+<tr><td>Защищённым журналам срок только из <code>system.yaml</code></td><td>Согласен, снимает</td><td>Остаётся как в плане: рецепт может срок увеличить, уменьшить нельзя</td></tr>
+<tr><td>Команды пуска и останова в журнале раньше робота</td><td>Согласен, снимает</td><td>Раннюю проверку крючка делаем на тестовом плагине</td></tr>
+<tr><td>Объединить две задачи про настройки на ходу</td><td>Согласен, не влезает</td><td>Обе остались; позже ты перенёс обе на после 1.0</td></tr>
+<tr><td>Счёт задач «16–17»</td><td>Согласен, ошибся</td><td>Точный список — в разделе «Порядок работ»</td></tr>
+<tr><td>Убрать задачу замера (я это принял)</td><td>Возразил нам обоим: экономии нет, а цели замера теряются</td><td><span class="good">Он прав, замер остаётся</span></td></tr>
+</table></div>
+
+<h2 id="review">Независимое ревью построенного: 6,5 из 10</h2>
+<p>Свежий Fable проверил уже написанный код запуском. Его вывод: <b>доделывать, а не переписывать</b>. Запись, чтение и дочитывание работают. Вокруг ядра есть дыры в надёжности. <a href="https://claude.ai/artifact/G3sZAJcZqCb1mdA9TEDWiC">Полный отчёт</a>.</p>
+<div class="scroll"><table>
+<tr><th>Что нашёл</th><th>Чем закрывается</th></tr>
+<tr><td>Уборка без предохранителя: перевод часов на 400 дней вперёд стёр 100 записей из 100 в защищённом журнале</td><td>1.5f: срок считается по часам самого хранилища, а не по времени в записи (влита в ветку, ждёт стенда)</td></tr>
+<tr><td>Защита «защищённого» журнала внутри самого журнала не работала</td><td>1.5a</td></tr>
+<tr><td>Причина отказа стирается: занятый и испорченный файл выглядят одинаково</td><td>1.5e (принята)</td></tr>
+<tr><td>Журнал не поднялся, а потери не видны: счётчики показывают ноль</td><td>1.5e и 1.5j</td></tr>
+<tr><td>Опечатка в имени журнала пишет записи, которые никогда не убираются</td><td>1.5g</td></tr>
+<tr><td>Память без потолка растёт без предела</td><td>1.5g</td></tr>
+<tr><td>Занятый файл базы держит чужие потоки секундами: запись «сразу» и уборку</td><td>1.5i: уборка уходит с пульса, у неё один хозяин, запись «сразу» ждёт коротко. Числа даст замер 1.6</td></tr>
+<tr><td>Счёт записей при закрытии по сроку может врать</td><td>1.5j</td></tr>
+<tr><td>Убитый процесс теряет очередь, и этого не видно в счётчиках</td><td>после 1.0 (5.10: запас очереди на диске)</td></tr>
+<tr><td>Большой <code>journal.py</code>, два разных слияния настроек</td><td>после 1.0 (5.9)</td></tr>
+<tr><td>Журнал ни разу не работал в программе; свойства строятся раньше включения</td><td>порядок изменён: 1.5c принята, замер 1.6 впереди</td></tr>
+<tr><td>Правила разрослись: десятки поправок поверх контракта</td><td>1.5h</td></tr>
+</table></div>
+<p class="note">Твоё решение: прислушаться к ревью и подправить всё, «чтобы было надежно». Все замечания разложены по задачам. Чего ревью не проверяло: программу и стенд не запускали, диск не переполняли, тесты поломками не проверяли.</p>
+
+</details>
+
+<h2 id="system">Как будет в конце 1.0 (построено не всё)</h2>
+<h3>Кто пишет, куда, и кто это видит</h3>
+<div class="fig"><pre class="mermaid">
+flowchart TB
+  CFG["system.yaml и рецепт<br/>запускатель считает срок один раз"]
+
+  subgraph WR["кто пишет: процессы и плагины"]
+    direction LR
+    RC["robot_control"]
+    OBS["смена настроек наблюдаемости,<br/>изменяющие journal.*"]
+    CM["command_manager:<br/>отказ до обработчика,<br/>неизвестная команда (1.3f)"]
+    HUB["хаб приборов: робот и ПЧ<br/>(фаза 4)"]
+  end
+
+  GRP["каждой записи журнал ставит группу (1.8)<br/>группа не выбирает, в какой журнал писать"]
+
+  subgraph SYNC["сразу на диск: ответ «да» значит записано"]
+    V["verdict: вердикты<br/>10 лет, защищён"]
+    AU["audit: аудит<br/>1 год, защищён"]
+    AA["auth_audit: аудит входа<br/>1 год, защищён<br/>в 1.0 никто не пишет"]
+  end
+
+  subgraph QUE["через очередь: пишущий не ждёт"]
+    DC["device_command: команды приборов<br/>90 дней, 500 тыс., защищён"]
+    CR["command_refusal: отказы команд<br/>30 дней, 100 тыс."]
+    UA["user_action: действия людей<br/>90 дней, 500 тыс.<br/>в 1.0 никто не пишет"]
+    CU["command_unknown: неизвестные команды<br/>30 дней, 20 тыс. (1.5k)"]
+  end
+
+  MAIN[("documents.db")]
+  HOT[("journal_hot.db")]
+  SWEEP["уборка: один хозяин, не на пульсе<br/>срок: по часам хранилища<br/>потолок: убирает самые старые"]
+
+  RC -->|вердикт| V
+  OBS -->|след| AU
+  CM -->|отказ и причина| CR
+  CM -->|отказ команды прибора| DC
+  CM -->|неизвестная команда| CU
+  HUB -->|принята, итог, связь| DC
+
+  SYNC --> MAIN
+  QUE --> HOT
+  SWEEP -->|удаляет по сроку и потолку| MAIN
+  SWEEP -->|удаляет по сроку и потолку| HOT
+  CFG -->|срок и потолок| SWEEP
+
+  LOSS["потери и причина отказа<br/>в отчёте процесса"]
+  MCP["MCP backend_ctl:<br/>чтение, управление, сводка"]
+  WIN["окно Журналы (процесс GUI):<br/>Команды приборов, Отказы команд,<br/>Неизвестные команды<br/>Обновить, Дальше"]
+
+  SYNC -.->|не записалось| LOSS
+  QUE -.->|потеряно| LOSS
+  LOSS --> MCP
+  MAIN -->|journal.read| MCP
+  HOT -->|journal.read| MCP
+  HOT -->|читает| WIN
+</pre></div>
+<p class="note">Отдельного процесса журнала нет: библиотека работает внутри каждого процесса, файлы базы общие. «Защищён» не значит «не удаляется»: записи уходят по сроку и потолку, но рецепт и сохранённые настройки процесса не могут их ослабить (1.5a, 1.5m). Кто именно будет хозяином уборки, ещё не решено (1.5i). Журнал выбирает пишущий или таблица команд; сортировщик только ставит записи группу. Вердикты и аудит в 1.0 в окне не показываются.</p>
+
+<h3>Что в конец 1.0 не входит</h3>
+<div class="scroll"><table>
+<tr><th>Когда</th><th>Что</th></tr>
+<tr><td>После 1.0, без карточек (4 направления)</td><td>сохранённые виды окна (2.9); поиск по тексту в базе (5.11); пересортировка старых записей по новым правилам (5.12); счёт записей по группам (5.13)</td></tr>
+<tr><td>После 1.0 (20 задач)</td><td>смена настроек без перезапуска (1.5d, 1.5b); проверка «какое правило победит» (1.8b); дерево групп слева, сортировка, фильтры, выгрузка в CSV и XLSX (2.2, 2.4); общая лента (2.5); разделы «Вердикты» и «Аудит» (2.8); личность автора и права чтения (3.1–3.4); исход «неизвестно» (4.3); логи и статистика в том же окне (5.1, 5.6); аудит входа и действия людей (5.3, 5.5); откат Ctrl+Z (5.8); разрез <code>journal.py</code> (5.9); запас очереди на диске (5.10); старый дефект с хитро вложенными данными (1.1e)</td></tr>
+<tr><td>2.0 (3 задачи)</td><td>камеры (5.7), перенос записи ошибок и статистики (5.2, 5.4). Там же без отдельных задач: серверы PostgreSQL и Redis, журнал <code>system.run.*</code></td></tr>
+</table></div>
+
+<h3>Путь одной команды роботу</h3>
+<div class="fig"><pre class="mermaid">
+sequenceDiagram
+  participant G as окно или программа
+  participant C as command_manager
+  participant H as хаб приборов
+  participant J as журнал
+  participant R as робот
+  G->>C: команда движения
+  alt отказ до обработчика: нет ключа, прибор занят
+    C->>J: крючок: отклонена и причина
+    C-->>G: отказ
+  else обработчик хаба не допускает
+    C->>H: выполнить
+    H->>J: отклонена и причина
+    H-->>G: отказ
+  else принята
+    C->>H: выполнить
+    H->>J: принята (до обращения к прибору)
+    H->>R: движение
+    R-->>H: итог
+    H->>J: выполнена или нет
+    H-->>G: ответ и номер записи
+  end
+</pre></div>
+<p>Если журнал сломается, команда всё равно выполнится. Остановка не отклоняется никогда.</p>
+<p class="note">Команды, отброшенные до command_manager, в журнал не попадут: в 1.0 по ним только счётчик. Одна запись стоит 40–57 мкс (замер Fable 29.11, один прогон; прежние «около 15 мкс» устарели, перемерит 1.6). Принятая команда — две записи. Сортировщик добавит около 0,5 мкс (замер пробного кода, не готового). Выключенный крючок — 0,03 мкс. Если процесс зависнет, запись «принята» сохранится. Если процесс жёстко упадёт в первые 0,1 с после неё, она пропадёт (проверено запуском).</p>
+
+<h3>Как это растёт</h3>
+<div class="scroll"><table>
+<tr><th>Чего больше</th><th>Что делается</th><th>Проверено?</th></tr>
+<tr><td>Процессов</td><td>Библиотека в каждом, хранилище общее. У SQLite один писатель на файл, поэтому частые записи в отдельном файле</td><td><span class="warn">ревью: 4 процесса записали в один файл 800 записей из 800; под нагрузкой — 1.6</span></td></tr>
+<tr><td>Журналов</td><td>Одна запись паспорта. Поток записи создаётся только при первой записи</td><td><span class="good">20 объявленных без записей: лишних потоков нет</span></td></tr>
+<tr><td>Хранилищ и баз</td><td>Одна строка настройки и переходник под базу. Чего база не умеет, она честно отвечает «не поддерживается»</td><td><span class="warn">PostgreSQL и Redis не запускал никто</span></td></tr>
+<tr><td>Машин</td><td>Метка машины <code>node</code> в каждой записи</td><td><span class="good">есть</span></td></tr>
+<tr><td>Супер-журнал</td><td>Один настраиваемый переходник «таблица SQL как журнал только для чтения»: чужая база появляется в окне без кода. Операции над чужими базами и права ещё не спроектированы</td><td>после 1.0</td></tr>
+</table></div>
+
+<h3>Что можно будет делать через backend_ctl</h3>
+<ul>
+<li>Читать любой журнал, видеть список журналов с настройками, счётчики и потери.</li>
+<li>В 1.0, ещё не сделано: отбирать всё внутри группы (1.8a); видеть список групп и правил (1.8). После 1.0: спросить «какое правило победит» без записи (1.8b).</li>
+<li>Следить за новыми записями вживую и ждать нужную, например отказ роботу <code>robot1</code>.</li>
+<li>Видеть беды журнала в общей сводке системы.</li>
+<li>Дописать очередь, запустить очистку, записать тестовую строку. Изменяющие действия сами попадают в аудит.</li>
+<li>Увидеть, почему журнал не пишет или не поднялся (1.5e; сам инструмент MCP <code>journal op=stats</code> живьём не проверялся).</li>
+</ul>
+<p><b>После 1.0:</b> смена настроек журнала без перезапуска (1.5d, 1.5b). Тогда настройка, изменённая на ходу, будет временной (по умолчанию 5 минут), а постоянной станет отдельной командой сохранения или правкой <code>system.yaml</code> и рецепта. В 1.0 настройки меняются правкой файлов и перезапуском.</p>
+
+<h2 id="plan">Порядок работ до 1.0</h2>
+<p>В 1.0 <b>38 задач: принято 19, осталось 19</b>. Оценка всего 1.0 — <b>около 20,56 млн токенов</b>. Это оценка, а не замер. «Токены» — единица объёма работы модели.</p>
+<div class="scroll"><table>
+<tr><th>Часть 1.0</th><th>Задач</th><th>Оценка, млн токенов</th></tr>
+<tr><td>Фаза 1: сервис, крючок команд, backend_ctl</td><td>32</td><td>~14,56</td></tr>
+<tr><td>Фаза 2: окно</td><td>3</td><td>~1,53</td></tr>
+<tr><td>Слияния в <code>main</code>, первые две ступени</td><td>—</td><td>~0,25</td></tr>
+<tr><td>Фаза 4: приборы (грубо, до согласования с полосой робота)</td><td>3</td><td>~1,14</td></tr>
+<tr><td>Проверки проекта и слепые тесты по задачам</td><td>—</td><td>~2,52</td></tr>
+<tr><td>Пересмотр всей системы после сборки</td><td>—</td><td>~0,56</td></tr>
+<tr><td><b>Всего 1.0</b></td><td><b>38</b></td><td><b>~20,56</b></td></tr>
+<tr><td>После 1.0, карточки (отдельно)</td><td>20</td><td>~8,31</td></tr>
+<tr><td>После 1.0, направления без карточек (2.9, 5.11–5.13), вне счёта</td><td>—</td><td>~1,8</td></tr>
+<tr><td>2.0 (отдельно)</td><td>3</td><td>не оценены</td></tr>
+</table></div>
+
+<h3>В каком порядке идём</h3>
+<div class="fig"><pre class="mermaid">
+flowchart TB
+  subgraph W1["волна 1 (принята)"]
+    E["1.5e причина отказа"]
+    C["1.5c включить журнал"]
+  end
+  subgraph W2["волна 2"]
+    F["1.5f предохранитель уборки<br/>(влита, ждёт стенда)"]
+    WIN["2.1 приёмка окна"]
+    M["1.6 замер под нагрузкой"]
+    U["1.3f неизвестная команда"]
+  end
+  subgraph W3["волна 3"]
+    G["1.5g опечатки, память, время<br/>(пишется)"]
+    GR["1.8, затем 1.8a группы<br/>(одно слияние)"]
+    O["1.7 крючок команд<br/>(отдельная цепочка)"]
+  end
+  subgraph W4["волна 4"]
+    K["1.5k включить группы<br/>и неизвестные команды"]
+    A["1.5a, затем 1.5m<br/>защищённые не ослабить"]
+    SEL["2.1a выбор группы в окне"]
+    H["1.5h чистый текст правил"]
+  end
+  subgraph W5["волна 5"]
+    I["1.5i уборка: один хозяин"]
+    J["1.5j честный счёт потерь"]
+    P["4.1, 4.2, 4.4 приборы<br/>(ждут полосу робота)"]
+  end
+  subgraph W6["волна 6"]
+    ACC["2.6 приёмка на симуляторе"]
+  end
+  E --> F
+  C --> F
+  C --> M
+  C --> WIN
+  F --> G --> GR
+  U --> GR
+  GR --> K
+  U --> K
+  WIN --> K
+  K --> A
+  K --> SEL
+  GR --> H
+  M --> H
+  A --> I
+  M --> I
+  I --> J
+  J --> ACC
+  SEL --> ACC
+  O ~~~ P
+</pre></div>
+<p class="note">Одновременно пишут не больше двух цепочек; 1.7 идёт отдельной цепочкой. Приёмка 2.1 идёт сейчас и 1.3f не ждёт. 1.5k ждёт принятую 2.1. 2.6 идёт после 2.1, 2.1a, 1.3f, 1.5i, 1.5j, 1.5k. Слияния в <code>main</code> — ступенями, см. «Где мы сейчас». Фаза 4 начнётся, когда откроется полоса робота.</p>
+
+<details><summary>Полный список задач 1.0 (38 задач)</summary>
+<h3>Фаза 1. Сервис, крючок команд и backend_ctl (32 задачи, принято 19)</h3>
+<div class="scroll"><table>
+<tr><th>Задача</th><th>Что даёт</th><th>Состояние</th></tr>
+<tr><td class="n">1.1</td><td>Первый сквозной путь: аудит в журнал и обратно</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.1a</td><td>Запись пачкой, место под проверку автора</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.1b</td><td>Настройки журнала по полям, список журналов</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.1d</td><td>Описание полей записи через data_schema, метка машины</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.1c</td><td>Склейка повторов, отдельно по каждой команде</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.1f</td><td>Место под права чтения</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.2</td><td>Общие проверки хранилищ, правила срока в хранилище</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.2a</td><td>Регистрация журнала как сервиса, записи о решениях</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.3</td><td>Шов фреймворка и команда чтения журнала</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.3a</td><td>Остальные команды журнала, их след в аудите</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.3c</td><td>Журнал подписывается на крючок команд</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.3b</td><td>Инструменты MCP и подсказки в сводке системы</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.3d</td><td>Живой поток журнала в событиях backend_ctl</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.3e</td><td>Отказы всех команд пишутся; настройкой задаётся, какая куда</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.3f</td><td>Неизвестная команда пишется в журнал с пометкой; свой журнал включит 1.5k, до этого — «Отказы команд». Идёт параллельно 1.5f и 1.5g</td><td>впереди</td></tr>
+<tr><td class="n">1.4</td><td>Хранение в базе</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.4b</td><td>Старая форма настроек журнала читается как раньше</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.5</td><td>Один расчёт срока на всю систему, уборка по нему (в программе с 1.5c)</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.5c</td><td>Журнал включён в программе: запуск и смена рецепта. После смены рецепта у <code>ProcessManager</code> и окна остаётся старая ревизия настроек — вход для 1.5f</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.5e</td><td>Видно, почему журнал не пишет или не поднялся, и сколько убрано</td><td><span class="good">принята</span></td></tr>
+<tr><td class="n">1.6</td><td>Замер: вердикт под нагрузкой, потери, уборка при занятом файле</td><td><span class="warn">скрипт на ветке, замера нет</span></td></tr>
+<tr><td class="n">1.5f</td><td>Уборка не удаляет раньше срока при неверных часах и по чужим настройкам</td><td><span class="warn">влита в ветку журнала, ревью одобрило; ждёт стенда, не принята</span></td></tr>
+<tr><td class="n">1.5h</td><td>Правила одним чистым текстом, по файлу на механизм (после приёмки 1.8)</td><td>впереди</td></tr>
+<tr><td class="n">1.5g</td><td>Опечатка в имени не пишет мусор; у памяти есть потолок; неверное время записи заменяется</td><td><span class="warn">пишется</span></td></tr>
+<tr><td class="n">1.8</td><td>Группа записи: поле, список групп и правила в настройке, сортировщик внутри журнала</td><td>впереди</td></tr>
+<tr><td class="n">1.8a</td><td>Отбор «всё внутри группы», колонка группы в базе; старые записи читаются как «Без группы». Одно слияние с 1.8</td><td>впереди</td></tr>
+<tr><td class="n">1.5k</td><td>Программа включает защиты 1.5g, группы и правила, журнал и раздел окна «Неизвестные команды»</td><td>впереди</td></tr>
+<tr><td class="n">1.5a</td><td>Защищённые журналы нельзя ослабить рецептом и при сборке</td><td>впереди</td></tr>
+<tr><td class="n">1.5m</td><td>Сохранённые настройки процесса не ослабляют защищённый журнал; выключенная запись отказов видна</td><td>впереди</td></tr>
+<tr><td class="n">1.5i</td><td>Уборка не мешает пульсу процессов, у неё один хозяин; запись «сразу» ждёт коротко</td><td>впереди</td></tr>
+<tr><td class="n">1.5j</td><td>Каждая принятая и не записанная запись видна в одном месте</td><td>впереди</td></tr>
+<tr><td class="n">1.7</td><td>Крючок в command_manager</td><td><span class="warn">код влит, цена не доказана</span></td></tr>
+</table></div>
+
+<h3>Фаза 2. Окно «Журналы» (3 задачи)</h3>
+<div class="scroll"><table>
+<tr><th>Задача</th><th>Что даёт</th><th>Состояние</th></tr>
+<tr><td class="n">2.1</td><td>Окно с разделами «Команды приборов» и «Отказы команд»</td><td><span class="warn">в плане «впереди»: слита в ветку журнала, не принята; приёмка сейчас, на отказе известной команды</span></td></tr>
+<tr><td class="n">2.1a</td><td>Выбор группы из списка в разделе окна; в столбце «Группа» — русское название</td><td>впереди, после 2.1, 1.8a, 1.5k</td></tr>
+<tr><td class="n">2.6</td><td>Приёмка на симуляторе</td><td>впереди, после 2.1, 2.1a, 1.3f, 1.5i, 1.5j, 1.5k</td></tr>
+</table></div>
+
+<h3>Фаза 4. Приборы (3 задачи, ждут ветки и согласие полосы робота)</h3>
+<div class="scroll"><table>
+<tr><th>Задача</th><th>Что даёт</th><th>Состояние</th></tr>
+<tr><td class="n">4.1</td><td>Хаб пишет «принята» или «отклонена» и итог: робот и ПЧ</td><td><span class="bad">ждёт</span></td></tr>
+<tr><td class="n">4.2</td><td>Кто просил команду и по какому заданию</td><td><span class="bad">ждёт</span></td></tr>
+<tr><td class="n">4.4</td><td>События связи: работает ли прибор</td><td><span class="bad">ждёт</span></td></tr>
+</table></div>
+
+</details>
+
+<p><b>В конце 1.0:</b> свежий технический директор пересматривает всю собранную систему, результат на этой странице.</p>
+<p><b>Известные ограничения 1.0:</b> настройки журнала на ходу не меняются. Если часы ПК перепрыгнут вперёд ровно при перезагрузке, предохранитель сочтёт это простоем (до 60 дней). Если часы ПК были впереди, когда хранилище первый раз заводило свой отсчёт возраста, строка, написанная при них, удалится, как раньше. Укорочение срока рецептом не действует в процессе, пережившем смену схемы линии, до его перезапуска. Поведение после сна и гибернации не проверено. Процесс, переживший смену схемы линии, держит старые правила групп до перезапуска. Команды, снятые до <code>command_manager</code>, не пишутся.</p>
+
+<h2 id="ask">Решено тобой</h2>
+<ul>
+<li>Прислушаться к ревью и всё подправить: «без костылей и багов», надёжно. Отсюда новые задачи 1.5i, 1.5j, 1.5m.</li>
+<li>Всё нужное для хорошего фундамента остаётся в 1.0, дополнительные фичи — после. Поэтому сортировка, фильтры и выгрузка (2.2, 2.4) перенесены.</li>
+<li>Фаза 4 остаётся в 1.0, хотя ждёт полосу робота.</li>
+<li>Выключатель записи отказов команд остаётся, но выключение должно быть видно (1.5m).</li>
+<li>Рецепту запрещено ослаблять защищённые журналы.</li>
+<li>Фаза 2 разрешена и идёт без остановки после фазы 1.</li>
+<li>Независимый тестировщик зовётся по действующему правилу.</li>
+<li>Неизвестную команду записывать и помечать, чтобы потом легко найти и разобраться. Отсюда задача 1.3f; окно (2.1) принимается после неё.</li>
+<li>29.11, «на все да»: группа — путь любой глубины; при смене правил старые записи остаются в старых группах, новые названия действуют на все записи без переписывания (после перезапуска), пересортировка — после 1.0; неизвестные команды — отдельный журнал (20 000 строк, 30 суток) со своим разделом окна; группы входят в 1.0. Отсюда задачи 1.8 и 1.8a.</li>
+<li>29.11, «да всё» по оценке плана: выбор группы в окне — в 1.0 (2.1a), проверка правила — после 1.0 (1.8b); группа отвечает только «про что»; в <code>main</code> вливаем ступенями; идентификаторы групп — только строчные латинские.</li>
+<li>29.11, язык групп: идентификаторы английские, заголовки на экране русские. Записи хранят только идентификаторы, заголовки — в настройке. Требование на рост (ещё не построено): язык позже можно сменить; группы, поля и прочее меняются и настраиваются через конфиги <code>data_schema</code>. Записано в плане поправкой 88. По поправке 89 в 1.0 закладывается место для названий на других языках; сама смена языка — после 1.0.</li>
+</ul>
+<div class="ask"><p><b>Открыто:</b></p>
+<ul>
+<li><b>Дерево групп из 1.5k</b> — предложение. Какие группы и правила оставить, решаешь ты.</li>
+<li>Fable советует вовсе не делать 1.1e. Ты раньше велел её сохранить. Она стоит после 1.0; снять её можешь только ты.</li>
+<li>Показывать ли в окне «команда принята, а исхода нет после перезапуска»: ни в одной задаче 1.0 этого нет. Решает лид.</li>
+</ul></div>
+
+<h2>Откуда факты</h2>
+<p>Картина «сейчас» взята из разбора от 26.11 и чтения кода. Замеры крючка, обрезки и потоков сделал свежий Fable запуском в памяти; живой стенд и базу он не поднимал. Дефект с вложенными данными подтвердил ревьюер задачи 1.1a запуском. Состояние задач, порядок и бюджет взяты из плана; состояние веток — из их истории на 29.11; живая проверка 1.5c, 1.5e и 2.1 — из отчёта стенда от 29.11; находки нового ревью — из его отчёта от 28.11. Стрелки итоговой схемы взяты из плана и настроек на ветке <code>feat/journal-unified-service</code>. Раздел о группах и поиске (v32) взят из плана, поправок 86 и 87, задач 1.3f, 1.5k, 1.8, 1.8a, 1.8b и отчёта Fable о группах от 29.11; замеры из отчёта Fable заново не запускались. v33: поправка 89, оценка плана Fable от 29.11, задачи 2.1a, 1.5k, 2.6; названия столбцов окна — из <code>Services/journal/interfaces.py</code>. Разделы за 28.11 сверены по коду ветки <code>feat/journal-unified-service</code> (импорты, <code>system.yaml</code>, объявления команд).</p>
+</main>

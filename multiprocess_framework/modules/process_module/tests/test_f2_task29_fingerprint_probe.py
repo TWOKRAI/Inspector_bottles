@@ -139,6 +139,7 @@ _NAMED_AT_ITS_OWN_DEFAULT: Dict[Tuple[str, ...], List[str]] = {
     ("stats", "max_series"): ["stats.max_series"],
     ("stats", "channels"): ["stats.channels"],
     ("commands", "log_success"): ["command.log_success"],
+    ("commands", "observe"): ["command.observe"],
     ("documents", "factory"): ["documents.factory"],
     ("documents", "config"): ["documents.config"],
     ("events", "first_n"): ["events.first_n"],

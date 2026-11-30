@@ -69,6 +69,7 @@ def _wired():
     bc = BuiltinCommands(svc)
     bc._register_observability_commands()
     bc._register_introspect_commands()
+    bc._register_journal_commands()
     return svc, svc.command_manager.handlers
 
 

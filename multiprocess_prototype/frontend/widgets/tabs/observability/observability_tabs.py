@@ -14,6 +14,10 @@ Settings) для единообразия UI.
 ``DataReceiverBridge.observability_received`` и раздаётся всем панелям (панель не
 своего kind вернёт 0). Панели строятся сразу (секции нелейзи), поэтому живой хвост
 доходит и до неактивных разделов.
+
+За ними — разделы окна «Журналы» (задача 2.1): «Команды приборов» и «Отказы
+команд», по ``JournalPanel`` на журнал ``Services.journal``. Они читают журнал
+только при активации раздела и по своим кнопкам; живой хвост их не касается.
 """
 
 from __future__ import annotations
@@ -29,7 +33,9 @@ from multiprocess_framework.modules.frontend_module.widgets.tabs import (
 from multiprocess_prototype.frontend.widgets.primitives.diff_scroll_tab_layout import (
     DiffScrollTabLayout,
 )
+from Services.journal import IJournal, current_journal
 
+from ..journals.journal_panel import JournalPanel
 from .record_history_panel import RecordHistoryPanel
 from .record_source import RecordSource, open_default_source
 
@@ -37,6 +43,12 @@ _TABS = [
     ("log", "Логи"),
     ("error", "Ошибки"),
     ("stats", "Статистика"),
+]
+
+# Ключ раздела — имя журнала.
+_JOURNALS = [
+    ("device_command", "Команды приборов"),
+    ("command_refusal", "Отказы команд"),
 ]
 
 
@@ -82,10 +94,50 @@ class _PanelSection:
         """Уход с раздела — действий не требует."""
 
 
-class ObservabilityTabs(BaseTreeNavTab):
-    """Вкладка «Наблюдаемость»: 3 раздела Логи/Ошибки/Статистика через BaseTreeNavTab."""
+class _JournalSection:
+    """Адаптер ``JournalPanel`` → ``SectionProtocol``: активация раздела читает журнал."""
 
-    def __init__(self, source: Optional[RecordSource] = None, parent: QWidget | None = None) -> None:
+    def __init__(self, key: str, title: str, panel: JournalPanel) -> None:
+        self._key = key
+        self._title = title
+        self._panel = panel
+
+    @property
+    def key(self) -> str:
+        """Уникальный идентификатор раздела (== имя журнала)."""
+        return self._key
+
+    @property
+    def title(self) -> str:
+        """Отображаемое название раздела."""
+        return self._title
+
+    def widget(self) -> QWidget:
+        """Корневой QWidget раздела — панель журнала."""
+        return self._panel
+
+    def action_buttons(self) -> List[QWidget]:
+        """Кнопки раздела для action-колонки (Обновить/Дальше)."""
+        return [*self._panel.action_buttons()]
+
+    def on_activated(self) -> None:
+        """Переключение на раздел — первая страница журнала."""
+        self._panel.refresh()
+
+    def on_deactivated(self) -> None:
+        """Уход с раздела — действий не требует."""
+
+
+class ObservabilityTabs(BaseTreeNavTab):
+    """Вкладка «Наблюдаемость»: Логи/Ошибки/Статистика и два раздела журналов через BaseTreeNavTab."""
+
+    def __init__(
+        self,
+        source: Optional[RecordSource] = None,
+        parent: QWidget | None = None,
+        *,
+        journal: IJournal | None = None,
+    ) -> None:
         # source=None → открыть общий стор по умолчанию (в тестах передаётся fake).
         # Владеем стором ТОЛЬКО когда открыли его сами → только его и закрываем
         # (переданный извне закрывает владелец) — 5.21 (e).
@@ -98,6 +150,10 @@ class ObservabilityTabs(BaseTreeNavTab):
         self._panels: Dict[str, RecordHistoryPanel] = {
             kind: RecordHistoryPanel(self._source, kind, title=title) for kind, title in _TABS
         }
+        # Отдельно от _panels: живой хвост зовёт у них append_live_records.
+        # journal=None → журнал процесса GUI (не сшит → NullJournal, раздел называет причину).
+        journal = journal if journal is not None else current_journal()
+        self._journal_panels: Dict[str, JournalPanel] = {name: JournalPanel(journal, name) for name, _ in _JOURNALS}
 
         super().__init__(
             title="Наблюдаемость",
@@ -116,8 +172,8 @@ class ObservabilityTabs(BaseTreeNavTab):
         return "ObservabilityTreeNav"
 
     def _build_sections(self) -> "list[SectionSpec[Any]]":
-        """Собрать SectionSpec по одному на kind — фабрика возвращает адаптер над панелью."""
-        return [
+        """Собрать SectionSpec по одному на kind и журнал — фабрика возвращает адаптер над панелью."""
+        history = [
             SectionSpec(
                 key=kind,
                 title=title,
@@ -125,6 +181,15 @@ class ObservabilityTabs(BaseTreeNavTab):
             )
             for kind, title in _TABS
         ]
+        journals = [
+            SectionSpec(
+                key=name,
+                title=title,
+                factory=(lambda _ctx, n=name, t=title: _JournalSection(n, t, self._journal_panels[n])),
+            )
+            for name, title in _JOURNALS
+        ]
+        return history + journals
 
     # ------------------------------------------------------------------
     # Стор / teardown
@@ -157,6 +222,10 @@ class ObservabilityTabs(BaseTreeNavTab):
     def panel(self, kind: str) -> Optional[RecordHistoryPanel]:
         """Панель по kind (для тестов/интеграции)."""
         return self._panels.get(kind)
+
+    def journal_panel(self, name: str) -> Optional[JournalPanel]:
+        """Панель журнала по имени (для тестов/интеграции)."""
+        return self._journal_panels.get(name)
 
     # ------------------------------------------------------------------
     # Живой хвост (Ф5.20b)

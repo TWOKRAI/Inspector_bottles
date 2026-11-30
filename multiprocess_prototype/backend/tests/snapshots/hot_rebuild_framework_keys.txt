@@ -1,4 +1,5 @@
 commands.log_success
+commands.observe
 compress_rotated
 documents.config
 errors.channels

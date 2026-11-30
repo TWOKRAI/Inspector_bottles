@@ -128,6 +128,8 @@ def sweep_session_ttl(svc: Any) -> Optional[Dict[str, Any]]:
             # истёкшей правке: то же «следствие без причины», что уже ловили на
             # телеметрии и на отборе широких записей.
             flight_recorder=getattr(svc, FLIGHT_RECORDER_ATTR, None),
+            # Истечь может и ключ `observability.commands.*` (`log_success`, `observe`): получатель — CommandManager.
+            command=getattr(svc, "command_manager", None),
             origin=AUDIT_ORIGIN,
             # Запись за такт кладёт `note_revert` ниже: она несёт и снятые ключи,
             # и исход пересборки. Generic-запись была бы вторым описанием того же

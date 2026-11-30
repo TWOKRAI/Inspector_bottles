@@ -71,6 +71,10 @@ def _apply_with_mock(blueprint: dict | None, super_result: dict | None = None) -
         pass
 
     instance._log_info = _fake_log_info
+    # get_config читает их (смена топологии спрашивает sys_config). Пустой конфиг:
+    # журнал не публикуется, проверяется только перезагрузка дисплеев.
+    instance.config_handler = None
+    instance.config = {}
 
     with patch(
         "multiprocess_framework.modules.process_manager_module.process.process_manager_process."

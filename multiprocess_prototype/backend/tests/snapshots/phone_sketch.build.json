@@ -1043,14 +1043,106 @@
       "console": true,
       "documents": {
         "config": {
-          "db_path": "data/documents.db",
+          "commands": {
+            "default": "command_refusal"
+          },
+          "default_storage": "main",
+          "journals": {
+            "audit": {
+              "delivery": "sync",
+              "protected": true,
+              "retention_sec": 31536000,
+              "storage": "main",
+              "title": "Аудит наблюдаемости"
+            },
+            "auth_audit": {
+              "delivery": "sync",
+              "protected": true,
+              "retention_sec": 31536000,
+              "storage": "main",
+              "title": "Аудит входа"
+            },
+            "command_refusal": {
+              "cap_rows": 100000,
+              "collapse_events": [
+                "refuse"
+              ],
+              "columns": [
+                "ts",
+                "process",
+                "op",
+                "reason_code",
+                "origin",
+                "subject",
+                "repeats"
+              ],
+              "delivery": "queued",
+              "queue": 1024,
+              "retention_sec": 2592000,
+              "storage": "hot",
+              "title": "Отказы команд"
+            },
+            "device_command": {
+              "cap_rows": 500000,
+              "collapse_events": [
+                "refuse"
+              ],
+              "columns": [
+                "ts",
+                "event",
+                "subject",
+                "op",
+                "origin",
+                "author",
+                "outcome",
+                "reason_code",
+                "reason",
+                "repeats"
+              ],
+              "delivery": "queued",
+              "exclude_ops": [
+                "get_telemetry",
+                "jog_hold"
+              ],
+              "protected": true,
+              "queue": 4096,
+              "retention_sec": 7776000,
+              "storage": "hot",
+              "title": "Команды приборов"
+            },
+            "user_action": {
+              "cap_rows": 500000,
+              "delivery": "queued",
+              "queue": 1024,
+              "retention_sec": 7776000,
+              "storage": "hot",
+              "title": "Действия пользователя"
+            },
+            "verdict": {
+              "delivery": "sync",
+              "protected": true,
+              "retention_sec": 315360000,
+              "storage": "main",
+              "title": "Вердикты"
+            }
+          },
           "purge_interval_sec": 3600,
-          "retention_sec": {
-            "audit": 31536000,
-            "verdict": 315360000
+          "storages": {
+            "hot": {
+              "config": {
+                "db_path": "data/journal_hot.db"
+              },
+              "factory": "Services.documents.wiring:make_journal_storage"
+            },
+            "main": {
+              "config": {
+                "db_path": "data/documents.db"
+              },
+              "factory": "Services.documents.wiring:make_journal_storage"
+            }
           }
         },
-        "factory": "Services.documents.wiring:make_document_sink"
+        "factory": "Services.journal.wiring:make_journal_sink"
       },
       "errors": {
         "enabled": true,
@@ -1176,14 +1268,106 @@
         "console": true,
         "documents": {
           "config": {
-            "db_path": "data/documents.db",
+            "commands": {
+              "default": "command_refusal"
+            },
+            "default_storage": "main",
+            "journals": {
+              "audit": {
+                "delivery": "sync",
+                "protected": true,
+                "retention_sec": 31536000,
+                "storage": "main",
+                "title": "Аудит наблюдаемости"
+              },
+              "auth_audit": {
+                "delivery": "sync",
+                "protected": true,
+                "retention_sec": 31536000,
+                "storage": "main",
+                "title": "Аудит входа"
+              },
+              "command_refusal": {
+                "cap_rows": 100000,
+                "collapse_events": [
+                  "refuse"
+                ],
+                "columns": [
+                  "ts",
+                  "process",
+                  "op",
+                  "reason_code",
+                  "origin",
+                  "subject",
+                  "repeats"
+                ],
+                "delivery": "queued",
+                "queue": 1024,
+                "retention_sec": 2592000,
+                "storage": "hot",
+                "title": "Отказы команд"
+              },
+              "device_command": {
+                "cap_rows": 500000,
+                "collapse_events": [
+                  "refuse"
+                ],
+                "columns": [
+                  "ts",
+                  "event",
+                  "subject",
+                  "op",
+                  "origin",
+                  "author",
+                  "outcome",
+                  "reason_code",
+                  "reason",
+                  "repeats"
+                ],
+                "delivery": "queued",
+                "exclude_ops": [
+                  "get_telemetry",
+                  "jog_hold"
+                ],
+                "protected": true,
+                "queue": 4096,
+                "retention_sec": 7776000,
+                "storage": "hot",
+                "title": "Команды приборов"
+              },
+              "user_action": {
+                "cap_rows": 500000,
+                "delivery": "queued",
+                "queue": 1024,
+                "retention_sec": 7776000,
+                "storage": "hot",
+                "title": "Действия пользователя"
+              },
+              "verdict": {
+                "delivery": "sync",
+                "protected": true,
+                "retention_sec": 315360000,
+                "storage": "main",
+                "title": "Вердикты"
+              }
+            },
             "purge_interval_sec": 3600,
-            "retention_sec": {
-              "audit": 31536000,
-              "verdict": 315360000
+            "storages": {
+              "hot": {
+                "config": {
+                  "db_path": "data/journal_hot.db"
+                },
+                "factory": "Services.documents.wiring:make_journal_storage"
+              },
+              "main": {
+                "config": {
+                  "db_path": "data/documents.db"
+                },
+                "factory": "Services.documents.wiring:make_journal_storage"
+              }
             }
           },
-          "factory": "Services.documents.wiring:make_document_sink"
+          "factory": "Services.journal.wiring:make_journal_sink"
         },
         "errors": {
           "enabled": true,
@@ -1314,14 +1498,106 @@
           "console": true,
           "documents": {
             "config": {
-              "db_path": "data/documents.db",
+              "commands": {
+                "default": "command_refusal"
+              },
+              "default_storage": "main",
+              "journals": {
+                "audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит наблюдаемости"
+                },
+                "auth_audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит входа"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "reason_code",
+                    "origin",
+                    "subject",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Отказы команд"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "event",
+                    "subject",
+                    "op",
+                    "origin",
+                    "author",
+                    "outcome",
+                    "reason_code",
+                    "reason",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "protected": true,
+                  "queue": 4096,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Команды приборов"
+                },
+                "user_action": {
+                  "cap_rows": 500000,
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Действия пользователя"
+                },
+                "verdict": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 315360000,
+                  "storage": "main",
+                  "title": "Вердикты"
+                }
+              },
               "purge_interval_sec": 3600,
-              "retention_sec": {
-                "audit": 31536000,
-                "verdict": 315360000
+              "storages": {
+                "hot": {
+                  "config": {
+                    "db_path": "data/journal_hot.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                },
+                "main": {
+                  "config": {
+                    "db_path": "data/documents.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                }
               }
             },
-            "factory": "Services.documents.wiring:make_document_sink"
+            "factory": "Services.journal.wiring:make_journal_sink"
           },
           "errors": {
             "enabled": true,
@@ -1426,7 +1702,8 @@
           "enable_logging": true,
           "enable_statistics": true,
           "log_success": false,
-          "manager_name": "CommandManager"
+          "manager_name": "CommandManager",
+          "observe": true
         },
         "console": {
           "enabled": false,
@@ -1723,14 +2000,106 @@
           "console": true,
           "documents": {
             "config": {
-              "db_path": "data/documents.db",
+              "commands": {
+                "default": "command_refusal"
+              },
+              "default_storage": "main",
+              "journals": {
+                "audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит наблюдаемости"
+                },
+                "auth_audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит входа"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "reason_code",
+                    "origin",
+                    "subject",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Отказы команд"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "event",
+                    "subject",
+                    "op",
+                    "origin",
+                    "author",
+                    "outcome",
+                    "reason_code",
+                    "reason",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "protected": true,
+                  "queue": 4096,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Команды приборов"
+                },
+                "user_action": {
+                  "cap_rows": 500000,
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Действия пользователя"
+                },
+                "verdict": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 315360000,
+                  "storage": "main",
+                  "title": "Вердикты"
+                }
+              },
               "purge_interval_sec": 3600,
-              "retention_sec": {
-                "audit": 31536000,
-                "verdict": 315360000
+              "storages": {
+                "hot": {
+                  "config": {
+                    "db_path": "data/journal_hot.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                },
+                "main": {
+                  "config": {
+                    "db_path": "data/documents.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                }
               }
             },
-            "factory": "Services.documents.wiring:make_document_sink"
+            "factory": "Services.journal.wiring:make_journal_sink"
           },
           "errors": {
             "enabled": true,
@@ -1843,7 +2212,8 @@
           "enable_logging": true,
           "enable_statistics": true,
           "log_success": false,
-          "manager_name": "CommandManager"
+          "manager_name": "CommandManager",
+          "observe": true
         },
         "console": {
           "enabled": false,
@@ -2122,14 +2492,106 @@
           "console": true,
           "documents": {
             "config": {
-              "db_path": "data/documents.db",
+              "commands": {
+                "default": "command_refusal"
+              },
+              "default_storage": "main",
+              "journals": {
+                "audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит наблюдаемости"
+                },
+                "auth_audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит входа"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "reason_code",
+                    "origin",
+                    "subject",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Отказы команд"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "event",
+                    "subject",
+                    "op",
+                    "origin",
+                    "author",
+                    "outcome",
+                    "reason_code",
+                    "reason",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "protected": true,
+                  "queue": 4096,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Команды приборов"
+                },
+                "user_action": {
+                  "cap_rows": 500000,
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Действия пользователя"
+                },
+                "verdict": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 315360000,
+                  "storage": "main",
+                  "title": "Вердикты"
+                }
+              },
               "purge_interval_sec": 3600,
-              "retention_sec": {
-                "audit": 31536000,
-                "verdict": 315360000
+              "storages": {
+                "hot": {
+                  "config": {
+                    "db_path": "data/journal_hot.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                },
+                "main": {
+                  "config": {
+                    "db_path": "data/documents.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                }
               }
             },
-            "factory": "Services.documents.wiring:make_document_sink"
+            "factory": "Services.journal.wiring:make_journal_sink"
           },
           "errors": {
             "enabled": true,
@@ -2207,7 +2669,8 @@
           "enable_logging": true,
           "enable_statistics": true,
           "log_success": false,
-          "manager_name": "CommandManager"
+          "manager_name": "CommandManager",
+          "observe": true
         },
         "console": {
           "enabled": false,
@@ -2489,14 +2952,106 @@
           "console": true,
           "documents": {
             "config": {
-              "db_path": "data/documents.db",
+              "commands": {
+                "default": "command_refusal"
+              },
+              "default_storage": "main",
+              "journals": {
+                "audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит наблюдаемости"
+                },
+                "auth_audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит входа"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "reason_code",
+                    "origin",
+                    "subject",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Отказы команд"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "event",
+                    "subject",
+                    "op",
+                    "origin",
+                    "author",
+                    "outcome",
+                    "reason_code",
+                    "reason",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "protected": true,
+                  "queue": 4096,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Команды приборов"
+                },
+                "user_action": {
+                  "cap_rows": 500000,
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Действия пользователя"
+                },
+                "verdict": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 315360000,
+                  "storage": "main",
+                  "title": "Вердикты"
+                }
+              },
               "purge_interval_sec": 3600,
-              "retention_sec": {
-                "audit": 31536000,
-                "verdict": 315360000
+              "storages": {
+                "hot": {
+                  "config": {
+                    "db_path": "data/journal_hot.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                },
+                "main": {
+                  "config": {
+                    "db_path": "data/documents.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                }
               }
             },
-            "factory": "Services.documents.wiring:make_document_sink"
+            "factory": "Services.journal.wiring:make_journal_sink"
           },
           "errors": {
             "enabled": true,
@@ -2668,7 +3223,8 @@
           "enable_logging": true,
           "enable_statistics": true,
           "log_success": false,
-          "manager_name": "CommandManager"
+          "manager_name": "CommandManager",
+          "observe": true
         },
         "console": {
           "enabled": false,
@@ -2949,14 +3505,106 @@
           "console": true,
           "documents": {
             "config": {
-              "db_path": "data/documents.db",
+              "commands": {
+                "default": "command_refusal"
+              },
+              "default_storage": "main",
+              "journals": {
+                "audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит наблюдаемости"
+                },
+                "auth_audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит входа"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "reason_code",
+                    "origin",
+                    "subject",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Отказы команд"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "event",
+                    "subject",
+                    "op",
+                    "origin",
+                    "author",
+                    "outcome",
+                    "reason_code",
+                    "reason",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "protected": true,
+                  "queue": 4096,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Команды приборов"
+                },
+                "user_action": {
+                  "cap_rows": 500000,
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Действия пользователя"
+                },
+                "verdict": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 315360000,
+                  "storage": "main",
+                  "title": "Вердикты"
+                }
+              },
               "purge_interval_sec": 3600,
-              "retention_sec": {
-                "audit": 31536000,
-                "verdict": 315360000
+              "storages": {
+                "hot": {
+                  "config": {
+                    "db_path": "data/journal_hot.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                },
+                "main": {
+                  "config": {
+                    "db_path": "data/documents.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                }
               }
             },
-            "factory": "Services.documents.wiring:make_document_sink"
+            "factory": "Services.journal.wiring:make_journal_sink"
           },
           "errors": {
             "enabled": true,
@@ -3087,7 +3735,8 @@
           "enable_logging": true,
           "enable_statistics": true,
           "log_success": false,
-          "manager_name": "CommandManager"
+          "manager_name": "CommandManager",
+          "observe": true
         },
         "console": {
           "enabled": false,
@@ -3367,14 +4016,106 @@
           "console": true,
           "documents": {
             "config": {
-              "db_path": "data/documents.db",
+              "commands": {
+                "default": "command_refusal"
+              },
+              "default_storage": "main",
+              "journals": {
+                "audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит наблюдаемости"
+                },
+                "auth_audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит входа"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "reason_code",
+                    "origin",
+                    "subject",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Отказы команд"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "event",
+                    "subject",
+                    "op",
+                    "origin",
+                    "author",
+                    "outcome",
+                    "reason_code",
+                    "reason",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "protected": true,
+                  "queue": 4096,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Команды приборов"
+                },
+                "user_action": {
+                  "cap_rows": 500000,
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Действия пользователя"
+                },
+                "verdict": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 315360000,
+                  "storage": "main",
+                  "title": "Вердикты"
+                }
+              },
               "purge_interval_sec": 3600,
-              "retention_sec": {
-                "audit": 31536000,
-                "verdict": 315360000
+              "storages": {
+                "hot": {
+                  "config": {
+                    "db_path": "data/journal_hot.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                },
+                "main": {
+                  "config": {
+                    "db_path": "data/documents.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                }
               }
             },
-            "factory": "Services.documents.wiring:make_document_sink"
+            "factory": "Services.journal.wiring:make_journal_sink"
           },
           "errors": {
             "enabled": true,
@@ -4097,7 +4838,8 @@
           "enable_logging": true,
           "enable_statistics": true,
           "log_success": false,
-          "manager_name": "CommandManager"
+          "manager_name": "CommandManager",
+          "observe": true
         },
         "console": {
           "enabled": false,
@@ -4379,14 +5121,106 @@
           "console": true,
           "documents": {
             "config": {
-              "db_path": "data/documents.db",
+              "commands": {
+                "default": "command_refusal"
+              },
+              "default_storage": "main",
+              "journals": {
+                "audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит наблюдаемости"
+                },
+                "auth_audit": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 31536000,
+                  "storage": "main",
+                  "title": "Аудит входа"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "reason_code",
+                    "origin",
+                    "subject",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Отказы команд"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "event",
+                    "subject",
+                    "op",
+                    "origin",
+                    "author",
+                    "outcome",
+                    "reason_code",
+                    "reason",
+                    "repeats"
+                  ],
+                  "delivery": "queued",
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "protected": true,
+                  "queue": 4096,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Команды приборов"
+                },
+                "user_action": {
+                  "cap_rows": 500000,
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 7776000,
+                  "storage": "hot",
+                  "title": "Действия пользователя"
+                },
+                "verdict": {
+                  "delivery": "sync",
+                  "protected": true,
+                  "retention_sec": 315360000,
+                  "storage": "main",
+                  "title": "Вердикты"
+                }
+              },
               "purge_interval_sec": 3600,
-              "retention_sec": {
-                "audit": 31536000,
-                "verdict": 315360000
+              "storages": {
+                "hot": {
+                  "config": {
+                    "db_path": "data/journal_hot.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                },
+                "main": {
+                  "config": {
+                    "db_path": "data/documents.db"
+                  },
+                  "factory": "Services.documents.wiring:make_journal_storage"
+                }
               }
             },
-            "factory": "Services.documents.wiring:make_document_sink"
+            "factory": "Services.journal.wiring:make_journal_sink"
           },
           "errors": {
             "enabled": true,
@@ -4487,7 +5321,8 @@
           "enable_logging": true,
           "enable_statistics": true,
           "log_success": false,
-          "manager_name": "CommandManager"
+          "manager_name": "CommandManager",
+          "observe": true
         },
         "console": {
           "enabled": false,

@@ -186,12 +186,23 @@ class BatchDrainWorker:
     # Приём (горячий путь эмитента)
     # ------------------------------------------------------------------
 
-    def write(self, record: Dict[str, Any]) -> Dict[str, Any]:
+    def write(self, record: Dict[str, Any], *, voice: bool = True) -> Dict[str, Any]:
         """Положить запись в очередь. Не блокирует и не ходит к стоку.
+
+        Args:
+            record: запись для стока.
+            voice: ``True`` (умолчание) — голос о вытеснении звучит здесь же, как
+                раньше. ``False`` — голоса нет, факт вытеснения уходит зовущему
+                ключом ``"overflowed": True`` в ответе; голос он подаёт сам
+                (:meth:`voice_overflow`), когда отпустит свои замки. Нужен тому,
+                кто зовёт ``write`` под своим замком: голос идёт в обработчики
+                логов, а обработчик вправе писать обратно и ждать этот замок.
 
         Returns:
             Ответ ``BoundedChannel.write`` (``status``/``channel``/``dropped``)
-            либо ``{"status": "dropped", ...}``, если воркер уже закрыт.
+            либо ``{"status": "dropped", ...}``, если воркер уже закрыт. Ключ
+            ``"overflowed"`` есть только при ``voice=False`` и вытеснении (при
+            любой политике переполнения); прочий ответ прежний.
         """
         # Решение «принимаю» и сама постановка — под ОДНИМ локом (ревью, Б-2).
         # Прежняя редакция читала флаг, а клала в канал уже вне его: эмитент,
@@ -220,7 +231,10 @@ class BatchDrainWorker:
         # ``with self._intake_lock``, и НИ ОДИН тест этого не ловит. Правка
         # выглядит безобидной уборкой, а стоит молчаливого зависания логирования.
         if self._channel.dropped != before:
-            self._voice_overflow()
+            if voice:
+                self._voice_overflow()
+            else:
+                result["overflowed"] = True  # голос — за зовущим, вне его замков (voice_overflow)
 
         if self._thread is None:
             self._ensure_thread()
@@ -433,6 +447,13 @@ class BatchDrainWorker:
                 self._abandoned = True
                 abandoned = self._inflight_items
                 self._inflight_items = 0
+                # Остаток канала забирается в ТОЙ ЖЕ секции, что и решение «брошено» (CTO,
+                # отчёт журнала §A). Хвостовой drain() ниже стоял уже вне секции: сток,
+                # ответивший в этом окне, отдавал поток в следующий виток, `_take_batch`
+                # уносил остаток в брошенную корзину, и он не попадал ни в `written`, ни в
+                # `lost` (принято 4 → `close(0)` = (0, 1)). `_take_batch` берёт тот же
+                # `_progress`, поэтому после этой секции забирать ему нечего.
+                abandoned += len(self._channel.drain())
             if abandoned:
                 with self._counters_lock:
                     self._lost_closed += abandoned
@@ -522,6 +543,15 @@ class BatchDrainWorker:
             )
         except Exception:  # nosec B110 — голос не имеет права ронять эмитента
             pass
+
+    def voice_overflow(self) -> None:
+        """Голос о вытеснении — тот же, что у :meth:`write` (текст и ключ окна прежние).
+
+        Для зовущего ``write(..., voice=False)``: он получил ``"overflowed": True`` и
+        подаёт голос сам, когда отпустил свои замки. Окно голоса прежнее: частые
+        вызовы не дают строки чаще окна.
+        """
+        self._voice_overflow()
 
     def _voice_overflow(self) -> None:
         # Переменная часть — в ctx, постоянная — в тексте (иначе ключ окна и

@@ -1,7 +1,7 @@
 ---
 name: feedback_pytest_import_order_hides_a_cycle
 description: "Зелёный pytest не доказывает отсутствие цикла импорта: conftest'ы и соседние тесты грузят пакеты раньше, цикл виден только в чистом процессе с нужным пакетом ПЕРВЫМ (import cycle, collection order)"
-module: [services/layer_render]
+module: [services/layer_render, process_module]
 mechanism: [test-infra, dev-tooling]
 metadata:
   node_type: memory
@@ -20,6 +20,12 @@ metadata:
 'Services.layer_render.catalog'`; `import Services.dataset_gen` первым → ok. Сторожат такое только тесты-подпроцессы.
 
 Второй случай (2.4b i11, 2026-10-03). Заплата `layer_render.factory` → `dataset_gen.core.augment` не дала `ImportError` ни в одном порядке, и я записал «цикла нет». Ревьюер: цикл пакетов есть (`factory → dataset_gen.core.augment → layer_render.effects`), молчит лишь потому, что `dataset_gen` импортирует из `layer_render` одни подмодули. **Отсутствие `ImportError` ≠ отсутствие цикла**: цикл ищут по рёбрам импорта (сканер границ, `sentrux`), а падение — его частный случай.
+
+Третий случай (журнал, 2026-11-28, `process_module`). Отложенный (внутри функции) `from ..commands.builtin_commands
+import _boundary_safe` в `observability_wiring.py` (`e3cd0bd84`) замкнул цикл. Тесты папки модуля и `sentrux check .` на
+слиянии были зелёными; красным стал только `multiprocess_framework/modules/tests/test_import_cycles_ratchet.py`
+(64 > 62) — в полном прогоне, позже. Храповик считает и отложенные импорты. Добавил импорт между файлами фреймворка —
+сразу прогнать этот один файл.
 
 **Why:** неверная причина в отчёте инъекций переживает задачу (правило «объяснение без воспроизведения»); второй раз
 подряд за день ревьюер опроверг моё объяснение расхождения прогноза.

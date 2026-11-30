@@ -409,8 +409,12 @@ def _setup_metric_threshold(drv: Any, spec: Dict[str, Any]):
 
 def _setup_event_matches(spec: Dict[str, Any], *, drv: Any = None, scan_history: bool = False):
     plane, pattern = spec.get("plane"), spec.get("pattern")
+    if plane == "journal":
+        # Предикат живёт на subscribe, а эту плоскость наполняет опрос, не push: ждать нечего.
+        return _error("event_matches не видит плоскость 'journal': читай её через events_page(plane='journal')")
     if plane not in (ALL_PLANE, *PLANES):
-        return _error(f"event_matches требует spec.plane из {[ALL_PLANE, *PLANES]}, получено {plane!r}")
+        offered = [ALL_PLANE, *(name for name in PLANES if name != "journal")]
+        return _error(f"event_matches требует spec.plane из {offered}, получено {plane!r}")
     if not isinstance(pattern, str) or not pattern:
         return _error("event_matches требует spec.pattern (glob по command/path события)")
 
