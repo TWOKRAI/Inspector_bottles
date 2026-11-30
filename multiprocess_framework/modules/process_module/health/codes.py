@@ -8,7 +8,7 @@ Purpose:
 Public API:
     - FRAMEWORK_CODES — неизменяемое отображение «код -> русское описание»
     - is_valid_code — проверка кода по грамматике
-    - merge_codes — объединение таблиц кодов с проверкой грамматики и уникальности
+    - merge_codes — объединение таблиц кодов с проверкой грамматики, описаний и уникальности
 
 Stability: lite
 """
@@ -33,22 +33,22 @@ CODE_RE = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,3}")
 FRAMEWORK_CODES: Mapping[str, str] = MappingProxyType(
     {
         # Отказы CommandManager / исполнителя.
-        "key_missing": "в команде нет ключа очереди, обработчик не вызван",
-        "executor_busy": "очередь исполнителя заполнена, команда не принята",
+        "key_missing": "в команде нет годного ключа очереди, обработчик не вызван",
+        "executor_busy": "достигнут потолок ждущих команд (общий или на ключ), команда не принята",
         "system_stopping": "приём команд закрыт или система останавливается",
         "unknown_command": "команда не зарегистрирована",
         "unknown": "исполнитель отказал без кода",
-        "preempted": "ждущая команда снята командой остановки",
+        "preempted": "ждущая команда снята остановкой или паузой, обработчик не вызван",
         # Запертая команда.
         "running": "команда заперта, пока система в работе",
         # Оркестратор плагинов и политика готовности.
         "readiness.hook_failed": "хук readiness() упал",
         "readiness.malformed": "readiness() вернул неверную форму",
         "readiness.truncated": "причин готовности больше предела, список обрезан",
-        "config.invalid": "негодное значение в конфигурации",
+        "config.invalid": "негодная конфигурация",
         "plugin.not_up": "плагин не поднят",
         "plugin.requires_missing": "не удовлетворены REQUIRES плагина, он пропущен",
-        "plugin.pause_resume_failed": "pause() или resume() плагина упал",
+        "plugin.pause_resume_failed": "пауза или возобновление плагина не удались",
         # Процесс-менеджер.
         "readiness.leaf_invalid": "лист готовности процесса негоден",
         "process.not_alive": "процесс не жив",
@@ -86,6 +86,7 @@ def merge_codes(*tables: Mapping[str, str]) -> dict[str, str]:
       - одинаковая пара в нескольких таблицах — не ошибка;
       - негодный код -> ``ValueError``: в тексте номер таблицы и номер ключа (оба с нуля) и имя типа, самого
         значения нет;
+      - описание не типа ровно ``str`` или пустое (одни пробелы) -> ``ValueError`` с кодом, без самого описания;
       - один код с разными описаниями -> ``ValueError`` с этим кодом, без описаний.
     """
     merged: dict[str, str] = {}
@@ -93,6 +94,8 @@ def merge_codes(*tables: Mapping[str, str]) -> dict[str, str]:
         for key_index, (code, description) in enumerate(table.items()):
             if not is_valid_code(code):
                 raise ValueError(f"негодный код: таблица {table_index}, ключ {key_index}, тип {type(code).__name__}")
+            if type(description) is not str or not description.strip():
+                raise ValueError(f"код {code}: описание пустое или не str")
             if code in merged and merged[code] != description:
                 raise ValueError(f"код {code} объявлен с разными описаниями")
             merged[code] = description

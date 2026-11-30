@@ -102,3 +102,24 @@ def test_conflict_error_hides_descriptions():
     assert "другое-описание" not in text
     assert caught.value.__cause__ is None
     assert caught.value.__context__ is None
+
+
+class _StrSubclass(str):
+    """Подкласс str: описание непустое, но тип не ровно str."""
+
+
+@pytest.mark.parametrize(
+    "description",
+    ["", "   ", None, 5, _SecretKey(), _StrSubclass(_SECRET)],
+    ids=["empty", "blank", "none", "int", "object", "str_subclass"],
+)
+def test_bad_description_refused_without_value(description):
+    with pytest.raises(ValueError) as caught:
+        merge_codes({"c": "y"}, {"a.b": description})
+
+    error = caught.value
+    # Литерал целиком: код назван, а самого описания в тексте нет ни в каком виде.
+    assert error.args == ("код a.b: описание пустое или не str",)
+    assert _SECRET not in repr(error)
+    assert error.__cause__ is None
+    assert error.__context__ is None
