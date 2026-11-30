@@ -496,7 +496,7 @@ def test_device_command_section_columns_from_yaml(qtbot, make_journal):
         "Группа",
     ]
     assert _rows(panel, "device_command") == [
-        [_TS_TEXT, "accept", "robot_1", "move_to", "gui", "ivanov", "done", "ok", "выполнено", "1", "devices"]
+        [_TS_TEXT, "accept", "robot_1", "move_to", "gui", "ivanov", "done", "ok", "выполнено", "1", "Приборы"]
     ]
 
 
