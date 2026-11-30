@@ -1068,17 +1068,24 @@ Tasks 0.9 / 0.13.
 - `devices.state.<id>.status.<поле>` — показания прибора; там же `quality` и `ts` из снимка драйвера
   (`BaseDeviceDriver.snapshot`, `Services/device_hub/drivers/base.py`).
 - `devices.state.<id>.conn` — связь (`Plugins/hub/device_hub/plugin.py`). Хаб пишет сюда `set` словаря
-  `{"conn": …}` (иногда с `ts`): дельта идёт по этому пути, а в копии листьев (`LeafCopy`) лежат
-  `devices.state.<id>.conn.conn` и `…conn.ts`.
+  `{"conn": …}` (иногда с `ts`; это номер такта воркера, а не время, в отличие от `status.ts`):
+  дельта идёт по этому пути, а в копии листьев (`LeafCopy`) лежат `devices.state.<id>.conn.conn` и
+  `…conn.ts`.
 
-Если такт драйвера бросил исключение, хаб не переписывает `status`: в дереве остаются `quality` и
-`ts` последнего удачного такта. О потере связи говорит `conn`.
+Хаб пишет `status`, только когда такт вернул снимок. Если такт бросил исключение или вернул `None`,
+а также после «Отключить», в дереве остаются прежние `quality` и `ts`, в том числе `good`: по
+`status.quality` о связи судить нельзя. Связь показывает `conn`, но при живом соединении исключения
+такта переводят его в `error` только после `tick_fails_limit` подряд (по умолчанию 3).
 
 **Переименование пути — изменение внешнего API.** Путь уже читают GUI и `backend_ctl`:
 переименование без списка потребителей молча их ломает. В той же правке:
 
-1. Составить список потребителей: `git grep` пути по коду и YAML, отдельно `backend_ctl`. Искать все
-   написания: с `<id>` из кода (`{dev_id}`, `{did}`) и шаблоны подписки (`devices.state.*.conn`).
+1. Составить список потребителей: `git grep -F` по коду и YAML, отдельно `backend_ctl`. Поиска
+   полного пути мало: потребитель собирает его из частей (`base = f"devices.state.{device_id}"`,
+   затем `f"{base}.status"`). Искать корень пути (`devices.state`) и имя листа (`.status`, `.conn`),
+   все подстановки id (`{dev_id}`, `{did}`, `{device_id}`, `{self._device_id}`, `{self.entry.id}`),
+   конкретные id в рецептах и скриптах (`devices.state.robot_main`) и шаблоны подписки
+   (`devices.state.*.conn`, `devices.**`).
 2. Добавить запись в `DECISIONS.md` пакета, чей код пишет этот путь.
 
 Свежесть записей `processes.<name>` даёт метка `_fresh` (ADR-SS-025). На `devices.*` она не
@@ -1101,7 +1108,7 @@ Tasks 0.9 / 0.13.
 
 **Reversible:** yes (кода решение не меняет; отменяется новой записью).
 **Refs:** plans/2026-11-30_device-signal-foundation (план — `plan.md`, Task N6),
-`docs/reports/2026-11-30_hub-signals/12-fable2-verdict.md` §3.2, §3.3, §5, ADR-SS-025, ADR-SS-024.
+`docs/reports/2026-11-30_hub-signals/12-fable2-verdict.md` §3.2, §3.3, §5, §6, ADR-SS-025, ADR-SS-024.
 
 
 ## Индекс ADR
