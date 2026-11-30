@@ -57,7 +57,7 @@ FILES (полный список; нужен другой файл → стоп,
 3. `Plugins/io/frame_saver/tests/test_frame_saver_buffer_retention_hazards.py` — новый, автора
 
 REDS (красные до правки, кроме отмеченных; ожидаемые значения — литералы). Во всех: `image_format="png"`,
-`subfolder_by_date=False`, кадры различаются значением пикселя; «негодный `output_dir`» — путь, где лежит обычный ФАЙЛ.
+`subfolder_by_date=False` (кроме B14), кадры различаются значением пикселя; «негодный `output_dir`» — путь, где лежит обычный ФАЙЛ.
 Потоковые проверки — потоки-демоны с `join` по дедлайну.
 - B1 `accumulate`, 3 кадра, негодная папка, `save_now` → исключения нет; `status == "error"`, `saved == 0`,
   `failed == 3`, `total == 0`, `message == "не записано кадров: 3; в буфере сейчас: 3"`; `pending == 3`.
@@ -84,7 +84,11 @@ REDS (красные до правки, кроме отмеченных; ожи�
 - B14 `subfolder_by_date=True`, `max_days > 0`, обход базовой папки при retention бросает `PermissionError`, 1 кадр →
   `save_now` не бросает, `saved == 1`, `pending == 0`, на диске 1 картинка.
 
-Команда: `PYTHONPATH=<дерево> bash d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/scripts/machine_gate.sh medium
+Тесты автора (в его файле): папку удалили после удачной записи — следующий `save_now` пишет кадр; скан новой папки один
+раз бросил `OSError` — следующий кадр идёт после максимума на диске; `_write_sidecar` бросает после записи картинки —
+`save_now` не бросает, `pending == 0`, картинка одна.
+
+Команда (из корня дерева): `PYTHONPATH=<дерево> bash d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/scripts/machine_gate.sh medium
 <session> d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.venv/Scripts/python.exe -m pytest -q --tb=short
 Plugins/io/frame_saver/tests`
 
