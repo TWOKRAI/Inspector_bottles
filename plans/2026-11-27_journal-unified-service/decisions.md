@@ -465,6 +465,9 @@ authorship», без изменений.
   `system.shutdown` из `frontend/process.py:355` идёт без `origin` — `system`.
   Реле с целью `ProcessManager` и вложенным `process.command` (собирается только руками, например из `backend_ctl`;
   `CommandSender` так не шлёт) даст `author = ProcessManager`: шаг 4а внешний `author` не переносит.
+  Служебные конверты Пульта мимо метки (`remote_command_sender.py:176` — `supervision.status`; по `git grep` также
+  `remote_state_proxy.py:217`, `remote_frame_source.py:313,413`) записались бы входом `backend_ctl`, а не `gui`
+  (ревью стадии 5, замечание 2; в 1.0 не правится).
 - **Поправка к поправке 92.** Процесс окна — `gui`, не `gui_main`: в 1.0 у кнопки окна `author` = `gui`.
 - **Предел плана «8 путей».** `check_plan_gate` (`TASK_TOO_MANY_FILES`) считает пути в блоке FILES до следующей метки.
   Списки ключей `ctx` в `command_module/interfaces.py` и `README.md` — только текст; их правит лид (строка DOCS, вне

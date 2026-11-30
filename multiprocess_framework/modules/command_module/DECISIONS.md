@@ -153,6 +153,8 @@ keyword-only `reply`) — подделки CM и `BaseCommandManager` не тр�
 - `ICommandManager.add_observer(name, callback, /)` (то же имя заменяет и сохраняет место), `remove_observer(name, /) -> bool`,
   `set_observers_enabled(enabled, /)` (умолчание `True`). `callback(phase, ctx)` — синхронно, без замка, в порядке
   подписки, на потоке события; каждому подписчику своя копия `ctx` из 9 ключей, `data` — по ссылке.
+  (С задачи 1.3g, 2026-11-30: ключей 10, добавлен `origin` — вход команды; `sender` берётся из `message["author"]`,
+  иначе из `message["sender"]`.)
 - Фазы: `refused` (обработчик не запускался) — у любой команды, кроме `metadata["observe"] == "off"`; `received` (до
   `dispatch`) и `finished` (после учёта исхода, до `reply`) — только при `metadata["observe"] == "full"`. Режим и
   `observe_tag` читаются один раз на вызов, в первой фазе, заставшей подписчиков.
