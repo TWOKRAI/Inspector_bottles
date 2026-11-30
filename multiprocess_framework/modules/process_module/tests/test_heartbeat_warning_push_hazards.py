@@ -85,6 +85,16 @@ def test_in_place_text_mutation_is_seen_against_sent_copy() -> None:
     assert _texts(svc) == [["A"], ["Б"]]
 
 
+def test_severity_change_with_same_text_is_a_change() -> None:
+    """Степень в подписи (матрица R215, K5): тот же узел и тот же текст, сменилась только степень — внеочередной."""
+    svc, hb = _sent_state(_warn("A"))
+    svc._readiness_snapshot = _snap(reasons=[{**_warn("A"), "severity": "maintenance"}])
+
+    assert _push(hb) is True
+    assert [r["severity"] for r in svc.sent[-1]["readiness"]["reasons"]] == ["maintenance"]
+    assert _texts(svc) == [["A"], ["A"]]
+
+
 def test_duplicate_of_sent_reason_is_not_a_change() -> None:
     """Подпись — множество: дубль уже ушедшей причины внеочередного не даёт."""
     svc, hb = _sent_state(_warn("A"))

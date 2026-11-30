@@ -458,12 +458,15 @@ class DeviceHubPlugin(ProcessModulePlugin):
         fn = getattr(drv, "servo_state", None)
         st = fn() if callable(fn) else None
         running = self.state is PluginState.RUNNING and not self._pausing
+        if st == "ready" and running:
+            # R215 Д6: «Домой» в работе при servo_off_on_stop: false — мягкая защёлка park, причина «заблокировано».
+            # C20 (ревью ветки): мягкой нет — перечитать servo_state(): «ВЫКЛ» оператора между двумя чтениями
+            # снимает мягкую защёлку, и без перечитывания снимок отдал бы [] вместо «off» / «locked».
+            st = "locked" if self._park_keep_latched(drv) else fn()
         if st == "off":
             text = TEXT_SERVO_OFF
         elif st == "locked":
             text = TEXT_SERVO_LOCKED
-        elif st == "ready" and running and self._park_keep_latched(drv):
-            text = TEXT_SERVO_LOCKED  # R215 Д6: «Домой» в работе при servo_off_on_stop: false
         else:
             return None
         if not running:

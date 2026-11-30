@@ -10,7 +10,9 @@ Purpose:
         ``"ready"`` (повторное чтение защёлки), «ВЫКЛ» оператора между чтениями — не ``"ready"``;
     (4) повторный ``on_run_start`` — ``released: False``, записей роботу нет;
     (5) R215 Д6, порядок чтения ``park_keep_latched`` (``park_keep_view``): защёлка раньше вида; «ВЫКЛ» оператора между
-        чтениями — ``False`` (защёлка стала строгой), снятие между чтениями — ``False`` (нет ложного «заблокировано»).
+        чтениями — ``False`` (защёлка стала строгой), снятие между чтениями — ``False`` (нет ложного «заблокировано»);
+    (6) C19 (ревью ветки): START без связи не снимает — после обрыва, замеченного тактом (``on_connect`` с серво
+        ``true`` и ``null``), при упавшем транспорте и ``_ready`` ещё True, и на уровне состояния без ``_ready``.
     Стенд — из приёмки R2-S1 (``_Rig``): настоящий драйвер, клиент и ядро sim v2, подменён только транспорт. Каждый
     вызов драйвера — в daemon-потоке с дедлайном (``_Rig`` зовёт ``bounded``).
 
@@ -269,3 +271,54 @@ def test_unlatch_between_keep_reads_is_not_keep(make_rig: Callable[..., _Rig], h
     assert log == [_RELEASED if how == "run_start" else {"status": "ok"}]  # не-вакуумность: снятие внутри снимка
     assert interrupted is False
     rig.assert_new_job_reaches_robot()
+
+
+# --- (6) C19 (ревью ветки): START без связи защёлку не снимает -----------------------------------------------
+
+
+@pytest.mark.parametrize("on_connect", [{"servo": True}, {"servo": None}], ids=["servo_true", "servo_null"])
+def test_c19_start_while_link_down_keeps_latch_over_reconnect(make_rig: Callable[..., _Rig], on_connect: dict) -> None:
+    """Обрыв, замеченный тактом -> START: ``released: False``; после переподключения задание отказано, роботу 0."""
+    rig = _armed(make_rig, **_KEEP, on_connect=on_connect)
+    result = _park_to_end(rig)
+    assert (result["state"], result["servo"]) == ("done", True), result
+    assert rig.drv.park_keep_latched() is True  # не-вакуумность: мягкая защёлка, последний TLM_SERVO = 1
+    rig.drop_seen_by_tick()
+    assert _run_start(rig) == _NOT_RELEASED
+    rig.set_reg("TLM_SERVO", 0)  # робот без связи потерял серво: старый TLM = 1 — уже ложь
+    rig.reconnect_by_tick()
+    rig.tick()
+    since = rig.mark()
+    assert rig.call("enqueue_job", _JOB) == _JOB_REFUSED
+    rig.tick(2)
+    assert rig.motion(since) == []
+
+
+def test_c19_transport_lost_while_ready_start_not_released(make_rig: Callable[..., _Rig]) -> None:
+    """Транспорт упал, такт не заметил (``_ready`` ещё True): START не снимает; связь вернулась — снимает.
+
+    Держит проверку ``is_connected`` в ``on_run_start``: одной проверки ``_ready`` в состоянии здесь мало.
+    """
+    rig = _parked_keep(make_rig)
+    rig.link._connected = False  # поле транспорта-двойника, не драйвера: обрыв без такта
+    assert rig.drv.state.ready is True and rig.drv.is_connected is False  # не-вакуумность: окно «_ready, связи нет»
+    assert _run_start(rig) == _NOT_RELEASED
+    assert rig.drv.park_keep_latched() is True
+    rig.link._connected = True
+    assert _run_start(rig) == _RELEASED
+
+
+def test_c19_state_release_needs_ready() -> None:
+    """Уровень состояния (без драйвера): мягкая защёлка, серво 1, но ``_ready`` ложно -> ``False``, защёлка цела."""
+    st = RobotState(clock=lambda: 0.0, queue_maxlen=16)
+    st.set_ready(True)
+    assert st.servo_on_done() is True  # серво 1 по своей записи, защёлки нет
+    begin = st.park_begin()
+    assert st.park_end(begin.seq, True, keep=True) == (True, 0, 0)
+    assert st.park_keep_view() is True  # не-вакуумность: мягкая защёлка
+    st.set_ready(False)
+    assert st.release_park_keep() is False
+    assert st.park_keep_view() is True
+    st.set_ready(True)
+    assert st.release_park_keep() is True
+    assert st.park_keep_view() is False

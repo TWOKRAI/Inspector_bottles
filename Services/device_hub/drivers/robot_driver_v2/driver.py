@@ -361,7 +361,12 @@ class _RobotDriverCore(BaseDeviceDriver):
         последнему такту, снята; ``False`` — ничего не изменено (защёлки нет, она от подключения или «ВЫКЛ» оператора,
         серво не 1). Записей роботу нет; только память, одна секция замка состояния (зовёт ``resume`` хаба под замком
         сверки оркестратора). Включение серво на START — 2.15d.
+
+        C19 (ревью ветки): связи нет (``is_connected`` ложно, в том числе транспорт упал при ``_ready``) — не снимает,
+        ``released: False``. Последний TLM_SERVO тогда старый: после переподключения задание ушло бы роботу.
         """
+        if not self.is_connected:
+            return {"status": "ok", "released": False}
         return {"status": "ok", "released": self._state.release_park_keep()}
 
     @property

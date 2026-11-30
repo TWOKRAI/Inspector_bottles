@@ -1166,12 +1166,13 @@ class RobotState:
         """START (2.15c, ``on_run_start``): снять защёлку park, оставившего серво. Одна секция, без ввода-вывода.
 
         Pre: нет (зовут из ``resume`` хаба под замком сверки оркестратора).
-        Post: ``_parked and _parked_keep and _servo_tlm is True`` -> оба флага ``False``, ``True``; иначе ничего не
-        меняется, ``False`` (защёлка подключения или «ВЫКЛ» оператора, серво не 1 по последнему TLM, защёлки нет).
+        Post: ``_ready and _parked and _parked_keep and _servo_tlm is True`` -> оба флага ``False``, ``True``; иначе
+        ничего не меняется, ``False`` (связи нет, защёлка подключения или «ВЫКЛ» оператора, серво не 1 по последнему
+        TLM, защёлки нет). C19 (ревью ветки): без ``_ready`` TLM — старый, с прошлой связи; START без связи не снимает.
         ``_parked`` снимается раньше ``_parked_keep``: читатель без замка между записями видит ``"ready"``.
         """
         with self._lock:
-            if not (self._parked and self._parked_keep and self._servo_tlm is True):
+            if not (self._ready and self._parked and self._parked_keep and self._servo_tlm is True):
                 return False
             self._parked = False
             self._parked_keep = False

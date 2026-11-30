@@ -296,6 +296,54 @@ def test_two_robots_reason_per_device(make_hub: Callable[..., HubScene]) -> None
     assert [c.args[0] for c in sc.ctx.log_warning.call_args_list if "servo_off_running" in str(c)] == []
 
 
+# --- (7) C20 (ревью ветки R215): «ВЫКЛ» оператора между двумя чтениями хаба — причина не пропадает --------
+
+
+@pytest.mark.parametrize("after", ["off", "locked"])
+def test_c20_servo_change_between_hub_reads_keeps_reason(make_hub: Callable[..., HubScene], after: str) -> None:
+    """``servo_state() == "ready"``, затем (между чтениями) серво стало ``after`` и ``park_keep_latched()`` — False:
+    хаб перечитывает ``servo_state()`` и отдаёт причину ``after``, а не ``[]``."""
+    sc = make_hub([("r_a", {"servo_off_running": "warning"})], state=PluginState.RUNNING)
+    drv = sc.drivers["r_a"]
+    sc.start_worker("r_a")
+    sc.wait_readiness([_off("r_a", "out_of_spec")], _WAIT_S)  # драйвер серво записан
+    drv.servo = "ready"
+    sc.wait_readiness([], _WAIT_S)
+    seen: list[str | None] = []
+
+    def operator_between() -> bool:
+        seen.append(drv.servo)
+        drv.servo = after  # «ВЫКЛ» оператора снял мягкую защёлку: вида keep больше нет
+        return False
+
+    drv.park_keep_latched = operator_between  # type: ignore[attr-defined]
+    got = sc.readiness()
+    assert seen == ["ready"]  # не-вакуумность: второе чтение было, первое видело "ready"
+    expected = _off("r_a", "out_of_spec") if after == "off" else _locked("r_a", "out_of_spec")
+    assert got == [expected]
+
+
+# --- (8) J13 (матрица R215): resume() не зовёт on_run_start устройства, отключённого оператором ----------
+
+
+def test_resume_skips_device_operator_disconnected(make_hub: Callable[..., HubScene]) -> None:
+    """Желание «подключать» снято («Отключить»), драйвер ещё в ``_servo_drivers``: ``resume`` его не трогает."""
+    sc = make_hub([("r_a", {}), ("r_b", {})], state=PluginState.PAUSED)
+    calls: list[str] = []
+    for dev_id in ("r_a", "r_b"):
+        sc.drivers[dev_id].on_run_start = (  # type: ignore[attr-defined]
+            lambda d=dev_id: calls.append(d) or {"status": "ok", "released": False}
+        )
+        sc.start_worker(dev_id)
+    sc.wait_readiness([_off("r_a", "failure"), _off("r_b", "failure")], _WAIT_S)  # оба драйвера серво записаны
+    sc.plugin._desired_connected["r_a"] = False  # «Отключить» пишет желание раньше, чем уходит воркер
+    assert "r_a" in sc.plugin._servo_drivers  # не-вакуумность: драйвер ещё виден resume
+
+    bounded(lambda: sc.plugin.resume(sc.ctx))
+
+    assert calls == ["r_b"]
+
+
 # --- (6) связь опубликована — драйвер серво уже известен (ревью 2.15a2, замечание 1) --------------------
 
 
