@@ -185,6 +185,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # ``python -I`` не читает PYTHONUTF8, а труба на Windows идёт в cp1251: переводим вывод в UTF-8 сами.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="backslashreplace")
     return run(build_parser().parse_args(argv))
 
 
