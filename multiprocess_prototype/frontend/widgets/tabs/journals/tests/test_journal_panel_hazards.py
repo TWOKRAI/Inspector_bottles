@@ -7,9 +7,8 @@ from __future__ import annotations
 import copy
 
 import pytest
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QApplication, QComboBox
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QComboBox
 
 from multiprocess_prototype.frontend.widgets.tabs.journals.journal_model import JournalModel
 from multiprocess_prototype.frontend.widgets.tabs.journals.journal_panel import JournalPanel
@@ -463,44 +462,3 @@ def test_failed_read_after_group_change_drops_the_old_cursor(qtbot):
 
     assert _sent(journal)[-1] == (_SYSTEM, None)
     assert _cells(panel) == ["b"]
-
-
-def _wheel_down(widget):
-    """Один шаг колеса вниз над виджетом; возвращает событие после доставки."""
-    centre = QPointF(widget.rect().center())
-    event = QWheelEvent(
-        centre,
-        widget.mapToGlobal(centre),
-        QPoint(0, 0),
-        QPoint(0, -120),
-        Qt.MouseButton.NoButton,
-        Qt.KeyboardModifier.NoModifier,
-        Qt.ScrollPhase.NoScrollPhase,
-        False,
-    )
-    QApplication.sendEvent(widget, event)
-    return event
-
-
-@pytest.mark.parametrize("focused", [False, True])
-def test_wheel_over_the_group_list_does_not_change_the_selection(qtbot, focused):
-    """Колесо не меняет отбор и не читает журнал; событие уходит дальше (``ignore``).
-
-    ``WheelGuard`` приложения здесь не стоит: проверяется сам список.
-    """
-    journal = _GroupJournal(_GROUPS)
-    panel = _panel(qtbot, journal)
-    panel.show()
-    panel.refresh()
-    combo = _combo(panel)
-    if focused:
-        panel.activateWindow()
-        combo.setFocus()
-        qtbot.waitUntil(combo.hasFocus, timeout=2000)
-    journal.queries.clear()
-
-    events = [_wheel_down(combo), _wheel_down(combo)]
-
-    assert journal.queries == []
-    assert combo.currentData() is None
-    assert [event.isAccepted() for event in events] == [False, False]

@@ -41,8 +41,6 @@ class JournalPanel(QWidget):
         # До первого чтения — один пункт: каталог приходит только с «Обновить».
         self._group_box = QComboBox()
         self._group_box.setObjectName(f"journal_group_{name}")
-        # Колесо не меняет отбор, даже при фокусе: каждый шаг — синхронное чтение (как у ползунков фреймворка).
-        self._group_box.wheelEvent = lambda event: event.ignore()  # type: ignore[method-assign]
         self._group_box.addItem(_ALL_GROUPS, None)
         self._group_box.currentIndexChanged.connect(self._on_group_chosen)
 
