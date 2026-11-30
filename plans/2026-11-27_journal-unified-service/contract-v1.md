@@ -2292,3 +2292,135 @@ L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL в
 - Заголовок раздела окна задан дважды: в списке разделов окна и в паспорте журнала; закрывается видами окна (2.9).
 - Каталог и правила отдаются целиком на каждый `journals()`; потолка числа групп и правил нет.
 - Смысл `text` (поправка 86) — предварительный: реализации нет ни в одном хранилище.
+
+## Дополнения поправки 90 (1.8: стадия 0 — CHANGES REQUESTED; замены приняты лидом, разрешены владельцем 2026-11-30; уточняет и местами заменяет поправки 86 и 89)
+
+Основание: `docs/reviews/2026-11-29_task-1.8-stage0.md`. Строки — по `81d603a42`. Где пункт говорит «заменяет», действует он.
+
+### Проверяющий автора (1.8)
+
+- Запрос `IAuthorVerifier.verify` несёт ключ `"group"`: `_check_author` кладёт `"group": envelope["group"]` — подсказку писателя, не итог. Все ключи запроса: `credential`, `author`, `origin`, `journal`, `event`, `op`, `subject`, `ts`, `group`.
+
+### Фабрика секции (`wiring.make_journal_sink`, 1.8)
+
+- Фабрика перечисляет поля `JournalSinkConfig` поимённо (`wiring.py:78-89`), поэтому без правки `groups` и `classify` до `Journal` не доходят.
+- `config.get("groups", {})`, не dict → `{}`; `config.get("classify", [])`, не list → `[]`. На брак — строка WARNING с именем типа, без счётчика. Значения передаются без `_str_keys`.
+
+### Счётчики (заменяет пункты 2 и 3 «Кто ставит группу» поправки 86 в части счёта)
+
+- Нет ключа, `None`, `""` — подсказки нет, счётчиков подсказки нет. Иное не `str` → `""`, `bad_field_values` +1.
+- `Table.assign` отдаёт только пару (группа, `by`). При `by == "none"` и непустой подсказке `h`: `is_group_id(h)` → `group_hint_undeclared` +1, иначе `bad_field_values` +1.
+- `unclassified` +1 на каждый `_accept` с итогом `""`: и при негодной подсказке, и на повторе серии. При `classify_failed` — нет. Поле счётчика — в `_JournalState.__slots__`.
+- Носитель числа для `group_unknown_keys` — атрибут `Table.unknown_keys: int`.
+
+### Каталог в `journals()` (заменяет форму поправки 86)
+
+- `groups`: `{идентификатор: {"title": str, "title_i18n": dict}}`. `title_i18n` есть всегда: `{}`, если его нет или он негоден (не dict, либо ключ или значение не `str`).
+- `groups` и `classify` (вместе со списками в `when`) — свежие копии на каждый вызов.
+
+### Идентификатор (уточняет форму поправки 86)
+
+- Проверка: `fullmatch(r"[a-z0-9_]+(\.[a-z0-9_]+)*")` и длина не больше 128. `re.match` с `$` не годится: он пропускает `"a\n"`.
+
+### Горячий путь (уточняет кэш поправки 86)
+
+- Кэш читается одним `cache.get(key)`.
+- Значение ключевого поля длиннее 256 знаков — итог считается без кэша (4096 ключей с `subject` по 10 000 знаков — 39 МБ).
+- Ключ строит `operator.itemgetter`; при пустых правилах он не строится.
+- Потолок: в одном потоке входов не больше 4096; в двух потоках кэш не бросает и итоги верны.
+
+### Литералы прежних тестов (`Services/journal/tests`; заменяет список карточки 1.8)
+
+- `test_envelope_schema.py` :24, :168, :193, :200, :210 — 27 → 28, строка `group`.
+- `storage_contract.py`: `_FILTER_FIELDS` :37 (+ `"group"`); dict в `test_missing_field_reads_envelope_default` :365 (+ `"group": ""`).
+- `test_journal_hazards.py`: `top` :441 (четыре ключа `STATS_KEYS`), набор счётчиков журнала :468 (+ `"unclassified"`), :1619 (27 → 28).
+- `test_command_routes.py` :367, :386, :413, :423, :437, :462 и `test_command_events_hazards.py:380` — + `"unknown"`.
+- `test_write_contract.py:421` — + `"group"`; словари запроса в том же тесте (`:423-432`, `:437-446`) — + `"group": ""`.
+- `backend_ctl/tests/test_journal_tools.py:615` не меняется: там подделка из `range(27)` (:562).
+
+## Дополнения поправки 92 (решение владельца 2026-11-30: вход и отправитель команды; задача 1.3g; заменяет `origin = sender or "system"` в разделах 1.3c, 1.3f и в «Ограничениях 1.0» поправки 27)
+
+### Смысл полей
+
+- `origin` — каким входом пришла команда (или смена, о которой запись). `author` — кто отправил: человек из пропуска
+  (3.3, после 1.0), иначе `sender` сообщения, иначе `""`. `author` не бывает `"system"`: пусто — «отправитель неизвестен».
+- Оба поля — заявление отправителя. В 1.0 не проверяются: `author_check = ""`, `author_verified = False`.
+
+### Словарь входов 1.0
+
+| `origin` | Кто ставит | Когда |
+|---|---|---|
+| `gui` | `CommandSender` (`frontend_module`), аргумент `origin` (умолч. `"gui"`) | встроенный GUI и Пульт |
+| `backend_ctl` | `SocketBridgeAdapter.on_inbound`: `setdefault("origin", имя канала)`; `journal.record` — литералом | сообщение из сокета без своей метки |
+| `system` | `command_events.observe`, когда метки нет | процессы системы; сообщение без метки (консоль, `MessageAdapter`) |
+| `line` | `robot_io` (4.2), ключ `origin` в сообщении команды хаба | задание с линии |
+| `""` | — | запись не о команде (вердикт, строки старого файла); документ аудита с механизмом `command:*` |
+
+- Значение вне словаря журнал пишет как есть (обрезка до 128 знаков): словарь — договор ставящих, не фильтр журнала.
+  Новый вход (шлюз 2.0) ставит своё имя канала без правки журнала.
+
+### Где поля едут в сообщении (Dict at Boundary)
+
+- Было: `sender` (верх сообщения, `str`). Добавлено: `origin` (верх сообщения, `str`). В `data` поля не кладутся.
+- `build_command_message(..., origin: str | None = None)`, `build_system_command_message(..., origin=None)`: задан —
+  ключ `origin` сразу после `data`; не задан — форма прежняя байт в байт.
+- `ctx` наблюдателя команд (раздел «Наблюдатель команд») += `"origin": str`: `message["origin"]`, не `str` → `""`.
+- Пересылка `process.command` (`ProcessManager._handle_process_command`): внутреннее сообщение получает `sender` и
+  `origin` внешнего конверта (только `str`); одноимённые ключи `data` остаются в `data`. `system.shutdown` — прежний
+  `_sender` в `data` (ADR-PMM-041).
+- Контракт команды сверяет `data` (`params_in_data`), поэтому `origin` верха не «лишний».
+- Подделать может любой процесс системы (собирает dict сам) и любой клиент сокета с токеном (хост метку не перетирает; до 2.0 принято владельцем). Обработчик команды видит только `data`: ни `sender`, ни `origin` ему не приходят.
+
+### Запись отказа (1.3c, 1.3f)
+
+- `origin = (ctx["origin"] or "system")[:128]`, `author = ctx["sender"][:128]` у каждого отказа; у неизвестной
+  команды прочие поля — как в поправке 85.
+- `journal.record` (1.3a) без изменений: `origin="backend_ctl"`, `author=""`.
+- Документ аудита — `data["mechanism"]` = прежний `origin`; `origin` = `""` у механизма
+  `command:*`, иначе `"system"`. Запись кольца, `entries()`, строка лога и `introspect.observability` не меняются.
+
+### Ключ серии, отбор, окно, старые строки
+
+- Ключ серии не меняется: `origin` и `author` в нём уже есть. Отказы делятся так же, но по паре «вход, отправитель».
+- `origin` и `author` уже в `filter` памяти и SQL; `CLASSIFY_FIELDS` (1.8) — без `author`.
+- Окно: `author` в `columns` у `command_refusal` и `command_unknown` — задача 1.5k.
+- Строки до слияния 1.3g есть только на стендах; значения пересекаются, отличать по `ts`. `v` не меняется.
+
+## Дополнения поправки 93 (1.3g: стадия 0 — CHANGES REQUESTED; вариант A выбран владельцем 2026-11-30; уточняет поправку 92)
+
+Основание: `docs/reviews/2026-11-30_task-1.3g-stage0.md`. Строки — по `e9a8a28c6`. Где пункт расходится с поправкой 92,
+действует он.
+
+### Отправитель через реле PM
+
+- Команда окна в чужой процесс идёт так: `CommandSender._route_command` → `process.relay` (системная команда в PM,
+  `command_sender.py:107-110`) → `_cmd_process_relay` (`process_manager_process.py:5058`) → `send_message` →
+  `ProcessCommunication.send_to_process`, который ставит `sender = ProcessManager` (`process_communication.py:211`).
+  `origin` внутреннего сообщения доезжает, отправитель — нет.
+- `_cmd_process_relay` до `send_message` ставит ключ верха `author` = `inner["sender"]`, если это `str`; иначе снимает
+  ключ `author`: чужое значение дальше не едет. `send_to_process`, адрес ответа и fence не меняются.
+- Ключ верха `author` (`str`) — отправитель, когда `sender` переписал пересыльщик. Ставит его в 1.0 только реле PM.
+  До 1.3g ключ верха `author` в сообщениях команд не используется (`git grep`, `e9a8a28c6`).
+
+### `ctx` наблюдателя и запись отказа
+
+- `ctx["sender"]` = `message["author"]`, если `str`; иначе `message["sender"]`, если `str`; иначе `""`. Имя ключа `ctx`
+  прежнее. `ctx` — 10 ключей: прежние 9 и `origin`. Списки ключей — `command_module/interfaces.py:210`,
+  `command_module/README.md:150`.
+- Запись отказа: `origin = (ctx.get("origin") or "system")[:128]`, `author = (ctx.get("sender") or "")[:128]` — у
+  `key_missing`, у отказа исполнителя и у неизвестной команды одинаково.
+- Метку `gui` несут все четыре вызова билдера в `CommandSender` (`send_command`, `send_system_command`,
+  `request_command`, `request_system_command`); у команды через реле — и конверт `process.relay`, и `inner_message`.
+
+### Пределы 1.0 (дополняют поправку 92)
+
+- Клиент сокета и любой процесс может положить свой ключ верха `author`: уровень доверия тот же, что у `sender`
+  сегодня. Владелец принял до 2.0 непроверяемую метку входа (`origin`); про `author` его спросили отдельно после кода,
+  ответ — в `decisions.md`. Роутер PM и сокет везут dict клиента как есть; реле PM чужой `author` в `inner_message`
+  перетирает.
+- `multiprocess_prototype/frontend/process.py:355` шлёт `system.shutdown` мимо `CommandSender`, без `origin`: запись —
+  `system`.
+- Процесс окна называется `gui` (`multiprocess_prototype/backend/launch.py:213`, `_PRESENTATION_PROCESS`): на стенде у кнопки окна `origin` и
+  `author` совпадают (`gui`). Тесты берут другое имя, иначе перестановка полей не видна.
+- Реле с целью `ProcessManager` и вложенным `process.command` (`CommandSender` так не шлёт, `command_sender.py:107`;
+  собирается только руками) даёт `author = ProcessManager`.

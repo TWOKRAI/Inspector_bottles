@@ -213,16 +213,21 @@ class RobotControlPlugin(ProcessModulePlugin):
         if len(defects) > 0:
             action = "reject"
             self._total_rejected += 1
-            # Вердикт — на ФРОНТЕ решения, до срабатывания привода: оно наступит
-            # через transit_ms, и документ, записанный по выстрелу, нёс бы
-            # время механизма, а не время решения (решение 6: fire пишет только
-            # счётчики).
+            # Вердикт — на ФРОНТЕ решения, а не по выстрелу: выстрел наступает через
+            # transit_ms и пишет только счётчики (решение 6).
             front = not self._rejecting
-            if front:
-                self._write_verdict(item, defects)
-            self._rejecting = True
             capture_ts = item.get("capture_ts")
-            actuation = self._actuate(1, capture_ts, capture_ts)
+            # Сначала привод, потом вердикт: запись вердикта ждёт диск, и запись
+            # длиннее транзита уводила цель в missed — привод не срабатывал.
+            # finally: упавший планировщик не должен унести с собой вердикт.
+            try:
+                actuation = self._actuate(1, capture_ts, capture_ts)
+            finally:
+                if front:
+                    self._write_verdict(item, defects)
+                # Фронт отмечается после записи: запись, бросившая исключение,
+                # повторится на следующем кадре, а не пропадёт без счёта.
+                self._rejecting = True
         else:
             action = "pass"
             self._rejecting = False
@@ -337,7 +342,7 @@ class RobotControlPlugin(ProcessModulePlugin):
         return {"actuation": status, "fire_at": fire_at, "transit_ms": transit_ms}
 
     def _on_actuation_fire(self, count: int) -> None:
-        """Выстрел привода. Пишет ТОЛЬКО счётчики (решение 6): вердикт уже записан на решении.
+        """Выстрел привода. Пишет ТОЛЬКО счётчики (решение 6): вердикт пишется на решении, не здесь.
 
         Зовётся из потока исполнителя (``immediate``) или из воркера ``actuation``
         (``payload(count)`` диспетчера планировщика процесса).

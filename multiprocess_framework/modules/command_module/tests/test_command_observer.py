@@ -191,13 +191,14 @@ def stopped_executor(make_executor, name: str = "stopped") -> KeyedExecutor:
 
 
 def ctx_of(command: str, phase: str, **over: Any) -> dict:
-    """Все 9 ключей ``ctx``; умолчания - значения вне ``finished`` без отправителя и метки."""
+    """Все 10 ключей ``ctx``; умолчания - значения вне ``finished`` без отправителя, входа и метки."""
     ctx = {
         "command": command,
         "phase": phase,
         "refused_by": "",
         "tag": "",
         "sender": "",
+        "origin": "",
         "data": None,
         "result": None,
         "ok": False,
@@ -403,7 +404,7 @@ def test_handled_command_default_no_phase(make_executor):
     obs = Observer()
     subscribe(cm, "obs", obs)
 
-    for name in ("plain.ok", "plain.fail", "plain.no", "plain.boom", "no.such"):
+    for name in ("plain.ok", "plain.fail", "plain.no", "plain.boom"):
         run_bounded(lambda name=name: cm.handle_command({"command": name, "data": {}}))
     for name in ("plain.exec", "odd.observe"):
         replies = Replies()

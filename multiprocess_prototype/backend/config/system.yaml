@@ -92,7 +92,7 @@ observability:
         # Отказы команд (поправка 49): цель `commands.default`.
         command_refusal: {title: Отказы команд, storage: hot, delivery: queued, queue: 1024,
                           retention_sec: 2592000, cap_rows: 100000, collapse_events: [refuse],
-                          columns: [ts, process, op, reason_code, origin, subject, repeats]}
+                          columns: [ts, process, op, reason_code, origin, author, subject, repeats]}
       commands: {default: command_refusal}
       purge_interval_sec: 3600   # такт уборки (исполняет heartbeat процесса)
 

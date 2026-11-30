@@ -5087,6 +5087,15 @@ class ProcessManagerProcess(ProcessModule):
         if pd is None:
             return {"success": False, "error": f"process.relay: процесс '{target}' не зарегистрирован в PM"}
 
+        # Задача 1.3g (поправка 93): send_to_process перепишет sender на ProcessManager
+        # (process_communication.py), поэтому отправитель едет ключом верха author. sender не str —
+        # ключ снимается: чужое значение author дальше не едет.
+        sender = inner.get("sender")
+        if isinstance(sender, str):
+            inner["author"] = sender
+        else:
+            inner.pop("author", None)
+
         try:
             # send_message PM → ProcessCommunication → RouterManager → queue_registry
             # на АКТУАЛЬНОМ PSR PM (qtype выбирает роутер, как при обычной доставке).
@@ -5337,6 +5346,12 @@ class ProcessManagerProcess(ProcessModule):
             else:
                 # Собираем внутреннее сообщение для CommandManager
                 inner_msg: dict[str, Any] = {"command": cmd, "data": {}}
+                # Задача 1.3g (поправка 92): отправитель и вход — с верха внешнего конверта, только str.
+                # Одноимённые ключи data остаются в data и сюда не поднимаются.
+                for envelope_key in ("sender", "origin"):
+                    envelope_value = msg.get(envelope_key)
+                    if isinstance(envelope_value, str):
+                        inner_msg[envelope_key] = envelope_value
                 # Пробрасываем все поля кроме служебных
                 for key, value in data.items():
                     if key not in ("cmd", "correlation_id"):

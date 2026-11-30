@@ -55,6 +55,7 @@ Outputs:  frame (image/bgr), inspection_result (dict)
     immediate   - transit 0 (умолчание): выстрел сразу на решении, планировщика нет;
     none        - pass (и pass-маркер): привода нет.
   Вердикт-документ пишется на РЕШЕНИИ; выстрел пишет только счётчики.
+  Порядок на фронте: сначала привод, потом вердикт (запись ждёт диск и иначе съедала бы транзит).
   Запись о разрыве (5.3: count, first/last_capture_ts, trace_ids, reasons, sources) -
   ОДНА постановка на окно, total_not_inspected += count; широкая запись несёт count и
   список trace_ids (trace_id пуст). Маркер старой формы - count = 1.
