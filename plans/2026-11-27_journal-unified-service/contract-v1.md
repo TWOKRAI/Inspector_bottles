@@ -2424,3 +2424,78 @@ L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL в
   `author` совпадают (`gui`). Тесты берут другое имя, иначе перестановка полей не видна.
 - Реле с целью `ProcessManager` и вложенным `process.command` (`CommandSender` так не шлёт, `command_sender.py:107`;
   собирается только руками) даёт `author = ProcessManager`.
+
+## Дополнения поправки 94 (стадия 0 задач 1.8a и 1.5k: CHANGES REQUESTED; уточняет поправки 86, 89, 92)
+
+### 1.8a
+
+**DESIGN, уточнения.**
+- П. 2: `prefix` при виде поля не `str` → `bad_query` (значение не `str` у строкового поля уже отсекает `_fits`);
+  `detail` называет только имя поля (`_name(field)`), значения не несёт.
+- П. 5: `_ENVELOPE_COLUMNS` исключает `pos` и `grp`; в `_sql_row`: `out["grp"] = row["group"]`.
+- Номера строк (были по `66e632d7c`, сейчас по `c4e8ee713`): `FILTER_OPS` — `interfaces.py:148`; `_parse_where` —
+  `storage_query.py:254-283`; `_condition` — `memory_storage.py:274`; `_sql_row` — `store.py:235-250`; `_select` — с
+  `store.py:815`; `_schema_step` — с `:348`, циклы `:361-385`; литерал `filter_ops` — `storage_contract.py:557`.
+
+**FILES += 8** `Services/journal/README.md` (операции `filter_ops` и смысл `prefix`, `:105-106`), **9**
+`Services/documents/README.md` (число колонок `:151`, список индексов `:155`). Всего 9 путей.
+
+**LITERALS.** `Services/documents/tests/test_journal_migration.py`: `_ENVELOPE_COLUMNS` (`:45-69`) +=
+`"grp": ("TEXT", "")`; `_NEW_INDEXES` (`:70-75`) += `"ix_documents_kind_grp_pos"`; `:167` и `:509` — `29` → `30`.
+Строитель файла из RED 4a колонки из обновлённого `_ENVELOPE_COLUMNS` не берёт.
+
+**REDS (заменяют одноимённые карточки; 1, 4, 6 без изменений).**
+- 2 test_prefix_on_other_string_fields — `source` `Plugins.hub`, `Plugins.hub.x`, `Plugins.hubX`:
+  `prefix "Plugins.hub"` → 2. `source` `a_b`, `a_b.c`, `axb.c`, `A_B.c`: `prefix "a_b"` → ровно `a_b`, `a_b.c`.
+  `source` `a`, `a.b`, `a.b.c`, `ab`, `""`: `{"source": {"prefix": "a", "lt": "a.b.c"}}` → ровно `a`, `a.b`.
+- 3 test_prefix_bad_forms — `{"level_no": {"prefix": 1}}`, `{"ts": {"prefix": 1.0}}`, `{"level_no": {"prefix": "1"}}`,
+  `{"author_verified": {"prefix": true}}`, `{"group": {"prefix": 5}}` → `bad_query`, `records == []`; при
+  `{"level_no": {"prefix": 7731}}` строки `7731` нет в `error.detail`; `filter_ops` ==
+  `["gt", "gte", "lt", "lte", "prefix"]`.
+- 4a test_current_form_file_gets_grp_column — файл формы до 1.8a построен литералом через `sqlite3` (6 колонок,
+  23 `ADD COLUMN`, `journal_meta` с `epoch` и `pos = 3`, четыре прежних индекса, 3 строки с `pos` 1..3), не сегодняшним
+  писателем. После открытия: `epoch` и `pos` строк прежние; курсор `{"epoch": <та же>, "key": [1], "pos": 1}` читает
+  записи 2 и 3 при `lost == false`; `group == ""`; `PRAGMA table_info` равен таблице свежего файла.
+- 5 test_group_index_exists — на свежем и на мигрированном файле `PRAGMA index_info("ix_documents_kind_grp_pos")` →
+  колонки `["kind", "grp", "pos"]`.
+- 7 test_order_by_group_then_pos — группы по порядку записи `b, a, b, a, ""`, `limit 3`,
+  `order [["group","asc"],["pos","desc"]]`; `summary` записей `1..5` по порядку записи: страницы `["5","4","2"]`, затем
+  `["3","1"]`.
+- 8 test_two_openers_migrate_once — к прежнему: исключения обоих потоков собраны в список, список пуст; оба потока
+  завершились (`not t.is_alive()`); каждый из двух сторов пишет по одной записи и читает обе.
+
+**Инъекции (заменяют список карточки; предсказания в коммите до прогона).** память без границы точки
+(`startswith(p)`) → 1, 2 на памяти; SQL без границы (`expr < p || '/'` без равенства и `.`) → 1, 2 на SQL; убрано
+правило вида поля → 3; `lt` отброшен при `prefix` → 2; `_sql_row` пишет `grp = ""` → 6, 7, 1 на SQL; без индекса → 5 и
+`test_journal_migration`; индекс по `"group"` вместо `grp` → 5; `_FIELD_EXPR` без `group` → 4, 6, 7, 1 на SQL и три
+сегодняшних красных `documents/tests`; `""` как `grp = ''` → 1; `grp` перед `pos` → 4a. Иное — находка.
+
+**Предел.** Новый индекс не ускоряет `prefix` при порядке по `pos`: план SQLite берёт `ix_documents_kind_pos`; новый
+индекс используется при `order by group` (проба на 20 000 строк без `ANALYZE`). Контракт это не нарушает.
+
+### 1.5k
+
+- П. 2: `columns` у `command_unknown` — `[ts, process, op, origin, author, repeats, group]` (поправка 92: `author`).
+- П. 6: в diff снимков, в каждом блоке `documents` (13 и 9): новые ключи (`undeclared`, `ts_past_max_sec`,
+  `ts_future_max_sec`, `groups`, `classify`, `commands.unknown`), журнал `command_unknown`, элемент `"group"` в конце
+  `columns` у `device_command` и `command_refusal`, запятые перед добавленным. Иное — стоп, лиду.
+- П. 7 (новый), `frontend/widgets/tabs/journals/tests/test_journal_panel.py`: в `make_journal` после копии секции —
+  `cfg.pop("ts_past_max_sec", None)` и `cfg.pop("ts_future_max_sec", None)` (тесты пишут постоянное `_TS`; окно `ts`
+  держат тесты 1.5g). `test_device_command_section_columns_from_yaml`: заголовки += `"Группа"`, строка += `"devices"`.
+  `test_refusal_section_columns_from_yaml`: заголовки += `"Группа"`, строка += `""`.
+  `test_journal_sections_follow_stats`: названия += `"Неизвестные команды"` последним. Другие проверки не менять.
+  Без этого после правок карточки 6 красных из 23.
+- RED `test_journal_panel_hazards.py::test_unknown_commands_section_present`: названия дерева —
+  `["Логи","Ошибки","Статистика","Команды приборов","Отказы команд","Неизвестные команды"]` (литерал).
+- RED (новый) `test_journal_launch_config.py::test_system_yaml_journal_parses_clean` — журнал из секции `system.yaml`
+  на хранилищах в памяти; `stats()`: `group_rule_bad`, `group_unknown_keys`, `passport_unknown_keys`,
+  `passport_bad_values`, `command_route_bad` равны 0; `journals()["commands"]["unknown"] == "command_unknown"`; записи с
+  `op` `config.reload`, `routing.refresh`, `journal.read`, `robot_point_list` читаются с группами `system.config`,
+  `system.routing`, `system.journal`, `devices`.
+- ACCEPTANCE живого запуска: у каждого процесса `documents.declared == true`,
+  `documents.journal.undeclared_rejected == 0`, `documents.journal.group_rule_bad == 0` (без `declared` ноль ничего не
+  значит). В отчёт — число строк `command_unknown` через 60 с по `op` и `process`; строки `introspect.capabilities` от
+  пробы готовности ProcessManager известны и не дефект. Там же S1–S3 стенда 1.3g
+  (`docs/reports/2026-11-30_journal-13g-stand.md`: вход и отправитель из окна — своему процессу, чужому через реле,
+  ProcessManager) и сверка C-139; обязательный пункт перед слиянием ступени 2.
+- `get_all_devices` — имя без обработчика из логов стенда: группу получает его строка в `command_unknown`.
