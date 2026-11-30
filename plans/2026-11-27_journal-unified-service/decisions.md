@@ -459,7 +459,9 @@ authorship», без изменений.
   ключ снимается), `ctx["sender"]` берёт `author`, затем `sender`. Ответы, fence и `send_to_process` не меняются.
   Вариант B (реле шлёт мимо `send_to_process`, сохраняя `sender`) меняет адрес ответа и не проверялся — отклонён.
 - **Пределы 1.0.** Ключ `author` — заявление, как `sender`: его может положить клиент сокета или любой процесс;
-  владелец принял это до 2.0. `system.shutdown` из `frontend/process.py:355` идёт без `origin` — `system`.
+  до 2.0 владелец принял непроверяемую метку **входа**; про `author` отдельного ответа ещё нет (вопрос задан
+  2026-11-30, совет — принять: `sender` сокет тоже не проверяет, записи несут `author_verified: нет`).
+  `system.shutdown` из `frontend/process.py:355` идёт без `origin` — `system`.
   Реле с целью `ProcessManager` и вложенным `process.command` (собирается только руками, например из `backend_ctl`;
   `CommandSender` так не шлёт) даст `author = ProcessManager`: шаг 4а внешний `author` не переносит.
 - **Поправка к поправке 92.** Процесс окна — `gui`, не `gui_main`: в 1.0 у кнопки окна `author` = `gui`.

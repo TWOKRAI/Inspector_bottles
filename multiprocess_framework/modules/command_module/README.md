@@ -145,8 +145,10 @@ cm.remove_observer("my-sink")             # True — снят; False — так�
 | `received` | перед `dispatch` | только `metadata["observe"] == "full"` |
 | `finished` | после учёта исхода, до `reply`; и когда `dispatch` бросил | только `metadata["observe"] == "full"` |
 
-`ctx` — всегда 9 ключей: `command`, `phase`, `refused_by` (`"key_missing"`, поле `error` ответа исполнителя,
-`"unknown"` — отказ исполнителя без кода, или `"unknown_command"` — обработчика нет; вне `refused` — `""`), `tag` (`metadata["observe_tag"]` как есть или `""`), `sender` (`str` или `""`),
+`ctx` — всегда 10 ключей: `command`, `phase`, `refused_by` (`"key_missing"`, поле `error` ответа исполнителя,
+`"unknown"` — отказ исполнителя без кода, или `"unknown_command"` — обработчика нет; вне `refused` — `""`), `tag` (`metadata["observe_tag"]` как есть или `""`), `sender` (кто отправил: `message["author"]`, его ставит реле
+`process.relay`, иначе `message["sender"]`; не `str` — `""`), `origin` (каким входом пришла команда:
+`message["origin"]` — `gui`, `backend_ctl`; не `str` или нет — `""`),
 `data` (по ссылке), `result` (ответ-`dict` в `finished`, иначе `None`), `ok`, `dur_ms` (только `dispatch`, мс; вне
 `finished` — `0.0`). Каждому подписчику своя копия `ctx`.
 

@@ -2415,8 +2415,9 @@ L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL в
 ### Пределы 1.0 (дополняют поправку 92)
 
 - Клиент сокета и любой процесс может положить свой ключ верха `author`: уровень доверия тот же, что у `sender`
-  сегодня. Владелец принял непроверяемую метку до 2.0. Роутер PM и сокет везут dict клиента как есть; реле PM чужой
-  `author` в `inner_message` перетирает.
+  сегодня. Владелец принял до 2.0 непроверяемую метку входа (`origin`); про `author` его спросили отдельно после кода,
+  ответ — в `decisions.md`. Роутер PM и сокет везут dict клиента как есть; реле PM чужой `author` в `inner_message`
+  перетирает.
 - `multiprocess_prototype/frontend/process.py:355` шлёт `system.shutdown` мимо `CommandSender`, без `origin`: запись —
   `system`.
 - Процесс окна называется `gui` (`multiprocess_prototype/backend/launch.py:213`, `_PRESENTATION_PROCESS`): на стенде у кнопки окна `origin` и

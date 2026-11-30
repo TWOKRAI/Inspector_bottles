@@ -30,8 +30,10 @@
 from Services.journal import journal_of
 
 j = journal_of(ctx.services)          # объект, сшитый фреймворком; без него — NullJournal со счётчиком
+# origin — каким входом пришла команда (gui, backend_ctl, line, system, ""), author — кто отправил.
+# Из data команды их не берут (задача 1.3g). Здесь событие самого процесса: вход system.
 seq = j.record("device_command", "refuse", subject="robot1", subject_kind="device", op="move_to",
-               origin=data.get("origin", "gui"), author=data.get("author", "system"),
+               origin="system", author=ctx.process_name,
                job_id=data.get("job_id"), reason_code="mode_manual", reason="ручной режим: задания не принимаются")
 ctx.write_document("verdict", "брак, 0.91", subject="item-42")    # старый путь: sync, True = записан
 ```

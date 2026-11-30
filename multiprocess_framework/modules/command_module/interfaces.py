@@ -206,8 +206,9 @@ class ICommandManager(IBaseManager, ABC):
         события. Фазы: ``refused`` — обработчик не запускался (``key_missing`` или отказ
         исполнителя), у любой команды, кроме ``metadata["observe"] == "off"``; ``received``
         (до ``dispatch``) и ``finished`` (после учёта исхода) — только при
-        ``metadata["observe"] == "full"``. ``ctx`` — всегда 9 ключей: ``command``, ``phase``,
-        ``refused_by``, ``tag``, ``sender``, ``data`` (по ссылке), ``result``, ``ok``, ``dur_ms``.
+        ``metadata["observe"] == "full"``. ``ctx`` — всегда 10 ключей: ``command``, ``phase``,
+        ``refused_by``, ``tag``, ``sender`` (``message["author"]``, иначе ``message["sender"]``),
+        ``origin`` (вход команды), ``data`` (по ссылке), ``result``, ``ok``, ``dur_ms``.
         Callback обязан быть потокобезопасным, не блокировать, не менять ``data`` и ``result``.
         Исключение callback (``Exception``) ловится: ответ и ``reply`` не меняются.
 
