@@ -362,7 +362,7 @@
 - [project_stdlib_hybrid_experiment_2_2](project_stdlib_hybrid_experiment_2_2.md)
 - [project_telemetry_gate_off_is_not_zero_ipc](project_telemetry_gate_off_is_not_zero_ipc.md)
 
-## owner-decision (34)
+## owner-decision (35)
 
 - [feedback_always_latest_models](feedback_always_latest_models.md)
 - [feedback_build_from_framework_as_constructor](feedback_build_from_framework_as_constructor.md)
@@ -387,6 +387,7 @@
 - [feedback_use_atlas_actively](feedback_use_atlas_actively.md)
 - [project_capacity_planning_goal](project_capacity_planning_goal.md)
 - [project_control_core_vision](project_control_core_vision.md)
+- [project_framework_vision_automation_constructor](project_framework_vision_automation_constructor.md)
 - [project_gui_constructor_layers_2026_09_26](project_gui_constructor_layers_2026_09_26.md)
 - [project_gui_services_composition_2026_09_23](project_gui_services_composition_2026_09_23.md)
 - [project_industrial_standards_packml](project_industrial_standards_packml.md)
