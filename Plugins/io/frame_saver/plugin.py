@@ -297,7 +297,7 @@ class FrameSaverPlugin(ProcessModulePlugin):
                     tmp.write_bytes(buf.tobytes())
                     tmp.replace(path)  # АТОМАРНЫЙ rename
                     ok = True
-            except (cv2.error, OSError, ValueError, TypeError) as exc:
+            except (cv2.error, OSError, ValueError, TypeError, OverflowError) as exc:  # Overflow: int(inf)
                 self._ctx.health.report_error(exc, context="frame_saver.write", throttle=30.0)
                 ok = False
 

@@ -198,6 +198,22 @@ def test_bad_frame_id_at_head_does_not_block_frames_behind(tmp_path):
     assert "frame_saver.write" in _health_contexts(plugin)
 
 
+def test_infinite_frame_id_at_head_does_not_block_frames_behind(tmp_path):
+    """frame_id=inf в голове буфера (OverflowError из int) — ошибка записи только этого кадра."""
+    out = tmp_path / "out"
+    plugin = _saver(out, save_mode="trigger", buffer_mode="accumulate", index_source="frame_id")
+    _feed(plugin, _item(1, frame_id=float("inf")), _item(2, frame_id=5))
+
+    reply = _save_now(plugin)
+
+    assert reply["status"] == "error"
+    assert reply["saved"] == 1
+    assert reply["failed"] == 1
+    assert _images(out) == [("img_0005.png", 2)]
+    assert _pending(plugin) == 1
+    assert "frame_saver.write" in _health_contexts(plugin)
+
+
 def test_none_frame_is_neither_returned_nor_counted(tmp_path):
     """Кадр None из буфера не входит ни в saved, ни в failed и не возвращается."""
     bad = tmp_path / "not_a_dir"
