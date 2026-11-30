@@ -113,7 +113,7 @@ def test_unknown_row_found_by_reason_code(stand) -> None:
             "event": "refuse",
             "op": "stand_no_such_command",
             "reason_code": "unknown_command",
-            "origin": "backend_ctl",
+            "origin": "system",
             "subject": "",
             "repeats": 1,
             "data": {"refused_by": "unknown_command", "subject": "bottle-7"},
@@ -155,7 +155,7 @@ def test_without_unknown_key_goes_to_default(stand, commands: dict, bad: int) ->
     _unknown(cm, "no.such", sender="s1")
 
     assert _picked(_records(journal, "refusals"), "op", "reason_code", "origin") == [
-        {"op": "no.such", "reason_code": "unknown_command", "origin": "s1"}
+        {"op": "no.such", "reason_code": "unknown_command", "origin": "system"}
     ]
     assert _records(journal, "unknown_cmds") == []
     assert _counter(journal, "command_route_bad") == bad
@@ -201,7 +201,7 @@ def test_flood_keeps_real_refusals(stand) -> None:
             {
                 "op": "recipe.apply",
                 "reason_code": "key_missing",
-                "origin": "gui",
+                "origin": "system",
                 "subject": "bottle-7",
                 "data": {"refused_by": "key_missing"},
             }
@@ -219,14 +219,14 @@ def test_long_name_and_sender_cut_to_128(stand) -> None:
     _unknown(cm, "b" * 128, sender="p" * 128)
     _unknown(cm, "c" * 129, sender="q" * 129)
 
-    assert _picked(_records(journal, "unknown_cmds"), "op", "origin", "data") == [
+    assert _picked(_records(journal, "unknown_cmds"), "op", "author", "data") == [
         {
             "op": "n" * 128,
-            "origin": "o" * 128,
+            "author": "o" * 128,
             "data": {"refused_by": "unknown_command", "subject": "s" * 128, "name_len": 100000},
         },
-        {"op": "b" * 128, "origin": "p" * 128, "data": {"refused_by": "unknown_command"}},
-        {"op": "c" * 128, "origin": "q" * 128, "data": {"refused_by": "unknown_command", "name_len": 129}},
+        {"op": "b" * 128, "author": "p" * 128, "data": {"refused_by": "unknown_command"}},
+        {"op": "c" * 128, "author": "q" * 128, "data": {"refused_by": "unknown_command", "name_len": 129}},
     ]
 
 

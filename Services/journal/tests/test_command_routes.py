@@ -175,7 +175,7 @@ def test_untagged_refusal_goes_to_default_journal(stand, stopped_executor) -> No
             "event": "refuse",
             "op": "recipe.apply",
             "reason_code": "key_missing",
-            "origin": "gui",
+            "origin": "system",
             "subject": "bottle-7",
             "data": {"refused_by": "key_missing"},
         },

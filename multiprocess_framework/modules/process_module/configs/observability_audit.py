@@ -345,12 +345,18 @@ class ObservabilityAudit:
         """
         if self.sink is None:
             return
+        # Задача 1.3g (поправка 92): ``origin`` документа — вход в смысле журнала, а не механизм смены.
+        # Механизм уходит ключом ``mechanism`` (журнал кладёт его в ``data``); смена по команде —
+        # вход неизвестен (``""``), прочие механизмы — ``system``. Запись кольца не меняется.
+        mechanism = entry.get("origin", "")
         document = {
             **entry,
             "kind": "audit",
             "ts": entry.get("ts", self.clock()),
             "source": self.source,
             "summary": f"{entry.get('action', '?')} {entry.get('key', '')}".strip(),
+            "mechanism": mechanism,
+            "origin": "" if str(mechanism).startswith("command:") else "system",
         }
         try:
             if self.sink(document) is False:

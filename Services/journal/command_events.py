@@ -5,6 +5,10 @@ Purpose: ``Journal.command_observer(phase, ctx)`` зовёт ``observe(journal, 
 журнале», поправка 27). Журнал выбирается по порядку ``routes[command]`` → ``tag`` → ``default`` (contract-v1,
 «Маршрут отказов команд», поправка 62). Таблицу разбирает ``build_routes``. Работает на потоке команды:
 ввод-вывод — только ``record`` и строки лога, замка вокруг выбора нет.
+Кто и откуда (1.3g, поправки 92, 93): ``origin`` записи — вход команды (``ctx["origin"]``: ``gui``, ``backend_ctl``,
+``line``…; метки нет → ``system``), ``author`` — отправитель (``ctx["sender"]``: ``author`` сообщения, иначе его
+``sender``; нет → ``""``). Оба — заявление отправителя, не проверяются; режутся до 128 знаков у каждого отказа.
+Ключ серии не меняется: отказы делятся по паре «вход, отправитель».
 Stability: lite — сигнатура ``observe`` закреплена контрактом (поправка 13).
 """
 
@@ -21,8 +25,10 @@ __all__ = ["observe"]
 _log = FallbackLogger(__name__)
 
 _SUBJECT_MAX = 256
-# Неизвестная команда (1.3f): имя, отправитель и объект приходят от кого угодно — режутся короче обычного.
+# Неизвестная команда (1.3f): имя и объект приходят от кого угодно — режутся короче обычного.
 _UNKNOWN_MAX = 128
+# Вход и отправитель (1.3g) — заявление отправителя: режутся у каждого отказа.
+_WHO_MAX = 128
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,8 +102,11 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
         негодная цель — ``command_route_bad`` (следующий источник не пробуется); годная включённая цель даёт
         запись ``refuse``. Остальные фазы не делают ничего.
 
+        У каждого отказа (1.3g): ``origin`` — вход, ``ctx["origin"]``, пусто → ``"system"``; ``author`` —
+        отправитель, ``ctx["sender"]``, пусто → ``""``; оба до 128 знаков.
+
         ``refused_by == "unknown_command"`` (1.3f): между ``routes[command]`` и ``tag`` стоит непустой
-        ``commands.unknown``. Запись — ``op``, ``origin`` до 128 знаков, ``subject`` пустой (объект не входит в
+        ``commands.unknown``. Запись — ``op`` до 128 знаков, ``subject`` пустой (объект не входит в
         ключ серии); объект (до 128) и ``name_len`` имени длиннее 128 — в ``data``.
     """
     if phase != "refused":
@@ -128,14 +137,18 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
     data = ctx.get("data")
     subject = data.get("subject") if isinstance(data, dict) else None
     op = command
-    origin = ctx.get("sender") or "system"
+    # 1.3g (поправки 92, 93): вход и отправитель — у всех отказов одинаково; author не бывает "system".
+    origin = (ctx.get("origin") or "system")[:_WHO_MAX]
+    author = (ctx.get("sender") or "")[:_WHO_MAX]
     column = subject[:_SUBJECT_MAX] if isinstance(subject, str) else ""
     extra: dict[str, Any] = {"refused_by": refused_by}
     if unknown:
-        op, origin, column = command[:_UNKNOWN_MAX], origin[:_UNKNOWN_MAX], ""
+        op, column = command[:_UNKNOWN_MAX], ""
         if isinstance(subject, str) and subject:
             extra["subject"] = subject[:_UNKNOWN_MAX]
         if len(command) > _UNKNOWN_MAX:
             extra["name_len"] = len(command)
-    journal.record(name, "refuse", op=op, reason_code=refused_by, origin=origin, subject=column, data=extra)
+    journal.record(
+        name, "refuse", op=op, reason_code=refused_by, origin=origin, author=author, subject=column, data=extra
+    )
     return None

@@ -106,13 +106,20 @@ def test_audit_through_real_seam():
         record = page["records"][0]
         assert record["journal"] == "audit"
         assert record["summary"] == "set log_level"
-        assert record["origin"] == "command:config.reload"
+        assert record["origin"] == ""
         assert record["process"] == "proc_slice"
         assert record["source"] == "proc_slice"
         assert record["seq"] == 1
         assert record["ts"] == entry["ts"]
         # свой seq аудита и прочие его поля — в data; kind не хранится
-        assert record["data"] == {"action": "set", "key": "log_level", "value": "DEBUG", "ok": True, "seq": 1}
+        assert record["data"] == {
+            "action": "set",
+            "key": "log_level",
+            "value": "DEBUG",
+            "ok": True,
+            "seq": 1,
+            "mechanism": "command:config.reload",
+        }
 
         assert sweep_process_documents(svc) == 0  # 0, а не None
 

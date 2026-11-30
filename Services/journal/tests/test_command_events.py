@@ -176,7 +176,7 @@ def test_refusal_before_handler_written(stopped_executor) -> None:
                 "event": "refuse",
                 "op": "recipe.apply",
                 "reason_code": "key_missing",
-                "origin": "gui",
+                "origin": "system",
                 "subject": "bottle-7",
                 "data": {"refused_by": "key_missing"},
             },
