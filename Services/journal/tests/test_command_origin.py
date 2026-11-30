@@ -548,6 +548,90 @@ def test_audit_mechanism_in_data() -> None:
         reset_current_journal()
 
 
+# Крупная смена: 400 имён ключей (~12 КБ JSON) и ошибка 20 000 знаков кириллицей (~37 КБ UTF-8) —
+# каждое больше потолка data журнала (8192 байт) и payload документов (8192 знака).
+_MANY_KEYS = [f"metrics.counter_{n:03d}.enabled" for n in range(400)]
+_LONG_ERROR = "ошибка сериализации " * 1000
+
+
+def _big_events(audit: ObservabilityAudit) -> None:
+    """Три крупные смены (ключи, ошибка, оба сразу) и одна малая — контроль формы без обрезки."""
+    audit.record("clear", origin="ttl-sweeper", keys=_MANY_KEYS)
+    audit.record("set", origin="command:logger.level", key="log_level", ok=False, error=_LONG_ERROR)
+    audit.record("touch", origin="watcher:app", keys=_MANY_KEYS, ok=False, error=_LONG_ERROR)
+    audit.record("set", origin="switch", key="k", value=1)
+
+
+def _cut_view(fields: dict) -> list[Any]:
+    """Что видно в полях документа: механизм, у ``keys`` — (обрезан?, всего), у ``error`` — (обрезан?, размер)."""
+    keys, error = fields.get("keys"), fields.get("error")
+    return [
+        fields.get("mechanism", NO_KEY),
+        (keys.get("_truncated"), keys.get("count")) if isinstance(keys, dict) else keys,
+        (error.get("_truncated"), error.get("size")) if isinstance(error, dict) else error,
+    ]
+
+
+_BIG_EXPECTED = [
+    ["ttl-sweeper", (True, 400), None],
+    ["command:logger.level", None, (True, 20002)],
+    ["watcher:app", (True, 400), (True, 20002)],
+    ["switch", None, None],
+]
+
+
+def test_audit_mechanism_survives_large_event_in_journal() -> None:
+    """Крупная смена: ``data["mechanism"]`` читается; обрезанное помечено (всего ключей, размер); кольцо целое."""
+    journal = make_journal_sink(
+        {"default_storage": "mem", "storages": MEMORY, "journals": {"audit": {"delivery": "sync"}}}
+    )
+    try:
+        journal.bind_process("proc_a")
+        audit = ObservabilityAudit(sink=journal.append, source="proc_a")
+        _big_events(audit)
+
+        rows = _rows(journal, "audit")
+        assert [r["origin"] for r in rows] == ["system", "", "system", "system"]
+        assert [_cut_view({"keys": None, "error": None, **r["data"]}) for r in rows] == _BIG_EXPECTED
+        assert [r["data"].get("_truncated", NO_KEY) for r in rows] == [NO_KEY] * 4  # data не свёрнута журналом
+        assert rows[0]["data"]["keys"]["head"].startswith('["metrics.counter_000.enabled", ')
+        assert rows[3]["data"] == {"action": "set", "key": "k", "value": 1, "ok": True, "seq": 4, "mechanism": "switch"}
+        # кольцо прежнее: полные значения, ключа mechanism нет
+        ring = audit.entries()
+        assert [(e["origin"], "mechanism" in e) for e in ring] == [
+            ("ttl-sweeper", False),
+            ("command:logger.level", False),
+            ("watcher:app", False),
+            ("switch", False),
+        ]
+        assert (ring[0]["keys"], ring[1]["error"], ring[2]["keys"], ring[2]["error"]) == (
+            _MANY_KEYS,
+            _LONG_ERROR,
+            _MANY_KEYS,
+            _LONG_ERROR,
+        )
+    finally:
+        _bounded(journal.close)
+        reset_current_journal()
+
+
+def test_audit_mechanism_survives_large_event_in_documents(tmp_path) -> None:
+    """То же через сток ``Services.documents``: payload не свёрнут, механизм и пометки обрезки читаются."""
+    from Services.documents.wiring import make_document_sink
+
+    store = make_document_sink({"db_path": str(tmp_path / "documents.db")})
+    try:
+        audit = ObservabilityAudit(sink=store.append, source="proc_d")
+        _big_events(audit)
+
+        docs = sorted(store.query("audit"), key=lambda d: d.get("seq", 0))
+        assert [d.get("_truncated", NO_KEY) for d in docs] == [NO_KEY] * 4  # payload не свёрнут стоком
+        assert [d["origin"] for d in docs] == ["system", "", "system", "system"]
+        assert [_cut_view({"keys": None, "error": None, **d}) for d in docs] == _BIG_EXPECTED
+    finally:
+        store.close()
+
+
 # ---------------------------------------------------------------------------
 # 10. команда окна в чужой процесс через реле PM
 # ---------------------------------------------------------------------------

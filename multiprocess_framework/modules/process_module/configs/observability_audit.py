@@ -99,6 +99,43 @@ def _clip(value: Any) -> Any:
     return {"_truncated": True, "size": len(text), "head": text[:_VALUE_CAP]}
 
 
+#: Бюджет документа аудита: байты UTF-8 его JSON без колонок ``kind``/``ts``/``source``/``summary``.
+#: Вдвое ниже потолков приёмников (data журнала — 8192 байт, payload документов — 8192 знака):
+#: больший документ приёмник сворачивает в ``_head`` целиком, и ``mechanism`` пропадает (1.3g).
+_DOC_BUDGET = 4096
+#: Начало обрезанного поля документа, знаков JSON.
+_DOC_HEAD = 256
+#: Поля документа, которые не режутся: идентичность записи и короткие поля смены.
+_DOC_KEEP = frozenset({"kind", "ts", "source", "summary", "action", "origin", "mechanism", "ok", "seq"})
+
+
+def _json_text(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _fit_document(document: Dict[str, Any]) -> None:
+    """Уложить документ в :data:`_DOC_BUDGET`: крупные поля, от самого большого, — маркер обрезки.
+
+    Маркер — форма :func:`_clip` (``_truncated``, ``size`` — знаков JSON, ``head``), у списка и dict ещё
+    ``count`` — сколько элементов было. Меняется только документ; запись кольца — прежняя.
+    """
+    payload = {name: value for name, value in document.items() if name not in ("kind", "ts", "source", "summary")}
+    total = len(_json_text(payload).encode("utf-8"))
+    if total <= _DOC_BUDGET:
+        return
+    sizes = {name: len(_json_text(value).encode("utf-8")) for name, value in payload.items() if name not in _DOC_KEEP}
+    for name in sorted(sizes, key=sizes.__getitem__, reverse=True):
+        if total <= _DOC_BUDGET:
+            break
+        value = document[name]
+        text = _json_text(value)
+        marker: Dict[str, Any] = {"_truncated": True, "size": len(text), "head": text[:_DOC_HEAD]}
+        if isinstance(value, (list, tuple, dict)):
+            marker["count"] = len(value)
+        document[name] = marker
+        total += len(_json_text(marker).encode("utf-8")) - sizes[name]
+
+
 #: Поля, принадлежащие САМОМУ аудиту, а не описываемой смене: они меняются от
 #: вхождения к вхождению по построению и в сравнении условий не участвуют.
 #: ``log_failed`` дописывается уже после публикации (``_announce``), поэтому тоже
@@ -358,6 +395,7 @@ class ObservabilityAudit:
             "mechanism": mechanism,
             "origin": "" if str(mechanism).startswith("command:") else "system",
         }
+        _fit_document(document)
         try:
             if self.sink(document) is False:
                 entry["document_failed"] = True
