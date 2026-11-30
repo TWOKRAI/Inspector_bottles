@@ -54,6 +54,9 @@
 - [Робот как дисплей](project_robot_view_as_display_service.md) — сцена из рецепта, кроп, плавающие дисплеи; сначала бэкенд
 - [Ядро управления](project_control_core_vision.md) — одно ядро инструментов, фронты CLI/REPL/MCP, уровни доступа, ворота после фундамента
 - [Журнал: действия GUI и откат](project_journal_gui_actions_and_undo.md) — после 1.0; [пересмотр Fable](project_journal_final_fresh_fable_review.md) — когда соберётся; [HTML = план](feedback_journal_page_must_match_plan.md); [права чтения](project_journal_read_access.md) — по роли; [помнит всё](project_journal_records_everything_marked.md)
+- [Одна очередь по ключу](project_one_keyed_queue_replace_pm_ready_gate.md) — старый механизм PM убрать, везде KeyedExecutor, не хуже по каждому свойству
+- [Пауза исполнителей](project_executor_pause_is_a_developer_mode.md) — режим разработчика, по умолчанию выкл; «Стоп» снимает; 2.0
+- [Сначала реестр решений](feedback_check_the_decisions_registry_before_asking.md) — вопросы в плане отстают
 
 ## 3. Окружение (Windows)
 - [Чёрный кадр = пакет 8164](reference_camera_jumbo_packet_size_black_frame.md) — читать `GevSCPSPacketSize` первым; в рецепте 1500

@@ -76,10 +76,10 @@
 
 ### Phase 2: договоры framework (точки 2а, 2б; без файлов хаба)
 
-- Task F3: словарь кодов (16, в т.ч. `preempted`) [PENDING] (после 0.1; в `main` до журнала 4.1)
+- Task F3: словарь кодов (24, в т.ч. `preempted`) [DONE] (после 0.1; в `main` до журнала 4.1)
 - Task F4: `code` и `subject` в причине до `system.run.reasons` **[VERTICAL SLICE]** [PENDING] (после F3, R215, F1p)
 - Task F5: схема действия условия `{command, args, label}` и чистая проверка [PENDING] (после F3; перед N7)
-- Task N6: ADR — путь в дереве состояния есть адрес показания (и имя листа `conditions`) [PENDING] (после 0.1)
+- Task N6: ADR — путь в дереве состояния есть адрес показания (и имя листа `conditions`) [DONE] (после 0.1)
 - Task F8f: плагин регистрирует контракт своей команды (`params_schema`) [PENDING] (после F1c, F1p)
 - Task LK1: словарь связи `LinkState` (в отчётах W2) [PENDING] (после F3, F8f; в `main` до журнала 4.4)
 
