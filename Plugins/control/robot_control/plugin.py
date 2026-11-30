@@ -216,7 +216,6 @@ class RobotControlPlugin(ProcessModulePlugin):
             # Вердикт — на ФРОНТЕ решения, а не по выстрелу: выстрел наступает через
             # transit_ms и пишет только счётчики (решение 6).
             front = not self._rejecting
-            self._rejecting = True
             capture_ts = item.get("capture_ts")
             # Сначала привод, потом вердикт: запись вердикта ждёт диск, и запись
             # длиннее транзита уводила цель в missed — привод не срабатывал.
@@ -226,6 +225,9 @@ class RobotControlPlugin(ProcessModulePlugin):
             finally:
                 if front:
                     self._write_verdict(item, defects)
+                # Фронт отмечается после записи: запись, бросившая исключение,
+                # повторится на следующем кадре, а не пропадёт без счёта.
+                self._rejecting = True
         else:
             action = "pass"
             self._rejecting = False
