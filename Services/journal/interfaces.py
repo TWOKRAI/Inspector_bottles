@@ -67,6 +67,47 @@ class EnvelopeV1(SchemaBase):
     reason: Annotated[str, FieldMeta("Причина", ui_order=25)] = ""
     dur_ms: Annotated[float, FieldMeta("Длительность, мс", ui_order=26)] = 0.0
     data: Annotated[dict[str, Any], Field(default_factory=dict), FieldMeta("Данные", ui_order=27)]
+    # Группа записи (1.8, поправка 86): ставит библиотека; писатель даёт только подсказку. "" — «Без группы».
+    group: Annotated[str, FieldMeta("Группа", ui_order=28)] = ""
+
+
+# Поля конверта, которые может назвать условие правила группы (1.8, поправка 86). ``data`` и ``group`` — нет.
+CLASSIFY_FIELDS: tuple[str, ...] = (
+    "journal",
+    "process",
+    "source",
+    "event",
+    "level",
+    "subject",
+    "subject_kind",
+    "op",
+    "outcome",
+    "reason_code",
+    "origin",
+    "node",
+)
+
+
+class JournalGroup(SchemaBase):
+    """Элемент каталога групп ``groups`` (1.8, поправка 89): описание, а не фильтр.
+
+    Разбор каталога — ``Services.journal.classify.build_table``; схема на нём не зовётся.
+    """
+
+    title: Annotated[str, FieldMeta("Заголовок группы в окне")] = ""
+    title_i18n: Annotated[
+        dict[str, str], Field(default_factory=dict), FieldMeta("Заголовки на других языках: язык → текст")
+    ]
+
+
+class ClassifyRule(SchemaBase):
+    """Правило ``classify`` (1.8, поправка 89): условия ``when`` по полям ``CLASSIFY_FIELDS`` и группа.
+
+    Описание, а не фильтр: разбор и сравнение — ``Services.journal.classify``.
+    """
+
+    when: Annotated[dict[str, Any], Field(default_factory=dict), FieldMeta("Условия (все сразу)")]
+    group: Annotated[str, FieldMeta("Группа записи, к которой подошли условия")] = ""
 
 
 # Поле конверта → умолчание, выведено из ``EnvelopeV1`` (второго списка нет). Изменяемые
@@ -158,7 +199,8 @@ COLLAPSE_MAX_SERIES = 64
 # ``queue_depth``, ``disabled``, ``rejected_closed``, ``collapsed`` (contract-v1.md; ``collapsed`` —
 # повторы, сведённые схлопыванием 1.1c); 1.5e: ``purged`` (сумма возвратов ``storage.purge``) и
 # ``last_error`` — ``None`` или ``{"op": "write"|"read"|"purge"|"policy"|"open", "cause", "code", "ts"}``
-# (последняя ошибка, не состояние: успех её не сбрасывает).
+# (последняя ошибка, не состояние: успех её не сбрасывает); 1.8: ``unclassified`` (записи с итогом группы ``""``,
+# повтор серии тоже; при сбое сортировщика — нет).
 STATS_KEYS: tuple[str, ...] = (
     "process",
     "boot",
@@ -182,6 +224,10 @@ STATS_KEYS: tuple[str, ...] = (
     "clock_uncounted",  # 1.5f: такты, где время ПК разошлось с часами возраста больше чем на час (на хранилище)
     "sweep_policy_mismatch",  # 1.5f: вызовы уборки с политикой не своей ревизии (П3; на хранилище за вызов)
     "undeclared_rejected",  # 1.5g: отказы имени без паспорта при ``undeclared: reject`` (в ``dropped`` не входят)
+    "group_rule_bad",  # 1.8: выброшенные элементы каталога groups и правила classify (и негодный title_i18n)
+    "group_hint_undeclared",  # 1.8: подсказка годной формы без объявленного предка
+    "classify_failed",  # 1.8: сбой сортировщика — запись с group ""
+    "group_unknown_keys",  # 1.8: лишние ключи элементов каталога (отброшены)
 )
 
 # Предохранитель уборки (1.5f, поправка 78). ``stats()["storages"][имя]`` — ровно эти ключи.
@@ -395,6 +441,13 @@ class JournalSinkConfig(SchemaBase):
     undeclared: str = "default"
     ts_past_max_sec: float | None = None
     ts_future_max_sec: float | None = None
+    # Группы записей (1.8, поправки 86, 89): каталог ``{идентификатор: {"title": str, "title_i18n": dict}}`` и правила
+    # ``[{"when": {поле: условие}, "group": str}]`` по порядку. Ключи любые: брак считает журнал
+    # (``classify.build_table``); форма элемента — ``JournalGroup``, ``ClassifyRule``. В 1.0 смена — перезапуском.
+    groups: Annotated[dict[Any, Any], Field(default_factory=dict), FieldMeta("Каталог групп записей", apply="live")]
+    classify: Annotated[
+        list[Any], Field(default_factory=list), FieldMeta("Правила группы записи по порядку", apply="live")
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -557,8 +610,8 @@ class IAuthorVerifier(Protocol):
         """Проверить автора одной записи.
 
         Pre: ``request`` = ``{"credential", "author", "origin", "journal", "event", "op",
-            "subject", "ts"}``: значения конверта после разбора входа; ``credential`` —
-            объект писателя как есть или ``None``.
+            "subject", "ts", "group"}``: значения конверта после разбора входа; ``credential`` —
+            объект писателя как есть или ``None``; ``group`` — подсказка писателя, не итог сортировщика (1.8).
         Post: ``{"check": str}``, ``check`` из ``""``, ``ok``, ``no_pass``, ``expired``,
             ``bad_signature``, ``no_verifier``. Исключение, не dict или иной ``check`` журнал
             пишет как ``verifier_failed``; запись не отклоняется.

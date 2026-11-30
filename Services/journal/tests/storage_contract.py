@@ -61,6 +61,7 @@ _FILTER_FIELDS = [
     "reason_code",
     "reason",
     "dur_ms",
+    "group",
 ]
 _SORT_FIELDS = [*_FILTER_FIELDS, "pos"]
 
@@ -390,6 +391,7 @@ class StorageContractSuite:
             "reason": "",
             "dur_ms": 0.0,
             "data": {},
+            "group": "",
         }
         # Отбор видит то же значение, что и чтение.
         assert _all(storage, where={"subject": "", "repeats": 1}) == ["bare"]

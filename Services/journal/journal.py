@@ -14,6 +14,7 @@
 - ``_seq_lock`` — только инкремент ``seq``, никогда вокруг вызова хранилища (Д8).
 - ``_stats_lock`` — только счётчики и множество целей отказа, о которых уже предупредили (1.3e).
 - Таблица маршрута отказов (``_routes``) читается без замка: объект неизменяем, ссылка заменяется целиком.
+- Таблица групп (``_groups``, 1.8) — так же; её кэш итога правил — dict без замка (операции dict атомарны).
 
 ``queued``: на журнал свой ``BatchDrainWorker`` (``DROP_OLDEST``, ёмкость ``queue``); его сток —
 обёртка с повтором (``retry`` повторов, паузы 0.05/0.2/0.8 с) на потоке слива.
@@ -37,7 +38,7 @@ from multiprocess_framework.modules.channel_routing_module.levels import severit
 from multiprocess_framework.modules.channel_routing_module.observability.batch_drain import BatchDrainWorker
 from multiprocess_framework.modules.channel_routing_module.observability.bounded_channel import DROP_OLDEST
 
-from . import command_events
+from . import classify, command_events
 from .storage_query import Notice, collecting_notices, say_notice
 from .interfaces import (
     CLOCK_GAP_MAX_SEC,
@@ -145,6 +146,7 @@ _SERIES_KEY = (
     "author",
     "outcome",
     "author_check",
+    "group",  # 1.8: записи разных групп не склеиваются в одну серию
 )
 # На эти события ссылается ref_seq: не схлопываются никогда, имя выбрасывается из collapse_events.
 _NEVER_COLLAPSED = frozenset({"admit", "outcome"})
@@ -326,6 +328,8 @@ class _JournalState:
         "unknown_keys",
         "series",
         "collapsed",
+        "unclassified",
+        "classify_warned",
     )
 
     def __init__(
@@ -360,6 +364,8 @@ class _JournalState:
         # Открытые серии: ключ → серия, в порядке открытия (dict); меняется только под self.lock.
         self.series: dict[tuple, _Series] = {}
         self.collapsed = 0  # повторы, сведённые в серию (journals.<имя>.collapsed)
+        self.unclassified = 0  # записи с итогом группы "" (1.8), под _stats_lock
+        self.classify_warned = False  # строка лога о сбое сортировщика — раз на журнал (1.8), под _stats_lock
 
 
 class Journal:
@@ -418,6 +424,10 @@ class Journal:
         self._routes = command_events.build_routes(config.commands)  # маршрут отказов команд (1.3e)
         self._command_route_off = 0
         self._command_route_bad = self._routes.bad
+        # Каталог и правила групп (1.8): объект неизменяем (кроме своего кэша), ссылка заменяется целиком.
+        self._groups = classify.build_table(config.groups, config.classify)
+        self._group_hint_undeclared = 0
+        self._classify_failed = 0
         self._warned_targets: set[str] = set()  # негодные цели: имя или имя типа, под _stats_lock
         # Отказ необъявленному (1.5g): режим — со сборки; счётчик и имена со сказанной строкой — под _stats_lock.
         self._reject_undeclared = getattr(config, "undeclared", "default") == "reject"
@@ -919,7 +929,39 @@ class Journal:
         self._check_author(state, envelope, credential)
         if writer_ts:  # ts, поставленный самим журналом, окном не проверяется
             self._apply_ts_window(envelope)
+        self._classify(state, envelope)  # после verify: проверяющий видел подсказку писателя, не итог (1.8)
         return envelope
+
+    def _classify(self, state: _JournalState, envelope: dict) -> None:
+        """Группа записи (1.8, поправки 86, 90): ``envelope["group"]`` — подсказка писателя, затем итог.
+
+        Сбой сортировщика — ``""``, ``classify_failed`` +1, строка WARNING раз на журнал; ``unclassified`` — нет.
+        """
+        hint = envelope["group"]
+        try:
+            group, by = self._groups.assign(envelope)
+        except Exception as exc:  # noqa: BLE001 — сбой сортировщика запись не теряет
+            envelope["group"] = ""
+            with self._stats_lock:
+                self._classify_failed += 1
+                first = not state.classify_warned
+                state.classify_warned = True  # до строки лога: обработчик вправе писать в этот журнал
+            if first:
+                _log.warning("журнал %r: группа не поставлена (%s) — classify_failed", state.name, type(exc).__name__)
+            return
+        envelope["group"] = group
+        if group:
+            return
+        undeclared = bad = 0
+        if by == classify.BY_NONE and hint:  # подсказка была и не дала группы (поправка 90, «Счётчики»)
+            if classify.is_group_id(hint):
+                undeclared = 1
+            else:
+                bad = 1
+        with self._stats_lock:
+            state.unclassified += 1
+            self._group_hint_undeclared += undeclared
+            self._bad_field_values += bad
 
     def _apply_ts_window(self, envelope: dict) -> None:
         """Число ``ts`` писателя вне ``[now - past, now + future]`` (границы входят) → ``now``, +1 счётчик."""
@@ -991,6 +1033,7 @@ class Journal:
                 "op": envelope["op"],
                 "subject": envelope["subject"],
                 "ts": envelope["ts"],
+                "group": envelope["group"],  # подсказка писателя, не итог сортировщика (1.8, поправка 90)
             }
             self._verifying.active = True
             try:
@@ -1146,6 +1189,11 @@ class Journal:
                     bad += 1
             elif key == "data":
                 data_in = value
+            elif key == "group":  # подсказка группы (1.8): не в data; None и "" — подсказки нет
+                if isinstance(value, str):
+                    envelope["group"] = _field_str(value, "", lossy)
+                elif value is not None:
+                    bad += 1
             elif key == _CREDENTIAL:
                 credential = value  # объект писателя как есть — только проверяющему
             elif key in _SILENT_KEYS:
@@ -1550,6 +1598,7 @@ class Journal:
             written, lost_sink = state.written, state.lost_sink
             disabled, rejected_closed, closed_drops = state.disabled, state.rejected_closed, state.closed_drops
             collapsed = state.collapsed
+            unclassified = state.unclassified
             purged = state.purged
             last_error = dict(state.last_error) if state.last_error is not None else None
         dropped_queue = depth = 0
@@ -1570,6 +1619,7 @@ class Journal:
             "disabled": disabled,
             "rejected_closed": rejected_closed,
             "collapsed": collapsed,
+            "unclassified": unclassified,
             "purged": purged,
             "last_error": last_error,
         }
@@ -1577,6 +1627,7 @@ class Journal:
     def stats(self) -> dict:
         try:
             journals = {str(name): self._counters(state) for name, state in list(self._states.items())}
+            groups = self._groups  # одно чтение ссылки: числа разбора неизменны
             with self._stats_lock:
                 counters = {
                     "unknown_journal_writes": self._unknown_writes,
@@ -1597,6 +1648,10 @@ class Journal:
                     "clock_uncounted": self._clock_uncounted,
                     "sweep_policy_mismatch": self._sweep_policy_mismatch,
                     "undeclared_rejected": self._undeclared_rejected,
+                    "group_rule_bad": groups.bad,
+                    "group_hint_undeclared": self._group_hint_undeclared,
+                    "classify_failed": self._classify_failed,
+                    "group_unknown_keys": groups.unknown_keys,
                 }
                 ages = dict(self._storage_age)
             storages = {}  # policy() — вне _stats_lock: вызов хранилища
@@ -1634,6 +1689,7 @@ class Journal:
         запомнил бы и отказ), в пределах одного вызова — один раз на хранилище.
         """
         routes = self._routes
+        groups = self._groups
         head = {
             "v": 1,
             "process": self._process,
@@ -1642,7 +1698,10 @@ class Journal:
             "default_storage": self._default,
             "envelope": [dict(item) for item in _ENVELOPE_CATALOG],  # заголовки колонок окна (1.1d)
             # действующая таблица отказов (1.3e): в head — есть и при сбое сборки; dict, не proxy (IPC)
-            "commands": {"default": routes.default, "routes": dict(routes.routes)},
+            "commands": {"default": routes.default, "routes": dict(routes.routes), "unknown": routes.unknown},
+            # каталог и правила групп (1.8, поправка 90): свежие копии на каждый вызов, есть и при сбое сборки
+            "groups": groups.catalogue(),
+            "classify": groups.rule_list(),
         }
         try:
             with self._states_lock:  # снимок: запись нового имени идёт параллельно

@@ -418,7 +418,7 @@ def test_verifier_result_sets_author_check(build):
     assert stored["author"] == "ivan"
     assert stored["data"] == {}
     (request,) = verifier.requests
-    assert set(request) == {"credential", "author", "origin", "journal", "event", "op", "subject", "ts"}
+    assert set(request) == {"credential", "author", "origin", "journal", "event", "op", "subject", "ts", "group"}
     assert request["credential"] is credential
     assert {key: value for key, value in request.items() if key != "credential"} == {
         "author": "ivan",
@@ -428,6 +428,7 @@ def test_verifier_result_sets_author_check(build):
         "op": "7",
         "subject": "ok",
         "ts": 123.5,
+        "group": "",
     }
 
     # без credential и прочих полей: значения конверта после разбора входа
@@ -443,6 +444,7 @@ def test_verifier_result_sets_author_check(build):
         "op": "",
         "subject": "no_pass",
         "ts": stored["ts"],
+        "group": "",
     }
 
     for check in ("", "expired", "bad_signature", "no_verifier"):

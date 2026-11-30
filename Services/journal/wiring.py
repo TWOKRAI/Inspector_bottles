@@ -75,6 +75,15 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
     if not isinstance(commands, dict):
         _log.warning("конфиг журнала: 'commands' не dict (%s) — пусто", type(commands).__name__)  # без значения
         commands = {}
+    # Группы (1.8, поправка 90): брак типа секции — пусто и строка с именем типа, без счётчика.
+    groups = config.get("groups", {})
+    if not isinstance(groups, dict):
+        _log.warning("конфиг журнала: 'groups' не dict (%s) — пусто", type(groups).__name__)  # без значения
+        groups = {}
+    classify = config.get("classify", [])
+    if not isinstance(classify, list):
+        _log.warning("конфиг журнала: 'classify' не list (%s) — пусто", type(classify).__name__)  # без значения
+        classify = []
     sink_config = JournalSinkConfig(
         default_storage=default,
         storages=specs,
@@ -86,6 +95,8 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         undeclared=_undeclared(config),
         ts_past_max_sec=_ts_window(config, "ts_past_max_sec"),
         ts_future_max_sec=_ts_window(config, "ts_future_max_sec"),
+        groups=groups,  # как есть, без _str_keys: брак элемента считает журнал (classify.build_table)
+        classify=classify,
     )
 
     storages: dict[str, IJournalStorage | None] = {}
