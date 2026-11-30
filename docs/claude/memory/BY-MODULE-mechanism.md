@@ -90,7 +90,7 @@
 - [feedback_yaml_safe_load_raises_more_than_yamlerror](feedback_yaml_safe_load_raises_more_than_yamlerror.md)
 - [project_metrics_freeze_s27](project_metrics_freeze_s27.md)
 
-## concurrency (12)
+## concurrency (13)
 
 - [feedback_barrier_at_entry_does_not_reproduce_the_race](feedback_barrier_at_entry_does_not_reproduce_the_race.md)
 - [feedback_ctrl_c_does_not_wake_thread_join_on_windows](feedback_ctrl_c_does_not_wake_thread_join_on_windows.md)
@@ -100,6 +100,7 @@
 - [feedback_reorder_after_event_set_is_invisible](feedback_reorder_after_event_set_is_invisible.md)
 - [feedback_thread_storm_does_not_prove_a_lock](feedback_thread_storm_does_not_prove_a_lock.md)
 - [feedback_thread_target_pins_its_owner](feedback_thread_target_pins_its_owner.md)
+- [feedback_two_rules_of_one_verdict_must_be_probed_together](feedback_two_rules_of_one_verdict_must_be_probed_together.md)
 - [feedback_windows_realpath_returns_extended_prefix_during_concurrent_mkdir](feedback_windows_realpath_returns_extended_prefix_during_concurrent_mkdir.md)
 - [project_gui_system_queue_storm](project_gui_system_queue_storm.md)
 - [project_seqlock_contention_semantics](project_seqlock_contention_semantics.md)
