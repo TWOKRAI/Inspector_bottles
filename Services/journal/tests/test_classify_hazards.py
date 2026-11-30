@@ -126,6 +126,91 @@ def test_assign_failure_keeps_record(build, caplog, monkeypatch):
     assert "секрет" not in _journal_log(caplog)
 
 
+def test_log_handler_writing_back_gets_one_line(build, caplog, monkeypatch):
+    """Обработчик строки classify_failed пишет в тот же журнал: флаг — до строки, строка — вне замка (ревью 1.8)."""
+    caplog.set_level(logging.DEBUG, logger="Services.journal")
+    journal = _journal(build, [{"when": {"op": "x.*"}, "group": "a"}])
+
+    def boom(self, envelope):
+        raise RuntimeError("сбой")
+
+    monkeypatch.setattr(classify.Table, "assign", boom)
+    nested: list = []
+    stuck: list = []
+
+    class WriteBack(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            return None
+
+        def handle(self, record: logging.LogRecord) -> bool:
+            # Без замка обработчика: строка из вложенного потока не ждёт этот обработчик (иначе «не вернулся»
+            # был бы и у второй строки, а не только у строки под _stats_lock).
+            if "classify_failed" not in record.getMessage() or nested:
+                return True
+            nested.append(None)  # до вызова: вторая строка (если будет) назад не пишет
+            # Вызов — в daemon-потоке со сроком: строка под замком дала бы взаимную блокировку навсегда,
+            # а с join(срок) обработчик выходит, замок отпускается, прогон не виснет.
+            box: dict = {}
+            helper = threading.Thread(
+                target=lambda: box.setdefault("seq", journal.record("j", "nested", op="x.z")), daemon=True
+            )
+            helper.start()
+            helper.join(2.0)
+            if helper.is_alive():
+                stuck.append("nested record() не вернулся за 2 с")
+            nested[0] = box.get("seq")
+            return True
+
+    handler = WriteBack(logging.WARNING)
+    logger = logging.getLogger("Services.journal")
+    logger.addHandler(handler)
+    try:
+        outer = _run_with_deadline(lambda: journal.record("j", "outer", op="x.y"), 5.0)
+    finally:
+        logger.removeHandler(handler)
+
+    assert stuck == []  # строка лога — вне _stats_lock
+    assert (outer, nested) == (2, [1])  # вложенная запись принята раньше внешней
+    assert [(record["event"], record["group"]) for record in _records(journal, "j")] == [("nested", ""), ("outer", "")]
+    assert len([line for line in _warnings(caplog) if "classify_failed" in line]) == 1
+    assert journal.stats()["classify_failed"] == 2
+
+
+def test_raising_log_line_keeps_record(build, caplog, monkeypatch):
+    """Сортировщик бросает и фильтр лога бросает на его строке: запись всё равно пишется (поправка 86)."""
+    caplog.set_level(logging.DEBUG, logger="Services.journal")
+    journal = _journal(build, [{"when": {"op": "x.*"}, "group": "a"}])
+
+    def boom(self, envelope):
+        raise RuntimeError("сбой")
+
+    monkeypatch.setattr(classify.Table, "assign", boom)
+
+    class Raising(logging.Filter):
+        def filter(self, record: logging.LogRecord) -> bool:
+            if "classify_failed" in record.getMessage():
+                raise ValueError("фильтр")
+            return True
+
+    class Quiet(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            return None
+
+    handler = Quiet(logging.WARNING)
+    handler.addFilter(Raising())
+    logger = logging.getLogger("Services.journal")
+    logger.addHandler(handler)
+    try:
+        seq = _run_with_deadline(lambda: journal.record("j", "tick", op="x.y"), 5.0)
+    finally:
+        logger.removeHandler(handler)
+
+    assert seq == 1
+    stats = journal.stats()
+    assert (stats["classify_failed"], stats["bad_records"]) == (1, 0)
+    assert _groups_of(journal) == [""]
+
+
 # --- пути, которых не держит приёмка ---------------------------------------------------------
 
 

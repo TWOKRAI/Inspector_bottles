@@ -946,8 +946,10 @@ class Journal:
                 self._classify_failed += 1
                 first = not state.classify_warned
                 state.classify_warned = True  # до строки лога: обработчик вправе писать в этот журнал
-            if first:
-                _log.warning("журнал %r: группа не поставлена (%s) — classify_failed", state.name, type(exc).__name__)
+            if first:  # вне замка; бросивший обработчик или фильтр лога запись не теряет — сказать в stderr
+                say_notice(
+                    (_log, "журнал %r: группа не поставлена (%s) — classify_failed", (state.name, type(exc).__name__))
+                )
             return
         envelope["group"] = group
         if group:
