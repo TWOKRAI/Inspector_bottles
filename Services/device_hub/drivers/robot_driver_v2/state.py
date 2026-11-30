@@ -1055,8 +1055,11 @@ class RobotState:
     def park_end(self, seq: int, ok: bool, keep: bool = False) -> tuple[bool, int, int]:
         """Терминал park сравнением по ``seq``: не свой / уже закрыт -> ``(False, 0, 0)``.
 
-        Свой: ``_parking`` снят, при ``ok`` — ``_parked`` и ``_parked_keep = keep`` (2.15c: park оставил серво; при
+        Свой: ``_parking`` снят, при ``ok`` — ``_parked`` и ``_parked_keep`` (2.15c: park оставил серво; при
         ``failed`` оба не трогаются); очереди заданий и возвратов сняты (В-5) -> ``(True, заданий, возвратов)``.
+        R215 Д2 — строгая защёлка не ослабевает: ``_parked_keep = keep and (not _parked or _parked_keep)``. Park поверх
+        защёлки подключения или «ВЫКЛ» оператора (``_parked`` и не ``_parked_keep``) оставляет её строгой — START её
+        не снимает, снимает только «серво ВКЛ». Без защёлки или поверх мягкой — вид ``keep``, как раньше.
         ``_parked_keep`` пишется раньше ``_parked``: читатель без замка, увидевший новую защёлку, видит и её вид.
         """
         with self._lock:
@@ -1064,7 +1067,8 @@ class RobotState:
                 return False, 0, 0
             self._parking = False
             if ok:
-                self._parked_keep = keep
+                # R215 Д2: условие читает старое ``_parked`` — присваивание ДО ``_parked = True``.
+                self._parked_keep = keep and (not self._parked or self._parked_keep)
                 self._parked = True
             jobs, returns = len(self._job_queue), len(self._return_queue)
             self._job_queue.clear()
