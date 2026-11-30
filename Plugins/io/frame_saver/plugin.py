@@ -5,7 +5,9 @@ Output-плагин: process(items) -> items (pass-through с side-effect сох
 Возможности:
   * Имя файла: префикс + индекс (counter с resume с диска / frame_id из данных).
   * Организация по дате: output_dir/<YYYY-MM-DD>/ (папка дня).
-  * Resume нумерации: при старте/смене суток читаем последний файл, продолжаем с max+1.
+  * Resume нумерации: при старте/смене суток читаем последний файл, продолжаем с max+1; смена префикса или
+    формата в той же папке номер заново не начинает. Занятое на диске имя (картинка или .json) пропускается.
+    Имя по frame_id из item не проверяется: такой файл перезаписывается.
   * Retention: хранить N последних дней (старые папки-даты удаляются).
   * Форматы: jpeg / png / bmp / tiff / webp.
   * Режимы: stream (каждый N-й кадр) и trigger (по команде save_now) с буфером last/accumulate.
@@ -22,6 +24,7 @@ V3_MY_PURE: plugin самодостаточен — все параметры В
 
 from __future__ import annotations
 
+import glob
 import json
 import re
 import shutil
@@ -152,6 +155,7 @@ class FrameSaverPlugin(ProcessModulePlugin):
         self._frame_count: int = 0
         self._index: int = 0  # текущий индекс (counter); resume сидит его с диска
         self._cur_dir: Path | None = None  # текущая папка дня (для детекта смены суток)
+        self._cur_name: tuple[str, str] | None = None  # (префикс, расширение) прошлого сохранения
         self._saved_count: int = 0
         self._total_errors: int = 0
         self._error_streak: int = 0  # подряд идущих ошибок записи
@@ -261,24 +265,24 @@ class FrameSaverPlugin(ProcessModulePlugin):
         meta: dict | None = None
         do_cleanup = False
         with self._lock:
-            target = self._resolve_dir()  # папка дня; при смене суток — rescan индекса + флаг cleanup
+            # Префикс и расширение читаются из регистра один раз: они идут и в скан, и в имя.
+            prefix = self._reg.filename_prefix
             ext = self._ext()
+            target = self._resolve_dir(prefix, ext)  # папка дня; rescan индекса + флаг cleanup
 
             fid = item.get("frame_id") if self._reg.index_source == "frame_id" else None
-            if fid is not None:
-                idx = int(fid)
-            else:  # counter (или frame_id отсутствует) — сквозная нумерация, без перезаписи
-                self._index += 1
-                idx = self._index
-
-            filename = f"{self._reg.filename_prefix}_{idx:0{self._reg.index_padding}d}.{ext}"
-            path = target / filename
-            tmp = path.with_suffix(path.suffix + ".tmp")  # сначала во временный файл
+            fid_idx = None if fid is None else int(fid)
+            tmp: Path | None = None
 
             # Кодируем через imencode (расширение задаётся явно — imwrite не понял бы .tmp),
             # пишем байты во временный файл и атомарно переименовываем: крах не оставит битый кадр.
             ok = False
             try:
+                if fid_idx is None:  # counter (или frame_id отсутствует) — без перезаписи
+                    path = self._next_free_path(target, prefix, ext)
+                else:
+                    path = self._frame_path(target, prefix, fid_idx, ext)
+                tmp = path.with_suffix(path.suffix + ".tmp")  # сначала во временный файл
                 enc_ok, buf = cv2.imencode(f".{ext}", frame, self._params())
                 if enc_ok:
                     tmp.write_bytes(buf.tobytes())
@@ -304,7 +308,7 @@ class FrameSaverPlugin(ProcessModulePlugin):
                 if self._reg.write_sidecar:
                     self._write_sidecar(path, item, meta)
             else:
-                self._on_write_error(tmp)
+                self._on_write_error(target, tmp)
 
             # Захватываем и сбрасываем флаг retention ПОД lock (гонка между потоками).
             do_cleanup = self._pending_cleanup
@@ -372,8 +376,24 @@ class FrameSaverPlugin(ProcessModulePlugin):
                 pass
             self._ctx.health.report_error(exc, context="frame_saver.sidecar", throttle=30.0, file=path.name)
 
-    def _resolve_dir(self) -> Path:
-        """Папка дня (output_dir/<date>): ленивое создание + resume индекса при смене суток.
+    def _frame_path(self, target: Path, prefix: str, idx: int, ext: str) -> Path:
+        """Путь картинки с номером idx."""
+        return target / f"{prefix}_{idx:0{self._reg.index_padding}d}.{ext}"
+
+    def _next_free_path(self, target: Path, prefix: str, ext: str) -> Path:
+        """Следующий номер счётчика, под которым на диске нет ни картинки, ни <тот же stem>.json.
+
+        Вызывается ПОД self._lock. Проверка по диску (exists), а не по именам из скана: на NTFS имена,
+        различающиеся регистром, — один файл.
+        """
+        while True:
+            self._index += 1
+            path = self._frame_path(target, prefix, self._index, ext)
+            if not path.exists() and not path.with_suffix(".json").exists():
+                return path
+
+    def _resolve_dir(self, prefix: str, ext: str) -> Path:
+        """Папка дня (output_dir/<date>): ленивое создание + resume индекса при смене суток, префикса, формата.
 
         Вызывается ПОД self._lock. Тяжёлый retention НЕ запускает — только взводит флаг.
         """
@@ -388,18 +408,20 @@ class FrameSaverPlugin(ProcessModulePlugin):
             self._cur_dir = d
             self._cleanup_tmp(d)  # удалить осиротевшие *.tmp (краш между imwrite и replace)
             if self._reg.index_source == "counter":
-                self._index = self._scan_last_index(d)  # продолжить с max+1
+                self._index = self._scan_last_index(d, prefix, ext)  # продолжить с max+1
             if self._reg.max_days > 0 and self._reg.subfolder_by_date:
                 self._pending_cleanup = True  # retention выполнится вне lock
+        elif (prefix, ext) != self._cur_name and self._reg.index_source == "counter":
+            # Та же папка: номер не начинается заново (label_angle отклоняет два кадра с одним номером).
+            self._index = max(self._index, self._scan_last_index(d, prefix, ext))
+        self._cur_name = (prefix, ext)
         return d
 
-    def _scan_last_index(self, d: Path) -> int:
+    def _scan_last_index(self, d: Path, prefix: str, ext: str) -> int:
         """Найти max существующий индекс для prefix/ext в папке (0 если файлов нет)."""
-        ext = self._ext()
-        prefix = self._reg.filename_prefix
         rx = re.compile(rf"^{re.escape(prefix)}_(\d+)\.{re.escape(ext)}$")
         return max(
-            (int(m.group(1)) for f in d.glob(f"{prefix}_*.{ext}") if (m := rx.match(f.name))),
+            (int(m.group(1)) for f in d.glob(f"{glob.escape(prefix)}_*.{ext}") if (m := rx.match(f.name))),
             default=0,
         )
 
@@ -435,15 +457,17 @@ class FrameSaverPlugin(ProcessModulePlugin):
                 except OSError as e:
                     self._ctx.health.report_error(e, context="frame_saver.retention", path=str(sub))
 
-    def _on_write_error(self, tmp: Path) -> None:
+    def _on_write_error(self, target: Path, tmp: Path | None) -> None:
         """Учёт ошибки записи: счётчик + троттлинг логов + подчистка tmp."""
         self._total_errors += 1
         self._error_streak += 1
         if self._error_streak == 1 or self._error_streak % _ERROR_LOG_EVERY == 0:
             self._ctx.log_error(
                 f"FrameSaver: запись не удалась ({self._error_streak} подряд, "
-                f"всего {self._total_errors}); проверьте путь/диск: {tmp.parent}"
+                f"всего {self._total_errors}); проверьте путь/диск: {target}"
             )
+        if tmp is None:
+            return  # отказ ещё до записи (проверка имени)
         try:
             tmp.unlink(missing_ok=True)  # частично записанный tmp не нужен
         except OSError:  # no-health: best-effort подчистка tmp — сама ошибка записи уже отчитана
