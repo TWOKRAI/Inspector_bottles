@@ -233,6 +233,9 @@ _PREFIX_SOURCE_CASES = {
     ),
     "underscore_and_case": (("a_b", "a_b.c", "axb.c", "A_B.c"), {"prefix": "a_b"}, ["a_b", "a_b.c"]),
     "with_lt": (("a", "a.b", "a.b.c", "ab", ""), {"prefix": "a", "lt": "a.b.c"}, ["a", "a.b"]),
+    "wildcard_is_literal": (("c*", "c*.d", "cx.d"), {"prefix": "c*"}, ["c*", "c*.d"]),
+    "high_code_points": (("e.􏿿", "e.￿z"), {"prefix": "e"}, ["e.􏿿", "e.￿z"]),
+    "equality_keeps_case": (("A_b", "a_b"), {"prefix": "a_b"}, ["a_b"]),
 }
 
 # Негодный запрос: (ключи поверх {"journal": "j"}, код). Значение ``_SECRET`` не должно попасть в ``detail``.
@@ -582,6 +585,17 @@ class StorageContractSuite:
         for source in sources:
             _write(storage, _envelope(source or "empty", source=source))
         assert _all(storage, where={"source": dict(condition)}) == expected
+
+    def test_prefix_stays_anded_with_journal_and_cursor(self, storage):
+        _write(storage, _envelope("j1", source="a"))
+        _write(storage, _envelope("other", journal="k", source="a.y"))
+        _write(storage, _envelope("j2", source="a.x"))
+        _write(storage, _envelope("j3", source="a"))
+        assert _pages(storage, where={"source": {"prefix": "a"}}, limit=2) == [["j1", "j2"], ["j3"]]
+
+    def test_empty_prefix_keeps_later_conditions(self, storage):
+        _write(storage, _envelope("level0", level_no=0), _envelope("level1", level_no=1))
+        assert _all(storage, where={"source": {"prefix": ""}, "level_no": 1}) == ["level1"]
 
     def test_prefix_bad_forms(self, storage):
         _write(storage, _envelope("a", level_no=1, group="a"))

@@ -80,3 +80,29 @@ memory hits: `scripts/memory/search.py migration sqlite journal column group` ->
 `feedback_a_migration_fixture_built_by_todays_writer_tests_the_writer.md`,
 `feedback_sqlite_index_on_missing_column_becomes_literal.md`, `feedback_order_has_two_implementations.md`,
 `feedback_sqlite_pragma_fails_silently.md` (поиск запускал в начале; список прочитал после кода).
+
+## Круг ревью (CHANGES REQUESTED, только тесты; дефектов боевого кода ревью не нашло)
+
+Боевой код не менялся. В общий набор `Services/journal/tests/storage_contract.py` (память и SQL) добавлены пять
+литералов: `test_prefix_stays_anded_with_journal_and_cursor`, `test_empty_prefix_keeps_later_conditions` и три случая
+`test_prefix_on_other_string_fields` (`wildcard_is_literal`, `high_code_points`, `equality_keeps_case`). Все зелёные на
+текущем коде. `Services/journal/tests`: 702 passed; `Services/documents/tests`: 267 passed; `ruff` чист.
+
+Каждая мутация — отдельный прогон двух файлов (`test_memory_storage_contract.py`, `test_journal_storage_contract.py`,
+314 тестов) через гейт; файл восстановлен сохранёнными байтами, `git hash-object` равен HEAD.
+
+| Мутация | Где | Предсказано | Наблюдалось |
+|---|---|---|---|
+| сняты внешние скобки условия `prefix` | SQL | тест 1 | тест 1 |
+| `continue` → `break` при `p == ""` | SQL | тест 2 | тест 2 |
+| `GLOB p \|\| '.*'` | SQL | `wildcard_is_literal` | `wildcard_is_literal` |
+| `fnmatch(value, p + '.*')` | память | `wildcard_is_literal` | `wildcard_is_literal` **и `underscore_and_case`** (`fnmatch` на Windows не различает регистр) |
+| верхняя граница `p + '.' + U+FFFF` | SQL | `high_code_points` | `high_code_points` |
+| `lower()` в ветке равенства | SQL | `equality_keeps_case` | `equality_keeps_case` **и `dot_boundary`** (`Plugins.hub` перестаёт быть равен себе) |
+| `lower()` в ветке равенства | память | `equality_keeps_case` | `equality_keeps_case` **и `dot_boundary`** |
+
+Открыто после круга:
+
+- Находка 1 выше (значения вида `cam-1`) этими пятью литералами в общем наборе не закрыта: ловит её по-прежнему только
+  тест в `test_journal_group_column.py`, и только на SQL.
+- Для памяти мутации скобок, `break` и верхней границы не имеют аналога и не гонялись.
