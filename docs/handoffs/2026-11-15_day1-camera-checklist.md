@@ -2,6 +2,7 @@
 
 > Составлен 2026-11-15, ветка `feat/camera-device-w2-core` (от `main` 506eea281). Камера вернётся ≈ 2026-11-22 (слово владельца в брифе).
 > Правило документа: шаг без источника в коде/плане помечен «ИСТОЧНИКА НЕТ → вопрос»; числа-предложения помечены **[НА УТВЕРЖДЕНИЕ ЛИДА]**; прогнозов «успеем» нет.
+> обновлено 2026-11-30: узла `color_convert` в тракте нет (камера отдаёт BGR) — §3, §4.1, §4.3, §5; добавлен шаг проверки порядка каналов (§4.4, шаг 0); нумерация `frame_saver` после правки затирания кадров (§4.1). Рецепт из §4.3 прошёл `SystemBlueprint.check`; в приложении и на приборе не запускался.
 > Обозначения как в `plans/2026-10-18_camera-device-service/checklist-0.5.md`: `G` = `bash "$(git rev-parse --path-format=absolute --git-common-dir)/../scripts/machine_gate.sh" heavy <session>` (стенд — окно `stand`/`heavy`; `<session>` — имя полосы, спросить лида), `<MAIN>` = `D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles` (путь из checklist-0.5).
 
 ## 1. Что уже сделано (по git) и что осталось от 0.5
@@ -38,7 +39,7 @@
 
 ## 3. Запуск стенда на старом пути
 
-Рецепты: `multiprocess_prototype/recipes/hikvision_inspect.yaml` (камера -> `color_convert` bgr2rgb -> дисплей `main`; `camera_0` `fps: 25`, `resolution_width/height: 1440/1080`, `auto_start: true`; `gui` — `HeadlessGuiProcess`) и `hikvision_letter_robot.yaml` (боевой тракт робота; `camera_0` с `restart_policy`, :131; для записи кадров не нужен).
+Рецепты: `multiprocess_prototype/recipes/hikvision_inspect.yaml` (камера `camera_0` -> `gui`, дисплей `main`; камера отдаёт BGR, узла `color_convert` нет; `camera_0` `fps: 25`, `resolution_width/height: 1440/1080`, `auto_start: true`; `gui` — `HeadlessGuiProcess`) и `hikvision_letter_robot.yaml` (боевой тракт робота; `camera_0` с `restart_policy`, :131; для записи кадров не нужен).
 
 Запуск (аргумент — имя рецепта: `multiprocess_prototype/main.py:176-180`, `frontend/run.py:81-86`):
 ```
@@ -58,10 +59,12 @@ G env BACKEND_CTL=1 INSPECTOR_GUI_UNATTENDED=1 INSPECTOR_LOG_DIR=logs_live/mvs_<
 
 ### 4.1 Что умеет `frame_saver` (по коду `Plugins/io/frame_saver/`)
 
-- Имя файла жёстко: `<filename_prefix>_<индекс:0{index_padding}d>.<ext>` (`plugin.py:274`). Шаблона каталога/имени (`subfolder_template`) НЕТ — это Task 3.1 плана DS-1, DEFERRED (DS-В4). `save_when` — тоже DEFERRED (Task 2.2).
-- Каталог: `output_dir` [+ `<YYYY-MM-DD>` при `subfolder_by_date=true`]. Формат `png|jpeg|bmp|tiff|webp`. Запись атомарная (`*.tmp` + rename). `output_dir`, `filename_prefix` читаются из регистра на каждом кадре — меняются на ходу (`plugin.py:274`, `_resolve_dir` :375: при новой папке индекс пересканируется по текущему префиксу).
+- Имя файла жёстко: `<filename_prefix>_<индекс:0{index_padding}d>.<ext>` (`plugin.py:379`, `_frame_path`). Шаблона каталога/имени (`subfolder_template`) НЕТ — это Task 3.1 плана DS-1, DEFERRED (DS-В4). `save_when` — тоже DEFERRED (Task 2.2).
+- Каталог: `output_dir` [+ `<YYYY-MM-DD>` при `subfolder_by_date=true`]. Формат `png|jpeg|bmp|tiff|webp`. Запись атомарная (`*.tmp` + rename). `output_dir`, `filename_prefix`, `image_format` читаются из регистра на каждом сохранении — меняются на ходу (`plugin.py:269`, `_resolve_dir` :395).
+- Нумерация (`index_source: counter`): новая папка — максимум по текущим префиксу и расширению в ней + 1. Та же папка, сменился префикс или формат — номер **не начинается заново**: берётся большее из текущего счётчика и максимума по новым префиксу/расширению, плюс 1 (после `a000_000003` следующий — `a045_000004`; `label_angle.py` не принимает два кадра с одним номером). Номер сквозной по папке буквы, а не по префиксу.
+- Занятое имя не затирается: если на диске уже есть картинка с этим именем или `<то же имя>.json`, берётся следующий номер (`_next_free_path`, `plugin.py:383`; это верно и при `index_source: frame_id`, когда в кадре нет `frame_id`). Исключение: имя по `frame_id` из кадра не проверяется — после перезапуска камеры такой файл может перезаписаться (в этом рецепте `counter`).
 - `.json`-sidecar (`write_sidecar`) пишется ТОЛЬКО если во входном item есть dict `item["sidecar"]` (`_write_sidecar`: «payload не dict -> return»). Кадр камеры его не несёт (его делает `center_crop`: `Plugins/processing/center_crop/plugin.py:196`). Вывод: **для кадров камеры без crop sidecar не появится**; буква и угол живут только в пути и имени.
-- Режимы: `stream` (каждый N-й кадр) и `trigger` (буфер `last`/`accumulate` до команды `save_now`; `buffer_size` читается в `configure()` — менять только в рецепте, не на ходу, `plugin.py:151`).
+- Режимы: `stream` (каждый N-й кадр) и `trigger` (буфер `last`/`accumulate` до команды `save_now`; `buffer_size` читается в `configure()` — менять только в рецепте, не на ходу, `plugin.py:154`).
 - Команды: `save_now`, `get_stats` (`saved_count`, `output_dir`, `last_saved`); имя команды у процесса `saver` сверить `introspect_handlers("saver")` — НЕ проверено на живом.
 
 ### 4.2 Схема имён (минимальный вариант)
@@ -79,8 +82,8 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 Временный `hikvision_capture.yaml` не в git. **Решение лиду:** положить рецепт capture в git (где — решение лида; в `multiprocess_prototype/recipes/` я его не создавал) ИЛИ собирать из `hikvision_inspect.yaml` по блокам ниже. Блоки по образцу `color_inspect.yaml:113-137` (плоские ключи) — загрузчиком и на железе НЕ прогонялись:
 
 ```yaml
-# 1) в процессе color_convert:  chain_targets: [gui, saver]      # было [gui]
-# 2) новый процесс (после color_convert):
+# 1) в процессе camera_0:  chain_targets: [gui, saver]      # было [gui]
+# 2) новый процесс (после camera_0):
     - process_name: saver
       process_class: multiprocess_prototype.generic_process_app.GenericProcessApp
       priority: low
@@ -96,17 +99,18 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
           save_mode: trigger
           buffer_mode: accumulate
           buffer_size: 3          # [НА УТВЕРЖДЕНИЕ ЛИДА] кадров за один save_now
-# 3) wires:
-    - source: color_convert.color_convert.frame
+# 3) wires:      # в hikvision_inspect.yaml сейчас `wires: []`
+    - source: camera_0.hikvision.frame
       target: saver.frame_saver.frame
 # 4) разрешение камеры: resolution_width: 1624, resolution_height: 1240   # [ВОПРОС ЛИДУ], см. 4.5
 ```
-Сохранять после `color_convert` (BGR): камера отдаёт RGB, `cv2.imencode` в `frame_saver` ждёт BGR (`hikvision_inspect.yaml:4-7`, `hikvision_letter_robot.yaml:25`). Из какой точки писал временный рецепт 0.5 — не записано; цвет 0.5 подтверждён «как BGR» (`0.5.result.md`).
+Сохранять прямо с `camera_0`: плагин камеры отдаёт BGR (`hikvision_inspect.yaml:6-7`, `hikvision_letter_robot.yaml:24-27`; по пробе cv2 на синтетике, на приборе не проверено — визит 6.3, шаг 0 в 4.4), `cv2.imencode` в `frame_saver` ждёт BGR. Из какой точки писал временный рецепт 0.5 — не записано; цвет 0.5 подтверждён «как BGR» (`0.5.result.md`).
 
 `trigger`+`accumulate` выбран, чтобы смена каталога/префикса не «протекала» кадрами: в `stream` между двумя `set_register` кадры уйдут не туда.
 
 ### 4.4 Процедура на ячейку (буква, угол)
 
+0. **Порядок каналов — один раз, ДО записи набора.** Положить в кадр красный предмет, подождать ~1 с. `set_register_verified("saver", "frame_saver", "output_dir", "data/mvs_stand/color_check")` (вне каталога набора `day1/`), `send_command("saver", "save_now")` (запишет кадры буфера, достаточно одного) и открыть PNG. **Критерий:** предмет на картинке красный. Предмет синий — каналы переставлены: набор не писать, `ESCALATION -> teamlead`.
 1. Положить диск буквой под заданный угол (способ задания угла — вопрос 4 в разд. 9), подождать ~1 с.
 2. `set_register_verified("saver", "frame_saver", "output_dir", "data/mvs_stand/day1/<БУКВА>")` и то же для `filename_prefix` = `a<УГОЛ:03d>` (имя регистра `frame_saver` взято из `0.5.result.md` «set_register saver frame_saver output_dir»; сверить `introspect_registers("saver")`). `set_register_verified` возвращает `verified/expected/actual` (`backend_ctl/AGENTS.md:116`).
 3. `send_command("saver", "save_now")` — сбросит последние 3 кадра буфера. Повторить с перекладкой диска (пример: 2 раза = 6 кадров на ячейку). Кадры подряд при 25 Гц почти одинаковы, различие даёт только перекладка.
@@ -139,7 +143,7 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 | # | Критерий | Порог | Как мерить |
 |---|---|---|---|
 | 1 | Частота кадров `camera_0` на рецепте `fps 25` | ≥ 24,0 Гц на окне ≥ 10 с [НА УТВЕРЖДЕНИЕ ЛИДА]; в 0.5 было 24,8–25,1 | `state_get` дважды, разница / секунды |
-| 2 | ERROR в логе камеры/`saver`/`color_convert` | 0 | `log_tail level=ERROR` + `events` |
+| 2 | ERROR в логе `camera_0`/`saver` | 0 | `log_tail level=ERROR` + `events` |
 | 3 | `param_errors` | `{}` | `get_parameters` |
 | 4 | Кадров по ячейкам (буква × угол) | ≥ 6 годных [НА УТВЕРЖДЕНИЕ ЛИДА], 5 букв × 8 углов | `day1_capture_check.py` |
 | 5 | Резкость (дисперсия Лапласа) | ≥ 100 [НА УТВЕРЖДЕНИЕ ЛИДА; в 0.5 комната 2,1–2,8 = негодная] | скрипт |
