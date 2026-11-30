@@ -20,7 +20,11 @@
 * H9 — подача из ``reply`` снятой (``cancel_pending`` и замена служебной из ``action``) — обычная постановка,
   а не повторный вход (ревью р.1 п.5);
 * H10 — ``BaseException`` из ``reply`` заменённой служебной выходит из ``submit``, новая запись принята и
-  получает свой ответ (ревью р.1 п.3).
+  получает свой ответ (ревью р.1 п.3);
+* H11 — ``BaseException`` из вложенной операции на месте, пойманная родителем: «занято» вложенной снято
+  (ревью р.2);
+* H12 — ``BaseException`` из ``reply`` снятой, пойманная в ``action``: поток снова «внутри операции» —
+  следующая подача того же ключа исполняется на месте (ревью р.2).
 
 Правила стенда: каждый вызов публичного метода — в daemon-потоке с дедлайном ``join``; любое ожидание
 со сроком; ожидаемые значения — литералы; блокеры отпускаются в уборке фикстуры.
@@ -692,3 +696,78 @@ def test_h10_base_exception_in_replaced_sticky_reply(stand: Stand) -> None:
     assert new.got() == ["new"]
     assert old.got() == [PREEMPTED]
     assert wire == ["new"]
+
+
+# ---------------------------------------------------------------------------
+# H11, H12. BaseException, пойманная в action, не оставляет следа в учёте
+# ---------------------------------------------------------------------------
+
+
+def test_h11_base_exception_from_nested_releases_nested_busy(stand: Stand) -> None:
+    """``serial=True``: родитель {A} ловит ``BaseException`` вложенной {D} и держится — D уже свободен."""
+    ex = stand.executor(serial=True)
+    nested_reply = Reply()
+    nested_done = threading.Event()
+    parent_release = stand.blocker().release
+    out: dict[str, Any] = {}
+
+    def nested() -> str:
+        raise _Abort("вложенная прервана")
+
+    def parent() -> str:
+        try:
+            ex.submit(nested, D, nested_reply)
+        except _Abort:
+            out["caught"] = True
+        nested_done.set()
+        parent_release.wait(HOLD_S)
+        return "parent"
+
+    parent_reply = Reply()
+    assert bounded(lambda: ex.submit(parent, A, parent_reply)) is True
+    assert nested_done.wait(WAIT_S), "вложенная не вернулась"
+    assert bounded(lambda: ex.cancel_pending(D)) == (0, False)
+    assert bounded(lambda: ex.cancel_pending(A)) == (0, True)  # родитель ещё исполняется
+
+    parent_release.set()
+    assert parent_reply.wait()
+    assert bounded(lambda: ex.shutdown(time.monotonic() + WAIT_S)) is True
+    assert out == {"caught": True}
+    assert nested_reply.got() == [{"success": False, "error": "_Abort: вложенная прервана"}]
+    assert parent_reply.got() == ["parent"]
+
+
+def test_h12_base_exception_from_preempted_reply_restores_reentry(stand: Stand) -> None:
+    """``action`` на A зовёт ``cancel_pending(A)``, ``reply`` снятой бросает ``BaseException``, ``action`` её ловит:
+    следующая подача на A из того же ``action`` — снова на месте (``False``, ``reply`` уже вызван)."""
+    ex = stand.executor(max_workers=1)
+    wire: list[str] = []
+    out: dict[str, Any] = {}
+    started = threading.Event()
+    release = stand.blocker().release
+    victim = Reply(raises=_Abort("reply снятой прерван"))
+
+    def parent() -> str:
+        started.set()
+        release.wait(HOLD_S)
+        try:
+            ex.cancel_pending(A)
+        except _Abort:
+            out["caught"] = True
+        inner = Reply()
+        out["ret"] = ex.submit(writes(wire, "inplace"), A, inner)
+        out["inner"] = inner.got()
+        wire.append("P")
+        return "P"
+
+    parent_reply = Reply()
+    assert bounded(lambda: ex.submit(parent, A, parent_reply)) is True
+    assert started.wait(WAIT_S)
+    assert bounded(lambda: ex.submit(writes(wire, "victim"), A, victim)) is True
+    release.set()
+    assert parent_reply.wait()
+    assert bounded(lambda: ex.shutdown(time.monotonic() + WAIT_S)) is True
+    assert out == {"caught": True, "ret": False, "inner": ["inplace"]}
+    assert wire == ["inplace", "P"]
+    assert victim.got() == [PREEMPTED]
+    assert parent_reply.got() == ["P"]
