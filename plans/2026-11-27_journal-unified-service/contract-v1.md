@@ -2385,3 +2385,41 @@ L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL в
 - `origin` и `author` уже в `filter` памяти и SQL; `CLASSIFY_FIELDS` (1.8) — без `author`.
 - Окно: `author` в `columns` у `command_refusal` и `command_unknown` — задача 1.5k.
 - Строки до слияния 1.3g есть только на стендах; значения пересекаются, отличать по `ts`. `v` не меняется.
+
+## Дополнения поправки 93 (1.3g: стадия 0 — CHANGES REQUESTED; вариант A выбран владельцем 2026-11-30; уточняет поправку 92)
+
+Основание: `docs/reviews/2026-11-30_task-1.3g-stage0.md`. Строки — по `e9a8a28c6`. Где пункт расходится с поправкой 92,
+действует он.
+
+### Отправитель через реле PM
+
+- Команда окна в чужой процесс идёт так: `CommandSender._route_command` → `process.relay` (системная команда в PM,
+  `command_sender.py:107-110`) → `_cmd_process_relay` (`process_manager_process.py:5058`) → `send_message` →
+  `ProcessCommunication.send_to_process`, который ставит `sender = ProcessManager` (`process_communication.py:211`).
+  `origin` внутреннего сообщения доезжает, отправитель — нет.
+- `_cmd_process_relay` до `send_message` ставит ключ верха `author` = `inner["sender"]`, если это `str`; иначе снимает
+  ключ `author`: чужое значение дальше не едет. `send_to_process`, адрес ответа и fence не меняются.
+- Ключ верха `author` (`str`) — отправитель, когда `sender` переписал пересыльщик. Ставит его в 1.0 только реле PM.
+  До 1.3g ключ верха `author` в сообщениях команд не используется (`git grep`, `e9a8a28c6`).
+
+### `ctx` наблюдателя и запись отказа
+
+- `ctx["sender"]` = `message["author"]`, если `str`; иначе `message["sender"]`, если `str`; иначе `""`. Имя ключа `ctx`
+  прежнее. `ctx` — 10 ключей: прежние 9 и `origin`. Списки ключей — `command_module/interfaces.py:210`,
+  `command_module/README.md:150`.
+- Запись отказа: `origin = (ctx.get("origin") or "system")[:128]`, `author = (ctx.get("sender") or "")[:128]` — у
+  `key_missing`, у отказа исполнителя и у неизвестной команды одинаково.
+- Метку `gui` несут все четыре вызова билдера в `CommandSender` (`send_command`, `send_system_command`,
+  `request_command`, `request_system_command`); у команды через реле — и конверт `process.relay`, и `inner_message`.
+
+### Пределы 1.0 (дополняют поправку 92)
+
+- Клиент сокета и любой процесс может положить свой ключ верха `author`: уровень доверия тот же, что у `sender`
+  сегодня. Владелец принял непроверяемую метку до 2.0. Роутер PM и сокет везут dict клиента как есть; реле PM чужой
+  `author` в `inner_message` перетирает.
+- `multiprocess_prototype/frontend/process.py:355` шлёт `system.shutdown` мимо `CommandSender`, без `origin`: запись —
+  `system`.
+- Процесс окна называется `gui` (`multiprocess_prototype/backend/launch.py:213`, `_PRESENTATION_PROCESS`): на стенде у кнопки окна `origin` и
+  `author` совпадают (`gui`). Тесты берут другое имя, иначе перестановка полей не видна.
+- Реле с целью `ProcessManager` и вложенным `process.command` (`CommandSender` так не шлёт, `command_sender.py:107`;
+  собирается только руками) даёт `author = ProcessManager`.
