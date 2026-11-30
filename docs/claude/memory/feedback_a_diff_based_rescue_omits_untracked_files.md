@@ -1,6 +1,6 @@
 ---
 name: a-diff-based-rescue-omits-untracked-files
-description: "git diff AND git grep silently skip untracked files: a diff-patch rescue loses them, and an acceptance grep for a forbidden import on a new file passes vacuously before git add. Saving an abandoned worktree as a git diff patch silently omits every untracked file — rescue with a branch from its HEAD instead, and never say \"saved\" without counting the overlap with the target branch (патч diff теряет untracked-файлы; спасать веткой)"
+description: "git diff, git grep AND sentrux check silently skip untracked files: a diff-patch rescue loses them, and an acceptance grep for a forbidden import on a new file passes vacuously before git add. Saving an abandoned worktree as a git diff patch silently omits every untracked file — rescue with a branch from its HEAD instead, and never say \"saved\" without counting the overlap with the target branch (патч diff теряет untracked-файлы; спасать веткой)"
 mechanism: [git]
 metadata:
   type: feedback
@@ -44,3 +44,8 @@ worktree и доложил владельцу «патчи сохранены».
 как ревизия: `fatal: unable to resolve revision: --untracked`) или после `git add`, и доказать, что
 файл в выборке: `git grep --untracked -c <имя из файла> -- <папка>` → `program.py:3`. Триггер:
 строка ACCEPTANCE вида «grep → пусто» в брифе на новый файл.
+
+**Та же слепота у `sentrux check` (F3, 2026-11-30).** Он берёт файлы из `git ls-files`: при двух новых
+незакоммиченных файлах прогон показал `git ls-files: 11295 total` и их не читал. Не трогая настоящий индекс:
+скопировать `$(git rev-parse --git-path index)` в scratchpad, `GIT_INDEX_FILE=<копия> git add -N <файлы>`,
+`GIT_INDEX_FILE=<копия> sentrux check .` → `11297 total`. `atlas check` строит `HEAD` и незакоммиченного тоже не видит.

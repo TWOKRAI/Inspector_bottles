@@ -90,7 +90,7 @@
 - [feedback_yaml_safe_load_raises_more_than_yamlerror](feedback_yaml_safe_load_raises_more_than_yamlerror.md)
 - [project_metrics_freeze_s27](project_metrics_freeze_s27.md)
 
-## concurrency (12)
+## concurrency (15)
 
 - [feedback_barrier_at_entry_does_not_reproduce_the_race](feedback_barrier_at_entry_does_not_reproduce_the_race.md)
 - [feedback_ctrl_c_does_not_wake_thread_join_on_windows](feedback_ctrl_c_does_not_wake_thread_join_on_windows.md)
@@ -100,8 +100,11 @@
 - [feedback_reorder_after_event_set_is_invisible](feedback_reorder_after_event_set_is_invisible.md)
 - [feedback_thread_storm_does_not_prove_a_lock](feedback_thread_storm_does_not_prove_a_lock.md)
 - [feedback_thread_target_pins_its_owner](feedback_thread_target_pins_its_owner.md)
+- [feedback_two_rules_of_one_verdict_must_be_probed_together](feedback_two_rules_of_one_verdict_must_be_probed_together.md)
 - [feedback_windows_realpath_returns_extended_prefix_during_concurrent_mkdir](feedback_windows_realpath_returns_extended_prefix_during_concurrent_mkdir.md)
+- [project_executor_pause_is_a_developer_mode](project_executor_pause_is_a_developer_mode.md)
 - [project_gui_system_queue_storm](project_gui_system_queue_storm.md)
+- [project_one_keyed_queue_replace_pm_ready_gate](project_one_keyed_queue_replace_pm_ready_gate.md)
 - [project_seqlock_contention_semantics](project_seqlock_contention_semantics.md)
 - [project_state_topology_gate](project_state_topology_gate.md)
 
@@ -461,7 +464,7 @@
 - [project_overview_blind_to_loss](project_overview_blind_to_loss.md)
 - [project_task_4_11_ttl_sweep_voice_verdict_2026_09_08](project_task_4_11_ttl_sweep_voice_verdict_2026_09_08.md)
 
-## spec-scope (19)
+## spec-scope (20)
 
 - [feedback_a_cross_track_dependency_can_name_the_wrong_plane](feedback_a_cross_track_dependency_can_name_the_wrong_plane.md)
 - [feedback_a_fix_on_a_finding_must_not_outgrow_it](feedback_a_fix_on_a_finding_must_not_outgrow_it.md)
@@ -469,6 +472,7 @@
 - [feedback_a_pixel_threshold_needs_the_speed_from_config_and_a_margin](feedback_a_pixel_threshold_needs_the_speed_from_config_and_a_margin.md)
 - [feedback_a_plans_premise_expires](feedback_a_plans_premise_expires.md)
 - [feedback_an_avoidance_rule_can_be_a_false_safety_catch](feedback_an_avoidance_rule_can_be_a_false_safety_catch.md)
+- [feedback_check_the_decisions_registry_before_asking](feedback_check_the_decisions_registry_before_asking.md)
 - [feedback_defect_fixed_on_one_path_only](feedback_defect_fixed_on_one_path_only.md)
 - [feedback_named_mechanism_is_not_a_commitment](feedback_named_mechanism_is_not_a_commitment.md)
 - [feedback_one_active_plan_per_tool](feedback_one_active_plan_per_tool.md)
