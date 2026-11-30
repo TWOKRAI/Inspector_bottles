@@ -1,0 +1,73 @@
+# Task F1a: СТОП не ждёт чужой прибор; хаб объявляет стоп-класс и метку паузы (П-СТОП, П-ПАУЗА)
+
+- **Level:** Senior+ · **Assignee:** teamlead <!-- lint-language: allow -->
+- **Module contract:** public-api-change (`OpSpec.preempts`); хаб, конфиг — impl-only
+- **Gate:** `pre_report_gate.py`; вопросы 1–4 владельца; без П-СТОП и П-ПАУЗА не вливать
+- **Dependencies:** F1k, F1c, F1p, R215; до журнала 4.1. Дефекты C-138, «команда после аварийной паузы». Первый писатель `spi.py`.
+  Тело `robot_park_all` — FREEZE (общая остановка — F1s, F1t)
+
+TASK: F1a — команды приборов в исполнитель по ключу; стоп-класс — данные каталога; метка паузы на `device_io`     PLAN: plans/2026-11-30_device-signal-foundation/plan.md
+ROLE: teamlead
+CHAIN: lead(DESIGN) -> tester(RED слепо) -> you(шаг 0, GREEN, хазард-тесты, break-injection) -> reviewer(concurrency) -> S1
+
+DESIGN (decided by the lead — you type it, you do not derive it):
+  Шаг 0 (≤ 5 строк лиду): вреден ли второй подряд `clear_queue` / `jog_abort` v1 (`robot_driver.py`; опровергатель 4,
+      `design.md` §9); вреден — стоп, лиду.
+  Д1. `plugin.py::command_options` (`:325-358` main): не-`immediate` операции без `spec.executor` — `executor: "device_io"`,
+      `key_from: source.key_from`; так же `device_read`, `device_write` (`:1227-1237`), `hik_open`, `hik_close`,
+      `hik_get_params`, `hik_set_params`. `hik_enum` (прибора нет) и `hik_release` (`device_id?`) — как сегодня: с
+      `key_from` и `data={}` -> `key_missing` (зонд `p10.py`, `command_manager.py:441-452`).
+  Д2. `spi.py::OpSpec` (`:45-60`): `preempts: bool = False`, только при `immediate=True` (иначе `ValueError`). Стоп-класс
+      (`design.md` §8): `vfd_stop`, `robot_stop`, `robot_abort`, `robot_program_abort`, `robot_park`, v1 `robot_draw_abort`,
+      `robot_jog_abort`, `robot_clear_queue`. Исключения: `robot_jog_hold`, `robot_jog_release`, `robot_set_servo`.
+      `spec.preempts` -> `{"preempts": "device_io", "key_from": source.key_from}` (без `executor`). `robot_servo` — не стоп.
+  Д3. `robot_park_all` снять с барьера `device_io`: `{"executor": "device_stop", "targets": "all", "preempts": "device_io",
+      "metadata": …}` (`command_manager.py:351-352`). Тело и сторож (`plugin.py:1216-1220`) не менять.
+  Д4. `base.yaml` (`:37-38`): `device_io: {max_workers: 4, max_pending: 64, max_pending_per_key: 8, preempt_on_pause: true}`,
+      `device_stop: {max_workers: 1, max_pending: 4}`. При приборов+1 > `max_workers` — WARNING
+      `device_hub: device_io.max_workers=<n> меньше числа приборов+1 (<m>) — команды приборов могут ждать друг друга`.
+  Д5. Потребители формы отказа (`{"success": False, "error": …}`) — `git grep` до правки (`devices_common/reply.py`,
+      вкладки, `robot_io`, `backend_ctl`); несовместимый — стоп, лиду.
+  Д6. ADR-DH-016 -> superseded новым ADR-DH (`Plugins/hub/device_hub/DECISIONS.md`, ссылки на П-СТОП, П-ПАУЗА).
+  Д7. Проверка защиты при `configure`: у каждой команды стоп-класса `metadata["preempts"] == "device_io"` (F1c Д6), у
+      `device_io` в `describe()` `"preempt_on_pause": True` (F1k Д4); иначе одна причина `failure` на процесс, START
+      заблокирован, текст `СТОП не защищён: очередь команд приборов не снимается (<имена через ", ">)` и одна ERROR.
+      `code: config.invalid` — в N7 Д4.
+
+FILES (complete list — nothing else; need another file -> stop and ask the lead):
+  1. `Plugins/hub/device_hub/plugin.py` — Д1–Д4 (WARNING), Д7
+  2. `Services/device_hub/spi.py` — Д2
+  3. `multiprocess_prototype/backend/topology/base.yaml` — Д4
+  4. `Plugins/hub/device_hub/tests/test_stop_not_blocked.py` — новый
+  5. `Plugins/hub/device_hub/DECISIONS.md` — Д6
+  LITERALS: счёт метаданных `test_op_commands.py`, `test_spi_contract.py`, `test_plugin_command_options.py`
+
+REDS (predicted red tests, <= 10, `path::test_name`):
+  - Plugins/hub/device_hub/tests/test_stop_not_blocked.py::test_other_device_starts_fast · ::test_stop_preempts_waiting_same_device
+  - ::test_running_then_stop_repeat · ::test_park_all_off_device_io · ::test_no_device_io_targets_all
+  - ::test_immediate_ops_classified · ::test_flood_on_a_refuses_only_a · ::test_workers_warning
+  - ::test_pause_scenarios_r1_r3 · ::test_unprotected_stop_reason
+
+ACCEPTANCE: настоящие плагин, `DeviceManager`, `CommandManager`, `KeyedExecutor`, `PluginOrchestrator`; фейк — драйвер.
+  1. операция A спит 3,0 с: команда B, `device_read` B, `vfd_stop`, `robot_stop` B, `robot_park_all` — начаты < 0,3 с
+  2. ПЧ A, B, `get_status` фейка спит 1,0 с. t=0 `vfd_get_status` A и B; t=0,05 `vfd_run` A, `vfd_get_status` A и B;
+     t=0,1 `vfd_stop` A -> провод A `['stop','get_status','stop']`; `vfd_run` A и второй `vfd_get_status` A —
+     `{"success": False, "error": "preempted"}` по разу; обе B `ok`; снято 2. t=0 `vfd_run` A (пишет через 0,5 с), t=0,05
+     `vfd_stop` A -> `['stop','run','stop']`; ещё `vfd_run` A в t=0,1 -> `['stop','run','stop','run']`; пусто -> `['stop']`
+  3. `get_command_info("robot_park_all")["metadata"]["executor"] == "device_stop"`; ни одна команда хаба не стоит в
+     `device_io` с `targets: "all"`
+  4. каждая `immediate` операция `ROBOT_V2_OPS`, `ROBOT_V1_OPS`, `VFD_OPS` — в литерале стоп-класса Д2 или исключений;
+     новая неразобранная — красный. 70 команд на A -> `executor_busy` только у A
+  5. 5 приборов при `max_workers: 4` -> одна WARNING Д4
+  6. замер: `robot_stop` A (фейк висит в `call("stop")` 3,0 с), затем `robot_stop` B — время начала B в отчёт
+  7. сценарии `p8.py` на плагине (F1p): R1 `['stop','run','stop']`, `run` `ok`; R2 и R3 `['stop','get_status','stop']`,
+     `run` `preempted`
+  8. `base.yaml` без `preempt_on_pause` -> одна причина Д7 с `(device_io)`, одна ERROR, START отказан
+  Инъекции: убрать Д1 -> 1; `preempts` нет у `vfd_stop` -> 2; `robot_park_all` в `device_io` -> 3; убрать
+  `preempt_on_pause` -> 7 (R2, R3) и 8.
+
+TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(git rev-parse --show-toplevel)" bash $M/scripts/machine_gate.sh medium <session> $M/.venv/Scripts/python.exe -m pytest -q --tb=short Plugins/hub/device_hub/tests`
+
+OUT OF SCOPE: мост ПЧ (F1b); `command_manager.py`; проход паузы (F1p); общая остановка (F1s, F1t); поток на прибор (2.0)
+TRAPS: порядок между приборами больше не общий (`vfd_driver.py:366-375`, вопрос 8а); защёлка драйвера для П-СТОП не годится
+HANDOFF IN: none
