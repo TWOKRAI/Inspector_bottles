@@ -250,6 +250,56 @@ def test_shutdown_after_failed_configure_does_not_raise(tmp_path):
     _call(plugin.shutdown, ctx)
 
 
+class _HookOnFirstRelease:
+    """Замок сброса с hook после первого освобождения: окно «сброс кончился — ответ ещё не собран»."""
+
+    def __init__(self, inner: Any, hook: Callable[[], Any]) -> None:
+        self._inner = inner
+        self._hook: Callable[[], Any] | None = hook
+
+    def __enter__(self) -> None:
+        self._inner.acquire()
+
+    def __exit__(self, *exc: object) -> None:
+        self._inner.release()
+        hook, self._hook = self._hook, None
+        if hook is not None:
+            hook()
+
+
+def test_reply_pending_is_taken_before_next_flush_can_drain_buffer(tmp_path):
+    """Второй сброс забирает буфер сразу после первого — в ответе первого всё равно его остаток."""
+    bad = tmp_path / "not_a_dir"
+    bad.write_bytes(b"ordinary file")
+    good = tmp_path / "good"
+    plugin = _saver(bad, save_mode="trigger", buffer_mode="accumulate")
+    _feed(plugin, _item(1), _item(2))
+
+    def second_flush() -> None:
+        plugin._reg.output_dir = str(good)
+        plugin._flush_buffer()
+
+    plugin._flush_lock = _HookOnFirstRelease(plugin._flush_lock, second_flush)
+
+    reply = _save_now(plugin)
+
+    assert _images(good) == [("img_0001.png", 1), ("img_0002.png", 2)], "второй сброс не забрал буфер"
+    assert reply["message"] == "не записано кадров: 2; в буфере сейчас: 2"
+
+
+def test_shutdown_logs_lost_frames_when_final_flush_raises(tmp_path):
+    """Финальный сброс бросил — исключение идёт дальше, но число потерянных кадров в логе есть."""
+    plugin = _saver(tmp_path / "out", save_mode="trigger", buffer_mode="accumulate")
+    _feed(plugin, _item(1), _item(2), _item(3))
+    plugin._save_frame = MagicMock(side_effect=MemoryError("no memory"))
+
+    with pytest.raises(MemoryError, match="no memory"):
+        _call(plugin.shutdown, plugin._ctx)
+
+    messages = [str(c.args[0]) for c in plugin._ctx.log_error.call_args_list]
+    assert len([m for m in messages if "потеряны буферные кадры при остановке: 3" in m]) == 1, messages
+
+
 def test_trigger_edge_waits_for_running_save_now(tmp_path):
     """Фронт триггера на data-потоке ждёт идущий save_now: кадр 3 не обгоняет кадры 1 и 2."""
     out = tmp_path / "out"

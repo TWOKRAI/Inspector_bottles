@@ -198,13 +198,18 @@ class FrameSaverPlugin(ProcessModulePlugin):
     def shutdown(self, ctx: PluginContext) -> None:
         """Финальный flush буфера (trigger) + статистика."""
         if self._reg.save_mode == "trigger":
-            flushed, _ = self._flush_buffer()
-            if flushed:
-                ctx.log_info(f"FrameSaverPlugin[{self._camera_id}]: сброшено {flushed} буферных кадров при остановке")
-            if self._buffer:
-                ctx.log_error(
-                    f"FrameSaverPlugin[{self._camera_id}]: потеряны буферные кадры при остановке: {len(self._buffer)}"
-                )
+            try:
+                flushed, _, _ = self._flush_buffer()
+                if flushed:
+                    ctx.log_info(
+                        f"FrameSaverPlugin[{self._camera_id}]: сброшено {flushed} буферных кадров при остановке"
+                    )
+            finally:  # сброс мог бросить — потерю всё равно пишем, исключение идёт дальше
+                if self._buffer:
+                    ctx.log_error(
+                        f"FrameSaverPlugin[{self._camera_id}]: "
+                        f"потеряны буферные кадры при остановке: {len(self._buffer)}"
+                    )
         ctx.log_info(f"FrameSaverPlugin[{self._camera_id}]: shutdown, сохранено кадров: {self._saved_count}")
 
     def process(self, items: list[dict]) -> list[dict]:
@@ -508,10 +513,11 @@ class FrameSaverPlugin(ProcessModulePlugin):
             return [cv2.IMWRITE_PNG_COMPRESSION, 3]
         return []  # bmp / tiff — без параметров
 
-    def _flush_buffer(self) -> tuple[int, int]:
-        """Сбросить буфер (trigger) на диск. Возвращает (сохранено, не записано).
+    def _flush_buffer(self) -> tuple[int, int, int]:
+        """Сбросить буфер (trigger) на диск. Возвращает (сохранено, не записано, в буфере после сброса).
 
-        Незаписанные кадры (и остаток при исключении) возвращаются в начало буфера.
+        Незаписанные кадры (и остаток при исключении) возвращаются в начало буфера. Размер буфера снимается
+        под _flush_lock: после его освобождения ждущий сброс может забрать кадры.
         """
         saved = 0
         failed: list[dict] = []
@@ -530,7 +536,9 @@ class FrameSaverPlugin(ProcessModulePlugin):
                 rest = [it for it in (*failed, *todo) if it.get("frame") is not None]
                 if rest:
                     self._return_to_buffer(rest)
-        return saved, len(failed)
+            with self._lock:
+                pending = len(self._buffer)
+        return saved, len(failed), pending
 
     def _return_to_buffer(self, rest: list[dict]) -> None:
         """Вернуть незаписанные кадры перед пришедшими за время сброса; maxlen вытесняет старые."""
@@ -551,10 +559,8 @@ class FrameSaverPlugin(ProcessModulePlugin):
             with self._lock:
                 self._force_next = True
             return {"status": "ok", "message": "next frame will be saved"}
-        saved, failed = self._flush_buffer()
+        saved, failed, pending = self._flush_buffer()
         if failed:
-            with self._lock:
-                pending = len(self._buffer)
             return {
                 "status": "error",
                 "message": f"не записано кадров: {failed}; в буфере сейчас: {pending}",
