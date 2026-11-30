@@ -159,7 +159,7 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 
 ## 6. Проверка без железа (до дня)
 
-- `frame_saver`: `G`-класс light: `bash ".../machine_gate.sh" light <session> env PYTHONPATH=$PWD .../.venv/bin/python -m pytest Plugins/io/frame_saver/tests -q --tb=short` -> **65 passed** (2026-11-30, Windows, `fix/day1-capture-traps`; в этой выборке живая смена `output_dir`/`filename_prefix` через `set_register` на процессе не проверена — это мой пробел).
+- `frame_saver`: `G`-класс light: `bash ".../machine_gate.sh" light <session> env PYTHONPATH=$PWD .../.venv/bin/python -m pytest Plugins/io/frame_saver/tests -q --tb=short` -> **92 passed** (2026-11-30, Windows, `fix/frame-saver-save-now`; в этой выборке живая смена `output_dir`/`filename_prefix` через `set_register` на процессе не проверена — это мой пробел).
 - Скрипт набора: `.../python -m pytest scripts/tests/test_day1_capture_check.py -q --tb=short` -> **7 passed**; инъекция (знак сравнения резкости перевернут) -> 3 failed; на синтетическом наборе 5×8×6 = 240 кадров `-I` прогон -> `ИТОГ: PASS`.
 - Зонд: `mvs_probe.py --fake` (FakeMvCamera, `:872`) — без железа; прогон не делал.
 - Источники для репетиции на Mac: `bridge_synth.yaml` / `dualcam_synth.yaml` (`SyntheticFrameSourcePlugin`), либо `letter_robot_sim.yaml` (кадр от `apps/line_sim` по MJPEG `127.0.0.1:8091`). Репетиция «блок `saver` из 4.3 + `set_register` + `save_now` на синтетике» **не выполнена** — предлагаю сделать до дня (процесс: `saver`, команда `save_now`, регистр `frame_saver` проверить `introspect_*`).
