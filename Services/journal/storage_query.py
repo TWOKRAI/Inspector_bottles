@@ -138,7 +138,7 @@ class ReadPlan:
 
     journal: str
     limit: int
-    where: list[tuple[str, str, Any]]  # (поле, eq | in | gte | lte | gt | lt, значение)
+    where: list[tuple[str, str, Any]]  # (поле, eq | in | gte | lte | gt | lt | prefix, значение)
     since: float | None
     until: float | None
     fields: list[str]  # поля ``order``; ``[]`` — порядок по ``pos``
@@ -269,6 +269,8 @@ def _parse_where(where: Any) -> list[tuple[str, str, Any]]:
                 raise BadQuery(ERROR_UNSUPPORTED, f"операция вне filter_ops у поля {_name(field)!r}")
             if kind == "bool":
                 raise BadQuery(ERROR_BAD_QUERY, f"операции порядка над bool-полем {_name(field)!r}")
+            if "prefix" in cond and kind != "str":
+                raise BadQuery(ERROR_BAD_QUERY, f"'prefix' над нестроковым полем {_name(field)!r}")
             if not all(_fits(kind, value) for value in cond.values()):
                 raise BadQuery(ERROR_BAD_QUERY, f"тип значения не подходит полю {_name(field)!r}")
             conditions.extend((field, op, _exact(value)) for op, value in cond.items())

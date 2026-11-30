@@ -461,6 +461,10 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "clock_uncounted",
         "sweep_policy_mismatch",
         "undeclared_rejected",
+        "group_rule_bad",
+        "group_hint_undeclared",
+        "classify_failed",
+        "group_unknown_keys",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top
@@ -476,6 +480,7 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "disabled",
         "rejected_closed",
         "collapsed",
+        "unclassified",
         "purged",
         "last_error",
     }
@@ -1616,7 +1621,7 @@ def test_envelope_catalog_is_a_fresh_copy_per_call(build):
     def reader() -> None:
         for _ in range(200):
             envelope = journal.journals()["envelope"]
-            if len(envelope) != 27 or envelope[0]["title"] == "испорчено":
+            if len(envelope) != 28 or envelope[0]["title"] == "испорчено":
                 errors.append(envelope[0])
                 return
 

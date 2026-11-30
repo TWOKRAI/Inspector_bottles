@@ -21,7 +21,7 @@ from Services.journal.wiring import reset_current_journal
 
 MEMORY = {"factory": "Services.journal.memory_storage:make", "config": {}}
 
-# 27 полей конверта: имя → умолчание; порядок строк — порядок схемы (поправка 19).
+# 28 полей конверта: имя → умолчание; порядок строк — порядок схемы (поправка 19).
 EXPECTED_ENVELOPE: dict[str, object] = {
     "v": 0,
     "journal": "",
@@ -50,6 +50,7 @@ EXPECTED_ENVELOPE: dict[str, object] = {
     "reason": "",
     "dur_ms": 0.0,
     "data": {},
+    "group": "",
 }
 EXPECTED_ORDER = list(EXPECTED_ENVELOPE)
 
@@ -81,6 +82,7 @@ EXPECTED_TYPES = {
     "reason": "str",
     "dur_ms": "float",
     "data": "dict",
+    "group": "str",
 }
 
 
@@ -165,7 +167,7 @@ def test_envelope_fields_derived_from_schema(build):
     from Services.journal.interfaces import ENVELOPE_V1_FIELDS
 
     assert ENVELOPE_V1_FIELDS == EXPECTED_ENVELOPE
-    assert len(ENVELOPE_V1_FIELDS) == 27
+    assert len(ENVELOPE_V1_FIELDS) == 28
     assert {k: type(v) for k, v in ENVELOPE_V1_FIELDS.items()} == {k: type(v) for k, v in EXPECTED_ENVELOPE.items()}
 
     from multiprocess_framework.modules.data_schema_module import SchemaBase
@@ -190,14 +192,14 @@ def test_envelope_fields_derived_from_schema(build):
 def test_every_envelope_field_has_title_and_order():
     schema = _envelope_schema()
     meta = schema.get_all_fields_meta()
-    assert sorted(meta) == sorted(EXPECTED_ORDER)  # FieldMeta есть у каждого из 27 полей
+    assert sorted(meta) == sorted(EXPECTED_ORDER)  # FieldMeta есть у каждого из 28 полей
 
     untitled = [n for n, m in meta.items() if not (isinstance(m.description, str) and m.description.strip())]
     assert untitled == []
 
     orders = {name: meta[name].ui_order for name in EXPECTED_ORDER}
     assert [n for n, order in orders.items() if type(order) is not int] == []
-    assert len(set(orders.values())) == 27
+    assert len(set(orders.values())) == 28
     assert sorted(orders, key=orders.__getitem__) == EXPECTED_ORDER
 
 
@@ -207,7 +209,7 @@ def test_journals_exposes_envelope_titles(build):
     assert envelope is not None, "в journals() нет ключа envelope"
     assert type(envelope) is list
     assert [item["field"] for item in envelope] == EXPECTED_ORDER  # по элементу на поле; без pos и cursor
-    assert [sorted(item) for item in envelope] == [["field", "order", "title", "type"]] * 27
+    assert [sorted(item) for item in envelope] == [["field", "order", "title", "type"]] * 28
     assert {item["field"]: item["type"] for item in envelope} == EXPECTED_TYPES
     assert [item for item in envelope if not (type(item["title"]) is str and item["title"].strip())] == []
 

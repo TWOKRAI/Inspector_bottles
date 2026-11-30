@@ -72,13 +72,15 @@ _INT64_MAX = 2**63 - 1
 SCHEMA_WAIT_SEC = 60.0
 _SCHEMA_RETRY_PAUSE_SEC = 0.05
 
-# Колонки конверта, кроме ``pos`` (его ставит счётчик): имя колонки = имя поля конверта.
-_ENVELOPE_COLUMNS = tuple(name for name, _, _ in JOURNAL_COLUMNS if name != "pos")
+# Колонки конверта, у которых имя колонки = имя поля конверта: без ``pos`` (его ставит счётчик)
+# и без ``grp`` (поле ``group``, отображает ``_sql_row``).
+_ENVELOPE_COLUMNS = tuple(name for name, _, _ in JOURNAL_COLUMNS if name not in ("pos", "grp"))
 
 # Поле конверта → выражение SQL. ``NULL`` в старых ``source``/``summary`` читается как ``""``,
 # и отбор с порядком видят то же значение (поправка 51).
 _FIELD_EXPR: Dict[str, str] = {name: f'"{name}"' for name in SORT_KINDS}
 _FIELD_EXPR.update(journal='"kind"', source="COALESCE(\"source\", '')", summary="COALESCE(\"summary\", '')")
+_FIELD_EXPR.update(group='"grp"')
 _SELECT = ", ".join([f'{_FIELD_EXPR[name]} AS "{name}"' for name in FILTER_KINDS] + ['"payload_json"', '"pos"'])
 _SQL_OPS = {"eq": "=", "gte": ">=", "lte": "<=", "gt": ">", "lt": "<"}
 
@@ -244,6 +246,7 @@ def _sql_row(row: Dict[str, Any]) -> Dict[str, Any]:
     }
     for name in _ENVELOPE_COLUMNS:
         out[name] = row[name]
+    out["grp"] = row["group"]
     out["author_verified"] = int(row["author_verified"])
     for name, value in out.items():
         if not _sql_value_ok(value):
@@ -825,6 +828,13 @@ def _select(plan: ReadPlan) -> tuple:
             # Один параметр на весь список: предел числа параметров SQLite не достигается.
             clauses.append(f'{expr} IN (SELECT "value" FROM json_each(:{name}))')  # nosec B608
             params[name] = json.dumps(value)
+        elif op == "prefix":
+            if not value:
+                continue  # ``""`` — все записи
+            # Поддерево по границе точки диапазоном, не ``LIKE``: ``_`` и регистр значения — буквальные;
+            # ``/`` — следующий за ``.`` знак, диапазон — ровно строки с приставкой ``p.``.
+            clauses.append(f"({expr} = :{name} OR ({expr} >= :{name} || '.' AND {expr} < :{name} || '/'))")
+            params[name] = value
         else:
             clauses.append(f"{expr} {_SQL_OPS[op]} :{name}")
             params[name] = value

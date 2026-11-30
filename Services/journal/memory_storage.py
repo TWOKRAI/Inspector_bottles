@@ -272,11 +272,13 @@ class MemoryStorage:
 
 
 def _condition(field: str, op: str, value: Any) -> tuple[str, Callable[[Any], bool]]:
-    """Предикат одного условия ``where`` из данных ``plan_read``: ``eq``, ``in`` или операция порядка."""
+    """Предикат одного условия ``where`` из данных ``plan_read``: ``eq``, ``in``, ``prefix`` или операция порядка."""
     if op == "eq":
         return field, _eq_test(value)
     if op == "in":
         return field, _in_test(value)
+    if op == "prefix":
+        return field, _prefix_test(value)
     return field, _ops_test([(_OPS[op], value)])
 
 
@@ -287,6 +289,14 @@ def _eq_test(expected: Any) -> Callable[[Any], bool]:
 def _in_test(allowed: list) -> Callable[[Any], bool]:
     members = frozenset(allowed)  # точные str/int/float/bool (plan_read): хешируемы
     return lambda value: value in members
+
+
+def _prefix_test(prefix: str) -> Callable[[Any], bool]:
+    """Поддерево по границе точки: значение равно ``prefix`` или начинается с ``prefix + "."``; ``""`` — всё."""
+    if not prefix:
+        return lambda value: True
+    below = prefix + "."
+    return lambda value: value == prefix or value.startswith(below)
 
 
 def _ops_test(tests: list[tuple[Callable[[Any, Any], bool], Any]]) -> Callable[[Any], bool]:
