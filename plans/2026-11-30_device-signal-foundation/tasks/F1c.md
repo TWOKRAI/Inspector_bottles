@@ -78,4 +78,7 @@ TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(
 OUT OF SCOPE: хаб (F1a); писатель журнала (4.1); проход паузы `system.run.stop` и аварии (F1p, П-ПАУЗА)
 TRAPS: зонды `cto` (scratchpad `cto_stop_rule*.py`, `cto_stop_order.py`, хвост `cto_pause_rule.py`) — прототипы, не код; команды
   из нескольких потоков — опровергатель (`design.md` §9); не вернувшаяся операция — повтора нет
+  Из ревью кода F1k (кругов 2), для стадии 0 F1c: `cancel_pending` может выбросить `BaseException` из чужого `reply` —
+  стоп-обработчик всё равно выполняется (и повтор ставится); вызов ждёт все ответы `preempted` на потоке приёма —
+  медленный `reply` задерживает СТОП; стоп из `action` того же исполнителя выполнит повтор на месте, а не в очереди.
 HANDOFF IN: none
