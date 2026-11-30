@@ -464,7 +464,7 @@
 - [project_overview_blind_to_loss](project_overview_blind_to_loss.md)
 - [project_task_4_11_ttl_sweep_voice_verdict_2026_09_08](project_task_4_11_ttl_sweep_voice_verdict_2026_09_08.md)
 
-## spec-scope (19)
+## spec-scope (20)
 
 - [feedback_a_cross_track_dependency_can_name_the_wrong_plane](feedback_a_cross_track_dependency_can_name_the_wrong_plane.md)
 - [feedback_a_fix_on_a_finding_must_not_outgrow_it](feedback_a_fix_on_a_finding_must_not_outgrow_it.md)
@@ -472,6 +472,7 @@
 - [feedback_a_pixel_threshold_needs_the_speed_from_config_and_a_margin](feedback_a_pixel_threshold_needs_the_speed_from_config_and_a_margin.md)
 - [feedback_a_plans_premise_expires](feedback_a_plans_premise_expires.md)
 - [feedback_an_avoidance_rule_can_be_a_false_safety_catch](feedback_an_avoidance_rule_can_be_a_false_safety_catch.md)
+- [feedback_check_the_decisions_registry_before_asking](feedback_check_the_decisions_registry_before_asking.md)
 - [feedback_defect_fixed_on_one_path_only](feedback_defect_fixed_on_one_path_only.md)
 - [feedback_named_mechanism_is_not_a_commitment](feedback_named_mechanism_is_not_a_commitment.md)
 - [feedback_one_active_plan_per_tool](feedback_one_active_plan_per_tool.md)
