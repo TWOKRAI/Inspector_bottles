@@ -10,7 +10,7 @@
 1. `_resolve_dir` и `int(fid)` стоят внутри обработки ошибок записи. Добавлен `TypeError`.
 2. Если отказала папка, в лог идёт `Path(output_dir).resolve()`, иначе строка регистра (решение лида).
 3. Ошибки sidecar и retention после записи картинки идут в `health.report_error` и не выходят наружу.
-4. `_flush_buffer` держит `_flush_lock`, возвращает незаписанное в начало буфера и отдаёт `(saved, failed)`.
+4. `_flush_buffer` держит `_flush_lock`, возвращает незаписанное в начало буфера и отдаёт `(saved, failed, pending)`.
 5. `save_now` отвечает `status: error` при `failed > 0`. `shutdown` пишет число потерянных кадров в лог.
 6. `mkdir` идёт при каждом вызове. `_cur_dir` присваивается после скана.
 

@@ -60,12 +60,12 @@ G env BACKEND_CTL=1 INSPECTOR_GUI_UNATTENDED=1 INSPECTOR_LOG_DIR=logs_live/mvs_<
 
 ### 4.1 Что умеет `frame_saver` (по коду `Plugins/io/frame_saver/`)
 
-- Имя файла жёстко: `<filename_prefix>_<индекс:0{index_padding}d>.<ext>` (`plugin.py:379`, `_frame_path`). Шаблона каталога/имени (`subfolder_template`) НЕТ — это Task 3.1 плана DS-1, DEFERRED (DS-В4). `save_when` — тоже DEFERRED (Task 2.2).
-- Каталог: `output_dir` [+ `<YYYY-MM-DD>` при `subfolder_by_date=true`]. Формат `png|jpeg|bmp|tiff|webp`. Запись атомарная (`*.tmp` + rename). `output_dir`, `filename_prefix`, `image_format` читаются из регистра на каждом сохранении — меняются на ходу (`plugin.py:269`, `_resolve_dir` :395).
+- Имя файла жёстко: `<filename_prefix>_<индекс:0{index_padding}d>.<ext>` (`plugin.py:404`, `_frame_path`). Шаблона каталога/имени (`subfolder_template`) НЕТ — это Task 3.1 плана DS-1, DEFERRED (DS-В4). `save_when` — тоже DEFERRED (Task 2.2).
+- Каталог: `output_dir` [+ `<YYYY-MM-DD>` при `subfolder_by_date=true`]. Формат `png|jpeg|bmp|tiff|webp`. Запись атомарная (`*.tmp` + rename). `output_dir`, `filename_prefix`, `image_format` читаются из регистра на каждом сохранении — меняются на ходу (`plugin.py:283`, `_resolve_dir` :420).
 - Нумерация (`counter`): при входе в папку — максимум среди файлов текущих префикса и формата + 1. Пока плагин в этой папке, смена префикса или формата номер не понижает. После возврата в папку или перезапуска номера под разными префиксами могут повторяться; файлы не затираются.
 - Занятое имя (картинка или `<то же имя>.json`) не затирается: берётся следующий номер. Имя по `frame_id` из кадра не проверяется (в этом рецепте `counter`).
 - `.json`-sidecar (`write_sidecar`) пишется ТОЛЬКО если во входном item есть dict `item["sidecar"]` (`_write_sidecar`: «payload не dict -> return»). Кадр камеры его не несёт (его делает `center_crop`: `Plugins/processing/center_crop/plugin.py:196`). Вывод: **для кадров камеры без crop sidecar не появится**; буква и угол живут только в пути и имени.
-- Режимы: `stream` (каждый N-й кадр) и `trigger` (буфер `last`/`accumulate` до команды `save_now`; `buffer_size` читается в `configure()` — менять только в рецепте, не на ходу, `plugin.py:154`).
+- Режимы: `stream` (каждый N-й кадр) и `trigger` (буфер `last`/`accumulate` до команды `save_now`; `buffer_size` читается в `configure()` — менять только в рецепте, не на ходу, `plugin.py:158`).
 - Команды: `save_now`, `get_stats` (`saved_count`, `output_dir`, `last_saved`); имя команды у процесса `saver` сверить `introspect_handlers("saver")` — НЕ проверено на живом.
 
 ### 4.2 Схема имён (минимальный вариант)

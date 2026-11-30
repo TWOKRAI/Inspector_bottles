@@ -300,6 +300,19 @@ def test_shutdown_logs_lost_frames_when_final_flush_raises(tmp_path):
     assert len([m for m in messages if "потеряны буферные кадры при остановке: 3" in m]) == 1, messages
 
 
+def test_clean_shutdown_does_not_log_loss(tmp_path):
+    """Финальный сброс записал всё — строки о потерянных кадрах в логе нет."""
+    out = tmp_path / "out"
+    plugin = _saver(out, save_mode="trigger", buffer_mode="accumulate")
+    _feed(plugin, _item(1), _item(2))
+
+    _call(plugin.shutdown, plugin._ctx)
+
+    assert _images(out) == [("img_0001.png", 1), ("img_0002.png", 2)]
+    messages = [str(c.args[0]) for c in plugin._ctx.log_error.call_args_list]
+    assert [m for m in messages if "потеряны" in m] == []
+
+
 def test_trigger_edge_waits_for_running_save_now(tmp_path):
     """Фронт триггера на data-потоке ждёт идущий save_now: кадр 3 не обгоняет кадры 1 и 2."""
     out = tmp_path / "out"
