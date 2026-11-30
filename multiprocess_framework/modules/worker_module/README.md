@@ -210,7 +210,7 @@ config = ThreadConfig(priority=ThreadPriority.REALTIME)
 |---|---|
 | `KeyedExecutor(name, *, worker_manager, max_pending=64, serial=False, max_workers=4, should_reject=None, log=None, max_pending_per_key=None)` | Создаёт `max_workers` (при `serial=True` — 1) постоянных SYSTEM-воркеров `keyed-<name>-<i>` через `worker_manager.create_worker(auto_start=True)`. Имя занято → `ValueError`; `max_pending_per_key < 1` → `ValueError`. Отдельного `start()` нет. |
 | `submit(action, key, reply, *, inline_if_idle=False, sticky=None) -> bool` | **Pre:** не закрыт и `should_reject()` не `True`, иначе `reply(system_stopping)` на вызывающем потоке, `False`. **Post:** `reply` ровно раз — результат / `{"success": False, "error": "<тип>: <текст>"}` / `system_stopping` / `executor_busy` (потолок общий или на ключ) / `preempted` (снята `cancel_pending` или заменена служебной). `True` — в очереди; `False` — `reply` уже вызван. Никогда не блокирует. `sticky=<имя>` — служебная запись (ниже). |
-| `cancel_pending(key) -> tuple[int, bool]` | Снять ждущие **обычные** записи, чей ключ пересекается с `key` (`None` — все обычные, и `key=None`); каждой — `preempted` ровно раз, на вызывающем потоке до возврата, в порядке подачи. Возврат `(снято, занято)`: «занято» — исполняется пересекающаяся запись или `key=None`, или ждёт пересекающаяся служебная (для `None` — исполняется хоть что-то или ждёт любая служебная). Исполняемые не прерывает. Не блокирует; после `request_stop` не бросает. |
+| `cancel_pending(key) -> tuple[int, bool]` | Снять ждущие **обычные** записи, чей ключ пересекается с `key` (`None` — все обычные, и `key=None`); каждой — `preempted` ровно раз, на вызывающем потоке до возврата, в порядке подачи. Возврат `(снято, занято)`: «занято» — исполняется пересекающаяся запись (и вложенная на месте) или `key=None`, или ждёт пересекающаяся служебная (для `None` — исполняется хоть что-то или ждёт любая служебная). Исполняемые не прерывает и не ждёт; ответы снятым идут на вызывающем потоке, их время входит в вызов. Подача из `reply` снятой — обычная постановка, не повторный вход. После `request_stop` не бросает. |
 | `request_stop()` | Закрыть приём, снять очередь (каждой — `system_stopping`). Идемпотентен. |
 | `join_until(deadline) -> bool` | Ждать текущие операции и выход рабочих до `time.monotonic()`-срока; `False` + WARNING с именами операций. |
 | `shutdown(deadline) -> bool` | `request_stop(); return join_until(deadline)`. |
@@ -228,7 +228,10 @@ config = ThreadConfig(priority=ThreadPriority.REALTIME)
   ключом снимается (`preempted` до возврата `submit`), новая — в хвост. `cancel_pending` служебную не снимает,
   `request_stop` / `shutdown` / `should_reject` — снимают (`system_stopping`). При повторном входе на месте `sticky`
   игнорируется. Ставит её только код владельца правила стоп/пауза (`CommandManager`, F1c/F1p), не обработчики.
-- `preempted` снятой уходит раньше ответа исполняемой записи того же ключа (ADR-WRK-005, «Дополнение (F1k)»).
+  `BaseException` из `reply` заменённой выходит из `submit`, хотя новая запись уже принята: она в очереди и
+  получит свой ответ; заменённая получила `preempted` ровно раз.
+- `preempted` снятой может уйти раньше ответа исполняемой записи того же ключа; порядок между ними не
+  гарантирован (ADR-WRK-005, «Дополнение (F1k)»).
 - `inline_if_idle=True`: ключ не пересекается ни с исполняемыми, ни с ждущими → `action` и `reply` на вызывающем
   потоке, `False`. Решение и захват ключа — под одним локом.
 - Повторный вход (`submit` из `action` этого исполнителя): ключ ⊆ ключа текущей операции (при `serial=True` — любой)

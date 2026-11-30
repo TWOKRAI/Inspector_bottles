@@ -14,7 +14,13 @@
   слепого набора, доказан мутацией);
 * H6 — гонка подач / снятий / замен на нескольких потоках: каждый ``reply`` ровно раз, счётчик ключа
   после затишья вернулся к нулю;
-* H7 — WARNING потолка на ключ: один на эпизод, без значения ключа.
+* H7 — WARNING потолка на ключ: один на эпизод, без значения ключа;
+* H8 — «занято» видит вложенную операцию на месте, чей ключ вне ключа родителя (``serial=True``,
+  родитель ``None``); после её выхода — только родитель (ревью р.1 п.1);
+* H9 — подача из ``reply`` снятой (``cancel_pending`` и замена служебной из ``action``) — обычная постановка,
+  а не повторный вход (ревью р.1 п.5);
+* H10 — ``BaseException`` из ``reply`` заменённой служебной выходит из ``submit``, новая запись принята и
+  получает свой ответ (ревью р.1 п.3).
 
 Правила стенда: каждый вызов публичного метода — в daemon-потоке с дедлайном ``join``; любое ожидание
 со сроком; ожидаемые значения — литералы; блокеры отпускаются в уборке фикстуры.
@@ -528,3 +534,161 @@ def test_h7_per_key_warning_once_per_episode_without_key_value(stand: Stand, cap
     assert "noop" in first_episode[0]
     assert len(all_messages) == 2, all_messages
     assert not any("device-secret-77" in message for message in all_messages)
+
+
+# ---------------------------------------------------------------------------
+# H8. «Занято» и вложенная операция на месте
+# ---------------------------------------------------------------------------
+
+
+def _nested_busy(
+    stand: Stand, parent_key: frozenset[str] | None, nested_key: frozenset[str] | None, *, serial: bool
+) -> tuple[tuple[int, bool], tuple[int, bool]]:
+    """Родитель подаёт вложенную на месте и держится; ``cancel_pending(D)`` — пока вложенная держится
+    и после её выхода."""
+    ex = stand.executor(serial=serial)
+    nested_started = threading.Event()
+    nested_release = stand.blocker().release
+    nested_done = threading.Event()
+    parent_release = stand.blocker().release
+    out: dict[str, Any] = {}
+
+    def nested() -> str:
+        nested_started.set()
+        nested_release.wait(HOLD_S)
+        return "nested"
+
+    def parent() -> str:
+        nested_reply = Reply()
+        out["ret"] = ex.submit(nested, nested_key, nested_reply)
+        out["nested"] = nested_reply.got()
+        nested_done.set()
+        parent_release.wait(HOLD_S)
+        return "parent"
+
+    parent_reply = Reply()
+    assert bounded(lambda: ex.submit(parent, parent_key, parent_reply)) is True
+    assert nested_started.wait(WAIT_S), "вложенная не исполняется"
+    during = bounded(lambda: ex.cancel_pending(D))
+    nested_release.set()
+    assert nested_done.wait(WAIT_S), "вложенная не вернулась"
+    after = bounded(lambda: ex.cancel_pending(D))
+    parent_release.set()
+    assert parent_reply.wait()
+    assert bounded(lambda: ex.shutdown(time.monotonic() + WAIT_S)) is True
+    assert out == {"ret": False, "nested": ["nested"]}  # вложенная исполнена на месте
+    assert parent_reply.got() == ["parent"]
+    return during, after
+
+
+def test_h8a_serial_nested_key_outside_parent_is_busy(stand: Stand) -> None:
+    """``serial=True``: родитель {A}, вложенная {D} на месте — D занят, пока она держится; после — свободен."""
+    assert _nested_busy(stand, A, D, serial=True) == ((0, True), (0, False))
+
+
+def test_h8b_serial_nested_none_under_keyed_parent_is_busy(stand: Stand) -> None:
+    """``serial=True``: родитель {A}, вложенная ``None`` на месте — любой ключ занят, пока она держится."""
+    assert _nested_busy(stand, A, None, serial=True) == ((0, True), (0, False))
+
+
+def test_h8c_nested_none_exit_keeps_parent_none_busy(stand: Stand) -> None:
+    """Родитель ``None`` + вложенная ``None``: выход вложенной не снимает «занято» родителя."""
+    assert _nested_busy(stand, None, None, serial=False) == ((0, True), (0, True))
+
+
+# ---------------------------------------------------------------------------
+# H9. Подача из reply снятой — обычная постановка
+# ---------------------------------------------------------------------------
+
+
+def test_h9_submit_from_preempted_reply_is_queued_not_reentrant(stand: Stand) -> None:
+    """``cancel_pending`` и замена служебной из ``action``: ``reply`` снятой подаёт на ключ родителя —
+    подача встаёт в очередь (``True``), а не исполняется на месте внутри вызова."""
+    # cancel_pending из action
+    ex = stand.executor(max_workers=1)
+    wire: list[str] = []
+    out: dict[str, Any] = {}
+    started = threading.Event()
+    release = stand.blocker().release
+    resubmitted = Reply()
+
+    def resubmit_on_preempt(payload: Any) -> None:
+        out["payload"] = payload
+        out["ret"] = ex.submit(writes(wire, "resubmit"), A, resubmitted)
+
+    def parent() -> str:
+        started.set()
+        release.wait(HOLD_S)
+        out["cancel"] = ex.cancel_pending(A)
+        out["wire_at_return"] = list(wire)
+        wire.append("P")
+        return "P"
+
+    assert bounded(lambda: ex.submit(parent, A, Reply())) is True
+    assert started.wait(WAIT_S)
+    assert bounded(lambda: ex.submit(writes(wire, "victim"), A, resubmit_on_preempt)) is True
+    release.set()
+    assert resubmitted.wait()
+    assert bounded(lambda: ex.shutdown(time.monotonic() + WAIT_S)) is True
+    assert out == {"payload": PREEMPTED, "ret": True, "cancel": (1, True), "wire_at_return": []}
+    assert wire == ["P", "resubmit"]
+    assert resubmitted.got() == ["resubmit"]
+
+    # замена служебной из action: reply заменённой подаёт на ключ родителя
+    ex2 = stand.executor(max_workers=1)
+    wire2: list[str] = []
+    out2: dict[str, Any] = {}
+    started2 = threading.Event()
+    release2 = stand.blocker().release
+    from_reply = Reply()
+    new = Reply()
+
+    def resubmit_on_replace(payload: Any) -> None:
+        out2["payload"] = payload
+        out2["ret"] = ex2.submit(writes(wire2, "from-reply"), D, from_reply)
+
+    def parent2() -> str:
+        started2.set()
+        release2.wait(HOLD_S)
+        out2["submit"] = ex2.submit(writes(wire2, "s-new"), E, new, sticky="s")
+        out2["wire_at_return"] = list(wire2)
+        wire2.append("P2")
+        return "P2"
+
+    assert bounded(lambda: ex2.submit(parent2, D, Reply())) is True
+    assert started2.wait(WAIT_S)
+    assert bounded(lambda: ex2.submit(writes(wire2, "s-old"), E, resubmit_on_replace, sticky="s")) is True
+    release2.set()
+    assert from_reply.wait()
+    assert new.wait()
+    assert bounded(lambda: ex2.shutdown(time.monotonic() + WAIT_S)) is True
+    assert out2 == {"payload": PREEMPTED, "ret": True, "submit": True, "wire_at_return": []}
+    assert wire2 == ["P2", "s-new", "from-reply"]
+
+
+# ---------------------------------------------------------------------------
+# H10. BaseException из reply заменённой служебной
+# ---------------------------------------------------------------------------
+
+
+def test_h10_base_exception_in_replaced_sticky_reply(stand: Stand) -> None:
+    """``BaseException`` выходит из ``submit``; новая запись всё равно в очереди и получает свой ответ;
+    заменённая получила ``preempted`` ровно раз, её действие не вызвано."""
+    ex = stand.executor(max_workers=1)
+    wire: list[str] = []
+    blocker = stand.running(ex, A)
+    old = Reply(raises=_Abort("reply заменённой прерван"))
+    assert bounded(lambda: ex.submit(writes(wire, "old"), A, old, sticky="s")) is True
+
+    new = Reply()
+    with pytest.raises(_Abort):
+        bounded(lambda: ex.submit(writes(wire, "new"), A, new, sticky="s"))
+    assert old.got() == [PREEMPTED]
+    assert new.got() == []
+
+    blocker.release.set()
+    assert new.wait(), "новая служебная не получила ответа"
+    assert bounded(lambda: ex.shutdown(time.monotonic() + WAIT_S)) is True
+    assert new.got() == ["new"]
+    assert old.got() == [PREEMPTED]
+    assert wire == ["new"]

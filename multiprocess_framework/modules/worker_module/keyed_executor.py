@@ -163,6 +163,10 @@ class KeyedExecutor:
         self._pending_per_key: Counter[str] = Counter()
         self._running: Counter[str] = Counter()
         self._running_all = False
+        # Вложенные операции, исполняемые на месте (повторный вход), — только для «занято» cancel_pending:
+        # при serial=True или родителе None ключ вложенной может лежать вне ключа родителя (ревью F1k р.1 п.1).
+        self._nested: Counter[str] = Counter()
+        self._nested_all = 0
         self._active: list[_Op] = []  # исполняемые сейчас (рабочими и на месте), для join_until и serial
         self._closed = False
         self._busy_warned = False  # один WARNING executor_busy на эпизод (до опустевшей очереди)
@@ -222,7 +226,10 @@ class KeyedExecutor:
         мимо ``max_pending`` и ``max_pending_per_key``, но в счёт обоих входит; ждущая служебная с тем же
         именем и РАВНЫМ ключом снимается (ей ``preempted`` на вызывающем потоке, вне лока, до возврата),
         новая встаёт в хвост; ``cancel_pending`` её не снимает, закрытие и ``should_reject`` — снимают.
+        ``BaseException`` из ``reply`` заменённой выходит из ``submit``, хотя новая запись уже принята: она
+        в очереди и получит свой ответ; заменённая получила ``preempted`` ровно раз.
         При исполнении на месте (повторный вход) ``sticky`` игнорируется, замены по имени нет.
+        Подача из ``reply`` заменённой — обычная постановка, не повторный вход.
         """
         if key is not None:
             key = frozenset(key)
@@ -233,14 +240,23 @@ class KeyedExecutor:
 
         parent: Any = getattr(self._local, "op_key", _NO_OP)
         if parent is not _NO_OP and (self._serial or parent is None or (key is not None and key <= parent)):
-            # Вложенная операция — часть родителя: его ключи уже заняты, очередь не трогаем.
-            # sticky здесь игнорируется (Д6): ни очереди, ни замены по имени.
+            # Вложенная операция — на месте, часть родителя: очередь не трогаем, sticky игнорируется (Д6).
+            # Её ключ может лежать ВНЕ ключа родителя (serial=True — любой; родитель None — любой), поэтому на
+            # время исполнения он учтён отдельным счётчиком _nested / _nested_all — его читает только «занято»
+            # cancel_pending. Порядок исполнения его не читает: при serial рабочий занят родителем, при родителе
+            # None взведён _running_all. _running_all отсюда не трогаем: выход вложенной снял бы флаг родителя.
             with self._cond:
                 closed = self._closed
+                if not closed:
+                    self._mark_nested_locked(key)
             if closed:
                 self._deliver(reply, _refusal(SYSTEM_STOPPING), _label(action))
-            else:
+                return False
+            try:
                 self._execute(action, key, reply, _label(action))
+            finally:
+                with self._cond:
+                    self._unmark_nested_locked(key)
             return False
 
         op = _Op(action, key, reply, sticky)
@@ -274,8 +290,9 @@ class KeyedExecutor:
                 return True
 
         if sticky is not None and refusal is None:
-            # Ответ заменённой — вне лока, до возврата submit (Д6 п.2).
-            self._reject_all(replaced, PREEMPTED)
+            # Ответ заменённой — вне лока, до возврата submit (Д6 п.2). BaseException из её reply выходит
+            # из submit, хотя новая запись уже принята (ревью F1k р.1 п.3).
+            self._reject_preempted(replaced)
             return True
 
         if refusal is not None:
@@ -313,11 +330,13 @@ class KeyedExecutor:
 
         ``key`` — снимаются обычные записи, чей ключ пересекается с ``key`` (записи ``key=None`` — нет);
         ``None`` — снимаются все обычные, и ``key=None`` тоже. Служебные (``sticky``) не снимаются никогда.
-        Исполняемые не прерываются. Никогда не блокирует; после ``request_stop`` не бросает.
+        Исполняемые не прерываются и не ожидаются; ответы снятым идут на вызывающем потоке, их время
+        входит в вызов. После ``request_stop`` не бросает.
 
         Post: к возврату каждой снятой ``reply({"success": False, "error": "preempted"})`` вызван ровно
             один раз — на вызывающем потоке, вне лока, в порядке подачи. Исключение ``reply`` —
-            ``log.error``; ``BaseException`` пробрасывается ПОСЛЕ ответа остальным снятым.
+            ``log.error``; ``BaseException`` пробрасывается ПОСЛЕ ответа остальным снятым. Подача из
+            ``reply`` снятой — обычная постановка, не повторный вход (даже из ``action`` этого исполнителя).
 
         Returns:
             ``(снято, занято)``. «Занято» для ключа: исполняется запись с пересекающимся ключом или
@@ -344,7 +363,7 @@ class KeyedExecutor:
             # Снятая могла держать более поздние записи того же ключа — рабочие перепроверяют.
             self._cond.notify_all()
             busy = self._busy_for_locked(key)
-        self._reject_all(dropped, PREEMPTED)
+        self._reject_preempted(dropped)
         return len(dropped), busy
 
     # ------------------------------------------------------------------
@@ -516,6 +535,22 @@ class KeyedExecutor:
         if first is not None:
             raise first
 
+    def _reject_preempted(self, ops: list[_Op]) -> None:
+        """``preempted`` снятым — вне лока, на вызывающем потоке (``cancel_pending``, замена служебной).
+
+        На время ответов поток считается «вне операции» (thread-local сброшен): подача из ``reply`` снятой —
+        обычная постановка, а не повторный вход на месте, даже когда вызов сделан из ``action`` этого
+        исполнителя (ревью F1k р.1 п.5). Инвариант ``_reject_all`` при ``BaseException`` сохранён.
+        """
+        if not ops:
+            return
+        saved = getattr(self._local, "op_key", _NO_OP)
+        self._local.op_key = _NO_OP
+        try:
+            self._reject_all(ops, PREEMPTED)
+        finally:
+            self._local.op_key = saved
+
     def _reject_requested(self) -> bool:
         """``should_reject()`` вне лока; исключение в нём → ``log.error`` и ``True``."""
         if self._should_reject is None:
@@ -593,10 +628,39 @@ class KeyedExecutor:
         (служебная ``key=None`` не в счёт).
         """
         if key is None:
-            return bool(self._active) or any(op.sticky is not None for op in self._pending)
-        if self._key_busy_locked(key):
+            return (
+                bool(self._active)
+                or self._nested_busy_locked(None)
+                or any(op.sticky is not None for op in self._pending)
+            )
+        if self._key_busy_locked(key) or self._nested_busy_locked(key):
             return True
         return any(op.sticky is not None and op.key is not None and not op.key.isdisjoint(key) for op in self._pending)
+
+    def _nested_busy_locked(self, key: frozenset[str] | None) -> bool:
+        """Исполняется ли на месте вложенная операция, занимающая ``key`` (``None`` — любая)."""
+        if self._nested_all > 0:
+            return True
+        if key is None:
+            return bool(self._nested)
+        return any(k in self._nested for k in key)
+
+    def _mark_nested_locked(self, key: frozenset[str] | None) -> None:
+        if key is None:
+            self._nested_all += 1
+        else:
+            self._nested.update(key)
+
+    def _unmark_nested_locked(self, key: frozenset[str] | None) -> None:
+        if key is None:
+            self._nested_all -= 1
+            return
+        for k in key:
+            left = self._nested[k] - 1
+            if left > 0:
+                self._nested[k] = left
+            else:
+                self._nested.pop(k, None)
 
     def _mark_running_locked(self, op: _Op) -> None:
         self._active.append(op)
