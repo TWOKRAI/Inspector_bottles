@@ -116,6 +116,9 @@ def make_journal():
     def _make(passports=None):
         raw = yaml.safe_load(_SYSTEM_YAML.read_text(encoding="utf-8"))
         cfg = copy.deepcopy(raw["observability"]["documents"]["config"])
+        # Тесты пишут постоянное ``_TS``; окно ``ts`` держат тесты 1.5g (поправка 94).
+        cfg.pop("ts_past_max_sec", None)
+        cfg.pop("ts_future_max_sec", None)
         for name in list(cfg["storages"]):
             cfg["storages"][name] = {"factory": "Services.journal.memory_storage:make", "config": {}}
         for name, patch in (passports or {}).items():
@@ -490,9 +493,10 @@ def test_device_command_section_columns_from_yaml(qtbot, make_journal):
         "Код причины",
         "Причина",
         "Повторов",
+        "Группа",
     ]
     assert _rows(panel, "device_command") == [
-        [_TS_TEXT, "accept", "robot_1", "move_to", "gui", "ivanov", "done", "ok", "выполнено", "1"]
+        [_TS_TEXT, "accept", "robot_1", "move_to", "gui", "ivanov", "done", "ok", "выполнено", "1", "devices"]
     ]
 
 
@@ -527,9 +531,10 @@ def test_refusal_section_columns_from_yaml(qtbot, make_journal):
         "Автор",
         "Объект",
         "Повторов",
+        "Группа",
     ]
     assert _rows(panel, "command_refusal") == [
-        [_TS_TEXT, "camera_0", "start", "no_handler", "backend_ctl", "camera_1", "camera_0", "1"]
+        [_TS_TEXT, "camera_0", "start", "no_handler", "backend_ctl", "camera_1", "camera_0", "1", ""]
     ]
 
 
@@ -539,7 +544,7 @@ def test_journal_sections_follow_stats(qtbot):
     tree = tabs.tree_nav
     titles = [tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())]
 
-    assert titles == ["Логи", "Ошибки", "Статистика", "Команды приборов", "Отказы команд"]
+    assert titles == ["Логи", "Ошибки", "Статистика", "Команды приборов", "Отказы команд", "Неизвестные команды"]
 
 
 def test_no_read_until_section_activated(qtbot):

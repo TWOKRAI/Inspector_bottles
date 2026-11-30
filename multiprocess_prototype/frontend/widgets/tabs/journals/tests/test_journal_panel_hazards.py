@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from multiprocess_prototype.frontend.widgets.tabs.journals.journal_panel import JournalPanel
 from multiprocess_prototype.frontend.widgets.tabs.observability.observability_tabs import ObservabilityTabs
 from Services.journal import make_journal_sink
+from Services.journal.wiring import NullJournal
 
 
 def _page(events=(), *, next_cursor="", has_more=False, error=None, records=None):
@@ -208,6 +209,27 @@ def test_selecting_a_section_again_reads_the_journal_again(qtbot):
 
     assert [q["journal"] for q in journal.queries] == ["device_command", "command_refusal", "device_command"]
     assert _cells(tabs.journal_panel("device_command")) == ["again"]
+
+
+def test_unknown_commands_section_present(qtbot):
+    """1.5k: раздел «Неизвестные команды» есть и без настроенного журнала называет причину."""
+    tabs = ObservabilityTabs(source=_EmptySource(), journal=NullJournal())
+    qtbot.addWidget(tabs)
+    tree = tabs.tree_nav
+
+    assert [tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())] == [
+        "Логи",
+        "Ошибки",
+        "Статистика",
+        "Команды приборов",
+        "Отказы команд",
+        "Неизвестные команды",
+    ]
+    panel = tabs.journal_panel("command_unknown")
+    assert panel is not None
+    tabs.select_tree_key("command_unknown")
+    assert panel.status_text() == "журнал не настроен в процессе GUI"
+    assert _cells(panel) == []
 
 
 def test_second_refresh_reads_columns_and_titles_again(qtbot):
