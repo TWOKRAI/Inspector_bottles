@@ -4,7 +4,7 @@
 - **Ветка:** `fix/day1-capture-traps` от `main` `f92f8d248`. **Level:** Middle. **Assignee:** developer
 - **Цепочка:** reviewer (стадия 0) → tester (слепо, красные тесты) → developer → поломки → reviewer
 - **Module contract:** n/a (поведение одного плагина и двух скриптов) · **Gate:** `pre_report_gate.py`
-- **Стадия 0:** круг 1 — CHANGES REQUESTED (8 пунктов, внесены ниже)
+- **Стадия 0:** круг 1 — CHANGES REQUESTED (8 пунктов, внесены ниже); круг 2 — одна строка REDS (F8), внесена дословно
 
 ## Цель
 
@@ -81,6 +81,8 @@ REDS (красные до правки; ожидаемые значения — 
 - F6 `index_source = frame_id`, item без `frame_id`, на диске `frame_000001.png` → новый `frame_000002.png`, старый цел.
 - F7 папка буквы, префикс `a000`, кадр; префикс `a045`, кадр → `a000_000001.png`, `a045_000002.png`. (Зелёный сейчас,
   сторож пункта А1.)
+- F8 на диске `frame_000001.json` с известными байтами (картинки `frame_000001.png` нет), `write_sidecar`, png, item с
+  dict `sidecar`, один кадр → появился `frame_000002.png`, старый `.json` байт в байт.
 - L1 `dir --crop none` на кадре 1440×1080 → код 2, в stderr `--crop pipeline`, таблицы нет, json не создан.
 - L2 `dir --crop pipeline` на кадрах 128×128 → код 2, в stderr `--crop none`, таблицы нет, json не создан.
 - L3 `dir --crop pipeline`, два кадра 1440×1080 без диска → код 2, «круг не найден ни на одном из 2 кадров», таблицы
