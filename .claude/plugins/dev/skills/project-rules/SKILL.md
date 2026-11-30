@@ -34,6 +34,21 @@ Layer boundaries: only CLI `sentrux check .`; MCP `check_rules` is a quick signa
 graphify community names are hints, not facts.
 Index-building MCP ops (qex index, sentrux baseline, graphify build) — lead only, main tree.
 
+### Refactoring: use every code tool
+
+Applies to every refactoring (rename, move, split, API or IPC change): implementer, `reviewer`, `cto`, `investigator`.
+- Atlas `python -m scripts.atlas card|map|ref`; qex `search_code`; serena `find_declaration` / `find_referencing_symbols` /
+  `find_implementations`; sentrux `dsm` and `sentrux check .`; graphify `get_neighbors` or
+  `scripts/graph_slice/graph_slice.py <module>`; `git grep -F` for every number.
+- qex reliability is checked, not assumed: `get_indexing_status` first; compare qex and serena hits with `git grep`;
+  the report says what each tool missed.
+- **Serena hazard, tested** (`plans/2026-10-04_atlas/tasks/2.4.md`, `docs/claude/OPEN_QUESTIONS.md`): it is bound to main
+  (`--project .`). From a worktree its reads return main-checkout symbols and its writers write into main.
+- Subagents never use serena writers. Serena reads from a worktree describe main: confirm with `git grep` in your tree.
+  A main session may use writers only if its chat was opened from the tree it edits (that case is NOT tested).
+- qex and graphify show their indexed tree (main), not your branch; atlas reads commits (`--ref`, default HEAD).
+- A tool not running in the session (or denied to your role) is named in the report, not skipped silently.
+
 ## 4. Commits, pushes and pull requests
 
 - Commit only if your role commits **and** the brief didn't say otherwise. Never push, never open a
