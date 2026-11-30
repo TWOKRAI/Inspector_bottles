@@ -81,6 +81,7 @@ def test_unknown_command_gives_one_refused_phase() -> None:
                 "refused_by": "unknown_command",
                 "tag": "",
                 "sender": "s1",
+                "origin": "",
                 "data": {"k": 1},
                 "result": None,
                 "ok": False,

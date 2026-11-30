@@ -67,8 +67,15 @@ class CommandSender:
     - _pending dict для coalescing быстрых изменений одного поля
     """
 
-    def __init__(self, process: IProcess) -> None:
+    def __init__(self, process: IProcess, origin: str = "gui") -> None:
+        """
+        Args:
+            process: процесс-отправитель (его имя — ``sender`` конверта).
+            origin: вход, которым идут команды этого отправителя (задача 1.3g, поправка 92):
+                ключ ``origin`` верха каждого конверта, у реле — и в ``inner_message``.
+        """
         self._process = process
+        self._origin = origin
         # Pending dict для debounce: (target, command, field) → value
         self._pending: dict[tuple[str, str, str], Any] = {}
         # QTimer создаётся лениво (только при первом debounce)
@@ -91,7 +98,7 @@ class CommandSender:
             args: аргументы команды
         """
         # Форма сообщения — общий билдер протокола (один источник правды с driver'ом).
-        msg = build_command_message(target_process, command, args, sender=self._process.name)
+        msg = build_command_message(target_process, command, args, sender=self._process.name, origin=self._origin)
         self._route_command(target_process, msg)
 
     def _route_command(self, target_process: str, msg: dict[str, Any]) -> None:
@@ -217,7 +224,9 @@ class CommandSender:
         """
         target = "ProcessManager"
         # Форма сообщения — общий билдер протокола (один источник правды с driver'ом).
-        msg = build_system_command_message(command, sender=self._process.name, request_id=str(uuid4()))
+        msg = build_system_command_message(
+            command, sender=self._process.name, request_id=str(uuid4()), origin=self._origin
+        )
         self._process.send_message(target, msg)
 
     # --- request/response (command-result-bridge): GUI узнаёт результат ---
@@ -247,7 +256,7 @@ class CommandSender:
             dict ответа (``success``/``result``; при таймауте — ``{"success":
             False, "error": "timeout", ...}``).
         """
-        msg = build_command_message(target_process, command, args, sender=self._process.name)
+        msg = build_command_message(target_process, command, args, sender=self._process.name, origin=self._origin)
         return self._request(msg, timeout)
 
     def request_system_command(
@@ -264,7 +273,7 @@ class CommandSender:
 
         Контракт потока: вызывать с worker-потока (см. :meth:`request_command`).
         """
-        msg = build_system_command_message(command, sender=self._process.name)
+        msg = build_system_command_message(command, sender=self._process.name, origin=self._origin)
         return self._request(msg, timeout)
 
     def _request(self, msg: dict[str, Any], timeout: float) -> dict[str, Any]:

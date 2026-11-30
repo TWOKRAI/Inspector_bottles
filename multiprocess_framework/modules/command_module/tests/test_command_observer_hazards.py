@@ -313,6 +313,7 @@ def test_dispatch_raised_gives_finished():
         "refused_by": "",
         "tag": "",
         "sender": "gui",
+        "origin": "",
         "data": {"k": 1},
         "result": None,
         "ok": False,

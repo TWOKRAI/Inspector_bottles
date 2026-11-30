@@ -722,13 +722,19 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         mode, tag = plan
         if mode == "off" or (phase != "refused" and mode != "full"):
             return plan
-        sender = message.get("sender")
+        # Задача 1.3g (поправки 92, 93): отправитель — ``author`` (его ставит реле PM, когда ``sender``
+        # переписан пересыльщиком), иначе ``sender``; вход — ``origin``. Только ``str``, иначе ``""``.
+        sender = message.get("author")
+        if not isinstance(sender, str):
+            sender = message.get("sender")
+        origin = message.get("origin")
         ctx = {
             "command": command_name,
             "phase": phase,
             "refused_by": refused_by,
             "tag": tag,
             "sender": sender if isinstance(sender, str) else "",
+            "origin": origin if isinstance(origin, str) else "",
             "data": message.get("data"),
             "result": result if isinstance(result, dict) else None,
             "ok": ok,

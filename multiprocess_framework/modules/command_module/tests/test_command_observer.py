@@ -191,13 +191,14 @@ def stopped_executor(make_executor, name: str = "stopped") -> KeyedExecutor:
 
 
 def ctx_of(command: str, phase: str, **over: Any) -> dict:
-    """Все 9 ключей ``ctx``; умолчания - значения вне ``finished`` без отправителя и метки."""
+    """Все 10 ключей ``ctx``; умолчания - значения вне ``finished`` без отправителя, входа и метки."""
     ctx = {
         "command": command,
         "phase": phase,
         "refused_by": "",
         "tag": "",
         "sender": "",
+        "origin": "",
         "data": None,
         "result": None,
         "ok": False,
