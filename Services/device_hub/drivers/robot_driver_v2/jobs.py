@@ -65,8 +65,13 @@ class JobMixin:
         """CVT_JOB + ожидание завершения в потоке тика (R1); пульс — ``on_poll``. Исключения из тика не выходят."""
         x, y, z, ecap, place, *admitted = job
         session = admitted[0] if admitted else None  # сеанс допуска enqueue_job (R2-S1a)
+        # 2.15a (ревью, B): такт, занятый заданием, кормит состояние серво из каждого чтения TLM ожидания. Метка —
+        # ДО чтения, чьё значение пишется: первая — до wait_done, следующая — в конце on_poll (чтение идёт после)
+        servo_mark = [0]
 
-        def on_poll(_tlm: Any) -> None:
+        def on_poll(tlm: Any) -> None:
+            self._state.servo_tlm_put(servo_mark[0], _parse_tlm(tlm)[0]["servo"])
+            servo_mark[0] = self._state.servo_mark()
             if stop_event is not None and stop_event.is_set():
                 raise _JobStopped
             client.kick_heartbeat()
@@ -88,6 +93,7 @@ class JobMixin:
                     self._report_not_requeued(TEXT_JOB_NOT_REQUEUED)
                 return
             self.jobs_sent += 1
+            servo_mark[0] = self._state.servo_mark()  # строкой перед wait_done: первое чтение TLM — после неё
             client.wait_done(res.seq, on_poll=on_poll)
             self.jobs_done += 1
             self._record_ok()

@@ -161,6 +161,9 @@ def make_real(tmp_path: Path):
         assert drv is not None, "обвязка: настоящий драйвер не создан"
         assert type(drv).__name__ == "RobotDriverV2", type(drv)
         assert drv.is_connected is True, "обвязка: драйвер v2 не подключился к FakeRobotTransport"
+        # 2.15a2: после подключения серво выключено, и ``readiness`` даёт причину серво; тест о лимите исключений
+        # такта — «Серво ВКЛ» до подмены (запись SERVO с ACK ставит серво сразу, без такта)
+        assert bounded(lambda: drv.call("servo", {"on": True}))["status"] == "ok", "обвязка: «Серво ВКЛ» не принят"
         if where == "dispatch":
             inj = Injector(drv._dispatch, outcomes)
             drv._dispatch = inj

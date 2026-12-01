@@ -188,6 +188,7 @@ class OpsMixin:
             return refusal
         try:
             self._client.servo(False)  # запись упала — защёлка остаётся, call() отвечает ошибкой
+            self._state.servo_off_written()  # 2.15a: только после записи с ACK; упавшая оставляет последний TLM
         finally:  # число снятых — после записи: публикация ей не мешает
             if jobs or returns:
                 self._publish_warning(TEXT_SERVO_OFF_DROPPED.format(jobs=jobs, returns=returns))

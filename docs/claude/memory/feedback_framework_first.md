@@ -96,3 +96,9 @@ Verbatim: «вообщем надо использовать как сервис
 the cards (`python -m scripts.atlas card <module>`); name which ready blocks are used and why the others are not; the
 new block must itself be pluggable by others. The journal plan was written without this pass (command_module,
 event_module, service_module were not weighed until the owner asked).
+
+## Частная вставка в общем слое — назвать ДО реализации (2026-11-29)
+
+Владелец о 2.15: «разработан универсальный надежный механизм который можно будет использовать и для других сервисов и других действий... А не делает костыли».
+Случай: хаб устройств получил тексты, кэш и ключ только под серво, шапка по спеке узнавала причину по тексту; спека, тесты и ревью это пропустили (проверяли поведение).
+**How to apply:** в спеке на стадии 0 отдельно ответить «какой общий слой узнаёт частное имя»; если узнаёт — сказать владельцу до кода и предложить общий контракт.

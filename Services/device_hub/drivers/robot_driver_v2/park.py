@@ -1,7 +1,8 @@
 """``robot_driver_v2.park`` (T5.3e): автомат основной остановки робота v2 в тике драйвера.
 
 Purpose:
-    ``ParkMachine`` ведёт принятый ``robot_park``: конец текущей команды или цикла -> простой -> домой -> серво OFF.
+    ``ParkMachine`` ведёт принятый ``robot_park``: конец текущей команды или цикла -> простой -> домой -> серво OFF
+    (2.15c, ``keep_servo``: серво оставить — SERVO 0 не пишется, итог ``"servo": True``, защёлку снимает и START).
     Единственный писатель ``devices.state.<id>.park``; терминал (``done`` / ``failed``) — сравнением по ``seq``
     (``RobotState.park_end``). Шаги идут в тике драйвера (``guard`` — первой строкой, ``step`` — после TLM), без
     циклов ожидания и ``sleep``: шаг идёт до первого ожидания и выходит. Своих потоков нет.
@@ -74,7 +75,10 @@ class ParkMachine:
         heartbeat: Callable[[], None],
         record_err: Callable[[], None],
         log_id: str,
+        keep_servo: bool = False,
     ) -> None:
+        # 2.15c: True — шаг "servo" не пишет SERVO 0 (``params.servo_off_on_stop: false``), защёлка park — вида keep
+        self._keep_servo = keep_servo
         self._state = state
         self._clock = clock
         self._publish = publish
@@ -153,7 +157,7 @@ class ParkMachine:
             публикуется в ``devices.state.<id>.park``::
 
                 {"seq": int, "state": "done" | "failed", "step": str,
-                 "home": "moved" | "already" | None, "servo": False | None,
+                 "home": "moved" | "already" | None, "servo": bool | None,
                  "dropped": {"jobs": int, "returns": int},
                  "reason": str | None, "elapsed_s": float | None}
 
@@ -203,6 +207,10 @@ class ParkMachine:
                         self._finish_locked(seq, False, reason)
                         return
                     call = self._advance_locked(v, telemetry, free)
+                    if call == "servo" and self._keep_servo:
+                        # 2.15c: серво оставить — SERVO 0 не пишется, итог в той же секции (срез живой, не выключение)
+                        self._finish_locked(seq, True, None, keep=True)
+                        return
                 if call is None:
                     return  # ждать следующего тика или терминал уже поставлен
                 if call == "launch":
@@ -346,9 +354,12 @@ class ParkMachine:
             }
         )
 
-    def _finish_locked(self, seq: int, ok: bool, reason: str | None) -> None:
-        """Терминал ``seq``: ``park_end`` (сравнить-и-поставить); проиграл — без записи."""
-        won, jobs, returns = self._state.park_end(seq, ok)
+    def _finish_locked(self, seq: int, ok: bool, reason: str | None, *, keep: bool = False) -> None:
+        """Терминал ``seq``: ``park_end`` (сравнить-и-поставить); проиграл — без записи.
+
+        ``keep`` (2.15c) — park оставил серво: ``"servo": True`` в итоге, защёлка вида keep (её снимает START).
+        """
+        won, jobs, returns = self._state.park_end(seq, ok, keep)
         if not won:
             return
         own = self._seq == seq
@@ -360,7 +371,7 @@ class ParkMachine:
             "state": "done" if ok else "failed",
             "step": self._step if own else "activity",
             "home": self._home if own else None,
-            "servo": False if ok else None,
+            "servo": (keep if ok else None),
             "dropped": {"jobs": jobs, "returns": returns},
             "reason": reason,
             "elapsed_s": elapsed,
@@ -372,7 +383,8 @@ class ParkMachine:
         self._done.notify_all()
         self._publish(value)
         if ok:
-            logger.info(f"робот {self._log_id!r}: основная остановка {seq} выполнена: дом {value['home']}, серво OFF")
+            servo = "серво оставлено" if keep else "серво OFF"
+            logger.info(f"робот {self._log_id!r}: основная остановка {seq} выполнена: дом {value['home']}, {servo}")
         else:
             logger.warning(f"робот {self._log_id!r}: основная остановка {seq} не выполнена: {reason}")
         if jobs or returns:

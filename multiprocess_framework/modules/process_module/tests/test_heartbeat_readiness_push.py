@@ -412,38 +412,57 @@ def test_boot_latch_ready_true_without_reasons_is_pushed(stand_factory) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Критерий 4: смена только неблокирующего — тишина
+# Критерий 4 (отменён задачей 2.15f): неблокирующие причины тоже доставляются сразу
 # --------------------------------------------------------------------------- #
 
 
 @pytest.mark.timeout(120)
-def test_non_blocking_change_pushes_nothing(stand_factory) -> None:
-    """Контроль: ``out_of_spec`` и ``maintenance`` появляются в снимке, но внеочередных сообщений 0."""
+def test_non_blocking_change_is_pushed(stand_factory) -> None:
+    """2.15f, A1-A3, A5: появление ``out_of_spec``, замена на ``maintenance`` и уход причины — каждое не позже 1,5 с.
+
+    Интервал 30 с: всё принятое — внеочередное. После каждой смены 2 с тишины, пока снимок пересчитывается (растёт
+    ``at``): на одну смену ровно одно сообщение.
+    """
     stand = stand_factory()
     stand.warm_up()
 
-    _set_reasons(NODE_A, OUT_OF_SPEC)
-    assert _wait(lambda: (NODE_A, "out_of_spec") in _all_severities(_snap()), 3.0), _snap()
-    _set_reasons(NODE_A, MAINTENANCE)
-    assert _wait(lambda: (NODE_A, "maintenance") in _all_severities(_snap()), 3.0), _snap()
-    time.sleep(2.0)
-
-    got = [(_ready_of(m), sorted(_blocking_of(m))) for _, m in stand.collector.items()]
-    assert got == [], f"смена только неблокирующих причин дала внеочередные сообщения: {got}"
+    steps = [
+        (OUT_OF_SPEC, {(NODE_A, "out_of_spec")}),
+        (MAINTENANCE, {(NODE_A, "maintenance")}),
+        ([], set()),
+    ]
+    for reasons, expected in steps:
+        stand.collector.clear()
+        _set_reasons(NODE_A, reasons)
+        assert _wait(lambda: _all_severities(_snap()) == expected, 3.0), _snap()
+        found, _ = stand.collector.wait_for(
+            lambda m: _readiness(m) is not None and _all_severities(_readiness(m)) == expected, _PUSH_DEADLINE_S
+        )
+        got = [sorted(_all_severities(_readiness(m))) for _, m in stand.collector.items()]
+        assert found, f"причины {sorted(expected)} не дошли за {_PUSH_DEADLINE_S} с; пришло: {got}"
+        time.sleep(2.0)
+        got = [sorted(_all_severities(_readiness(m))) for _, m in stand.collector.items()]
+        assert got == [sorted(expected)], f"на одну смену ждали одно сообщение; пришло: {got}"
 
 
 @pytest.mark.timeout(120)
-def test_non_blocking_added_next_to_blocking_pushes_nothing(stand_factory) -> None:
-    """Контроль (4b): при уже стоящем ``failure`` второй плагин получает ``out_of_spec`` — сообщений 0."""
+def test_non_blocking_added_next_to_blocking_is_pushed(stand_factory) -> None:
+    """2.15f, A1: при уже стоящем ``failure`` второй плагин получает ``out_of_spec`` — одно сообщение с обеими."""
     stand = stand_factory(nodes=(NODE_A, NODE_B), preset={NODE_A: FAILURE})
     stand.warm_up(snap_ok=lambda s: (NODE_A, "failure") in _all_severities(s))
+    expected = {(NODE_A, "failure"), (NODE_B, "out_of_spec")}
 
     _set_reasons(NODE_B, OUT_OF_SPEC)
     assert _wait(lambda: (NODE_B, "out_of_spec") in _all_severities(_snap()), 3.0), _snap()
+    found, _ = stand.collector.wait_for(
+        lambda m: _readiness(m) is not None and _all_severities(_readiness(m)) == expected, _PUSH_DEADLINE_S
+    )
+    got = [sorted(_all_severities(_readiness(m))) for _, m in stand.collector.items()]
+    assert found, f"неблокирующая причина рядом с блокирующей не дошла за {_PUSH_DEADLINE_S} с; пришло: {got}"
     time.sleep(2.0)
 
-    got = [(_ready_of(m), sorted(_blocking_of(m))) for _, m in stand.collector.items()]
-    assert got == [], f"неблокирующая причина рядом с блокирующей дала внеочередные сообщения: {got}"
+    got = [sorted(_all_severities(_readiness(m))) for _, m in stand.collector.items()]
+    assert got == [sorted(expected)], f"на одну смену ждали одно сообщение; пришло: {got}"
 
 
 # --------------------------------------------------------------------------- #

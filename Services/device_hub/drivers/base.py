@@ -63,6 +63,9 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
     stop_aware: ClassVar[bool] = False  # True — драйвер получает стоп фазы 1 остановки (request_stop)
     # Действие паузы: (операция из PAUSE_OPS, аргументы) или None — драйвер паузой не останавливается (ADR-DH-015)
     pause_action: ClassVar[tuple[str, dict] | None] = None
+    # Способность «включить серво в начале прогона» (2.15, объявление для 2.15c/2.15d): вне Protocol SPI, как
+    # ``pause_action``; хаб читает её через ``getattr``. Умолчание — не включать
+    servo_on_start: bool = False
     transport: Any = None  # транспорт регистров или None
     disconnect_pending: bool = False  # «Отключить» нажато, disconnect() не кончился (C-29)
     stop_unconfirmed: bool = False
@@ -214,6 +217,30 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         Умолчание — деградации нет (False), без ``disconnect()``: у зависимого на мосте транспорт общий с носителем.
         """
         return False
+
+    def servo_state(self) -> str | None:
+        """Состояние серво (2.15a): ``"ready"`` | ``"off"`` | ``"locked"`` или None. Умолчание — None: у вида нет серво.
+
+        Module contract: lite — способность вне Protocol SPI (как ``pause_action``): хаб читает её через ``getattr``,
+        драйвер не от базы её может не иметь. Без ввода-вывода и без замков: зовёт поток снимка готовности (~2 Гц),
+        а контракт хука ``readiness`` замки запрещает (``Plugins/hub/device_hub/DECISIONS.md``).
+        """
+        return None
+
+    def park_keep_latched(self) -> bool:
+        """Стоит защёлка park, которую снимет START (R215 Д6). Умолчание — False: у вида такой защёлки нет.
+
+        Способность вне Protocol SPI, как ``servo_state``: хаб читает её через ``getattr`` в ``readiness``. Без
+        ввода-вывода и без замков (поток снимка готовности). Временная частная вставка серво — уйдёт в драйвер с N7.
+        """
+        return False
+
+    def on_run_start(self) -> dict | None:
+        """Действие драйвера в начале прогона (объявление для 2.15c/2.15d): ответ операции или None — действия нет.
+
+        Умолчание — None. Способность вне Protocol SPI, как ``servo_state``.
+        """
+        return None
 
     # ------------------------------------------------------------------ #
     # Stats и snapshot
