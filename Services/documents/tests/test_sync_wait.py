@@ -1,0 +1,327 @@
+"""Свой срок ожидания ``sync`` и уборка кусками (задача 1.5i, слепой RED).
+
+Источник ожиданий — ``contract/retention.md`` плана ``plans/2026-11-27_journal-unified-service``, раздел
+«Уборка вне пульса», «Литералы тестов 1.5i», пункты 1, 2, 3, 7. Реализации при написании не было.
+
+Часы здесь настоящие: сроки меряются ``time.perf_counter()``, а срок ``W`` — это время. Подменные часы
+предохранителя (``Clock``) сюда не ставятся. Хранилище — настоящий SQL во временном файле; чужой замок —
+стороннее соединение с ``BEGIN IMMEDIATE``. Всё, что может зависнуть, идёт в daemon-потоке со сроком.
+Ещё не существующие имена берутся внутри тестов: каждый тест краснеет отдельно.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import math
+import sqlite3
+import threading
+import time
+from contextlib import closing, contextmanager
+
+import pytest
+
+from Services.documents.wiring import make_journal_storage
+from Services.journal import policy
+from Services.journal.memory_storage import MemoryStorage
+from Services.journal.wiring import make_journal_sink, reset_current_journal
+
+SINK_FACTORY = "Services.journal.wiring:make_journal_sink"
+SQL_FACTORY = "Services.documents.wiring:make_journal_storage"
+
+_MONTH = 2_592_000  # 30 сут
+_BAD_LINE = "documents: sync_busy_timeout_sec негоден — взято 2.0"
+
+# Двойники ``ISyncWait``, построенные фабрикой по строке (тест забирает последний).
+_SLOW_STORAGES: list = []
+
+
+# -- двойник ISyncWait -------------------------------------------------------------------
+
+
+class _SlowSyncStorage(MemoryStorage):
+    """``sync_busy_timeout_sec = 0.5``, ``write_batch_sync`` спит 3 с и считает вызовы."""
+
+    sync_busy_timeout_sec = 0.5
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sync_calls: list[int] = []
+
+    def write_batch_sync(self, records: list[dict], wait_sec: float, /) -> int:
+        self.sync_calls.append(len(records))
+        time.sleep(3.0)
+        return len(records)
+
+
+def make_slow_sync(config: dict) -> _SlowSyncStorage:
+    storage = _SlowSyncStorage()
+    _SLOW_STORAGES.append(storage)
+    return storage
+
+
+# -- инструменты -------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path, monkeypatch):
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)  # data/documents.db не открывается ни при какой ошибке стенда
+    _SLOW_STORAGES.clear()
+    yield
+    _SLOW_STORAGES.clear()
+
+
+@pytest.fixture
+def build():
+    journals = []
+
+    def _build(config: dict):
+        journal = make_journal_sink(copy.deepcopy(config))
+        journals.append(journal)
+        return journal
+
+    yield _build
+    for journal in journals:
+        journal.close()
+    reset_current_journal()
+
+
+class _Call:
+    """Вызов в daemon-потоке; результат, исключение и время по ``perf_counter``."""
+
+    def __init__(self, fn, *, barrier: threading.Barrier | None = None) -> None:
+        self._fn = fn
+        self._barrier = barrier
+        self.value = None
+        self.error: BaseException | None = None
+        self.elapsed: float | None = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        try:
+            if self._barrier is not None:
+                self._barrier.wait(10.0)
+            started = time.perf_counter()
+            try:
+                self.value = self._fn()
+            finally:
+                self.elapsed = time.perf_counter() - started
+        except BaseException as exc:  # noqa: BLE001 — переносится в поток теста
+            self.error = exc
+
+    def wait(self, timeout: float = 30.0) -> _Call:
+        self.thread.join(timeout)
+        assert not self.thread.is_alive(), f"вызов не вернулся за {timeout} с"
+        if self.error is not None:
+            raise self.error
+        return self
+
+
+def _sql_config(db) -> dict:
+    """``verdict`` ``sync`` 30 сут в SQL-файле, ``busy_timeout_sec`` 3.0, ``sync_busy_timeout_sec`` 0.5; политика
+    опубликована из того же конфига."""
+    section = {
+        "factory": SINK_FACTORY,
+        "config": {
+            "default_storage": "main",
+            "storages": {
+                "main": {
+                    "factory": SQL_FACTORY,
+                    "config": {"db_path": str(db), "busy_timeout_sec": 3.0, "sync_busy_timeout_sec": 0.5},
+                }
+            },
+            "journals": {"verdict": {"delivery": "sync", "retention_sec": _MONTH}},
+        },
+    }
+    resolved = policy.resolve_journal_config(section, None)
+    result = _Call(lambda: policy.publish_policy(resolved)).wait().value
+    assert result["failed"] == {} and result["published"], result
+    return resolved["config"]
+
+
+@contextmanager
+def _foreign_lock(db):
+    conn = sqlite3.connect(str(db), timeout=0, isolation_level=None)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        finally:
+            conn.execute("ROLLBACK")
+    finally:
+        conn.close()
+
+
+def _last_error(journal, name: str = "verdict") -> dict:
+    error = journal.stats()["journals"][name]["last_error"]
+    assert error is not None, "last_error пуст"
+    return error
+
+
+def _sql(path, query: str, params: tuple = ()) -> list[tuple]:
+    with closing(sqlite3.connect(str(path), timeout=10.0)) as conn:
+        return conn.execute(query, params).fetchall()
+
+
+# -- 1 -----------------------------------------------------------------------------------
+
+
+def test_sync_write_gives_up_after_sync_wait(tmp_path, build):
+    """Чужой замок: ``sync``-запись отказывает через срок ``sync`` (0,5 с), а не через ``busy_timeout`` (3 с)."""
+    db = tmp_path / "documents.db"
+    journal = build(_sql_config(db))
+
+    with _foreign_lock(db):
+        call = _Call(lambda: journal.record("verdict", "e0")).wait()
+        assert call.value == 0
+        assert 0.45 <= call.elapsed < 1.0, f"record вернулся через {call.elapsed:.3f} с"
+        error = _last_error(journal)
+        assert (error["cause"], error["code"]) == ("OperationalError", "SQLITE_BUSY")
+
+    # Замок снят — запись проходит.
+    assert _Call(lambda: journal.record("verdict", "e1")).wait().value > 0
+
+
+# -- 2 -----------------------------------------------------------------------------------
+
+
+def test_sync_wait_bounded_behind_own_process_writer(tmp_path, build):
+    """Свой же процесс держит замок хранилища или имени: ``sync``-запись всё равно ждёт не дольше своего срока."""
+    # Плечо 1: замок экземпляра держит уборка своего процесса, ждущая чужой замок файла.
+    db = tmp_path / "arm1.db"
+    journal = build(_sql_config(db))
+    with _foreign_lock(db):
+        purger = _Call(lambda: journal.purge_expired(journal="verdict"))
+        time.sleep(0.3)
+        assert purger.thread.is_alive(), "стенд: уборка не ждёт замка — плечо пустое"
+        call = _Call(lambda: journal.record("verdict", "e0")).wait()
+        assert call.value == 0
+        assert call.elapsed < 1.0, f"плечо 1: record вернулся через {call.elapsed:.3f} с"
+        assert _last_error(journal)["cause"] == "ProcessLockTimeout"
+        purger.wait()  # дождаться до снятия замка: уборка отказывает своим busy_timeout
+
+    # Плечо 2: три писателя разом, друг за другом на замке имени.
+    db = tmp_path / "arm2.db"
+    journal = build(_sql_config(db))
+    with _foreign_lock(db):
+        barrier = threading.Barrier(3)
+        calls = [_Call(lambda i=i: journal.record("verdict", f"e{i}"), barrier=barrier) for i in range(3)]
+        for call in calls:
+            call.wait()
+        assert [call.value for call in calls] == [0, 0, 0]
+        slowest = max(call.elapsed for call in calls)
+        assert slowest < 1.0, f"плечо 2: самый долгий record {slowest:.3f} с"
+
+    # Плечо 3: хранилище-двойник, чья запись идёт 3 с; второй писатель его не дожидается.
+    journal = build(
+        {
+            "default_storage": "slow",
+            "storages": {"slow": {"factory": f"{__name__}:make_slow_sync", "config": {}}},
+            "journals": {"verdict": {"delivery": "sync", "retention_sec": _MONTH}},
+        }
+    )
+    storage = _SLOW_STORAGES[-1]
+    first = _Call(lambda: journal.record("verdict", "first"))
+    time.sleep(0.1)
+    second = _Call(lambda: journal.record("verdict", "second")).wait()
+    assert second.value == 0
+    assert second.elapsed < 1.0, f"плечо 3: второй record вернулся через {second.elapsed:.3f} с"
+    assert _last_error(journal)["cause"] == "ProcessLockTimeout"
+    first.wait()
+    assert len(storage.sync_calls) == 1
+
+
+# -- 3 -----------------------------------------------------------------------------------
+
+
+def test_sync_wait_key_values(tmp_path, caplog):
+    """Действующее значение ``sync_busy_timeout_sec``: умолчание, годные значения, потолок ``busy_timeout``, брак."""
+    from Services.journal import interfaces
+
+    caplog.set_level(logging.INFO, logger="Services.documents.wiring")
+
+    def opened(label: str, **config):
+        caplog.clear()
+        store = make_journal_storage({"db_path": str(tmp_path / f"{label}.db"), **config})
+        try:
+            value = store.sync_busy_timeout_sec
+        finally:
+            store.close()
+        lines = [r.getMessage() for r in caplog.records if "sync_busy_timeout_sec" in r.getMessage()]
+        return value, lines
+
+    assert opened("absent") == (2.0, [])
+    assert opened("quarter", sync_busy_timeout_sec=0.25) == (0.25, [])
+    assert opened("capped", sync_busy_timeout_sec=5.0, busy_timeout_sec=3.0)[0] == 3.0
+
+    bad = (0, -1, "x", True, math.nan, math.inf, None, 61)
+    for index, raw in enumerate(bad):
+        assert opened(f"bad{index}", sync_busy_timeout_sec=raw) == (2.0, [_BAD_LINE]), f"значение {raw!r}"
+
+    # Порт: DocumentStore — это ISyncWait.
+    store = make_journal_storage({"db_path": str(tmp_path / "port.db")})
+    try:
+        assert isinstance(store, interfaces.ISyncWait)
+    finally:
+        store.close()
+
+
+# -- 7 -----------------------------------------------------------------------------------
+
+
+def test_purge_releases_lock_between_chunks(tmp_path):
+    """Во время уборки 200 000 строк писатель того же хранилища вклинивается: каждый вызов короче 1 с."""
+    db = tmp_path / "documents.db"
+    store = make_journal_storage({"db_path": str(db)})
+    try:
+        for _ in range(20):
+            assert store.write_batch([{"journal": "verdict", "event": "e"} for _ in range(10_000)]) == 10_000
+        assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'verdict'") == [(200_000,)]
+
+        stop = threading.Event()
+        warmed = threading.Event()
+        calls: list[tuple[float, float, int]] = []  # (начало, конец, возврат)
+        errors: list[str] = []
+
+        def writer() -> None:
+            while not stop.is_set():
+                started = time.perf_counter()
+                try:
+                    written = store.write_batch_sync([{"journal": "audit", "event": "w"}], 2.0)
+                except BaseException as exc:  # noqa: BLE001 — переносится в поток теста
+                    errors.append(f"{type(exc).__name__}: {exc}")
+                    warmed.set()
+                    return
+                calls.append((started, time.perf_counter(), written))
+                warmed.set()
+                stop.wait(0.01)
+
+        thread = threading.Thread(target=writer, daemon=True)
+        thread.start()
+        try:
+            assert warmed.wait(10.0), "писатель не сделал ни одного вызова за 10 с"
+            assert errors == []
+            purge_started = time.perf_counter()
+            purge = _Call(lambda: store.purge("verdict", keep_last=0)).wait(180.0)
+            purge_ended = time.perf_counter()
+        finally:
+            stop.set()
+            thread.join(10.0)
+        assert not thread.is_alive(), "писатель завис"
+
+        assert errors == []
+        # КОНТРОЛЬ: писатель действительно работал во время уборки.
+        during = [c for c in calls if purge_started <= c[0] <= purge_ended]
+        assert during, f"ни один вызов писателя не пришёлся на уборку ({purge.elapsed:.3f} с)"
+        assert [c[2] for c in calls] == [1] * len(calls)
+        assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'audit'") == [(len(calls),)]
+        longest = max(end - start for start, end, _ in calls)
+        assert longest < 1.0, f"самый долгий вызов писателя {longest:.3f} с при уборке {purge.elapsed:.3f} с"
+        assert purge.value == 200_000
+        mark = _sql(db, "SELECT value FROM journal_meta WHERE key = 'purged:verdict'")
+        assert int(mark[0][0]) == 200_000
+    finally:
+        store.close()
