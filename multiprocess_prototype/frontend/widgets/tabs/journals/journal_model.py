@@ -2,7 +2,8 @@
 """JournalModel — таблица одной страницы журнала.
 
 Держит записи конверта как есть и форматирует ячейку на запрос вида. Литералы
-ячеек и заголовков — ``contract-v1.md`` плана журнала, «Дополнения поправки 70/76».
+ячеек и заголовков — ``contract-v1.md`` плана журнала, «Дополнения поправки 70/76»;
+ячейка колонки ``group`` — поправки 89 и 95.
 """
 
 from __future__ import annotations
@@ -22,13 +23,17 @@ class JournalModel(QAbstractTableModel):
         super().__init__(parent)
         self._columns = list(columns)
         self._titles = dict(titles)
+        self._group_titles: dict[str, str] = {}
         self._records: list[dict[str, Any]] = []
 
-    def set_columns(self, columns: list[str], titles: dict[str, str]) -> None:
-        """Заменить колонки и заголовки (паспорт читается на каждом «Обновить»)."""
+    def set_columns(
+        self, columns: list[str], titles: dict[str, str], group_titles: dict[str, str] | None = None
+    ) -> None:
+        """Заменить колонки, заголовки и названия групп (читаются на каждом «Обновить»)."""
         self.beginResetModel()
         self._columns = list(columns)
         self._titles = dict(titles)
+        self._group_titles = dict(group_titles or {})
         self.endResetModel()
 
     def set_records(self, records: list[dict[str, Any]]) -> None:
@@ -56,16 +61,18 @@ class JournalModel(QAbstractTableModel):
     def data(self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> str | None:
         if role != Qt.ItemDataRole.DisplayRole or not index.isValid():
             return None
-        return _cell(self._records[index.row()], self._columns[index.column()])
+        return _cell(self._records[index.row()], self._columns[index.column()], self._group_titles)
 
 
-def _cell(record: dict[str, Any], field: str) -> str:
+def _cell(record: dict[str, Any], field: str, group_titles: dict[str, str]) -> str:
     value = record.get(field)
     if field == "ts":
         return _time_text(value)
     if value is None:
         # repeats всегда числом: запись без поля — один раз (поправка 76).
         return "1" if field == "repeats" else ""
+    if field == "group" and isinstance(value, str):
+        return group_titles.get(value, value)  # вне каталога — идентификатор как есть
     return str(value)
 
 

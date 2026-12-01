@@ -1100,6 +1100,19 @@ Public API плагина для работы системы (машина со�
 * Удержание и степень узла задаёт рецепт: `readiness: {hold_s, severity}` (ADR-PM-061). Запрет команд плагина в
   `running` — `run_locked_commands` (ADR-PM-062).
 
+## Коды условий
+
+Словарь `health/codes.py`; импорт из пакета `process_module.health`: `is_valid_code`, `merge_codes`, `FRAMEWORK_CODES`.
+
+* Грамматика: 1–4 сегмента `[a-z][a-z0-9_]*` через точку, весь код не длиннее 64 символов, тип ровно `str`.
+  Плоский код (`key_missing`) годен. Проверять только `is_valid_code`.
+* В наборе: коды `reasons[].code` и `refused_by` / `reason_code`, плюс `running` (отказ запертой команды).
+  Коды поля `error` ответов `system.run.*` и `journal.*` не входят: их владелец — сама команда.
+* `FRAMEWORK_CODES` — только коды фреймворка (неизменяем). Коды приборов объявляет драйвер и сводит с общими
+  через `merge_codes`: негодный код, пустое или не-`str` описание, один код с разными описаниями — `ValueError`.
+* `FRAMEWORK_CODES` (`MappingProxyType`) не пиклится, не копируется модулем `copy` и не сериализуется в JSON; наружу отдавать `merge_codes(...)` или `dict(...)`.
+* Код не переименовывается; новый смысл — новый код.
+
 ## Прогресс загрузки: лист `system.progress.<id>` (Task 1.3b)
 
 Любой узел сообщает прогресс одним вызовом: пишет в стор dict по пути `system.progress.<id>` (`progress_path(id)`,

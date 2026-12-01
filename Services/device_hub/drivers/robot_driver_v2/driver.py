@@ -190,6 +190,7 @@ class _RobotDriverCore(BaseDeviceDriver):
         self._param_source = param_source
         self._values, self._epoch = self._load_params()
         self._servo_on, self._do_on_connect = self._parse_on_connect(params.get("on_connect"))
+        servo_off_on_stop = self._parse_servo_off_on_stop(params.get("servo_off_on_stop"), entry.id)
         self._hub_poll_s = float(params.get("poll_interval_s", _HUB_POLL_DEFAULT_S))
 
         self._last_resync = 0.0
@@ -225,6 +226,7 @@ class _RobotDriverCore(BaseDeviceDriver):
             heartbeat=lambda: self._client.kick_heartbeat(),
             record_err=self._record_err,
             log_id=self.entry.id,
+            keep_servo=not servo_off_on_stop,
         )
         self._pick_lead_mm = float(params.get("pick_lead_mm", 0.0))
         self.jobs_sent = 0
@@ -278,6 +280,20 @@ class _RobotDriverCore(BaseDeviceDriver):
             do[ch] = bool(on)
         return (None if servo is None else bool(servo)), do
 
+    @staticmethod
+    def _parse_servo_off_on_stop(raw: Any, dev_id: str) -> bool:
+        """``params.servo_off_on_stop`` (2.15c): True — park пишет SERVO 0 (как до 2.15c), False — серво оставить.
+
+        Нет ключа и ``null`` — True без предупреждения; не ``bool`` — True и одна WARNING (ключ безопасности на
+        негодном значении закрывает, как ``servo_off_running`` 2.15a2).
+        """
+        if raw is None:
+            return True
+        if isinstance(raw, bool):
+            return raw
+        logger.warning(f"робот {dev_id!r}: params.servo_off_on_stop негоден — серво после park выключается")
+        return True
+
     def _ws_params(self) -> dict[str, float]:
         """Инженерные значения параметров для ``compile_program`` / ``run_chunks``: ``to_eng`` (raw / scale)."""
         return {name: to_eng(name, raw) for name, raw in self._values.items()}
@@ -315,6 +331,43 @@ class _RobotDriverCore(BaseDeviceDriver):
     def is_connected(self) -> bool:
         transport = self._transport
         return self._ready and transport is not None and bool(transport.is_connected)
+
+    def servo_state(self) -> str | None:
+        """Серво робота (2.15a): ``"ready"`` | ``"off"`` | ``"locked"``; связи нет — None. Без замков и ввода-вывода.
+
+        По последнему TLM и защёлке R2-S1: защёлка стоит и TLM_SERVO = 1 — ``"locked"``; TLM_SERVO не 1 (или после
+        нового подключения TLM ещё не читался) — ``"off"``; иначе ``"ready"``. Своя запись SERVO с ACK ставит
+        значение сразу («ВКЛ» оператора; SERVO 0 оператора, park, отложенного «ВЫКЛ» и действий при подключении);
+        SERVO 1 действий при подключении — нет, его берёт следующий такт. Следующий TLM значение поправит; такт,
+        занятый заданием, кормит его из ожидания ``wait_done``. Из команд ПК без ACK значение не выводится.
+        """
+        if not self.is_connected:
+            return None
+        return self._state.servo_view()
+
+    def park_keep_latched(self) -> bool:
+        """Стоит мягкая защёлка park, оставившего серво (R215 Д6): ``True`` — START её снимет. Без замков и I/O.
+
+        Хаб читает её в ``readiness`` при ``servo_state() == "ready"`` в работе: «Домой» в «Работает» оставил серво,
+        но движение заблокировано до «серво ВКЛ» или START. Строгая защёлка (подключение, «ВЫКЛ» оператора) —
+        ``False``: её вид ``servo_state()`` уже ``"locked"``. Временная частная способность серво (уйдёт с N7).
+        """
+        return self._state.park_keep_view()
+
+    def on_run_start(self) -> dict | None:
+        """START (2.15c): снять защёлку park, оставившего серво (``params.servo_off_on_stop: false``).
+
+        -> ``{"status": "ok", "released": bool}``: ``True`` — защёлка park вида keep стояла и TLM_SERVO = 1 по
+        последнему такту, снята; ``False`` — ничего не изменено (защёлки нет, она от подключения или «ВЫКЛ» оператора,
+        серво не 1). Записей роботу нет; только память, одна секция замка состояния (зовёт ``resume`` хаба под замком
+        сверки оркестратора). Включение серво на START — 2.15d.
+
+        C19 (ревью ветки): связи нет (``is_connected`` ложно, в том числе транспорт упал при ``_ready``) — не снимает,
+        ``released: False``. Последний TLM_SERVO тогда старый: после переподключения задание ушло бы роботу.
+        """
+        if not self.is_connected:
+            return {"status": "ok", "released": False}
+        return {"status": "ok", "released": self._state.release_park_keep()}
 
     @property
     def state(self) -> RobotState:
@@ -472,6 +525,9 @@ class _RobotDriverCore(BaseDeviceDriver):
         Д5: действия идемпотентны — «обеспечить состояние». Сначала читается TLM; команда шлётся, только если
         состояние не равно цели. Так переподключение во время jog прошивки, который ещё дожидается срока поводка,
         не получает NAK ``E_BUSY`` на SERVO (``busy: deny``).
+
+        2.15a (ревью, П2): SERVO 0 с ACK — ``servo_off_written`` (``"off"`` сразу, без такта). SERVO 1 из
+        ``on_connect.servo: true`` значение серво не ставит: его берёт следующий такт по TLM.
         """
         servo_on = self._servo_on
         if servo_on is False and not new:
@@ -491,6 +547,8 @@ class _RobotDriverCore(BaseDeviceDriver):
                     if self._sync_cancelled():
                         return None
                     client.servo(servo_on)
+                    if not servo_on:
+                        self._state.servo_off_written()  # П2: запись с ACK; SERVO 1 значение не ставит
                     if not self._await_tlm(lambda tlm: _w(tlm, "TLM_SERVO") == want, "TLM_SERVO"):
                         return None
         for ch, on in self._do_on_connect.items():
@@ -644,6 +702,7 @@ class _RobotDriverCore(BaseDeviceDriver):
         generation = self._state.conn_generation()  # поколение, чей TLM читается (R2-S1)
         try:
             t0 = self._clock()
+            mark = self._state.servo_mark()  # 2.15a: TLM, прочитанный до своей записи серво, её значение не затрёт
             tlm = self._read_tlm()
             self._record_ok((self._clock() - t0) * 1000)
         except Exception as exc:
@@ -653,6 +712,7 @@ class _RobotDriverCore(BaseDeviceDriver):
             return self.snapshot(quality="bad")
         if tlm is not None:
             telemetry, free, encoder = _parse_tlm(tlm)
+            self._state.servo_tlm_put(mark, telemetry["servo"])
             data = {"telemetry": telemetry, "free": free, "encoder": encoder}
             if _w(tlm, "TLM_CFG_EPOCH") != self._epoch:
                 self._resync_maybe(client)
@@ -712,6 +772,7 @@ class _RobotDriverCore(BaseDeviceDriver):
                     self._report_deferred_failure(generation)
                     self._link_lost()
                     return False
+                self._state.servo_off_written()  # 2.15a: запись с ACK — «off» уже в этом такте
             self._state.servo_off_done(generation)
             return True
         finally:
@@ -769,6 +830,7 @@ class _RobotDriverCore(BaseDeviceDriver):
             return False
         with self._admitted_as(self._park_session):  # сеанс допуска park, не текущий
             self._client.servo(False)
+            self._state.servo_off_written()  # 2.15a: запись с ACK; упавшая бросает раньше
         return True
 
     def _close_after_disconnect(self) -> None:

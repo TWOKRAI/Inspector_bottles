@@ -66,12 +66,14 @@ _ENVELOPE_COLUMNS = {
     "reason": ("TEXT", ""),
     "dur_ms": ("REAL", 0.0),
     "pos": ("INTEGER", 0),
+    "grp": ("TEXT", ""),
 }
 _NEW_INDEXES = (
     "ix_documents_kind_pos",
     "ix_documents_kind_subject_ts",
     "ix_documents_kind_event_ts",
     "ix_documents_kind_job_id",
+    "ix_documents_kind_grp_pos",
 )
 
 
@@ -164,7 +166,7 @@ def test_fresh_and_migrated_schema_equal(tmp_path):
     assert _indexes(fresh) == _indexes(migrated)
 
     by_name = {name: (kind, notnull, default) for name, kind, notnull, default in _columns(migrated)}
-    assert len(by_name) == 29
+    assert len(by_name) == 30
     assert {name: by_name[name] for name in _ENVELOPE_COLUMNS} == {
         name: (kind, 1, default) for name, (kind, default) in _ENVELOPE_COLUMNS.items()
     }
@@ -209,6 +211,7 @@ def test_read_through_new_index_finds_old_rows(tmp_path):
             "reason": "",
             "dur_ms": 0.0,
             "data": {"origin": "gui", "subject": "x", "n": 1},
+            "group": "",
             "pos": 3,
         }
         assert records[2]["author_verified"] is False
@@ -506,7 +509,7 @@ _NO_ERRORS = {number: [] for number in range(_PROCESSES)}
 
 def _assert_schema_and_positions(path: str, rows: int) -> None:
     names = [row[1] for row in _sql(path, 'PRAGMA table_info("documents")')]
-    assert len(names) == len(set(names)) == 29, names
+    assert len(names) == len(set(names)) == 30, names
     positions = [row[0] for row in _sql(path, "SELECT pos FROM documents ORDER BY pos")]
     assert positions == list(range(1, rows + 1))
     assert _meta(path, "pos") == str(rows)

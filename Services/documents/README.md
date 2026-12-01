@@ -148,11 +148,12 @@ store.purge_expired()                                        # → число у
 `url`, `dialect` (умолч. `sqlite`), `busy_timeout_sec` (умолч. 5.0), прочие не читаются. Литералы —
 `contract-v1.md` плана `plans/2026-11-27_journal-unified-service`, «Дополнения поправки 48» и «51».
 
-- **Таблица.** Старая `documents` (6 колонок `DocumentRow`) плюс 23 колонки конверта
+- **Таблица.** Старая `documents` (6 колонок `DocumentRow`) плюс 24 колонки конверта
   (`schema.JOURNAL_COLUMNS`, каждая `NOT NULL DEFAULT`), добавленные `ALTER TABLE … ADD COLUMN` по одной;
-  свежий файл проходит тот же путь. `journal` → `kind`, `data` → `payload_json`. Миграция только добавляет.
+  свежий файл проходит тот же путь. `journal` → `kind`, `data` → `payload_json`, `group` → `grp` (последняя
+  колонка; у строк старого файла `''`). Миграция только добавляет.
 - **Порядок открытия.** Колонки → `journal_meta` (`epoch`, `pos`, `policy`, `purged:<журнал>`) → новые индексы
-  (`ix_documents_kind_pos`, `…_kind_subject_ts`, `…_kind_event_ts`, `…_kind_job_id`) → нумерация строк с
+  (`ix_documents_kind_pos`, `…_kind_subject_ts`, `…_kind_event_ts`, `…_kind_job_id`, `…_kind_grp_pos`) → нумерация строк с
   `pos = 0` одним `UPDATE … FROM` с `ROW_NUMBER() OVER (ORDER BY ts, rowid)`. Гонка `ADD COLUMN` двух
   процессов различается повторным осмотром новым инспектором.
 - **Открытие без замка (поправка 56).** Схема сперва осматривается только чтением (колонки, `journal_meta`, ключи
@@ -162,6 +163,8 @@ store.purge_expired()                                        # → число у
   он больше).
 - **`pos`.** Каждая запись (`write_batch` и старый `append`) берёт номер из счётчика `journal_meta.pos` в своей
   транзакции; первый оператор транзакции — `UPDATE` счётчика (pysqlite не берёт замок на `SELECT`).
+- **`prefix`** (поддерево, например по `group`) — диапазоном `[p + '.', p + '/')` и равенством `p`, не `LIKE`.
+  Индекс `…_kind_grp_pos` нужен порядку по `group`; при порядке по `pos` SQLite берёт `…_kind_pos`.
 - **Разбор запроса** — общий с памятью: `Services/journal/storage_query.py`. Сверх памяти SQL отказывает
   целому вне int64 и строке с одиночным суррогатом: на записи — `ValueError`, в запросе и курсоре — `bad_query`.
 - **Отказы** несут только имя класса исключения (`RuntimeError("…(OperationalError)")`), без SQL и значений. Отказ

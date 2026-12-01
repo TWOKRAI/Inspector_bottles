@@ -364,7 +364,7 @@ def test_bad_route_entry_drops_only_itself(stand, stopped_executor, caplog) -> N
     cm, journal = stand({"q": dict(QUEUED), "t": dict(QUEUED)}, raw)
 
     assert _counts(journal) == _expected(bad=7)
-    assert _catalog(journal) == {"default": "q", "routes": {"ok.cmd": "q"}}
+    assert _catalog(journal) == {"default": "q", "routes": {"ok.cmd": "q"}, "unknown": ""}
     lines = _warnings(caplog)
     assert len(lines) == 7, lines
     text = _journal_log(caplog)
@@ -383,7 +383,7 @@ def test_bad_route_entry_drops_only_itself(stand, stopped_executor, caplog) -> N
     # 0.0 равен False по ==, но «не писать» не означает.
     _, floats = stand({"q": dict(QUEUED)}, {"routes": {"b.float": 0.0}})
     assert _counts(floats) == _expected(bad=1)
-    assert _catalog(floats) == {"default": "", "routes": {}}
+    assert _catalog(floats) == {"default": "", "routes": {}, "unknown": ""}
 
     from Services.journal.command_events import build_routes
 
@@ -410,7 +410,7 @@ def test_no_commands_section_keeps_1_3c(stand, stopped_executor, caplog) -> None
     assert _ops(journal, "verdict") == ["control.cmd"]
     assert _records(journal, "command_refusal") == []
     assert _counts(journal) == _expected(untagged=1)
-    assert _catalog(journal) == {"default": "", "routes": {}}
+    assert _catalog(journal) == {"default": "", "routes": {}, "unknown": ""}
     assert JournalSinkConfig().commands == {}
 
 
@@ -420,7 +420,7 @@ def test_catalog_shows_effective_routes(stand) -> None:
         {"command_refusal": dict(QUEUED), "verdict": dict(QUEUED)},
         {"default": "command_refusal", "routes": {"a.b": "verdict", "c.d": False}},
     )
-    expected = {"default": "command_refusal", "routes": {"a.b": "verdict", "c.d": ""}}
+    expected = {"default": "command_refusal", "routes": {"a.b": "verdict", "c.d": ""}, "unknown": ""}
 
     first = _catalog(journal)
     assert first == expected
@@ -434,7 +434,7 @@ def test_catalog_shows_effective_routes(stand) -> None:
 
     # Негодные при отказе цели показываются как разобраны и при сборке не считаются.
     _, unfit = stand({"s": {"delivery": "sync"}}, {"default": "nobody", "routes": {"x.y": "_policy", "z.w": "s"}})
-    assert _catalog(unfit) == {"default": "nobody", "routes": {"x.y": "_policy", "z.w": "s"}}
+    assert _catalog(unfit) == {"default": "nobody", "routes": {"x.y": "_policy", "z.w": "s"}, "unknown": ""}
     assert _counts(unfit) == _expected()
 
 
@@ -459,7 +459,7 @@ def test_bad_section_shapes(
     cm, journal = stand({"q": dict(QUEUED)}, commands)
 
     assert _counts(journal) == _expected(bad=bad)
-    assert _catalog(journal) == {"default": "", "routes": {}}
+    assert _catalog(journal) == {"default": "", "routes": {}, "unknown": ""}
     lines = _warnings(caplog)
     assert len(lines) == warnings, lines
     if type_name:
