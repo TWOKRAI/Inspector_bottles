@@ -1043,10 +1043,63 @@
       "console": true,
       "documents": {
         "config": {
+          "classify": [
+            {
+              "group": "system.config",
+              "when": {
+                "op": "config.*"
+              }
+            },
+            {
+              "group": "system.routing",
+              "when": {
+                "op": "routing.*"
+              }
+            },
+            {
+              "group": "system.journal",
+              "when": {
+                "op": "journal.*"
+              }
+            },
+            {
+              "group": "devices",
+              "when": {
+                "op": [
+                  "get_all_devices",
+                  "robot_point_list"
+                ]
+              }
+            },
+            {
+              "group": "devices",
+              "when": {
+                "journal": "device_command"
+              }
+            }
+          ],
           "commands": {
-            "default": "command_refusal"
+            "default": "command_refusal",
+            "unknown": "command_unknown"
           },
           "default_storage": "main",
+          "groups": {
+            "devices": {
+              "title": "Приборы"
+            },
+            "system": {
+              "title": "Система"
+            },
+            "system.config": {
+              "title": "Настройка"
+            },
+            "system.journal": {
+              "title": "Журнал"
+            },
+            "system.routing": {
+              "title": "Маршруты"
+            }
+          },
           "journals": {
             "audit": {
               "delivery": "sync",
@@ -1075,13 +1128,34 @@
                 "origin",
                 "author",
                 "subject",
-                "repeats"
+                "repeats",
+                "group"
               ],
               "delivery": "queued",
               "queue": 1024,
               "retention_sec": 2592000,
               "storage": "hot",
               "title": "Отказы команд"
+            },
+            "command_unknown": {
+              "cap_rows": 20000,
+              "collapse_events": [
+                "refuse"
+              ],
+              "columns": [
+                "ts",
+                "process",
+                "op",
+                "origin",
+                "author",
+                "repeats",
+                "group"
+              ],
+              "delivery": "queued",
+              "queue": 1024,
+              "retention_sec": 2592000,
+              "storage": "hot",
+              "title": "Неизвестные команды"
             },
             "device_command": {
               "cap_rows": 500000,
@@ -1098,7 +1172,8 @@
                 "outcome",
                 "reason_code",
                 "reason",
-                "repeats"
+                "repeats",
+                "group"
               ],
               "delivery": "queued",
               "exclude_ops": [
@@ -1141,7 +1216,10 @@
               },
               "factory": "Services.documents.wiring:make_journal_storage"
             }
-          }
+          },
+          "ts_future_max_sec": 300,
+          "ts_past_max_sec": 604800,
+          "undeclared": "reject"
         },
         "factory": "Services.journal.wiring:make_journal_sink"
       },
@@ -1269,10 +1347,63 @@
         "console": true,
         "documents": {
           "config": {
+            "classify": [
+              {
+                "group": "system.config",
+                "when": {
+                  "op": "config.*"
+                }
+              },
+              {
+                "group": "system.routing",
+                "when": {
+                  "op": "routing.*"
+                }
+              },
+              {
+                "group": "system.journal",
+                "when": {
+                  "op": "journal.*"
+                }
+              },
+              {
+                "group": "devices",
+                "when": {
+                  "op": [
+                    "get_all_devices",
+                    "robot_point_list"
+                  ]
+                }
+              },
+              {
+                "group": "devices",
+                "when": {
+                  "journal": "device_command"
+                }
+              }
+            ],
             "commands": {
-              "default": "command_refusal"
+              "default": "command_refusal",
+              "unknown": "command_unknown"
             },
             "default_storage": "main",
+            "groups": {
+              "devices": {
+                "title": "Приборы"
+              },
+              "system": {
+                "title": "Система"
+              },
+              "system.config": {
+                "title": "Настройка"
+              },
+              "system.journal": {
+                "title": "Журнал"
+              },
+              "system.routing": {
+                "title": "Маршруты"
+              }
+            },
             "journals": {
               "audit": {
                 "delivery": "sync",
@@ -1301,13 +1432,34 @@
                   "origin",
                   "author",
                   "subject",
-                  "repeats"
+                  "repeats",
+                  "group"
                 ],
                 "delivery": "queued",
                 "queue": 1024,
                 "retention_sec": 2592000,
                 "storage": "hot",
                 "title": "Отказы команд"
+              },
+              "command_unknown": {
+                "cap_rows": 20000,
+                "collapse_events": [
+                  "refuse"
+                ],
+                "columns": [
+                  "ts",
+                  "process",
+                  "op",
+                  "origin",
+                  "author",
+                  "repeats",
+                  "group"
+                ],
+                "delivery": "queued",
+                "queue": 1024,
+                "retention_sec": 2592000,
+                "storage": "hot",
+                "title": "Неизвестные команды"
               },
               "device_command": {
                 "cap_rows": 500000,
@@ -1324,7 +1476,8 @@
                   "outcome",
                   "reason_code",
                   "reason",
-                  "repeats"
+                  "repeats",
+                  "group"
                 ],
                 "delivery": "queued",
                 "exclude_ops": [
@@ -1367,7 +1520,10 @@
                 },
                 "factory": "Services.documents.wiring:make_journal_storage"
               }
-            }
+            },
+            "ts_future_max_sec": 300,
+            "ts_past_max_sec": 604800,
+            "undeclared": "reject"
           },
           "factory": "Services.journal.wiring:make_journal_sink"
         },
@@ -1500,10 +1656,63 @@
           "console": true,
           "documents": {
             "config": {
+              "classify": [
+                {
+                  "group": "system.config",
+                  "when": {
+                    "op": "config.*"
+                  }
+                },
+                {
+                  "group": "system.routing",
+                  "when": {
+                    "op": "routing.*"
+                  }
+                },
+                {
+                  "group": "system.journal",
+                  "when": {
+                    "op": "journal.*"
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "op": [
+                      "get_all_devices",
+                      "robot_point_list"
+                    ]
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "journal": "device_command"
+                  }
+                }
+              ],
               "commands": {
-                "default": "command_refusal"
+                "default": "command_refusal",
+                "unknown": "command_unknown"
               },
               "default_storage": "main",
+              "groups": {
+                "devices": {
+                  "title": "Приборы"
+                },
+                "system": {
+                  "title": "Система"
+                },
+                "system.config": {
+                  "title": "Настройка"
+                },
+                "system.journal": {
+                  "title": "Журнал"
+                },
+                "system.routing": {
+                  "title": "Маршруты"
+                }
+              },
               "journals": {
                 "audit": {
                   "delivery": "sync",
@@ -1532,13 +1741,34 @@
                     "origin",
                     "author",
                     "subject",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
                   "title": "Отказы команд"
+                },
+                "command_unknown": {
+                  "cap_rows": 20000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "origin",
+                    "author",
+                    "repeats",
+                    "group"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Неизвестные команды"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -1555,7 +1785,8 @@
                     "outcome",
                     "reason_code",
                     "reason",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "exclude_ops": [
@@ -1598,7 +1829,10 @@
                   },
                   "factory": "Services.documents.wiring:make_journal_storage"
                 }
-              }
+              },
+              "ts_future_max_sec": 300,
+              "ts_past_max_sec": 604800,
+              "undeclared": "reject"
             },
             "factory": "Services.journal.wiring:make_journal_sink"
           },
@@ -2003,10 +2237,63 @@
           "console": true,
           "documents": {
             "config": {
+              "classify": [
+                {
+                  "group": "system.config",
+                  "when": {
+                    "op": "config.*"
+                  }
+                },
+                {
+                  "group": "system.routing",
+                  "when": {
+                    "op": "routing.*"
+                  }
+                },
+                {
+                  "group": "system.journal",
+                  "when": {
+                    "op": "journal.*"
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "op": [
+                      "get_all_devices",
+                      "robot_point_list"
+                    ]
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "journal": "device_command"
+                  }
+                }
+              ],
               "commands": {
-                "default": "command_refusal"
+                "default": "command_refusal",
+                "unknown": "command_unknown"
               },
               "default_storage": "main",
+              "groups": {
+                "devices": {
+                  "title": "Приборы"
+                },
+                "system": {
+                  "title": "Система"
+                },
+                "system.config": {
+                  "title": "Настройка"
+                },
+                "system.journal": {
+                  "title": "Журнал"
+                },
+                "system.routing": {
+                  "title": "Маршруты"
+                }
+              },
               "journals": {
                 "audit": {
                   "delivery": "sync",
@@ -2035,13 +2322,34 @@
                     "origin",
                     "author",
                     "subject",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
                   "title": "Отказы команд"
+                },
+                "command_unknown": {
+                  "cap_rows": 20000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "origin",
+                    "author",
+                    "repeats",
+                    "group"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Неизвестные команды"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -2058,7 +2366,8 @@
                     "outcome",
                     "reason_code",
                     "reason",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "exclude_ops": [
@@ -2101,7 +2410,10 @@
                   },
                   "factory": "Services.documents.wiring:make_journal_storage"
                 }
-              }
+              },
+              "ts_future_max_sec": 300,
+              "ts_past_max_sec": 604800,
+              "undeclared": "reject"
             },
             "factory": "Services.journal.wiring:make_journal_sink"
           },
@@ -2496,10 +2808,63 @@
           "console": true,
           "documents": {
             "config": {
+              "classify": [
+                {
+                  "group": "system.config",
+                  "when": {
+                    "op": "config.*"
+                  }
+                },
+                {
+                  "group": "system.routing",
+                  "when": {
+                    "op": "routing.*"
+                  }
+                },
+                {
+                  "group": "system.journal",
+                  "when": {
+                    "op": "journal.*"
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "op": [
+                      "get_all_devices",
+                      "robot_point_list"
+                    ]
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "journal": "device_command"
+                  }
+                }
+              ],
               "commands": {
-                "default": "command_refusal"
+                "default": "command_refusal",
+                "unknown": "command_unknown"
               },
               "default_storage": "main",
+              "groups": {
+                "devices": {
+                  "title": "Приборы"
+                },
+                "system": {
+                  "title": "Система"
+                },
+                "system.config": {
+                  "title": "Настройка"
+                },
+                "system.journal": {
+                  "title": "Журнал"
+                },
+                "system.routing": {
+                  "title": "Маршруты"
+                }
+              },
               "journals": {
                 "audit": {
                   "delivery": "sync",
@@ -2528,13 +2893,34 @@
                     "origin",
                     "author",
                     "subject",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
                   "title": "Отказы команд"
+                },
+                "command_unknown": {
+                  "cap_rows": 20000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "origin",
+                    "author",
+                    "repeats",
+                    "group"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Неизвестные команды"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -2551,7 +2937,8 @@
                     "outcome",
                     "reason_code",
                     "reason",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "exclude_ops": [
@@ -2594,7 +2981,10 @@
                   },
                   "factory": "Services.documents.wiring:make_journal_storage"
                 }
-              }
+              },
+              "ts_future_max_sec": 300,
+              "ts_past_max_sec": 604800,
+              "undeclared": "reject"
             },
             "factory": "Services.journal.wiring:make_journal_sink"
           },
@@ -2957,10 +3347,63 @@
           "console": true,
           "documents": {
             "config": {
+              "classify": [
+                {
+                  "group": "system.config",
+                  "when": {
+                    "op": "config.*"
+                  }
+                },
+                {
+                  "group": "system.routing",
+                  "when": {
+                    "op": "routing.*"
+                  }
+                },
+                {
+                  "group": "system.journal",
+                  "when": {
+                    "op": "journal.*"
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "op": [
+                      "get_all_devices",
+                      "robot_point_list"
+                    ]
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "journal": "device_command"
+                  }
+                }
+              ],
               "commands": {
-                "default": "command_refusal"
+                "default": "command_refusal",
+                "unknown": "command_unknown"
               },
               "default_storage": "main",
+              "groups": {
+                "devices": {
+                  "title": "Приборы"
+                },
+                "system": {
+                  "title": "Система"
+                },
+                "system.config": {
+                  "title": "Настройка"
+                },
+                "system.journal": {
+                  "title": "Журнал"
+                },
+                "system.routing": {
+                  "title": "Маршруты"
+                }
+              },
               "journals": {
                 "audit": {
                   "delivery": "sync",
@@ -2989,13 +3432,34 @@
                     "origin",
                     "author",
                     "subject",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
                   "title": "Отказы команд"
+                },
+                "command_unknown": {
+                  "cap_rows": 20000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "origin",
+                    "author",
+                    "repeats",
+                    "group"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Неизвестные команды"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -3012,7 +3476,8 @@
                     "outcome",
                     "reason_code",
                     "reason",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "exclude_ops": [
@@ -3055,7 +3520,10 @@
                   },
                   "factory": "Services.documents.wiring:make_journal_storage"
                 }
-              }
+              },
+              "ts_future_max_sec": 300,
+              "ts_past_max_sec": 604800,
+              "undeclared": "reject"
             },
             "factory": "Services.journal.wiring:make_journal_sink"
           },
@@ -3511,10 +3979,63 @@
           "console": true,
           "documents": {
             "config": {
+              "classify": [
+                {
+                  "group": "system.config",
+                  "when": {
+                    "op": "config.*"
+                  }
+                },
+                {
+                  "group": "system.routing",
+                  "when": {
+                    "op": "routing.*"
+                  }
+                },
+                {
+                  "group": "system.journal",
+                  "when": {
+                    "op": "journal.*"
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "op": [
+                      "get_all_devices",
+                      "robot_point_list"
+                    ]
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "journal": "device_command"
+                  }
+                }
+              ],
               "commands": {
-                "default": "command_refusal"
+                "default": "command_refusal",
+                "unknown": "command_unknown"
               },
               "default_storage": "main",
+              "groups": {
+                "devices": {
+                  "title": "Приборы"
+                },
+                "system": {
+                  "title": "Система"
+                },
+                "system.config": {
+                  "title": "Настройка"
+                },
+                "system.journal": {
+                  "title": "Журнал"
+                },
+                "system.routing": {
+                  "title": "Маршруты"
+                }
+              },
               "journals": {
                 "audit": {
                   "delivery": "sync",
@@ -3543,13 +4064,34 @@
                     "origin",
                     "author",
                     "subject",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
                   "title": "Отказы команд"
+                },
+                "command_unknown": {
+                  "cap_rows": 20000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "origin",
+                    "author",
+                    "repeats",
+                    "group"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Неизвестные команды"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -3566,7 +4108,8 @@
                     "outcome",
                     "reason_code",
                     "reason",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "exclude_ops": [
@@ -3609,7 +4152,10 @@
                   },
                   "factory": "Services.documents.wiring:make_journal_storage"
                 }
-              }
+              },
+              "ts_future_max_sec": 300,
+              "ts_past_max_sec": 604800,
+              "undeclared": "reject"
             },
             "factory": "Services.journal.wiring:make_journal_sink"
           },
@@ -4023,10 +4569,63 @@
           "console": true,
           "documents": {
             "config": {
+              "classify": [
+                {
+                  "group": "system.config",
+                  "when": {
+                    "op": "config.*"
+                  }
+                },
+                {
+                  "group": "system.routing",
+                  "when": {
+                    "op": "routing.*"
+                  }
+                },
+                {
+                  "group": "system.journal",
+                  "when": {
+                    "op": "journal.*"
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "op": [
+                      "get_all_devices",
+                      "robot_point_list"
+                    ]
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "journal": "device_command"
+                  }
+                }
+              ],
               "commands": {
-                "default": "command_refusal"
+                "default": "command_refusal",
+                "unknown": "command_unknown"
               },
               "default_storage": "main",
+              "groups": {
+                "devices": {
+                  "title": "Приборы"
+                },
+                "system": {
+                  "title": "Система"
+                },
+                "system.config": {
+                  "title": "Настройка"
+                },
+                "system.journal": {
+                  "title": "Журнал"
+                },
+                "system.routing": {
+                  "title": "Маршруты"
+                }
+              },
               "journals": {
                 "audit": {
                   "delivery": "sync",
@@ -4055,13 +4654,34 @@
                     "origin",
                     "author",
                     "subject",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
                   "title": "Отказы команд"
+                },
+                "command_unknown": {
+                  "cap_rows": 20000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "origin",
+                    "author",
+                    "repeats",
+                    "group"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Неизвестные команды"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -4078,7 +4698,8 @@
                     "outcome",
                     "reason_code",
                     "reason",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "exclude_ops": [
@@ -4121,7 +4742,10 @@
                   },
                   "factory": "Services.documents.wiring:make_journal_storage"
                 }
-              }
+              },
+              "ts_future_max_sec": 300,
+              "ts_past_max_sec": 604800,
+              "undeclared": "reject"
             },
             "factory": "Services.journal.wiring:make_journal_sink"
           },
@@ -5129,10 +5753,63 @@
           "console": true,
           "documents": {
             "config": {
+              "classify": [
+                {
+                  "group": "system.config",
+                  "when": {
+                    "op": "config.*"
+                  }
+                },
+                {
+                  "group": "system.routing",
+                  "when": {
+                    "op": "routing.*"
+                  }
+                },
+                {
+                  "group": "system.journal",
+                  "when": {
+                    "op": "journal.*"
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "op": [
+                      "get_all_devices",
+                      "robot_point_list"
+                    ]
+                  }
+                },
+                {
+                  "group": "devices",
+                  "when": {
+                    "journal": "device_command"
+                  }
+                }
+              ],
               "commands": {
-                "default": "command_refusal"
+                "default": "command_refusal",
+                "unknown": "command_unknown"
               },
               "default_storage": "main",
+              "groups": {
+                "devices": {
+                  "title": "Приборы"
+                },
+                "system": {
+                  "title": "Система"
+                },
+                "system.config": {
+                  "title": "Настройка"
+                },
+                "system.journal": {
+                  "title": "Журнал"
+                },
+                "system.routing": {
+                  "title": "Маршруты"
+                }
+              },
               "journals": {
                 "audit": {
                   "delivery": "sync",
@@ -5161,13 +5838,34 @@
                     "origin",
                     "author",
                     "subject",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
                   "title": "Отказы команд"
+                },
+                "command_unknown": {
+                  "cap_rows": 20000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "columns": [
+                    "ts",
+                    "process",
+                    "op",
+                    "origin",
+                    "author",
+                    "repeats",
+                    "group"
+                  ],
+                  "delivery": "queued",
+                  "queue": 1024,
+                  "retention_sec": 2592000,
+                  "storage": "hot",
+                  "title": "Неизвестные команды"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -5184,7 +5882,8 @@
                     "outcome",
                     "reason_code",
                     "reason",
-                    "repeats"
+                    "repeats",
+                    "group"
                   ],
                   "delivery": "queued",
                   "exclude_ops": [
@@ -5227,7 +5926,10 @@
                   },
                   "factory": "Services.documents.wiring:make_journal_storage"
                 }
-              }
+              },
+              "ts_future_max_sec": 300,
+              "ts_past_max_sec": 604800,
+              "undeclared": "reject"
             },
             "factory": "Services.journal.wiring:make_journal_sink"
           },

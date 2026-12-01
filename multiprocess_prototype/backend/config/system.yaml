@@ -77,6 +77,9 @@ observability:
     factory: "Services.journal.wiring:make_journal_sink"
     config:
       default_storage: main
+      undeclared: reject         # запись в журнал без паспорта отклоняется
+      ts_past_max_sec: 604800    # `ts` писателя старше (7 суток) заменяется временем приёма
+      ts_future_max_sec: 300     # `ts` писателя из будущего дальше (5 минут) — так же
       storages:
         main: {factory: "Services.documents.wiring:make_journal_storage", config: {db_path: data/documents.db}}
         hot:  {factory: "Services.documents.wiring:make_journal_storage", config: {db_path: data/journal_hot.db}}
@@ -87,13 +90,31 @@ observability:
         device_command: {title: Команды приборов, storage: hot, delivery: queued, queue: 4096,
                          retention_sec: 7776000, cap_rows: 500000, protected: true, exclude_ops: [get_telemetry, jog_hold],
                          collapse_events: [refuse],
-                         columns: [ts, event, subject, op, origin, author, outcome, reason_code, reason, repeats]}
+                         columns: [ts, event, subject, op, origin, author, outcome, reason_code, reason, repeats, group]}
         user_action:    {title: Действия пользователя, storage: hot, delivery: queued, queue: 1024, retention_sec: 7776000, cap_rows: 500000}
         # Отказы команд (поправка 49): цель `commands.default`.
         command_refusal: {title: Отказы команд, storage: hot, delivery: queued, queue: 1024,
                           retention_sec: 2592000, cap_rows: 100000, collapse_events: [refuse],
-                          columns: [ts, process, op, reason_code, origin, author, subject, repeats]}
-      commands: {default: command_refusal}
+                          columns: [ts, process, op, reason_code, origin, author, subject, repeats, group]}
+        # Команды, которых нет ни у одного исполнителя (поправка 86): цель `commands.unknown`.
+        # Свой потолок — шумный поток имён не вытесняет настоящие отказы.
+        command_unknown: {title: Неизвестные команды, storage: hot, delivery: queued, queue: 1024,
+                          retention_sec: 2592000, cap_rows: 20000, collapse_events: [refuse],
+                          columns: [ts, process, op, origin, author, repeats, group]}
+      commands: {default: command_refusal, unknown: command_unknown}
+      # Группы (поправки 86, 89): «про что» запись; что случилось, говорят журнал и `reason_code`.
+      groups:
+        system:         {title: Система}
+        system.config:  {title: Настройка}
+        system.routing: {title: Маршруты}
+        system.journal: {title: Журнал}
+        devices:        {title: Приборы}
+      classify:                  # по порядку, побеждает первое подошедшее правило
+        - {when: {op: "config.*"}, group: system.config}
+        - {when: {op: "routing.*"}, group: system.routing}
+        - {when: {op: "journal.*"}, group: system.journal}
+        - {when: {op: [get_all_devices, robot_point_list]}, group: devices}
+        - {when: {journal: device_command}, group: devices}
       purge_interval_sec: 3600   # такт уборки (исполняет heartbeat процесса)
 
   # --- Раскладка логов по файлам (Ф2.6) --------------------------------------
