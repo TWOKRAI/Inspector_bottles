@@ -329,6 +329,9 @@ def test_system_yaml_enables_journal_factory() -> None:
         "factory": "Services.journal.wiring:make_journal_sink",
         "config": {
             "default_storage": "main",
+            "undeclared": "reject",
+            "ts_past_max_sec": 604800,
+            "ts_future_max_sec": 300,
             "storages": {
                 "main": {
                     "factory": "Services.documents.wiring:make_journal_storage",
@@ -382,6 +385,7 @@ def test_system_yaml_enables_journal_factory() -> None:
                         "reason_code",
                         "reason",
                         "repeats",
+                        "group",
                     ],
                 },
                 "user_action": {
@@ -400,13 +404,81 @@ def test_system_yaml_enables_journal_factory() -> None:
                     "retention_sec": 2592000,
                     "cap_rows": 100000,
                     "collapse_events": ["refuse"],
-                    "columns": ["ts", "process", "op", "reason_code", "origin", "author", "subject", "repeats"],
+                    "columns": [
+                        "ts",
+                        "process",
+                        "op",
+                        "reason_code",
+                        "origin",
+                        "author",
+                        "subject",
+                        "repeats",
+                        "group",
+                    ],
+                },
+                "command_unknown": {
+                    "title": "Неизвестные команды",
+                    "storage": "hot",
+                    "delivery": "queued",
+                    "queue": 1024,
+                    "retention_sec": 2592000,
+                    "cap_rows": 20000,
+                    "collapse_events": ["refuse"],
+                    "columns": ["ts", "process", "op", "origin", "author", "repeats", "group"],
                 },
             },
-            "commands": {"default": "command_refusal"},
+            "commands": {"default": "command_refusal", "unknown": "command_unknown"},
+            "groups": {
+                "system": {"title": "Система"},
+                "system.config": {"title": "Настройка"},
+                "system.routing": {"title": "Маршруты"},
+                "system.journal": {"title": "Журнал"},
+                "devices": {"title": "Приборы"},
+            },
+            "classify": [
+                {"when": {"op": "config.*"}, "group": "system.config"},
+                {"when": {"op": "routing.*"}, "group": "system.routing"},
+                {"when": {"op": "journal.*"}, "group": "system.journal"},
+                {"when": {"op": ["get_all_devices", "robot_point_list"]}, "group": "devices"},
+                {"when": {"journal": "device_command"}, "group": "devices"},
+            ],
             "purge_interval_sec": 3600,
         },
     }
+
+
+def test_system_yaml_journal_parses_clean() -> None:
+    """1.5k, поправка 94: секция ``system.yaml`` разбирается без брака и ставит группы по ``op``."""
+    from Services.journal.wiring import make_journal_sink
+
+    raw = yaml.safe_load(SYSTEM_YAML.read_text(encoding="utf-8"))
+    cfg = copy.deepcopy(raw["observability"]["documents"]["config"])
+    for name in list(cfg["storages"]):
+        cfg["storages"][name] = {"factory": "Services.journal.memory_storage:make", "config": {}}
+    journal = make_journal_sink(cfg)
+    try:
+        stats = journal.stats()
+        assert stats["group_rule_bad"] == 0
+        assert stats["group_unknown_keys"] == 0
+        assert stats["passport_unknown_keys"] == 0
+        assert stats["passport_bad_values"] == 0
+        assert stats["command_route_bad"] == 0
+        assert journal.journals()["commands"]["unknown"] == "command_unknown"
+
+        for op in ("config.reload", "routing.refresh", "journal.read", "robot_point_list"):
+            assert journal.record("command_refusal", "refused", op=op) > 0, op
+        assert journal.flush(10.0)["pending"] == 0
+        page = journal.read({"journal": "command_refusal", "order": [["pos", "asc"]], "limit": 10})
+
+        assert page["error"] is None
+        assert [(r["op"], r["group"]) for r in page["records"]] == [
+            ("config.reload", "system.config"),
+            ("routing.refresh", "system.routing"),
+            ("journal.read", "system.journal"),
+            ("robot_point_list", "devices"),
+        ]
+    finally:
+        journal.close()
 
 
 @pytest.mark.parametrize(

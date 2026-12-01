@@ -377,7 +377,7 @@ def test_catalog_keeps_commands_when_assembly_fails(monkeypatch) -> None:
             catalog = journal.journals()
 
         assert (catalog["journals"], catalog["storages"]) == ({}, {})
-        assert catalog["commands"] == {"default": "a", "routes": {"x.y": ""}}
+        assert catalog["commands"] == {"default": "a", "routes": {"x.y": ""}, "unknown": ""}
     finally:
         journal.close()
 

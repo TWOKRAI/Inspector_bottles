@@ -3,6 +3,7 @@
 Соседи: [CRAFT-tests](CRAFT-tests.md) · [CRAFT-verdict](CRAFT-verdict.md) · [CRAFT-config-qt](CRAFT-config-qt.md) · [BY-MODULE](BY-MODULE.md)
 
 ## Инъекции
+- [Подмена метода в памяти — только в живые глобалы](feedback_runtime_rebind_injection_needs_live_globals.md) — копия глобалов прячет monkeypatch тестов: 5 ложных красных вместо одного
 - [Инъектировать место ВЫЗОВА, не только тело](feedback_inject_the_call_site_not_only_the_helper.md) — снял единственный боевой вызов: ноль красных из 4297, тридцать сторожей звали хелпер напрямую
 - [Заплата на лок вешает ВЫХОД, а не тест](feedback_test_survived_its_own_break.md) — 1 failed за 6 с, потом минуты висения: logging.shutdown на atexit берёт лок застрявшего обработчика; смотреть код выхода и проверять, что харнесс вернул файл
 - [Неубиваемая правка — ставь состояние руками](feedback_unkillable_fix_needs_a_hand_set_state.md) — правка, недостижимая после соседних правок ТОГО ЖЕ пакета, инъекцией не красит ничего; предсказывать «ноль» честно, а сторожить белым ящиком

@@ -63,8 +63,8 @@ class DocumentRow(SchemaBase):
 #: Колонки конверта журнала поверх шести колонок ``DocumentRow``: ``(имя, вид, умолчание)``.
 #: Добавляются ``ALTER TABLE documents ADD COLUMN`` по одной, у свежего файла тоже — у свежего и
 #: мигрированного файла одна схема. Отображение остальных полей конверта: ``journal`` → ``kind``,
-#: ``data`` → ``payload_json``; ``ts``, ``source``, ``summary`` — свои колонки. Файл вердиктов живёт
-#: годами: миграция только добавляет, порядок и умолчания здесь — часть формата файла.
+#: ``data`` → ``payload_json``, ``group`` → ``grp``; ``ts``, ``source``, ``summary`` — свои колонки.
+#: Файл вердиктов живёт годами: миграция только добавляет, порядок и умолчания здесь — часть формата файла.
 JOURNAL_COLUMNS: tuple[tuple[str, str, int | float | str], ...] = (
     ("v", "int", 0),
     ("process", "text", ""),
@@ -89,6 +89,7 @@ JOURNAL_COLUMNS: tuple[tuple[str, str, int | float | str], ...] = (
     ("reason", "text", ""),
     ("dur_ms", "real", 0.0),
     ("pos", "int", 0),
+    ("grp", "text", ""),  # поле конверта ``group``: имя колонки другое, ``GROUP`` — слово SQL
 )
 
 #: Индексы журнала. Создаются только после всех ``ADD COLUMN``: индекс по имени колонки, которой
@@ -98,6 +99,7 @@ JOURNAL_INDEXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ix_documents_kind_subject_ts", ("kind", "subject", "ts")),
     ("ix_documents_kind_event_ts", ("kind", "event", "ts")),
     ("ix_documents_kind_job_id", ("kind", "job_id")),
+    ("ix_documents_kind_grp_pos", ("kind", "grp", "pos")),
 )
 
 # Тип колонки по виду и диалекту. ``postgresql`` не проверен на сервере (Д13); MySQL вне объёма.

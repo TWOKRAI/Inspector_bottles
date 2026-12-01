@@ -9,6 +9,6 @@
 | plugins | [BY-MODULE-plugins.md](BY-MODULE-plugins.md) | 8 | 14 |
 | prototype | [BY-MODULE-prototype.md](BY-MODULE-prototype.md) | 11 | 29 |
 | tools | [BY-MODULE-tools.md](BY-MODULE-tools.md) | 3 | 65 |
-| other | [BY-MODULE-other.md](BY-MODULE-other.md) | 0 | 175 |
+| other | [BY-MODULE-other.md](BY-MODULE-other.md) | 0 | 176 |
 
 По механизму: [BY-MODULE-mechanism.md](BY-MODULE-mechanism.md)

@@ -20,3 +20,5 @@ metadata:
 **Trigger.** Replacing or stopping a background script that waits for a window or starts servers.
 
 **Seen again (2026-11-28).** TaskStop of a pre-merge runner killed the bash script but not the running `pytest` child: its log kept growing and ended with `585 passed` at 15:44:39, seconds after the window was released by hand to the next lane. The directory with the open log could not be renamed (`Permission denied`) until then. After TaskStop, wait until the log stops changing, then release the window.
+
+**Seen again (2026-11-30, found 12-01).** An injection run that hung (`log_under_lock`) was stopped with TaskStop and reported as stopped. `env.exe` → venv `python` → uv `python` of `pytest ... test_classify_hazards.py test_groups.py` stayed alive for 19 hours (2 s CPU in total): a hung run writes nothing, so a quiet log proves nothing. After TaskStop of a hung run, check the process by PID.

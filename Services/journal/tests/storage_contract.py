@@ -61,6 +61,7 @@ _FILTER_FIELDS = [
     "reason_code",
     "reason",
     "dur_ms",
+    "group",
 ]
 _SORT_FIELDS = [*_FILTER_FIELDS, "pos"]
 
@@ -222,6 +223,20 @@ _RANGE_CASES = {
 }
 
 _SECRET = "SECRET-VALUE-7731"
+
+# Отбор ``prefix`` (1.8a): значения поля в порядке записи, условие, метки результата; ``""`` пишется с меткой ``empty``.
+_PREFIX_SOURCE_CASES = {
+    "dot_boundary": (
+        ("Plugins.hub", "Plugins.hub.x", "Plugins.hubX"),
+        {"prefix": "Plugins.hub"},
+        ["Plugins.hub", "Plugins.hub.x"],
+    ),
+    "underscore_and_case": (("a_b", "a_b.c", "axb.c", "A_B.c"), {"prefix": "a_b"}, ["a_b", "a_b.c"]),
+    "with_lt": (("a", "a.b", "a.b.c", "ab", ""), {"prefix": "a", "lt": "a.b.c"}, ["a", "a.b"]),
+    "wildcard_is_literal": (("c*", "c*.d", "cx.d"), {"prefix": "c*"}, ["c*", "c*.d"]),
+    "high_code_points": (("e.􏿿", "e.￿z"), {"prefix": "e"}, ["e.􏿿", "e.￿z"]),
+    "equality_keeps_case": (("A_b", "a_b"), {"prefix": "a_b"}, ["a_b"]),
+}
 
 # Негодный запрос: (ключи поверх {"journal": "j"}, код). Значение ``_SECRET`` не должно попасть в ``detail``.
 _BAD_QUERIES = {
@@ -390,6 +405,7 @@ class StorageContractSuite:
             "reason": "",
             "dur_ms": 0.0,
             "data": {},
+            "group": "",
         }
         # Отбор видит то же значение, что и чтение.
         assert _all(storage, where={"subject": "", "repeats": 1}) == ["bare"]
@@ -552,7 +568,52 @@ class StorageContractSuite:
         caps = storage.capabilities()
         assert sorted(caps["filter"]) == sorted(_FILTER_FIELDS)
         assert sorted(caps["sort"]) == sorted(_SORT_FIELDS)
-        assert sorted(caps["filter_ops"]) == ["gt", "gte", "lt", "lte"]
+        assert sorted(caps["filter_ops"]) == ["gt", "gte", "lt", "lte", "prefix"]
+
+    # -- отбор по поддереву ``prefix`` (1.8a) ---------------------------------
+
+    def test_prefix_selects_subtree(self, storage):
+        for group in ("a", "a.b", "a.b.c", "ab", ""):
+            _write(storage, _envelope(group or "empty", group=group))
+        assert _all(storage, where={"group": {"prefix": "a"}}) == ["a", "a.b", "a.b.c"]
+        assert _all(storage, where={"group": {"prefix": "a.b"}}) == ["a.b", "a.b.c"]
+        assert _all(storage, where={"group": {"prefix": ""}}) == ["a", "a.b", "a.b.c", "ab", "empty"]
+
+    @pytest.mark.parametrize("case", list(_PREFIX_SOURCE_CASES))
+    def test_prefix_on_other_string_fields(self, storage, case):
+        sources, condition, expected = _PREFIX_SOURCE_CASES[case]
+        for source in sources:
+            _write(storage, _envelope(source or "empty", source=source))
+        assert _all(storage, where={"source": dict(condition)}) == expected
+
+    def test_prefix_stays_anded_with_journal_and_cursor(self, storage):
+        _write(storage, _envelope("j1", source="a"))
+        _write(storage, _envelope("other", journal="k", source="a.y"))
+        _write(storage, _envelope("j2", source="a.x"))
+        _write(storage, _envelope("j3", source="a"))
+        assert _pages(storage, where={"source": {"prefix": "a"}}, limit=2) == [["j1", "j2"], ["j3"]]
+
+    def test_empty_prefix_keeps_later_conditions(self, storage):
+        _write(storage, _envelope("level0", level_no=0), _envelope("level1", level_no=1))
+        assert _all(storage, where={"source": {"prefix": ""}, "level_no": 1}) == ["level1"]
+
+    def test_prefix_bad_forms(self, storage):
+        _write(storage, _envelope("a", level_no=1, group="a"))
+        for where in (
+            {"level_no": {"prefix": 1}},
+            {"ts": {"prefix": 1.0}},
+            {"level_no": {"prefix": "1"}},
+            {"author_verified": {"prefix": True}},
+            {"group": {"prefix": 5}},
+        ):
+            page = storage.read({"journal": "j", "where": where})
+            assert page["error"] is not None, f"запрос принят: {where} -> {page['records']}"
+            assert (page["error"]["code"], page["records"]) == ("bad_query", []), where
+        page = storage.read({"journal": "j", "where": {"level_no": {"prefix": 7731}}})
+        assert page["error"] is not None, page["records"]
+        assert page["error"]["code"] == "bad_query"
+        assert "7731" not in page["error"]["detail"]
+        assert sorted(storage.capabilities()["filter_ops"]) == ["gt", "gte", "lt", "lte", "prefix"]
 
     # -- уборка --------------------------------------------------------------
 
