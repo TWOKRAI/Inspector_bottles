@@ -62,6 +62,26 @@ _REPEAT_PREFIX = "stop:"
 #: Метрика неуспешного исхода команды (её же пишет ``_finish_command``).
 _EXECUTION_ERRORS = "command_manager.command.execution.errors"
 
+#: F1c (ревью стадии 5): ключи повторов СТОП, исполняемых на ТЕКУЩЕМ потоке (стек, ``keys``). Стоп, вызванный из
+#: самого повтора с пересекающимся ключом, нового повтора не ставит: ключ держит сам повтор, а иначе обработчик,
+#: зовущий свой же стоп, ставил бы повторы бесконечно. Уровень модуля, а не менеджера: ``threading.local`` не пиклится.
+_REPEAT_THREAD = threading.local()
+
+
+def _running_repeat_keys() -> list[frozenset[str]]:
+    """Стек ключей повторов СТОП, исполняемых на текущем потоке (создаётся при первом обращении)."""
+    keys = getattr(_REPEAT_THREAD, "keys", None)
+    if keys is None:
+        keys = _REPEAT_THREAD.keys = []
+    return keys
+
+
+def _inside_repeat_of(key: frozenset[str] | None) -> bool:
+    """Текущий поток исполняет повтор СТОП с ключом, пересекающимся с ``key``."""
+    if key is None:
+        return False
+    return any(not key.isdisjoint(running) for running in getattr(_REPEAT_THREAD, "keys", ()))
+
 
 class CommandManager(BaseManager, ObservableMixin, ICommandManager):
     """
@@ -289,7 +309,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             ``executor`` при ``metadata["manages_own_reply"]`` (отказы исполнителя ушли бы в no-op ``reply``).
             С ``preempts`` ещё (значения аргументов в текст не идут): ``preempts`` не непустая ``str``; нет
             реестра или имени в нём; у найденного нет вызываемого ``cancel_pending``; нет ни ``key_from``, ни
-            ``targets`` или заданы оба; ``key_from`` вместе с ``executor``; ``executor`` — тот же объект.
+            ``targets`` или заданы оба; ``key_from`` вместе с ``executor``; ``executor`` — тот же объект;
+            ``key_from`` вместе с ``metadata["manages_own_reply"]`` (повтор ответил бы на тот же запрос второй раз).
 
         Example:
             def greet_handler(data):
@@ -307,7 +328,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             executor, refusal = self._resolve_executor_name(executor_name)
         preempt_target: Any = None
         if refusal is None and preempts is not None:
-            preempt_target, refusal = self._preempt_refusal(preempts, executor, key_from, targets)
+            preempt_target, refusal = self._preempt_refusal(preempts, executor, key_from, targets, metadata)
         if refusal is None:
             refusal = self._executor_refusal(executor, key_from, targets, metadata, preempting=preempts is not None)
         if refusal is not None:
@@ -404,6 +425,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         executor: "OrderedExecutor | None",
         key_from: Any,
         targets: Any,
+        metadata: Any,
     ) -> tuple[Any, str | None]:
         """F1c Д1: ``(исполнитель, чьи ждущие снимаются; None)`` или ``(None, причина отказа)``.
 
@@ -426,6 +448,9 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             return None, "key_from должен быть непустой строкой"
         if key_from is not None and executor is not None:
             return None, "preempts с key_from исполняется вне очереди — свой executor не допускается"
+        if key_from is not None and (metadata or {}).get("manages_own_reply"):
+            # Ревью стадии 5: обработчик, отвечающий сам, на повторе ответил бы на тот же запрос второй раз.
+            return None, "preempts с key_from несовместим с metadata.manages_own_reply (повтор ответил бы второй раз)"
         if executor is not None and executor is found:
             return None, "executor — тот же исполнитель, что и preempts"
         return found, None
@@ -583,7 +608,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         try:
             result = self._dispatch_command(message, command_name, reply)
         finally:
-            if key_from is not None and busy:
+            # Стоп из самого повтора того же ключа повтора не ставит (ревью стадии 5): ключ держит этот повтор.
+            if key_from is not None and busy and not _inside_repeat_of(key):
                 self._submit_preempt_repeat(executor, key, command_name, snapshot)
         if raised is not None:
             raise raised
@@ -601,6 +627,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
 
         def repeat() -> Any:
             ran[0] = True
+            running = _running_repeat_keys()
+            running.append(key)  # метка потока: стоп изнутри этого повтора нового повтора не ставит
             try:
                 return self._run_preempt_repeat(command_name, snapshot)
             except BaseException as exc:  # noqa: BLE001 — сбой вне обработчика (наблюдатель, логгер)
@@ -610,6 +638,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                     module=LOG_SOURCE,
                 )
                 return {"status": "error", "reason": type(exc).__name__}
+            finally:
+                running.pop()
 
         def repeat_reply(answer: Any) -> None:
             if ran[0]:

@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -337,3 +337,131 @@ def test_h7_targets_all_cancel_before_own_executor_submit(stand: Stand) -> None:
     assert seen_at_submit[0] == [PREEMPTED]
     assert park.wait() == [{"success": True, "did": "park_all"}]
     stand.release_all()
+
+
+# ---------------------------------------------------------------------------
+# Ревью стадии 5: самоотвечающий стоп; стоп изнутри своего повтора
+# ---------------------------------------------------------------------------
+
+
+def test_h8_manages_own_reply_with_key_from_refused(stand: Stand) -> None:
+    """``preempts`` + ``key_from`` + ``metadata.manages_own_reply`` — отказ: ``False``, один WARNING, команды нет
+    (повтор ответил бы на тот же запрос второй раз). Контроль: тот же флаг с ``targets="all"`` (повтора нет) принят."""
+    stand.executor()
+    before = len(stand.log.of("warning"))
+
+    refused = stand.cm.register_command(
+        "self_reply_stop",
+        lambda d: d,
+        preempts="io",
+        key_from="device_id",
+        metadata={"manages_own_reply": True},
+    )
+
+    assert refused is False
+    assert len(stand.log.of("warning")) - before == 1, stand.log.of("warning")
+    assert stand.cm.get_command_info("self_reply_stop") is None
+    accepted = stand.cm.register_command(
+        "self_reply_park", lambda d: d, preempts="io", targets="all", metadata={"manages_own_reply": True}
+    )
+    assert accepted is True
+
+
+def test_h9_stop_calling_itself_from_repeat_does_not_loop(stand: Stand) -> None:
+    """Обработчик ``stop`` зовёт свой же ``stop`` того же прибора (охрана от рекурсии — на потоке). На потоке приёма
+    вложенный повтор ставится как раньше; изнутри повтора — нет: повторы конечны, следующий ``run`` D исполнен."""
+    stand.executor()
+    stand.ordinary("move", "run")
+    inside = threading.local()
+
+    def stop(data: dict) -> dict:
+        stand.wire("D").append("stop")
+        if not getattr(inside, "on", False):
+            inside.on = True
+            try:
+                assert stand.cm.handle_command(_stop_message("D")) == STOP_OK
+            finally:
+                inside.on = False
+        return STOP_OK
+
+    stand.stop_class("stop", handler=stop)
+    stand.running("move", "D")
+
+    assert stand.call("stop", "D") == STOP_OK
+    stand.release_all()
+    stand.drain()
+    later = stand.queue("run", "D")
+
+    assert later.wait() == [{"success": True, "did": "run"}]
+    stand.drain()
+    assert stand.wire("D") == ["stop", "stop", "move", "stop", "stop", "run"]
+
+
+def test_h10_a_stop_b_stop_a_stop_one_key(stand: Stand) -> None:
+    """``A`` -> ``B`` -> ``A`` на одном ключе (переход по полю ``hop``). Поток приёма ставит повторы ``B`` и ``A``
+    (внешний ``A`` заменяет вложенный); изнутри повторов новых повторов нет."""
+    stand.executor()
+    stand.ordinary("move")
+
+    def chain(name: str) -> Callable[[dict], dict]:
+        def handler(data: dict) -> dict:
+            hop = data.get("hop", 0)
+            stand.wire("D").append(f"{name}{hop}")
+            if hop < 2:
+                nxt = "stop_b" if name == "stop_a" else "stop_a"
+                stand.cm.handle_command({"command": nxt, "data": {"device_id": "D", "hop": hop + 1}})
+            return STOP_OK
+
+        return handler
+
+    stand.stop_class("stop_a", handler=chain("stop_a"))
+    stand.stop_class("stop_b", handler=chain("stop_b"))
+    stand.running("move", "D")
+
+    assert stand.call("stop_a", data={"device_id": "D", "hop": 0}) == STOP_OK
+    stand.release_all()
+    stand.drain()
+
+    assert stand.wire("D") == [
+        "stop_a0",
+        "stop_b1",
+        "stop_a2",
+        "move",
+        "stop_b1",
+        "stop_a2",
+        "stop_a0",
+        "stop_b1",
+        "stop_a2",
+    ]
+
+
+def test_h11_stop_of_other_key_from_repeat_still_repeats(stand: Stand) -> None:
+    """Метка — по пересечению ключа: повтор ``stop`` D зовёт ``stop`` E при исполняемой ``move`` E — повтор E
+    ставится (ключ E повтором D не занят)."""
+    stand.executor()
+    stand.ordinary("move")
+    calls_d: list[int] = []
+    called_e = threading.Event()
+
+    def stop(data: dict) -> dict:
+        device = data["device_id"]
+        stand.wire(device).append("stop")
+        if device == "D":
+            calls_d.append(1)
+            if len(calls_d) == 2:  # повтор D
+                assert stand.cm.handle_command(_stop_message("E")) == STOP_OK
+                called_e.set()
+        return STOP_OK
+
+    stand.stop_class("stop", handler=stop)
+    stand.running("move", "D")
+    stand.running("move", "E")
+
+    assert stand.call("stop", "D") == STOP_OK
+    stand.release("move", "D")
+    assert called_e.wait(WAIT_S), "повтор D не позвал stop E"
+    stand.release("move", "E")
+    stand.drain()
+
+    assert stand.wire("D") == ["stop", "move", "stop"]
+    assert stand.wire("E") == ["stop", "move", "stop"]

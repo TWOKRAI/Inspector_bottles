@@ -119,5 +119,14 @@ h7 снятие до подачи в свой исполнитель (`targets="
 - serena, qex, graphify, codegraph в этой сессии не применял (дерево — ветка, их индексы описывают `main`); поиск
   вызывающих — `git grep`.
 
+## Правки по ревью кода (две находки, `af851e55f`)
+
+1. `preempts` + `key_from` + `metadata.manages_own_reply` — отказ регистрации (`False`, один WARNING). Хазард h8.
+2. Стоп из самого повтора с пересекающимся ключом повтора не ставит: метка потока (`threading.local` уровня модуля,
+   стек ключей) ставится в действии повтора. Хазарды h9 (обработчик зовёт свой стоп), h10 (`A` -> `B` -> `A` на одном
+   ключе), h11 (стоп другого ключа из повтора — повтор ставится).
+Инъекции: J1 (отказ убран) -> h8; J2 (метка не читается) -> h9, h10; J3 (метка без пересечения ключей) -> h11 —
+все три совпали с предсказанием. Хазард-файл: 13 passed; прочие файлы — без изменений в счёте.
+
 memory hits: `scripts/memory/search.py preempt stop keyed executor sticky` -> `project_executor_pause_is_a_developer_mode.md`,
 `project_one_keyed_queue_replace_pm_ready_gate.md`, `feedback_operator_stop_is_tested_while_the_robot_moves.md` (прочие не по теме).
