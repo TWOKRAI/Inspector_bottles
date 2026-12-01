@@ -14,6 +14,7 @@
   списки.
 - Лишний ключ: занят и `data["extra.<ключ>"]` — приставка `extra.` добавляется ещё, пока имя не свободно. Несериализуемое
   значение → `write_batch` бросает, пачка не записана.
+- Хранилище только дописывает: сохранённая строка не правится никогда.
 
 ## Порт: общий набор `StorageContractSuite`
 
@@ -92,9 +93,11 @@
 | на прочее | `text` → `unsupported` |
 | `filter` / `filter_ops` | все поля конверта кроме `data` / `FILTER_OPS` |
 | `sort` | те же поля и `pos` |
+
 Всегда: `shared`=False, `durable`=False, `text`=False, `data_filter`=False, `count`=False, `cap`=True, `retention`=True.
-`stats()["storages"]["<имя>"]` = `{"path": "", "policy_rev": None}`. `close` хранилища данных не стирает.
-> Спорное место: см. `questions.md`, В6.
+`close` хранилища данных не стирает.
+`stats()["storages"]["<имя>"]` у хранилища в памяти: `path` = `""`; пока политики нет, `policy_rev` = `""`; `age` и
+`age_lag_sec` = `None`.
 - Под замком хранилища памяти берётся только снимок строк и отметка уборки; отбор, сортировка и выгрузка — вне замка.
 - `memory_storage._matches(row, plan)`: имя, сигнатура и вызов через модуль сохраняются (на них стоят тесты 1.2).
 - `memory_storage.make(config)`: `max_rows_per_journal` — нет ключа 100 000, `None` — без потолка; на журнал;

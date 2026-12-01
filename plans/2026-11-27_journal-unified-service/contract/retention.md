@@ -13,7 +13,6 @@
 - `purge_expired` общего хранилища берёт `policy()`; `{}` или исключение → не убирает, `sweep_without_policy` +1.
   `stats()["storages"][имя]["policy_rev"]` = `policy()["rev"]` или `""`.
 - Суженный вызов `purge_expired(journal=)` `last_sweep_ts` не меняет.
-> Спорное место: см. `questions.md`, В6.
 
 ## Политика своей ревизии (П3)
 
@@ -25,7 +24,6 @@
   Журнала нет в политике — не удаляется. `stats()["storages"][имя]["policy_current"]: bool`.
 - Пустая ревизия (сборки или политики) своей не считается — П3 действует; П3 действует и при явном
   `now`. Счётчик `sweep_policy_mismatch` +1 на хранилище за каждый вызов с П3, в том числе с `journal=`.
-> Спорное место: см. `questions.md`, В7.
 
 ## Часы возраста: инвариант
 
@@ -97,7 +95,9 @@ s is None  → age_now = w
              delta = x, если 0 ≤ x ≤ clock_gap_max_sec, иначе 0;  age_now = s.age + delta
 журнал хранилища: срок r по П3 → purge_aged(имя, before_age = age_now − r, keep_last = потолок)
 journal is None → advance_age_clock(age_now, w, m)   (бросил → строка лога, соседние хранилища убираются)
+
 |e_w − delta| > 3600 → строка лога и clock_uncounted +1
+
 ```
 - **Правило такта.** Отсчёт начала такта — для хранилищ без `IAgeClock` и для `last_sweep_ts`. Для хранилища с
   `IAgeClock` отсчёт `w`, `m` берётся после возврата его `age_clock()`, один на хранилище за такт; шаг часов,

@@ -14,6 +14,7 @@
 | Ключи | Где смысл |
 |---|---|
 | `data_normalized` | `envelope.md` |
+| `rejected_overrides` | `protection.md` |
 | `config_rev` | `config.md` |
 | `passport_bad_values` | `config.md`, `write.md` |
 | `verifier_failed` | `protection.md` |
@@ -149,6 +150,7 @@
 Источник: поправки 46, 47, 55.
 
 Ключи: `name, writing, process, boot, config_rev, journals, written, lost, summary`; `name` = `"journal"`.
+
 | Случай | `writing` | прочие | `summary` |
 |---|---|---|---|
 | не сшит (нет `bind_process`) | `False` | `process`, `boot`, `config_rev` = `""`; `journals`, `written`, `lost` = `0` | `не пишет: журнал процесса не сшит` |

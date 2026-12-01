@@ -34,10 +34,14 @@
 - Пол: `protected_floor[имя]` = `{retention_sec, cap_rows, storage, delivery, queue, retry, enabled: true, collapse_events,
   collapse_sec, exclude_ops}`, значения L1 как их примет сток (после разбора по полю; `collapse_events` без `admit`/`outcome`;
   `storage` — разрешённое имя). `protected` сверяется отдельно, вид `unprotect`.
-- Рецепт у защищённого журнала не меняет поля пола. У незащищённого — меняет.
-  `retention_sec`, `cap_rows` - вид `lower`; `enabled` - `disable`; `protected` - `unprotect`; `storage`, `delivery`, `queue`,
-  `retry`, `collapse_events`, `collapse_sec`, `exclude_ops` - `invalid`, остаётся L1, строка
-  `{"journal", "field", "layer": "recipe", "kind": "invalid"}`.
+- Рецепт у защищённого журнала не меняет:
+  - `storage`, `delivery`, `queue`, `retry`, `collapse_events`, `collapse_sec`, `exclude_ops` — вид `invalid`;
+  - `protected` — вид `unprotect`;
+  - `enabled` — вид `disable`.
+- `retention_sec` и `cap_rows` рецепту нельзя только понизить (вид `lower`); повышать можно.
+- Отвергнутое остаётся из L1, строка `{"journal", "field", "layer": "recipe", "kind": "invalid"}`; у видов `lower`,
+  `unprotect`, `disable` форма та же со своим `kind`.
+- У незащищённого журнала рецепт эти поля меняет.
 - Рецепт при защищённых в L1: отличие `default_storage` или `storages.<s>` (s — хранилище защищённого) → L1, одна строка
   `{"journal": "", "field": "default_storage" | "storages.<s>", "layer": "recipe", "kind": "invalid"}`. Новое хранилище можно.
 
@@ -56,6 +60,8 @@
   `storage`, прочие поля пола, структура и маршруты запрещены.
 - `policy_rejected` = длина `rejected_overrides` при сборке; на каждый отказ — строка лога без значения.
 - Предупреждения `publish_policy` по строкам `rejected_overrides` - `seam.md`.
+- `stats()["rejected_overrides"]` — копия строк отказа, всегда список; `STATS_KEYS` и `stats()` += `policy_rejected`,
+  `rejected_overrides`.
 
 ## Только слой приложения (L1)
 
@@ -69,7 +75,9 @@
 
 Источник: поправка 73.
 
-- Сборка журнала: паспорт каждого имени из `protected_floor` сверяется с полом по всем полям пола; отличие → значение пола,
+- Сборка журнала: паспорт каждого имени из `protected_floor` сверяется с полом. `retention_sec`/`cap_rows` берутся из
+  пола, только если в паспорте они НИЖЕ (и нет `allow_protected_lowering`); повышенные остаются. Прочие поля пола и
+  `protected` берутся из пола при любом отличии. На отличие —
   строка со слоем `"process"` и видом по полю (`lower`, `disable`, `unprotect`, иначе `invalid`),
   `policy_rejected` +1. Имя из `protected_floor` защищено, что бы ни говорил паспорт: `protected: false` → `true`, вид
   `unprotect`. Понижение срока и потолка разрешает только `allow_protected_lowering` конфига сборки.
@@ -93,7 +101,6 @@
 
 - Спутник рецепта не меняет у защищённого журнала `documents.factory`, `storages.<его хранилище>`, `default_storage`,
   `protected_floor`. `observability.commands.observe: false` действует, но назван в отчёте плоскости и строкой лога.
-> Спорное место: см. `questions.md`, В2.
 
 ## Порт проверки автора
 
@@ -171,4 +178,3 @@ L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL в
     `enabled True, exclude_ops [], collapse_events [], retention_sec 315360000.0`; `policy_rejected == 4`, у 4 строк `layer ==
     "process"`. Плечо: паспорта нет → `passport("verdict")["protected"] is True`, `policy_rejected == 1`. КОНТРОЛЬ: без пола
     паспорт как дан.
-> Спорное место: см. `questions.md`, В5.

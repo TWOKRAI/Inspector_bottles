@@ -7,12 +7,11 @@
 Источник: поправки 70, 94.
 
 - Колонки паспортов задаёт `system.yaml`: `device_command` — `columns: [ts, event, subject, op, origin, author, outcome,
-  reason_code, reason, repeats]`; `command_refusal` — `columns: [ts, process, op, reason_code, origin, subject, repeats]`.
-- Задача 1.5k добавляет в конец `columns` у `device_command` и `command_refusal` элемент `"group"`.
-- Окно: `author` в `columns` у `command_refusal` и `command_unknown` — задача 1.5k.
+  reason_code, reason, repeats]`; `command_refusal` — `columns: [ts, process, op, reason_code, origin, author, subject, repeats, group]`.
+- Элемент `"group"` в конце `columns` у `device_command` и `command_refusal` добавляет задача 1.5k (`system.yaml`).
+- `author` у `command_refusal` — решение владельца «Добавить колонку» (`decisions.md`).
 - `columns` у `command_unknown` — `[ts, process, op, origin, author, repeats, group]`.
 - У остальных паспортов `columns` в 1.0 нет.
-> Спорное место: см. `questions.md`, В8.
 
 ## Модель и панель
 
@@ -45,6 +44,7 @@
   `ObservabilityTabs.select_tree_key(<имя>)`.
 - Окно 1.0: разделы «Команды приборов» и «Отказы команд», колонки из конфига; сортировка, фильтры, выгрузка — 2.2, 2.4
   после 1.0.
+- Выгрузка (2.4) на `denied` останавливается с тем же текстом, что строка состояния.
 
 ## Языки и тексты экрана
 
@@ -112,6 +112,7 @@
   `"Приборы"`. Этот файл добавляется в FILES, меняет только tester и только этот литерал.
   `test_refusal_section_columns_from_yaml` (`""`) не меняется.
 - Смена группы из `read`: выбор прежний, «Дальше» шлёт прежний `where`.
+
 | Поломка | Ожидаемые красные |
 |---|---|
 | чтение каталога в конструкторе | 2 |
@@ -122,6 +123,7 @@
 | выбор сохраняется по индексу | 6 |
 | выбор не сброшен в presenter на пропавшей группе | 7 |
 | `set_group` вне `_load` | тест автора |
+
 Перед «Обновить»: `backend_ctl send_command devices robot_point_list {}` (как в `tasks/2.6.md`).
 
 ## Задача 1.5k: `system.yaml`, снимки, тесты окна, живой запуск

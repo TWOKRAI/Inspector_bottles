@@ -37,6 +37,7 @@
 - Горячий ключ `commands`: таблица заменяется одним присваиванием; под `_stats_lock`: `command_route_bad` += негодные,
   набор предупреждённых целей очищается (и при добавлении журнала тоже); путь `commands` в `applied`. Слой выше L1 не уводит
   команду из защищённой цели L1 (`routes[c]`, иначе `default`): остаётся L1, `rejected[путь] = "protected"`.
+- Пол — `protected_floor` конфига сборки; нет его — значения сборки.
 
 ## `reconfigure`: замки и применение
 
@@ -130,7 +131,7 @@
   `credential` в `JournalReadParams` и в параметрах `journal.journals` — аддитивно с 3.1 п. 4.
 - Задачи 1.1e и 4.3 — после 1.0.
 - 2.4: фильтры раздела отказов — `op`, `reason_code`, `origin`, `process` (сверить, что фильтры берутся из
-  `capabilities.filter`). Поведение на `denied` — `read.md`.
+  `capabilities.filter`). Поведение на `denied` — `screen.md`.
 - 1.5b: тест на настоящих объектах — `config.reload` меняет маршрут.
 
 ## Заметки задачам после 1.0

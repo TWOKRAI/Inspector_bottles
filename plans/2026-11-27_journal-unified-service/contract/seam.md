@@ -9,7 +9,6 @@
 - `current_journal()` до `bind_process` → `NullJournal`; второй `bind_process` (другого журнала) побеждает;
   `wiring.reset_current_journal()` — для тестов. `journal_of(services)`: атрибут `document_sink`; нет его или у объекта нет
   `record` и `read` → `NullJournal`.
-> Спорное место: см. `questions.md`, В1.
 
 ## `NullJournal`
 
