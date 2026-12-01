@@ -11,13 +11,15 @@ Output-плагин: process(items) -> items (pass-through с side-effect сох
   * Retention: хранить N последних дней (старые папки-даты удаляются).
   * Форматы: jpeg / png / bmp / tiff / webp.
   * Режимы: stream (каждый N-й кадр) и trigger (по команде save_now) с буфером last/accumulate.
+    Незаписанный кадр trigger-буфера остаётся в буфере до следующего сброса (новые вытесняют по размеру).
   * Вход trigger (True/False, optional): сохранение по фронту False→True — с провода (сигнал
     другой ноды) или вручную через register manual_trigger в инспекторе.
   * Атомарная запись: *.tmp + rename — крах не оставляет битый кадр.
 
 Thread-safety: process() идёт из data-worker потока, _cmd_save_now() — из system-потока.
 Доступ к буферу/индексу/папке/счётчикам — под self._lock. Тяжёлый retention (rmtree)
-выполняется ВНЕ lock, чтобы не блокировать data-worker.
+выполняется ВНЕ lock, чтобы не блокировать data-worker. Сбросы буфера идут по одному под
+self._flush_lock; порядок замков только _flush_lock → _lock.
 
 V3_MY_PURE: plugin самодостаточен — все параметры ВСЕГДА через self._reg.
 """
@@ -151,6 +153,8 @@ class FrameSaverPlugin(ProcessModulePlugin):
 
         # Состояние (общий lock — буфер + индекс + папка + счётчики).
         self._lock = threading.Lock()
+        # Держится весь _flush_buffer (забрать → записать → вернуть). Брать только ДО _lock, не под ним.
+        self._flush_lock = threading.Lock()
         self._buffer: deque[dict] = deque(maxlen=max(1, self._reg.buffer_size))
         self._frame_count: int = 0
         self._index: int = 0  # текущий индекс (counter); resume сидит его с диска
@@ -194,9 +198,18 @@ class FrameSaverPlugin(ProcessModulePlugin):
     def shutdown(self, ctx: PluginContext) -> None:
         """Финальный flush буфера (trigger) + статистика."""
         if self._reg.save_mode == "trigger":
-            flushed = self._flush_buffer()
-            if flushed:
-                ctx.log_info(f"FrameSaverPlugin[{self._camera_id}]: сброшено {flushed} буферных кадров при остановке")
+            try:
+                flushed, _, _ = self._flush_buffer()
+                if flushed:
+                    ctx.log_info(
+                        f"FrameSaverPlugin[{self._camera_id}]: сброшено {flushed} буферных кадров при остановке"
+                    )
+            finally:  # сброс мог бросить — потерю всё равно пишем, исключение идёт дальше
+                if self._buffer:
+                    ctx.log_error(
+                        f"FrameSaverPlugin[{self._camera_id}]: "
+                        f"потеряны буферные кадры при остановке: {len(self._buffer)}"
+                    )
         ctx.log_info(f"FrameSaverPlugin[{self._camera_id}]: shutdown, сохранено кадров: {self._saved_count}")
 
     def process(self, items: list[dict]) -> list[dict]:
@@ -257,6 +270,7 @@ class FrameSaverPlugin(ProcessModulePlugin):
 
         Запись/индекс/счётчики — под self._lock. Тяжёлый retention выполняется ВНЕ lock.
         Возвращает meta-dict сохранённого кадра (или None если кадра нет / ошибка).
+        «Записан» = картинка на месте (tmp.replace прошёл): после этого метод не бросает, иначе повтор даст дубль.
         """
         frame = item.get("frame")
         if frame is None:
@@ -268,16 +282,16 @@ class FrameSaverPlugin(ProcessModulePlugin):
             # Префикс и расширение читаются из регистра один раз: они идут и в скан, и в имя.
             prefix = self._reg.filename_prefix
             ext = self._ext()
-            target = self._resolve_dir(prefix, ext)  # папка дня; rescan индекса + флаг cleanup
-
-            fid = item.get("frame_id") if self._reg.index_source == "frame_id" else None
-            fid_idx = None if fid is None else int(fid)
+            target: Path | None = None
             tmp: Path | None = None
 
             # Кодируем через imencode (расширение задаётся явно — imwrite не понял бы .tmp),
             # пишем байты во временный файл и атомарно переименовываем: крах не оставит битый кадр.
             ok = False
             try:
+                target = self._resolve_dir(prefix, ext)  # папка дня; rescan индекса + флаг cleanup
+                fid = item.get("frame_id") if self._reg.index_source == "frame_id" else None
+                fid_idx = None if fid is None else int(fid)
                 if fid_idx is None:  # counter (или frame_id отсутствует) — без перезаписи
                     path = self._next_free_path(target, prefix, ext)
                 else:
@@ -288,14 +302,14 @@ class FrameSaverPlugin(ProcessModulePlugin):
                     tmp.write_bytes(buf.tobytes())
                     tmp.replace(path)  # АТОМАРНЫЙ rename
                     ok = True
-            except (cv2.error, OSError, ValueError) as exc:
+            except (cv2.error, OSError, ValueError, TypeError, OverflowError) as exc:  # Overflow: int(inf)
                 self._ctx.health.report_error(exc, context="frame_saver.write", throttle=30.0)
                 ok = False
 
             if ok:
                 self._saved_count += 1
                 self._error_streak = 0
-                h, w = (frame.shape[0], frame.shape[1]) if hasattr(frame, "shape") else (0, 0)
+                h, w = (*getattr(frame, "shape", ()), 0, 0)[:2]  # 1-D массив тоже кодируется — не бросаем
                 meta = {
                     "path": str(path),
                     "frame_id": item.get("frame_id"),
@@ -306,8 +320,16 @@ class FrameSaverPlugin(ProcessModulePlugin):
                 }
                 self._last_meta = meta
                 if self._reg.write_sidecar:
-                    self._write_sidecar(path, item, meta)
+                    try:
+                        self._write_sidecar(path, item, meta)
+                    except Exception as exc:  # noqa: BLE001 — картинка уже записана
+                        self._ctx.health.report_error(exc, context="frame_saver.sidecar", throttle=30.0, file=path.name)
             else:
+                if target is None:  # отказала сама папка: в лог идёт output_dir
+                    try:
+                        target = Path(self._reg.output_dir).resolve()
+                    except Exception:  # noqa: BLE001  # no-health: ошибка записи уже отчитана выше
+                        target = self._reg.output_dir
                 self._on_write_error(target, tmp)
 
             # Захватываем и сбрасываем флаг retention ПОД lock (гонка между потоками).
@@ -316,7 +338,10 @@ class FrameSaverPlugin(ProcessModulePlugin):
 
         # --- вне self._lock: тяжёлый retention не держит data-worker ---
         if do_cleanup:
-            self._cleanup_old_days(Path(self._reg.output_dir).resolve())
+            try:
+                self._cleanup_old_days(Path(self._reg.output_dir).resolve())
+            except Exception as exc:  # noqa: BLE001 — картинка уже записана
+                self._ctx.health.report_error(exc, context="frame_saver.retention", throttle=30.0)
 
         return meta
 
@@ -403,14 +428,14 @@ class FrameSaverPlugin(ProcessModulePlugin):
         else:
             d = base
 
+        d.mkdir(parents=True, exist_ok=True)  # каждый раз: удалённую папку восстанавливаем
         if d != self._cur_dir:
-            d.mkdir(parents=True, exist_ok=True)
-            self._cur_dir = d
             self._cleanup_tmp(d)  # удалить осиротевшие *.tmp (краш между imwrite и replace)
             if self._reg.index_source == "counter":
                 self._index = self._scan_last_index(d, prefix, ext)  # продолжить с max+1
             if self._reg.max_days > 0 and self._reg.subfolder_by_date:
                 self._pending_cleanup = True  # retention выполнится вне lock
+            self._cur_dir = d  # ПОСЛЕДНИМ: сбой скана не оставляет папку «уже разобранной»
         elif (prefix, ext) != self._cur_name and self._reg.index_source == "counter":
             # Та же папка: номер не начинается заново (label_angle отклоняет два кадра с одним номером).
             self._index = max(self._index, self._scan_last_index(d, prefix, ext))
@@ -457,7 +482,7 @@ class FrameSaverPlugin(ProcessModulePlugin):
                 except OSError as e:
                     self._ctx.health.report_error(e, context="frame_saver.retention", path=str(sub))
 
-    def _on_write_error(self, target: Path, tmp: Path | None) -> None:
+    def _on_write_error(self, target: Path | str, tmp: Path | None) -> None:
         """Учёт ошибки записи: счётчик + троттлинг логов + подчистка tmp."""
         self._total_errors += 1
         self._error_streak += 1
@@ -488,16 +513,43 @@ class FrameSaverPlugin(ProcessModulePlugin):
             return [cv2.IMWRITE_PNG_COMPRESSION, 3]
         return []  # bmp / tiff — без параметров
 
-    def _flush_buffer(self) -> int:
-        """Сбросить буфер (trigger) на диск. Возвращает число сохранённых."""
-        with self._lock:
-            items = list(self._buffer)
-            self._buffer.clear()
+    def _flush_buffer(self) -> tuple[int, int, int]:
+        """Сбросить буфер (trigger) на диск. Возвращает (сохранено, не записано, в буфере после сброса).
+
+        Незаписанные кадры (и остаток при исключении) возвращаются в начало буфера. Размер буфера снимается
+        под _flush_lock: после его освобождения ждущий сброс может забрать кадры.
+        """
         saved = 0
-        for it in items:  # _save_frame берёт lock сам, без вложенности
-            if self._save_frame(it) is not None:
-                saved += 1
-        return saved
+        failed: list[dict] = []
+        with self._flush_lock:
+            with self._lock:
+                todo = deque(self._buffer)
+                self._buffer.clear()
+            try:
+                while todo:  # _save_frame берёт _lock сам, без вложенности
+                    if self._save_frame(todo[0]) is not None:
+                        saved += 1
+                    elif todo[0].get("frame") is not None:
+                        failed.append(todo[0])
+                    todo.popleft()
+            finally:
+                rest = [it for it in (*failed, *todo) if it.get("frame") is not None]
+                if rest:
+                    self._return_to_buffer(rest)
+            with self._lock:
+                pending = len(self._buffer)
+        return saved, len(failed), pending
+
+    def _return_to_buffer(self, rest: list[dict]) -> None:
+        """Вернуть незаписанные кадры перед пришедшими за время сброса; maxlen вытесняет старые."""
+        with self._lock:
+            if self._reg.buffer_mode == "last":
+                if not self._buffer:  # пришедший за время сброса новее — остаётся он
+                    self._buffer.append(rest[-1])
+            else:
+                newer = list(self._buffer)
+                self._buffer.clear()
+                self._buffer.extend(rest + newer)
 
     # --- Команды ---
 
@@ -507,7 +559,15 @@ class FrameSaverPlugin(ProcessModulePlugin):
             with self._lock:
                 self._force_next = True
             return {"status": "ok", "message": "next frame will be saved"}
-        saved = self._flush_buffer()
+        saved, failed, pending = self._flush_buffer()
+        if failed:
+            return {
+                "status": "error",
+                "message": f"не записано кадров: {failed}; в буфере сейчас: {pending}",
+                "saved": saved,
+                "failed": failed,
+                "total": self._saved_count,
+            }
         return {"status": "ok", "saved": saved, "total": self._saved_count}
 
     def _cmd_get_stats(self, data: dict) -> dict:

@@ -60,12 +60,12 @@ G env BACKEND_CTL=1 INSPECTOR_GUI_UNATTENDED=1 INSPECTOR_LOG_DIR=logs_live/mvs_<
 
 ### 4.1 Что умеет `frame_saver` (по коду `Plugins/io/frame_saver/`)
 
-- Имя файла жёстко: `<filename_prefix>_<индекс:0{index_padding}d>.<ext>` (`plugin.py:379`, `_frame_path`). Шаблона каталога/имени (`subfolder_template`) НЕТ — это Task 3.1 плана DS-1, DEFERRED (DS-В4). `save_when` — тоже DEFERRED (Task 2.2).
-- Каталог: `output_dir` [+ `<YYYY-MM-DD>` при `subfolder_by_date=true`]. Формат `png|jpeg|bmp|tiff|webp`. Запись атомарная (`*.tmp` + rename). `output_dir`, `filename_prefix`, `image_format` читаются из регистра на каждом сохранении — меняются на ходу (`plugin.py:269`, `_resolve_dir` :395).
+- Имя файла жёстко: `<filename_prefix>_<индекс:0{index_padding}d>.<ext>` (`plugin.py:404`, `_frame_path`). Шаблона каталога/имени (`subfolder_template`) НЕТ — это Task 3.1 плана DS-1, DEFERRED (DS-В4). `save_when` — тоже DEFERRED (Task 2.2).
+- Каталог: `output_dir` [+ `<YYYY-MM-DD>` при `subfolder_by_date=true`]. Формат `png|jpeg|bmp|tiff|webp`. Запись атомарная (`*.tmp` + rename). `output_dir`, `filename_prefix`, `image_format` читаются из регистра на каждом сохранении — меняются на ходу (`plugin.py:283`, `_resolve_dir` :420).
 - Нумерация (`counter`): при входе в папку — максимум среди файлов текущих префикса и формата + 1. Пока плагин в этой папке, смена префикса или формата номер не понижает. После возврата в папку или перезапуска номера под разными префиксами могут повторяться; файлы не затираются.
 - Занятое имя (картинка или `<то же имя>.json`) не затирается: берётся следующий номер. Имя по `frame_id` из кадра не проверяется (в этом рецепте `counter`).
 - `.json`-sidecar (`write_sidecar`) пишется ТОЛЬКО если во входном item есть dict `item["sidecar"]` (`_write_sidecar`: «payload не dict -> return»). Кадр камеры его не несёт (его делает `center_crop`: `Plugins/processing/center_crop/plugin.py:196`). Вывод: **для кадров камеры без crop sidecar не появится**; буква и угол живут только в пути и имени.
-- Режимы: `stream` (каждый N-й кадр) и `trigger` (буфер `last`/`accumulate` до команды `save_now`; `buffer_size` читается в `configure()` — менять только в рецепте, не на ходу, `plugin.py:154`).
+- Режимы: `stream` (каждый N-й кадр) и `trigger` (буфер `last`/`accumulate` до команды `save_now`; `buffer_size` читается в `configure()` — менять только в рецепте, не на ходу, `plugin.py:158`).
 - Команды: `save_now`, `get_stats` (`saved_count`, `output_dir`, `last_saved`); имя команды у процесса `saver` сверить `introspect_handlers("saver")` — НЕ проверено на живом.
 
 ### 4.2 Схема имён (минимальный вариант)
@@ -80,7 +80,7 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 
 ### 4.3 Рецепт записи
 
-Временный `hikvision_capture.yaml` не в git. **Решение лиду:** положить рецепт capture в git (где — решение лида; в `multiprocess_prototype/recipes/` я его не создавал) ИЛИ собирать из `hikvision_inspect.yaml` по блокам ниже. Блоки по образцу `color_inspect.yaml:113-137` (плоские ключи) — загрузчиком и на железе НЕ прогонялись:
+Временный `hikvision_capture.yaml` не в git. **Решение лиду:** положить рецепт capture в git (в `multiprocess_prototype/recipes/` не создавал) ИЛИ собирать из `hikvision_inspect.yaml` по блокам ниже. Блоки по образцу `color_inspect.yaml:113-137` (плоские ключи) — загрузчиком и на железе НЕ прогонялись:
 
 ```yaml
 # 1) в процессе camera_0:  chain_targets: [gui, saver]      # было [gui]
@@ -105,9 +105,9 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
       target: saver.frame_saver.frame
 # 4) разрешение камеры: resolution_width: 1624, resolution_height: 1240   # [ВОПРОС ЛИДУ], см. 4.5
 ```
-Сохранять прямо с `camera_0`: плагин камеры отдаёт BGR (`hikvision_inspect.yaml:6-7`, `hikvision_letter_robot.yaml:24-27`; по пробе cv2 на синтетике, на приборе не проверено — визит 6.3, шаг 0 в 4.4), `cv2.imencode` в `frame_saver` ждёт BGR. Из какой точки писал временный рецепт 0.5 — не записано; цвет 0.5 подтверждён «как BGR» (`0.5.result.md`).
+Сохранять прямо с `camera_0`: плагин камеры отдаёт BGR (`hikvision_inspect.yaml:6-7`, `hikvision_letter_robot.yaml:24-27`; по пробе cv2 на синтетике, на приборе не проверено — визит 6.3, шаг 0 в 4.4), `cv2.imencode` в `frame_saver` ждёт BGR. Точка записи рецепта 0.5 не записана; цвет 0.5 подтверждён «как BGR» (`0.5.result.md`).
 
-`trigger`+`accumulate` выбран, чтобы смена каталога/префикса не «протекала» кадрами: в `stream` между двумя `set_register` кадры уйдут не туда.
+`trigger`+`accumulate`: в `stream` между двумя `set_register` кадры уйдут не туда.
 
 ### 4.4 Процедура на ячейку (буква, угол)
 
@@ -116,6 +116,8 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 2. `set_register_verified("saver", "frame_saver", "output_dir", "data/mvs_stand/day1/<БУКВА>")` и то же для `filename_prefix` = `a<УГОЛ:03d>` (имя регистра `frame_saver` взято из `0.5.result.md` «set_register saver frame_saver output_dir»; сверить `introspect_registers("saver")`). `set_register_verified` возвращает `verified/expected/actual` (`backend_ctl/AGENTS.md:116`).
 3. `send_command("saver", "save_now")` — сбросит последние 3 кадра буфера. Повторить с перекладкой диска (пример: 2 раза = 6 кадров на ячейку). Кадры подряд при 25 Гц почти одинаковы, различие даёт только перекладка.
 4. `send_command("saver", "get_stats")` — `saved_count` растёт на 3 за вызов.
+5. **Перед остановкой стенда:** `set_register_verified("saver", "frame_saver", "output_dir", "data/mvs_stand/_stop")`. Иначе сброс буфера при остановке запишет кадры (возможно, пустой лоток) с меткой последней буквы.
+6. `save_now` ответил `status: error` — кадры остались в буфере. Прочитать лог (`logs_live/mvs_<дата>`, «запись не удалась» и путь; `log_tail` видит лишь новые записи), исправить `output_dir` той же буквы, повторить `save_now`, проверить `saved`.
 
 ### 4.5 Постановка (камера, свет, фокус, геометрия)
 
@@ -157,7 +159,7 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 
 ## 6. Проверка без железа (до дня)
 
-- `frame_saver`: `G`-класс light: `bash ".../machine_gate.sh" light <session> env PYTHONPATH=$PWD .../.venv/bin/python -m pytest Plugins/io/frame_saver/tests -q --tb=short` -> **65 passed** (2026-11-30, Windows, `fix/day1-capture-traps`; в этой выборке живая смена `output_dir`/`filename_prefix` через `set_register` на процессе не проверена — это мой пробел).
+- `frame_saver`: `G`-класс light: `bash ".../machine_gate.sh" light <session> env PYTHONPATH=$PWD .../.venv/bin/python -m pytest Plugins/io/frame_saver/tests -q --tb=short` -> **92 passed** (2026-11-30, Windows, `fix/frame-saver-save-now`; в этой выборке живая смена `output_dir`/`filename_prefix` через `set_register` на процессе не проверена — это мой пробел).
 - Скрипт набора: `.../python -m pytest scripts/tests/test_day1_capture_check.py -q --tb=short` -> **7 passed**; инъекция (знак сравнения резкости перевернут) -> 3 failed; на синтетическом наборе 5×8×6 = 240 кадров `-I` прогон -> `ИТОГ: PASS`.
 - Зонд: `mvs_probe.py --fake` (FakeMvCamera, `:872`) — без железа; прогон не делал.
 - Источники для репетиции на Mac: `bridge_synth.yaml` / `dualcam_synth.yaml` (`SyntheticFrameSourcePlugin`), либо `letter_robot_sim.yaml` (кадр от `apps/line_sim` по MJPEG `127.0.0.1:8091`). Репетиция «блок `saver` из 4.3 + `set_register` + `save_now` на синтетике» **не выполнена** — предлагаю сделать до дня (процесс: `saver`, команда `save_now`, регистр `frame_saver` проверить `introspect_*`).
@@ -192,12 +194,12 @@ data/mvs_stand/day1/<БУКВА>/a<УГОЛ:03d>_<индекс:06d>.png
 
 ### Что осталось открытым / ненадёжно
 
-- Весь рецепт 4.3 не загружался и не гонялся (ни Mac, ни железо); имя команды `save_now` у процесса `saver`, регистра `frame_saver`, путь счётчика кадров — не проверены на живом.
-- Схема имён `a<УГОЛ>` + подкаталог буквы — моё предложение (минимум по возможностям `frame_saver`); `.json`-sidecar для кадров камеры без `center_crop` не появится.
-- Резкость: метод 0.5 неизвестен, порог 100 из воздуха (честно: взят как стартовая точка). Размер диска в пикселях скриптом не проверяется; расчёт 337 px / 164 px — арифметика по плановым числам при допущении, что кадр сима 1440×1080.
-- Угол «истинный» при ручной укладке на реальном диске: способ задания и его точность не определены; без этого проверка ошибки угла в 0.4 нечестная.
-- Скрипт-тест: 7 passed, инъекция 3 failed — это синтетика, не реальные кадры камеры; на PNG с железа не гонялся.
-- Права/версия MVS SDK/объектив/диаметр диска — ИСТОЧНИКА НЕТ. Модель `mobilenet_v3` ожидает кропы дисков, набор — полные кадры; нарезает их `letters_baseline.py dir --crop pipeline`.
+- На живом не проверены: рецепт 4.3 (ни Mac, ни железо), `save_now` у `saver`, регистр `frame_saver`, счётчик кадров.
+- Схема имён `a<УГОЛ>` + подкаталог буквы — моё предложение.
+- Резкость: метод 0.5 неизвестен, порог 100 из воздуха (стартовая точка). Размер диска в пикселях скриптом не проверяется; расчёт 337 px / 164 px — арифметика по плановым числам при допущении, что кадр сима 1440×1080.
+- Способ и точность задания угла на диске не определены: без них проверка угла в 0.4 нечестная.
+- Скрипт-тест: 7 passed, инъекция 3 failed — синтетика; на PNG с железа не гонялся.
+- Права/версия MVS SDK/объектив/диаметр диска — ИСТОЧНИКА НЕТ. `mobilenet_v3` ждёт кропы; полные кадры нарезает `letters_baseline.py dir --crop pipeline`.
 
 ### Вопросы лиду / владельцу
 
