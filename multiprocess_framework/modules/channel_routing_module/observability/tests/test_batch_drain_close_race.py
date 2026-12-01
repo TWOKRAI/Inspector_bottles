@@ -282,3 +282,127 @@ def test_flush_with_batch_in_flight_returns_by_deadline_and_decides_nothing():
         assert worker.counters() == _buckets(4, 0, 0, 0)
     finally:
         sink.release.set()
+
+
+class _HookCondition:
+    """Обёртка ``threading.Condition``: вход потока с именем ``owner`` зовёт ``hook()`` ДО взятия замка.
+
+    ``hook`` возвращает ``True``, когда сработал, — дальше он не зовётся.
+    """
+
+    def __init__(self, inner: threading.Condition, owner: str, hook) -> None:
+        self._inner = inner
+        self._owner = owner
+        self._hook = hook
+
+    def __enter__(self):
+        if self._hook is not None and threading.current_thread().name == self._owner and self._hook():
+            self._hook = None
+        return self._inner.__enter__()
+
+    def __exit__(self, *exc):
+        return self._inner.__exit__(*exc)
+
+    def wait(self, timeout=None):
+        return self._inner.wait(timeout)
+
+    def notify_all(self) -> None:
+        self._inner.notify_all()
+
+
+def test_close_between_abandon_check_and_handing_never_reaches_sink_or_goes_negative():
+    """close встаёт между «брошено?» и «отдан» куска 2: сток после решения не зовётся, корзины не < 0.
+
+    Одна пачка из 4 записей, куски по 2. Крюк — на входе потока дренажа в ``_progress`` перед куском 2
+    (сток зван 1 раз, ``written`` 2), ДО взятия замка; в нём ``close(0)`` в другом потоке доходит до
+    конца. Проверка брошенности внутри секции видит решение. Вынесенная из секции, она уже пройдена:
+    кусок 2 уходит стоку после решения, а поздний ответ уводит ``inflight_on_close`` в −2 при
+    сходящейся сумме ``totals()`` — её сверка этого не видит. Детерминированно: окно держит крюк.
+    """
+    calls: list[int] = []
+    after_decision: list[int] = []
+    seen: list[dict] = []  # каждый снимок counters(): в стоке, после решения close, после потока
+    decided = threading.Event()
+    box: dict = {}
+    worker: BatchDrainWorker
+
+    def sink(batch: list[dict]) -> int:
+        calls.append(len(batch))
+        if decided.is_set():
+            after_decision.append(len(batch))
+        seen.append(worker.counters())
+        return len(batch)
+
+    def close_before_chunk_two() -> bool:
+        if len(calls) != 1 or worker.counters()["written"] != 2:
+            return False  # ещё не перед куском 2
+
+        def run() -> None:
+            box["outcome"] = worker.close(0)
+            seen.append(worker.counters())
+            decided.set()
+
+        closer = threading.Thread(target=run, daemon=True)
+        closer.start()
+        closer.join(5.0)
+        box["closer_alive"] = closer.is_alive()
+        return True
+
+    worker = BatchDrainWorker(sink, 64, counter_name="dropped", batch_size=2, flush_interval_sec=5.0, name="hook_race")
+    worker._progress = _HookCondition(worker._progress, "batch-drain-hook_race", close_before_chunk_two)
+    worker._ensure_thread = lambda: None  # 4 записи ложатся до подъёма потока: одна пачка, два куска
+    for n in range(4):
+        worker.write({"n": n})
+    del worker._ensure_thread
+    worker._ensure_thread()
+    drain_thread = worker._thread
+    assert drain_thread is not None
+    drain_thread.join(10.0)
+    assert not drain_thread.is_alive()
+    seen.append(worker.counters())
+
+    assert box.get("closer_alive") is False, "крюк не сработал или close не вернулся"
+    assert box["outcome"] == (2, 2)
+    assert after_decision == [], "сток зван после решения close"
+    assert calls == [2]
+    assert [snapshot for snapshot in seen if min(snapshot.values()) < 0] == []
+    assert worker.counters() == _buckets(2, 0, 2, 0)
+
+
+def test_thread_start_failure_keeps_records_queued_and_voices_once(monkeypatch):
+    """Поток дренажа не поднялся: write не бросает, записи ждут в очереди, голос один; flush дожимает сам.
+
+    Повтор старта — на следующей записи не раньше чем через 1 с; поднявшийся поток пишет дальше.
+    """
+    from multiprocess_framework.modules.logger_module.core import windowed_voice
+
+    voiced: list[str] = []
+    monkeypatch.setattr(windowed_voice, "log_windowed", lambda key, *args, **kwargs: voiced.append(key))
+    original_start = threading.Thread.start
+
+    def refuse(thread: threading.Thread) -> None:
+        if thread.name == "batch-drain-no_thread":
+            raise RuntimeError("can't start new thread")
+        original_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    received: list[int] = []
+    worker = BatchDrainWorker(
+        lambda batch: received.append(len(batch)), 64, counter_name="dropped", flush_interval_sec=5.0, name="no_thread"
+    )
+
+    statuses = [worker.write({"n": n})["status"] for n in range(50)]
+
+    assert statuses == ["success"] * 50
+    assert (worker.depth, worker.counters()) == (50, _buckets(0, 0, 0, 0))
+    assert voiced == ["batch_drain.no_thread.thread"]
+    assert _bounded(lambda: worker.flush(1.0)) == (50, 0)  # потока нет — дожимает сам flush
+
+    monkeypatch.setattr(threading.Thread, "start", original_start)
+    time.sleep(1.1)  # пауза повтора старта
+    worker.write({"n": 50})
+    assert _bounded(lambda: worker.flush(2.0)) == (51, 0)
+    assert any(thread.name == "batch-drain-no_thread" for thread in threading.enumerate())
+    assert _bounded(lambda: worker.close(2.0)) == (51, 0)
+    assert sum(received) == 51
+    assert voiced == ["batch_drain.no_thread.thread"]

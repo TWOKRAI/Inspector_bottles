@@ -364,6 +364,32 @@ def test_sync_and_unknown_journals_have_zero_in_flight_on_close(build):
     }
 
 
+def test_queued_record_survives_drain_thread_start_failure(build, monkeypatch):
+    """Поток очереди не поднялся (проба F): record — seq, не 0; запись в очереди, close её пишет; ничего не бросает."""
+    original_start = threading.Thread.start
+
+    def refuse(thread: threading.Thread) -> None:
+        if thread.name.startswith("batch-drain-journal."):
+            raise RuntimeError("can't start new thread")
+        original_start(thread)
+
+    journal = build({"mem": MEMORY}, {"q": {"delivery": "queued"}})
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    seq = _run_with_deadline(lambda: journal.record("q", "e"), 5.0)
+    monkeypatch.setattr(threading.Thread, "start", original_start)
+
+    assert seq > 0
+    row = journal.stats()["journals"]["q"]
+    assert {key: row[key] for key in ("accepted", "written", "lost_sink", "queue_depth")} == {
+        "accepted": 1,
+        "written": 0,
+        "lost_sink": 0,
+        "queue_depth": 1,
+    }
+    assert _run_with_deadline(lambda: journal.close(1.0), 5.0) == {"written": 1, "lost": 0, "pending": 0}
+    assert journal.stats()["journals"]["q"]["written"] == 1
+
+
 def test_blocked_sync_storage_does_not_hold_seq_or_stats_lock(build):
     probe = HazardStorage(freeze_journal="a")
     journal = build({"mem": _probe("half", probe)}, {"a": {}, "b": {}})

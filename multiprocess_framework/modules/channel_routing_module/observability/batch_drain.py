@@ -82,6 +82,9 @@ DEFAULT_FLUSH_INTERVAL_SEC = 0.1
 #: Дедлайн по умолчанию для :meth:`BatchDrainWorker.close`.
 DEFAULT_CLOSE_TIMEOUT_SEC = 2.0
 
+#: 1.5j: пауза повтора старта потока дренажа после отказа ``Thread.start``, сек.
+_THREAD_RETRY_SEC = 1.0
+
 
 def _resolve_sink(sink: Any) -> Callable[[List[Dict[str, Any]]], Any]:
     """Привести сток к вызываемому «принять список записей».
@@ -193,6 +196,7 @@ class BatchDrainWorker:
         self._closed = False
         self._thread: Optional[threading.Thread] = None
         self._thread_lock = threading.Lock()
+        self._thread_retry_at = 0.0  # 1.5j: не раньше — повтор старта потока после отказа
 
     # ------------------------------------------------------------------
     # Приём (горячий путь эмитента)
@@ -411,12 +415,36 @@ class BatchDrainWorker:
         Экземпляров, которые создали и ни разу не написали, в дереве много
         (tap на менеджере, который не сработал ни разу); поток на каждый из них
         был бы платой за ничего.
+
+        1.5j (проба F): поток, который не поднялся (``can't start new thread``), — не
+        исключение пишущему. Прежде ``_thread`` ставился ДО ``start()``: запись уже лежала в
+        канале, ``write`` бросал (журнал отвечал ``record`` → 0 при ``accepted`` 1), а
+        ``close`` падал на ``join`` неподнятого потока, и запись не попадала ни в одну
+        корзину. Теперь ``_thread`` ставится только поднятому потоку; записи ждут в очереди
+        (их дожимают ``flush``/``close`` сами, :meth:`_drain_inline`), повтор старта — на
+        записи не чаще :data:`_THREAD_RETRY_SEC`, голос — окном.
         """
         with self._thread_lock:
             if self._thread is not None or self._closed:
                 return
-            self._thread = threading.Thread(target=self._run, name=f"batch-drain-{self._name}", daemon=True)
-            self._thread.start()
+            now = time.monotonic()
+            if now < self._thread_retry_at:
+                return
+            thread = threading.Thread(target=self._run, name=f"batch-drain-{self._name}", daemon=True)
+            try:
+                thread.start()
+            except Exception as exc:  # noqa: BLE001 — нет потока: очередь живёт без него
+                self._thread_retry_at = now + _THREAD_RETRY_SEC
+                failure: Optional[BaseException] = exc
+            else:
+                self._thread = thread
+                return
+        # Голос — вне замка (обработчик логов вправе писать обратно в этот воркер).
+        self._voice(
+            "thread",
+            "поток дренажа не поднялся — записи ждут в очереди, дожмёт flush/close",
+            reason=type(failure).__name__,
+        )
 
     # ------------------------------------------------------------------
     # Останов и исход
