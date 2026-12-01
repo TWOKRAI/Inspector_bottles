@@ -68,19 +68,25 @@ _EXECUTION_ERRORS = "command_manager.command.execution.errors"
 _REPEAT_THREAD = threading.local()
 
 
-def _running_repeat_keys() -> list[frozenset[str]]:
-    """Стек ключей повторов СТОП, исполняемых на текущем потоке (создаётся при первом обращении)."""
+def _running_repeat_keys() -> list[tuple[Any, frozenset[str]]]:
+    """Стек ``(исполнитель, ключ)`` повторов СТОП, исполняемых на текущем потоке (создаётся при первом обращении)."""
     keys = getattr(_REPEAT_THREAD, "keys", None)
     if keys is None:
         keys = _REPEAT_THREAD.keys = []
     return keys
 
 
-def _inside_repeat_of(key: frozenset[str] | None) -> bool:
-    """Текущий поток исполняет повтор СТОП с ключом, пересекающимся с ``key``."""
+def _inside_repeat_of(executor: Any, key: frozenset[str] | None) -> bool:
+    """Текущий поток исполняет повтор СТОП на ТОМ ЖЕ объекте исполнителя с ключом, пересекающимся с ``key``.
+
+    Другой исполнитель с тем же ключом не в счёт: его операцию этот повтор не держит — свой повтор нужен.
+    """
     if key is None:
         return False
-    return any(not key.isdisjoint(running) for running in getattr(_REPEAT_THREAD, "keys", ()))
+    return any(
+        entry_executor is executor and not key.isdisjoint(entry_key)
+        for entry_executor, entry_key in getattr(_REPEAT_THREAD, "keys", ())
+    )
 
 
 class CommandManager(BaseManager, ObservableMixin, ICommandManager):
@@ -609,7 +615,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             result = self._dispatch_command(message, command_name, reply)
         finally:
             # Стоп из самого повтора того же ключа повтора не ставит (ревью стадии 5): ключ держит этот повтор.
-            if key_from is not None and busy and not _inside_repeat_of(key):
+            if key_from is not None and busy and not _inside_repeat_of(executor, key):
                 self._submit_preempt_repeat(executor, key, command_name, snapshot)
         if raised is not None:
             raise raised
@@ -628,7 +634,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         def repeat() -> Any:
             ran[0] = True
             running = _running_repeat_keys()
-            running.append(key)  # метка потока: стоп изнутри этого повтора нового повтора не ставит
+            # Метка потока: стоп того же исполнителя и ключа изнутри этого повтора нового повтора не ставит.
+            running.append((executor, key))
             try:
                 return self._run_preempt_repeat(command_name, snapshot)
             except BaseException as exc:  # noqa: BLE001 — сбой вне обработчика (наблюдатель, логгер)

@@ -465,3 +465,39 @@ def test_h11_stop_of_other_key_from_repeat_still_repeats(stand: Stand) -> None:
 
     assert stand.wire("D") == ["stop", "move", "stop"]
     assert stand.wire("E") == ["stop", "move", "stop"]
+
+
+def test_h12_same_key_other_executor_from_repeat_still_repeats(stand: Stand) -> None:
+    """Метка — пара (исполнитель, ключ): повтор ``stop`` D на ``io`` зовёт ``stop2`` D, чей ``preempts`` — ``io2``
+    с исполняемой ``move2`` D. Повтор ``stop2`` ставится: операцию на ``io2`` повтор на ``io`` не держит."""
+    stand.executor("io")
+    stand.executor("io2")
+    stand.ordinary("move")
+    assert stand.cm.register_command("move2", stand.device("move2"), executor="io2", key_from="device_id") is True
+    assert stand.cm.register_command("stop2", stand.device("stop2"), preempts="io2", key_from="device_id") is True
+    calls: list[int] = []
+    called = threading.Event()
+
+    def stop(data: dict) -> dict:
+        stand.wire("D").append("stop")
+        calls.append(1)
+        if len(calls) == 2:  # повтор stop на io
+            assert stand.cm.handle_command({"command": "stop2", "data": {"device_id": "D"}}) == {
+                "success": True,
+                "did": "stop2",
+            }
+            called.set()
+        return STOP_OK
+
+    stand.stop_class("stop", handler=stop)
+    stand.running("move", "D")
+    stand.running("move2", "D")
+
+    assert stand.call("stop", "D") == STOP_OK
+    stand.release("move", "D")
+    assert called.wait(WAIT_S), "повтор stop не позвал stop2"
+    stand.release("move2", "D")
+    stand.drain("io")
+    stand.drain("io2")
+
+    assert stand.wire("D") == ["stop", "move", "stop", "stop2", "move2", "stop2"]
