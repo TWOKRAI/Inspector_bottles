@@ -142,14 +142,172 @@ journal is None → advance_age_clock(age_now, w, m)   (бросил → стр�
 
 Отвергнуто: «такт не удаляет больше доли журнала» — ломает намеренное укорочение (10 лет → 1 год = 90 %) и законную уборку
 30-суточного журнала после трёх недель простоя (около 70 %); «часы далеко от последней записи» — ломает долгий простой, а
-`ts` писателя бывает мусором. Правило не привязано к пульсу: хозяин уборки (задача 1.5i) зовёт тот же `purge_expired`.
+`ts` писателя бывает мусором. Правило не привязано к пульсу: хозяин уборки (задача 1.5i) зовёт тот же такт
+(`purge_periodic` — полный такт `purge_expired()` с отметкой прохода).
 
 ## Уборка вне пульса (задача 1.5i)
 
-Источник: поправка 83.
+Источник: поправка 83; стадия 0 задачи 1.5i, круги 1 и 2 (2026-12-01). Гарантии часов возраста, П3 и переходной политики
+(`seam.md`) в силе.
 
-- Задача 1.5i (полный текст — после её стадии 0): уборка вне пульса, один хозяин общего хранилища, свой короткий срок
-  ожидания у `sync` (число — из замера 1.6); гарантии часов возраста, П3 и переходной политики (`seam.md`) в силе.
+Как сейчас (пробы стадии 0, HEAD `88b608a67`, Python 3.12.12, SQLite 3.50.4). `busy_timeout_sec: 1.5`, чужой
+`BEGIN IMMEDIATE`: `record` журнала `sync` → `0` через 1,728 с, `last_error` `OperationalError SQLITE_BUSY`;
+`sweep_process_documents` держит зовущий поток (пульс) 1,729 с; `PRAGMA busy_timeout = 300` на соединении вызова → отказ
+через 0,409 с, следующее соединение — 1500 мс; два журнала на одном файле оба делают полный такт. Уборка на потолке
+(временные файлы на `D:`): 510 000 строк, потолок 500 000 → удалено 10 000, транзакция 0,673 с; 1 000 000 строк,
+потолок 500 000 → транзакция 4,756 с и возврат страниц 1,246 с; срок, 500 000 строк → 6,075 с и 5,135 с. Всё это время
+заняты замок записи файла и замок экземпляра.
+
+### Поток уборки
+
+- Поток — в шве фреймворка (`observability_wiring.py`), `Services` не импортируется. `start_document_sweeper(svc)`: у
+  `svc.document_sink` есть `purge_expired` → остановить прежний поток этого `svc`, завести daemon
+  `documents-sweep-<имя процесса>`; иначе потока нет. Зовёт `ProcessModule._wire_observability_hub` сразу после
+  `wire_document_sink`; `wire_document_sink` потока не заводит.
+- Пульс уборку документов не зовёт; `ProcessHeartbeat._sweep_documents` заморожен без вызова. Решение «свой поток не
+  заводится» (`process_module/DECISIONS.md`) отменено.
+- Цикл: `due = monotonic()`; `sweep_process_documents(svc, now=due)`; `due += интервал` (`due` в прошлом → `monotonic()`);
+  `stop.wait(max(0.05, due − monotonic()))`. Ранний выход из ожидания расписание не сдвигает. Тело цикла — в
+  `try/except Exception`: WARNING `[observability] поток уборки документов: <класс>`, поток живёт.
+- `sweep_process_documents`: у стока есть `purge_periodic` → `purge_periodic(интервал)`, иначе `purge_expired()`.
+- `purge_interval_sec`: не число, `bool`, не конечное, `≤ 0`, `> 604 800` → 3600.
+- `unwire_document_sink`: после снятия наблюдателя — событие остановки, `join(0.5)`; поток жив → WARNING
+  `[observability] поток уборки документов не остановился за 0.5 с`; затем `close()` стока.
+- Бюджет остановки (`stop_budget.py`, `shutdown_timeout` по умолчанию 5,0 с): ребёнку 4,0 с (`work_s` 3,0, `infra_s`
+  1,0); `terminate` — на 5,0 с, `kill` — на 6,0 с. Плоскость документов сейчас — до 2,0 с (`Journal.close`), с 1.5i — до
+  2,5 с. Аренда с освобождением на `close` дала бы до 6,0 с.
+
+### Один полный проход общего хранилища за интервал: отметка прохода
+
+- Порт `ISweepStamp` (runtime_checkable, `Services/journal/interfaces.py`; реализация — `DocumentStore`):
+  `claim_pass(rev: str, min_age_sec: float, now: Callable[[], float], /) -> bool`. Одна транзакция под замком
+  экземпляра: посев ключа `sweep_stamp` в `journal_meta` (первый оператор, изменяющий), затем `m = now()`, затем чтение
+  отметки. Отметки нет или она не читается (не JSON, нет ключа, не конечное число), её `rev` иной, `m <` её `mono`
+  (перезагрузка ПК) или `m −` её `mono ≥ min_age_sec` → записать `{"rev", "mono": m, "wall": time.time()}`, `True`;
+  иначе ничего не писать, `False`. Пустой `rev`, `min_age_sec < 0` или не конечное → `ValueError`. Закрытое хранилище →
+  `StorageFailure`, как у `write_batch`.
+- `Journal.purge_periodic(interval_sec: float, /) -> int` — полный такт `purge_expired()` (часы, П3, сводки серий,
+  `last_sweep_ts`) с тремя отличиями. (а) Общее хранилище с `ISweepStamp` и политикой своей ревизии (П3: `policy()["rev"]`
+  равна непустой ревизии сборки) → `claim_pass(ревизия, interval_sec − min(60, interval_sec / 10), time.monotonic)`,
+  `time` — атрибут модуля `Services.journal.journal`; `False` → хранилище пропущено (удаление, `advance_age_clock`);
+  исключение → пропущено, `storage_errors.<имя>.op = "purge"`. (б) Чужая или пустая ревизия, хранилище без `ISweepStamp`
+  — проход как сейчас, отметка не читается и не пишется. (в) Каждый шаг хранилища — внутри `_enter()`/`_leave()`:
+  закрытый журнал шаг не начинает, `close` ждёт идущий шаг в своём сроке; `Journal.close` не меняется. В `IJournal` метод
+  не входит; `NullJournal` не меняется.
+- `purge_expired()` (с `now` и без), `purge_expired(journal=)`, команда `journal.purge` отметку не читают и не пишут.
+- `stats()["sweep_pass"]: dict[str, bool]` — хранилища, где последний `purge_periodic` спросил отметку: `True` — проход
+  сделал этот процесс, `False` — пропустил; до первого — `{}`. `STATS_KEYS` += `sweep_pass`; `storages` — прежние пять
+  ключей.
+- Разрыв уборки при живых процессах своей ревизии — меньше `2 × purge_interval_sec` самого частого из них, как бы ни
+  ушёл прошлый: убит, остановлен, перезагрузка; умолчание — меньше 2 ч. Два прохода за интервал — только при пробуждениях
+  ближе `min(60, интервал / 10)` с; это безопасно: удаление согласовано, `advance_age_clock` верх не опускает. Чужой замок
+  длиннее `busy_timeout_sec` останавливает уборку у всех, как сейчас. Проход, который отказал (замок, отказ БД),
+  повторяется не раньше интервала; каждый отказ добавляет интервал: граница «меньше `2 × интервал`» — для проходов без
+  отказа.
+- Отвергнута аренда с держателем (круг 1). Те же случаи — чужая ревизия, убит, штатный стоп, перезагрузка, четыре
+  процесса с разными фазами, ранний выход — отметка закрывает без держателя, продления, освобождения на `close` и правила
+  двойного срока; разрыв при убитом — меньше 2 ч вместо 3 ч; штатный стоп — меньше 2 ч вместо 1 ч, зато `close` в файл не
+  пишет и укладывается в бюджет остановки.
+
+### Уборка кусками
+
+- `DocumentStore._purge_rows` (`purge`, `purge_aged`). Порог считается один раз: `upto` срока — в первой транзакции после
+  изменяющего оператора, как сейчас; порог потолка — `pos` (`keep_last` + 1)-й новейшей из выживших срока, чтением вне
+  транзакции записи (новые строки — только выше). Удаление — кусками: `DELETE … WHERE rowid IN (SELECT rowid … ORDER BY
+  pos LIMIT 2000)`, каждый кусок — своя транзакция под замком экземпляра: посев отметки `purged:<журнал>` первым
+  оператором, удаление, отметка вверх до `MAX(pos)` куска. Кусок меньше 2000 — конец. Возврат — сумма.
+  `PURGE_CHUNK_ROWS = 2000`.
+- После каждого куска и каждого шага возврата страниц — пауза `PURGE_CHUNK_PAUSE_SEC = 0.025` вне транзакции и вне замка
+  экземпляра (`RLock` не FIFO).
+- Хранилище закрыли после начала цикла → выход: возврат — сумма записанных кусков, возврата страниц нет.
+- Кусок отказал после записанных: записанные куски остаются удалёнными, отметка `purged:<журнал>` поднята по ним; вызов
+  бросает `StorageFailure` (`action` `purge`) с атрибутом `removed` — сумма записанных кусков (`StorageFailure` получает
+  ключ `removed: int = 0`); журнал прибавляет её к `purged` и ставит `last_error`. Возврат страниц после отказа не
+  делается: свободные страницы вернёт следующая уборка.
+- Возврат страниц — `incremental_vacuum(pages)` адаптера. Сейчас `Services/sql/adapters/sqlite.py` числа страниц не
+  принимает; становится `incremental_vacuum(pages: int | None = None) -> int`, `None` — все, как сейчас. Повторы по 256
+  страниц, каждый — свой оператор, без замка экземпляра. Цикл кончается: свободных страниц нет; шаг вернул 0 (нет
+  продвижения); отказ (`reclaim_failed` +1). `RECLAIM_CHUNK_PAGES = 256`.
+- Двойник `_FakeVacuumAdapter` (`Services/documents/tests/test_store_auto_vacuum.py`) берёт `incremental_vacuum()` без
+  аргумента: с новым вызовом тест отказа проходил бы пусто на `TypeError`. Файл входит в FILES: двойнику —
+  `incremental_vacuum(self, pages=None)`, литералы теста не меняются.
+- Длительность куска — замер рецензента круга 2: самый долгий кусок 0,137–0,259 с. Вердикт, пришедший во время уборки,
+  ждёт один кусок, то есть до четверти секунды, а не всю уборку.
+
+### Свой срок ожидания `sync`
+
+- Ключ конфига хранилища `sync_busy_timeout_sec`, умолчание 2.0. Не число, `bool`, не конечное, `≤ 0`, `> 60`, `None` →
+  2.0 и строка `documents: sync_busy_timeout_sec негоден — взято 2.0` (логгер `Services.documents.wiring`). Действует
+  `min(значение, busy_timeout_sec)`. Старая форма конфига ключ не переносит.
+- Число: 2 × наибольший вердикт замера 1.6 (992,021 мс, серия А, `same-file`; серия Б — 260,904 мс), вверх до целой
+  секунды.
+- Порт `ISyncWait` (runtime_checkable; реализация — `DocumentStore`): атрибут `sync_busy_timeout_sec: float` (действующее
+  значение); `write_batch_sync(records: list[dict], wait_sec: float, /) -> int` — как `write_batch`, но замок экземпляра
+  берётся со сроком `wait_sec`, первый оператор соединения вызова (`NullPool`) — `PRAGMA busy_timeout = <остаток, мс, не
+  меньше 1>`. Замок не взят → `StorageFailure` `failure_cause="ProcessLockTimeout"`, пачка не записана.
+- Журнал, хранилище `ISyncWait`: запись на потоке писателя (`_store`; пачка `_write_group`) получает срок
+  `W = sync_busy_timeout_sec` от входа в вызов. Замок имени (у пачки — замки имён по порядку) берётся с остатком срока;
+  не взят → хранилище не зовётся, `lost_sink` +1, `last_error.cause = "ProcessLockTimeout"`; хранилищу — остаток. Тот же срок — у замка имени в
+  `_submit_open` (`with state.lock` перед `_submit_series`) и у `_sweep_series` в `_close_batch_series` (сейчас
+  `timeout=None`): не взят → запись (у пачки — записи этого журнала) не пишется, `lost_sink`, `ProcessLockTimeout`. Сводки
+  серий одного журнала за один проход (до 65 подряд) — общий срок `W` на проход; не успели — `lost_sink`,
+  `ProcessLockTimeout`. Итог: `sync`-запись ждёт не дольше `W` и одного оператора SQLite. Хранилище без `ISyncWait` — как
+  сейчас.
+- Поток очереди `queued`, уборка, чтение, политика — прежний `busy_timeout_sec`. Смысл `True` у `sync` прежний
+  (ADR-PM-028).
+
+### Литералы тестов 1.5i
+
+Установка — как у литералов предохранителя ниже, все журналы своей ревизии, если не сказано иначе; в литералах 1.5i
+«такт» = `purge_periodic(3600.0)`; чужой замок —
+`sqlite3.connect(path, timeout=0, isolation_level=None)` и `BEGIN IMMEDIATE`; время — `time.perf_counter()`; зависающий
+вызов — в daemon-потоке с `join` по сроку.
+
+1. `test_sync_write_gives_up_after_sync_wait` — `busy_timeout_sec: 3.0`, `sync_busy_timeout_sec: 0.5`, `verdict` `sync`;
+   замок → `record` = `0` за `[0.45; 1.0)` с, `last_error` `OperationalError` / `SQLITE_BUSY`; замок снят → `record > 0`.
+2. `test_sync_wait_bounded_behind_own_process_writer` — та же установка, политика `verdict` 30 сут; замок. Плечо 1: второй
+   поток зовёт `purge_expired(journal="verdict")`; через 0,3 с `record("verdict")` = `0` за `< 1.0` с, `cause ==
+   "ProcessLockTimeout"`. Плечо 2: три потока с барьером `record("verdict")` → каждый `0` за `< 1.0` с.
+   Плечо 3: двойник `ISyncWait` (`sync_busy_timeout_sec = 0.5`), `write_batch_sync` спит 3 с; поток 1 зовёт
+   `record("verdict")`, через 0,1 с поток 2 → второй возвращает `0` за `< 1.0` с, `cause "ProcessLockTimeout"`; двойник
+   вызван один раз.
+3. `test_sync_wait_key_values` — ключа нет → `2.0`; `0.25` → `0.25`; `5.0` при `busy_timeout_sec: 3.0` → `3.0`; `0`,
+   `-1`, `"x"`, `True`, `nan`, `inf`, `None`, `61` → `2.0` и на каждое строка `documents: sync_busy_timeout_sec негоден —
+   взято 2.0`.
+4. `test_one_pass_per_interval_among_four_journals` — 4 журнала на одном файле; 3 круга по 3600 с: `purge_periodic(3600.0)`
+   у 1-го…4-го в +0, +900, +1800, +2700 с круга → после каждого круга `sweep_pass["main"]` = `[True, False, False,
+   False]`; точек `journal_age` 3; `storages.main.age` у 2–4 — `None`.
+5. `test_stamp_expiry_reboot_and_manual_ticks` — A `purge_periodic(3600.0)` при `mono = 1 000 000.0`; B при `mono` +3539 →
+   `False`, +3540 → `True`; A тогда же → `False`. Плечо 2, новый файл: A при `mono = 1 000 000.0`, B при `mono = 60.0` →
+   `True`. Плечо 3: A, затем `A.close()`; B через +1 с → `False`, через +3540 → `True`. Плечо 4, `verdict` 30 сут:
+   A `purge_periodic(7 776 000.0)`, 8 записей, A `purge_expired()`; +31 сут; B `purge_periodic(7 776 000.0)` → `0`,
+   `sweep_pass["main"] is False`, точек `journal_age` не прибавилось; B `purge_expired(journal="verdict")` → `8`;
+   строка `sweep_stamp` не изменилась.
+6. `test_foreign_revision_never_blocks_own` — A собран чужой ревизией (`verdict` 10 лет), B — своей (30 сут); B такт; 8
+   записей; A такт, B такт → `B.stats()["sweep_pass"]["main"] is False`; +31 сут; A `purge_periodic(3600.0)` → `0`,
+   `A.stats()["sweep_pass"] == {}`; B `purge_periodic(3600.0)` → `8`.
+7. `test_purge_releases_lock_between_chunks` — 200 000 записей `verdict`, `keep_last=0`; во время `purge` второй поток
+   каждые 10 мс зовёт `write_batch_sync([запись журнала "audit"], 2.0)` → все записаны, наибольшее время вызова `< 1.0` с; удалено
+   `200 000`; отметка `purged:verdict` = `200 000`.
+8. `test_sweeper_thread_lifecycle` — `_Svc`, `_section` из `test_observability_documents_hazards.py`, процесс `sweep8`,
+   `purge_interval_sec: 60`; сток-двойник: `purge_periodic` пишет `(имя потока, interval)` и ждёт событие до 8 с →
+   после `wire_document_sink` живых `documents-sweep-` нет; `start_document_sweeper(svc)` вернулся за ≤ 0,5 с; за 1,0 с
+   один вызов на потоке `documents-sweep-sweep8`, `interval == 60.0`; событие; `unwire_document_sink` → за 2,0 с живых
+   нет. Плечо 2: событие не ставится → `unwire_document_sink` за ≤ 2,5 с, WARNING «не остановился за 0.5 с», `close()`
+   стока вызван не раньше чем через 0,45 с после входа в `unwire_document_sink`. Плечо 3: сток только с `purge_expired` → зовётся он. Плечо 4: `purge_interval_sec` `inf`,
+   `1e10`, `nan` → интервал 3600, поток жив.
+9. `test_heartbeat_never_runs_document_sweep` — настоящий `ProcessHeartbeat`, интервал 0,05 с; сток кладётся прямо в
+   `services.document_sink`; его `purge_periodic` и `purge_expired` пишут имя потока и спят 8 с; 1,0 с работы → отправок
+   пульса ≥ 5, вызовов уборки на потоке пульса 0.
+10. `test_stamp_claim_contract` — `make_journal_storage`; `now` отдаёт значения по очереди: `("r1", 100.0)` при 1000.0 →
+   `True`; при 1050.0 → `False`; при 1100.0 → `True`; `("r2", 100.0)` при 1101.0 → `True`; при 50.0 → `True`;
+   `sweep_stamp` → `rev "r2"`, `mono 50.0`; в `sweep_stamp` записано `"{"` → `True`; `rev ""` и `min_age_sec` `nan` →
+   `ValueError`. Внутри `now` второе соединение `BEGIN IMMEDIATE` с `timeout=0` → `database is locked`. Плечо 2: 4
+   хранилища на одном файле, 4 потока с барьером за чужим замком 0,3 с, `now=time.monotonic`, `("r1", 3540.0)`, 20
+   повторов на новых файлах → ровно один `True` в каждом.
+
+Страж автора `test_sync_wait.py::test_queued_waits_busy_timeout_not_sync_wait`: паспорт `audit` `queued`, `retry: 0`,
+`busy_timeout_sec: 3.0`, `sync_busy_timeout_sec: 0.5`, замок 1,2 с → `written 1`, `lost_sink 0`.
 
 ## Литералы тестов предохранителя
 

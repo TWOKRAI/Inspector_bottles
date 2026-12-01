@@ -29,7 +29,8 @@
 - `write_batch` — всё или ничего: пишет всё и возвращает `len(records)`, иначе бросает. Короткий возврат — недостача в
   `lost_sink`, **без повтора**.
 - `flush`/`close` → `{"written","lost","pending"}`, накопительно по `queued`-журналам: `lost` = `dropped_queue + lost_sink`,
-  `pending` = `accepted - written - lost`. Брошенное на `close` входит в `lost_sink`.
+  `pending` = `accepted - written - lost`. Отданное хранилищу без ответа к сроку `close` — `inflight_on_close`, не `lost_sink`; не
+  отданное (`lost_on_close`) входит в `lost_sink` (1.5j, `diagnostics.md`).
 
 ## Имя на `_`
 
