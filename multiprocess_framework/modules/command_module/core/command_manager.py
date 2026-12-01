@@ -52,6 +52,16 @@ _OBSERVER_ERRORS = "command_manager.observer.errors"
 #: Имя, под которым учитывается сбой поиска режима наблюдения (поправка 24).
 _PLAN_OBSERVER = "_plan"
 
+#: F1c: код отказа «ждущая запись снята» (``KeyedExecutor.PREEMPTED``; литерал — без импорта worker_module).
+_PREEMPTED = "preempted"
+
+#: F1c: префикс имени служебной записи повтора СТОП (владелец 2026-12-01, вопрос 10: повторять каждую
+#: разную стоп-команду): ``"stop:" + <имя команды>``.
+_REPEAT_PREFIX = "stop:"
+
+#: Метрика неуспешного исхода команды (её же пишет ``_finish_command``).
+_EXECUTION_ERRORS = "command_manager.command.execution.errors"
+
 
 class CommandManager(BaseManager, ObservableMixin, ICommandManager):
     """
@@ -150,6 +160,10 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         # утекать в карточки и через границу процессов). Имя команды →
         # (исполнитель, key_from, targets). В metadata — только строки.
         self._executors: dict[str, tuple[OrderedExecutor, str | None, str | None]] = {}
+        # F1c (ADR-CMD-009, правило П-СТОП): команды стоп-класса. Имя команды → (исполнитель, чьи ждущие
+        # снимаются; его имя в реестре; key_from; targets). Отдельно от ``_executors``: у стоп-команды
+        # варианта ``key_from`` своего исполнителя нет. Объект исполнителя в metadata не кладётся.
+        self._preempts: dict[str, tuple[Any, str, str | None, str | None]] = {}
         # Task 1.9m (ADR-CMD-007): источник исполнителей по имени (строка в ``executor=``).
         self._executor_source = executors
         # Имена команд, о внеочередном исполнении которых (вызов без reply) уже
@@ -238,6 +252,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         executor: "OrderedExecutor | str | None" = None,
         key_from: str | None = None,
         targets: str | None = None,
+        preempts: str | None = None,
         **kwargs,
     ) -> bool:
         """
@@ -259,13 +274,22 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             key_from: имя поля ``data``, из которого берётся ключ: ``frozenset({data[key_from]})``.
             targets: ``"all"`` — ключ ``None`` («все ключи»). С ``executor`` задаётся ровно
                 один из ``key_from`` / ``targets``.
+            preempts: F1c (ADR-CMD-009, правило П-СТОП) — команда стоп-класса: имя исполнителя в реестре
+                ``executors`` (разрешается при регистрации), чьи ЖДУЩИЕ операции снимаются до обработчика.
+                Ровно два сочетания: ``preempts`` + ``key_from`` без своего ``executor`` («вне очереди»,
+                поток приёма; после обработчика — повтор на исполнителе, если ключ был занят) или
+                ``preempts`` + ``targets="all"``, свой ``executor`` по желанию (повтора нет). Успех кладёт
+                ``metadata["preempts"] = <имя>``; ``preempts`` из ``metadata`` вызывающего убирается всегда.
             **kwargs: Дополнительные аргументы для регистрации обработчика
 
         Returns:
             bool: Успешность регистрации. ``False`` + WARNING без регистрации, если: ``executor``
             задан не ровно с одним из ``key_from`` / ``targets="all"``; ``targets`` вне
-            ``{None, "all"}``; ``key_from`` / ``targets`` без ``executor``; ``executor`` при
-            ``metadata["manages_own_reply"]`` (отказы исполнителя ушли бы в no-op ``reply``).
+            ``{None, "all"}``; ``key_from`` / ``targets`` без ``executor`` (кроме команд с ``preempts``);
+            ``executor`` при ``metadata["manages_own_reply"]`` (отказы исполнителя ушли бы в no-op ``reply``).
+            С ``preempts`` ещё (значения аргументов в текст не идут): ``preempts`` не непустая ``str``; нет
+            реестра или имени в нём; у найденного нет вызываемого ``cancel_pending``; нет ни ``key_from``, ни
+            ``targets`` или заданы оба; ``key_from`` вместе с ``executor``; ``executor`` — тот же объект.
 
         Example:
             def greet_handler(data):
@@ -281,8 +305,11 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         if isinstance(executor, str):
             executor_name = executor
             executor, refusal = self._resolve_executor_name(executor_name)
+        preempt_target: Any = None
+        if refusal is None and preempts is not None:
+            preempt_target, refusal = self._preempt_refusal(preempts, executor, key_from, targets)
         if refusal is None:
-            refusal = self._executor_refusal(executor, key_from, targets, metadata)
+            refusal = self._executor_refusal(executor, key_from, targets, metadata, preempting=preempts is not None)
         if refusal is not None:
             self._log_warning(
                 f"Command '{command_name}' не зарегистрирована: {refusal}",
@@ -290,6 +317,13 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             )
             self._record_metric("command_manager.command.registration.failed", tags={"command": command_name})
             return False
+        metadata = self._without_preempts_key(metadata)
+        if preempt_target is not None:
+            # F1c Д6: имя исполнителя, чьи ждущие снимаются (по нему хаб проверяет защиту СТОП). Ключи
+            # ``executor`` / ``key_from`` для команды без своего исполнителя НЕ ставятся: по ``executor``
+            # роутер решает, передавать ли ``reply``.
+            metadata = dict(metadata or {})
+            metadata["preempts"] = preempts
         if executor is not None:
             # Только строки: metadata отдаётся наружу по ссылке (get_handler_info,
             # introspect). Словарь вызывающего не мутируем — копия.
@@ -313,6 +347,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         if result:
             if executor is not None:
                 self._executors[command_name] = (executor, key_from, targets)
+            if preempt_target is not None:
+                self._preempts[command_name] = (preempt_target, preempts, key_from, targets)
             self._log_debug(lambda: f"Command '{command_name}' registered successfully", module=LOG_SOURCE)
             self._record_metric("command_manager.command.registration.success", tags={"command": command_name})
         else:
@@ -338,12 +374,18 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         key_from: str | None,
         targets: str | None,
         metadata: Dict[str, Any] | None,
+        *,
+        preempting: bool = False,
     ) -> str | None:
-        """Причина отказа регистрации по аргументам Task 1.9a или ``None``, если сочетание допустимо."""
+        """Причина отказа регистрации по аргументам Task 1.9a или ``None``, если сочетание допустимо.
+
+        ``preempting`` (F1c): у команды с ``preempts`` правило «``key_from``/``targets`` без ``executor``» снято
+        (сочетания проверил ``_preempt_refusal``).
+        """
         if targets not in _TARGETS_ALLOWED:
             return f"targets={targets!r} вне {{None, 'all'}}"
         if executor is None:
-            if key_from is not None or targets is not None:
+            if not preempting and (key_from is not None or targets is not None):
                 return "key_from/targets без executor"
             return None
         if not callable(getattr(executor, "submit", None)):
@@ -355,6 +397,52 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         if (metadata or {}).get("manages_own_reply"):
             return "executor несовместим с metadata.manages_own_reply (отказы исполнителя ушли бы в no-op reply)"
         return None
+
+    def _preempt_refusal(
+        self,
+        preempts: Any,
+        executor: "OrderedExecutor | None",
+        key_from: Any,
+        targets: Any,
+    ) -> tuple[Any, str | None]:
+        """F1c Д1: ``(исполнитель, чьи ждущие снимаются; None)`` или ``(None, причина отказа)``.
+
+        Значения негодных аргументов (имя, ``key_from``, ``targets``) в текст причины не идут.
+        """
+        if not (isinstance(preempts, str) and preempts):
+            return None, "preempts должен быть непустой строкой (имя исполнителя)"
+        if self._executor_source is None:
+            return None, "preempts без менеджера исполнителей"
+        found = self._executor_source.get(preempts)
+        if found is None:
+            return None, "исполнитель из preempts не найден в реестре"
+        if not callable(getattr(found, "cancel_pending", None)):
+            return None, "у исполнителя из preempts нет cancel_pending — снимать ждущие нечем"
+        if (key_from is None) == (targets is None):
+            return None, "preempts требует ровно одно из key_from / targets='all'"
+        if targets is not None and targets != "all":
+            return None, "preempts: targets допускает только 'all'"
+        if key_from is not None and not (isinstance(key_from, str) and key_from):
+            return None, "key_from должен быть непустой строкой"
+        if key_from is not None and executor is not None:
+            return None, "preempts с key_from исполняется вне очереди — свой executor не допускается"
+        if executor is not None and executor is found:
+            return None, "executor — тот же исполнитель, что и preempts"
+        return found, None
+
+    @staticmethod
+    def _without_preempts_key(metadata: Any) -> Any:
+        """F1c Д6: ключ ``preempts`` из ``metadata`` вызывающего убирается (копия; без ключа — тот же объект)."""
+        if isinstance(metadata, dict) and "preempts" in metadata:
+            return {key: value for key, value in metadata.items() if key != "preempts"}
+        return metadata
+
+    def _preempt_binding(self, command_name: Any) -> tuple[Any, str, str | None, str | None] | None:
+        """Привязка стоп-класса команды или ``None`` (нехешируемое имя — ``None``, как «нет привязки»)."""
+        try:
+            return self._preempts.get(command_name)
+        except TypeError:
+            return None
 
     def log_registration_summary(self) -> None:
         """
@@ -419,6 +507,10 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             - без ``reply`` → исполнение на месте + один WARNING на имя «исполнено вне очереди ключа»;
               без ``reply`` ``DEFERRED`` не возвращается никогда.
 
+            Команда с ``preempts`` (F1c, ADR-CMD-009): сначала, на этом потоке, снимаются ждущие операции
+            исполнителя ``preempts`` по ключу; затем обработчик тем же путём и с тем же ответом, что без
+            ``preempts``; при ``key_from`` и занятом ключе — повтор служебной записью исполнителя (в ``finally``).
+
         Example:
             message = {
                 "command": "greet",
@@ -431,6 +523,156 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         self._log_debug(f"Handling command: {command_name}", module=LOG_SOURCE, command=command_name)
         self._record_metric("command_manager.command.execution.attempts", tags={"command": command_name})
 
+        preempt = self._preempt_binding(command_name) if self._preempts else None
+        if preempt is not None:
+            return self._handle_preempting(message, command_name, reply, preempt)
+        return self._dispatch_command(message, command_name, reply)
+
+    # ========================================================================
+    # СТОП-КЛАСС (F1c, ADR-CMD-009, правило П-СТОП)
+    # ========================================================================
+
+    def _handle_preempting(
+        self,
+        message: Dict,
+        command_name: str,
+        reply: Callable[[Any], None] | None,
+        binding: tuple[Any, str, str | None, str | None],
+    ) -> Any:
+        """П-СТОП п.6: снять ждущие ключа → обработчик → повтор, если ключ был занят (F1c Д2).
+
+        Снятие — на этом потоке, до любой подачи, и с ``reply``, и без. Обработчик — ``_dispatch_command``,
+        как у команды без ``preempts``. Повтор — только при ``key_from``, в ``finally``: и при ответе-ошибке,
+        и при исключении обработчика.
+        """
+        executor, executor_name, key_from, _targets = binding
+        key: frozenset[str] | None = None
+        snapshot: Dict = message
+        if key_from is not None:
+            data = message.get("data")
+            value = data.get(key_from) if isinstance(data, dict) else None
+            if not (isinstance(value, str) and value):
+                # Д2(г): без годного ключа — ни снятия, ни повтора; обработчик как без preempts. Значение
+                # поля в текст не попадает (может быть чем угодно).
+                self._log_warning(
+                    f"Command '{command_name}': поле ключа '{key_from}' отсутствует или не непустая строка — "
+                    f"ждущие исполнителя '{executor_name}' не сняты, повтора нет",
+                    module=LOG_SOURCE,
+                )
+                return self._dispatch_command(message, command_name, reply)
+            key = frozenset({value})
+            # Д2(в): снимок ДО первого обработчика — он вправе менять ``message`` и ``data``.
+            snapshot = dict(message)
+            if isinstance(data, dict):
+                snapshot["data"] = dict(data)
+
+        raised: BaseException | None = None
+        try:
+            busy = bool(executor.cancel_pending(key)[1])
+        except Exception as exc:  # noqa: BLE001 — Д2(д): лишний стоп безопаснее пропущенного
+            busy = True
+            self._log_error(
+                f"Command '{command_name}': снятие ждущих '{executor_name}' бросило {type(exc).__name__} — "
+                f"ключ считается занятым",
+                module=LOG_SOURCE,
+            )
+        except BaseException as exc:  # noqa: BLE001 — пробрасывается после обработчика и повтора
+            busy = True
+            raised = exc
+
+        try:
+            result = self._dispatch_command(message, command_name, reply)
+        finally:
+            if key_from is not None and busy:
+                self._submit_preempt_repeat(executor, key, command_name, snapshot)
+        if raised is not None:
+            raise raised
+        return result
+
+    def _submit_preempt_repeat(
+        self, executor: Any, key: frozenset[str] | None, command_name: str, snapshot: Dict
+    ) -> None:
+        """Поставить повтор СТОП служебной записью ``"stop:" + <имя>`` (F1c Д2(в), Д3).
+
+        Ответ повтора отправителю не идёт никогда. Заменён более поздним повтором (``preempted``) — молча;
+        прочий отказ — один WARNING, метрика ошибок, фаза ``refused`` с ``preempt_repeat=True``.
+        """
+        ran = [False]
+
+        def repeat() -> Any:
+            ran[0] = True
+            try:
+                return self._run_preempt_repeat(command_name, snapshot)
+            except BaseException as exc:  # noqa: BLE001 — сбой вне обработчика (наблюдатель, логгер)
+                # BaseException на рабочем общего исполнителя закрыл бы очередь ВСЕХ приборов.
+                self._log_error(
+                    f"Command '{command_name}': повтор СТОП прерван {type(exc).__name__} — исполнитель живёт",
+                    module=LOG_SOURCE,
+                )
+                return {"status": "error", "reason": type(exc).__name__}
+
+        def repeat_reply(answer: Any) -> None:
+            if ran[0]:
+                return  # исход уже учтён действием повтора
+            error = answer.get("error") if isinstance(answer, dict) else None
+            if error == _PREEMPTED:
+                return  # заменён более поздним повтором того же имени и ключа — молча (Д3)
+            code = error if isinstance(error, str) and error else "unknown"
+            self._log_warning(f"Command '{command_name}': повтор СТОП не исполнен — {code}", module=LOG_SOURCE)
+            self._record_metric(_EXECUTION_ERRORS, tags={"command": command_name})
+            if observers := self._live_observers:
+                self._notify(
+                    observers, "refused", _UNREAD, command_name, snapshot, refused_by=code, preempt_repeat=True
+                )
+
+        repeat.__name__ = command_name
+        try:
+            executor.submit(repeat, key, repeat_reply, sticky=_REPEAT_PREFIX + command_name)
+        except Exception as exc:  # noqa: BLE001 — сбой подачи не меняет ответ СТОП
+            self._log_error(
+                f"Command '{command_name}': повтор СТОП не поставлен — {type(exc).__name__}", module=LOG_SOURCE
+            )
+
+    def _run_preempt_repeat(self, command_name: str, snapshot: Dict) -> Any:
+        """Исполнение повтора на рабочем исполнителя: как обычная команда, фазы с ``preempt_repeat=True``.
+
+        ``BaseException`` обработчика ловится: одна ERROR, исход — как неуспешный ответ.
+        """
+        plan = _UNREAD
+        if observers := self._live_observers:
+            plan = self._notify(observers, "received", plan, command_name, snapshot, preempt_repeat=True)
+        broke: str | None = None
+        t0 = time.perf_counter()
+        try:
+            res = self.dispatcher.dispatch(snapshot, key_field="command", data_field="data")
+        except Exception as exc:  # noqa: BLE001 — тот же конверт, что у действия исполнителя
+            res = {"status": "error", "reason": str(exc)}
+        except BaseException as exc:  # noqa: BLE001 — Д2(в): не закрывать общий исполнитель
+            broke = type(exc).__name__
+            res = {"status": "error", "reason": broke}
+        duration = time.perf_counter() - t0
+        if broke is not None:
+            self._log_error(
+                f"Command '{command_name}': обработчик повтора СТОП бросил {broke} — исполнитель живёт",
+                module=LOG_SOURCE,
+            )
+        ok = self._finish_command(command_name, res, duration)
+        if observers := self._live_observers:
+            self._notify(
+                observers,
+                "finished",
+                plan,
+                command_name,
+                snapshot,
+                result=res,
+                ok=ok,
+                dur_ms=duration * 1000.0,
+                preempt_repeat=True,
+            )
+        return res
+
+    def _dispatch_command(self, message: Dict, command_name: Any, reply: Callable[[Any], None] | None) -> Any:
+        """Путь команды без ``preempts`` (и обработчик стоп-команды): исполнитель или синхронно."""
         binding = self._executors.get(command_name) if self._executors else None
         if binding is not None:
             executor, key_from, _targets = binding
@@ -701,6 +943,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         result: Any = None,
         ok: bool = False,
         dur_ms: float = 0.0,
+        preempt_repeat: bool = False,
     ) -> Any:
         """Вызвать наблюдателей одной фазы по снимку ``observers``; вернуть режим вызова для следующих фаз.
 
@@ -708,6 +951,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         при ``observe == "full"``; у неизвестной команды — только ``refused`` с
         ``refused_by="unknown_command"`` (вызывающий передаёт готовый ``plan``, задача 1.3f). Каждый подписчик
         получает свою копию ``ctx``; ``data`` — по ссылке. Исключение подписчика ловится (только ``Exception``).
+        ``preempt_repeat`` (F1c Д3) — аргумент замыкания повтора СТОП, не поле ``message``; в ``ctx`` есть всегда.
         """
         if plan is _UNREAD:
             try:
@@ -739,6 +983,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             "result": result if isinstance(result, dict) else None,
             "ok": ok,
             "dur_ms": dur_ms,
+            "preempt_repeat": preempt_repeat,
         }
         for name, callback in observers:
             try:
@@ -850,7 +1095,14 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
 
         Returns:
             True если обновлено, False в случае ошибки
+
+        F1c Д6: чужое значение ``preempts`` не принимается, настоящее (команды стоп-класса) не стирается.
         """
+        binding = self._preempt_binding(command_name) if self._preempts else None
+        metadata = self._without_preempts_key(metadata)
+        if binding is not None:
+            metadata = dict(metadata or {})
+            metadata["preempts"] = binding[1]
         return self.dispatcher.update_handler_metadata(command_name, metadata)
 
     def update_command_tags(self, command_name: str, tags: List[str]) -> bool:
@@ -890,15 +1142,17 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             True если перезаписано, False в случае ошибки
 
         Task 1.9a (ADR-CMD-006): перезапись снимает запись исполнителя — команда снова синхронная.
+        F1c Д6: снимает и привязку ``preempts``; ключ ``preempts`` из ``metadata`` вызывающего убирается.
         """
         result = self.dispatcher.overwrite_handler(
             key=command_name,
             handler=handler,
             expects_full_message=expects_full_message,
-            metadata=metadata,
+            metadata=self._without_preempts_key(metadata),
             efficiency=efficiency,
             tags=tags,
         )
         if result:
             self._executors.pop(command_name, None)
+            self._preempts.pop(command_name, None)
         return result

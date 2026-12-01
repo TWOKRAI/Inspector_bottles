@@ -304,19 +304,20 @@ def test_h2_busy_with_only_waiting_sticky_nothing_running(stand: Stand) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_h3a_sticky_reentry_in_place_does_not_replace(stand: Stand) -> None:
-    """Ключ ⊆ ключа родителя: исполнение на месте, ``sticky`` игнорируется — ждущая с тем же именем жива."""
+def test_h3a_sticky_reentry_never_in_place(stand: Stand) -> None:
+    """F1c Д7 (меняет F1k Д6): ключ ⊆ ключа родителя, но служебная НЕ исполняется на месте — встаёт в очередь
+    за родителем (``True``), ждущая с тем же именем и равным ключом получает ``preempted`` до возврата."""
     ex = stand.executor(max_workers=1)
     wire: list[str] = []
     out: dict[str, Any] = {}
     started = threading.Event()
     release = stand.blocker().release
     waiting = Reply()
+    nested = Reply()
 
     def parent() -> str:
         started.set()
         release.wait(HOLD_S)
-        nested = Reply()
         out["ret"] = ex.submit(writes(wire, "nested"), D, nested, sticky="s")
         out["nested"] = nested.got()
         out["waiting_at_return"] = waiting.got()
@@ -329,11 +330,12 @@ def test_h3a_sticky_reentry_in_place_does_not_replace(stand: Stand) -> None:
     assert bounded(lambda: ex.submit(writes(wire, "s-wait"), D, waiting, sticky="s")) is True
 
     release.set()
-    assert waiting.wait()
+    assert nested.wait()
     assert bounded(lambda: ex.shutdown(time.monotonic() + WAIT_S)) is True
-    assert out == {"ret": False, "nested": ["nested"], "waiting_at_return": []}
-    assert wire == ["nested", "P", "s-wait"]
-    assert waiting.got() == ["s-wait"]
+    assert out == {"ret": True, "nested": [], "waiting_at_return": [PREEMPTED]}
+    assert wire == ["P", "nested"]
+    assert nested.got() == ["nested"]
+    assert waiting.got() == [PREEMPTED]
     assert parent_reply.got() == ["P"]
 
 
