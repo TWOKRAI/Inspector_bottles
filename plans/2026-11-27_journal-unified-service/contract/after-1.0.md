@@ -130,7 +130,7 @@
   `credential` в `JournalReadParams` и в параметрах `journal.journals` — аддитивно с 3.1 п. 4.
 - Задачи 1.1e и 4.3 — после 1.0.
 - 2.4: фильтры раздела отказов — `op`, `reason_code`, `origin`, `process` (сверить, что фильтры берутся из
-  `capabilities.filter`); выгрузка на `denied` останавливается с тем же текстом, что окно.
+  `capabilities.filter`). Поведение на `denied` — `read.md`.
 - 1.5b: тест на настоящих объектах — `config.reload` меняет маршрут.
 
 ## Заметки задачам после 1.0

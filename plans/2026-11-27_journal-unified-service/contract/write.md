@@ -73,7 +73,7 @@
 Источник: поправка 73; поправка 83.
 
 - `undeclared`: `"reject"` | `"default"`; нет ключа — `"default"`; иное — `"reject"` и строка лога с именем
-  типа. В `system.yaml` — `"reject"`. В `reject` имя без паспорта: `record` → 0, `append` → `False`, элемент пачки
+  типа. В `reject` имя без паспорта: `record` → 0, `append` → `False`, элемент пачки
   пропущен; `undeclared_rejected` +1 (`STATS_KEYS`); состояние не создаётся; строка лога на имя — для первых 32 имён.
 - Прежние тесты, которые пишут в необъявленное имя (проба 2026-11-28 по `Services/journal/tests`, `test_journal_storage_*`,
   `backend_ctl/tests/test_journal_tools*`, `test_journal_admin_commands`, `test_journal_seam`): `test_collapse.py::
@@ -90,8 +90,7 @@
 
 Число `ts` писателя вне `[time.time() − ts_past_max_sec, time.time() + ts_future_max_sec]` → в конверт
 `ts = time.time()`, `bad_field_values` +1 (как у `ts` не числа, `journal.py:1029-1031`); исходное значение не хранится.
-Умолчание обоих ключей `None` — правило выключено; негодное значение → умолчание и одна строка лога; `system.yaml` — 604 800
-и 300. `verify` получает `ts` до замены.
+Умолчание обоих ключей `None` — правило выключено; негодное значение → умолчание и одна строка лога; значения `system.yaml` — `config.md`. `verify` получает `ts` до замены.
 - Оба ключа - только из слоя приложения (L1), список - `protection.md`. Число не конечное, `bool`, < 0 → умолчание и строка лога.
 
 ## Схлопывание: паспорт
