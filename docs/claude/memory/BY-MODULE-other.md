@@ -2,7 +2,7 @@
 
 Сгенерировано: `python scripts/memory/search.py --by-module --write`; не править вручную. Хаб: [BY-MODULE.md](BY-MODULE.md)
 
-## (без module) (175)
+## (без module) (176)
 
 - [feedback_a_background_chain_does_not_see_the_coordinator_pause](feedback_a_background_chain_does_not_see_the_coordinator_pause.md) — Фоновая цепочка агента (background chain, nohup script) не видит паузу координа…
 - [feedback_a_budget_belongs_to_a_path_not_to_a_mechanism](feedback_a_budget_belongs_to_a_path_not_to_a_mechanism.md) — Бюджет производительности / performance budget написан на КОНКРЕТНУЮ дорогу; пе…
