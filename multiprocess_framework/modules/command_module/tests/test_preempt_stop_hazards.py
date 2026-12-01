@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from multiprocess_framework.modules.command_module import DEFERRED
 from multiprocess_framework.modules.command_module.tests.test_preempt_stop import (
     HOLD_S,
     PREEMPTED,
@@ -21,6 +22,7 @@ from multiprocess_framework.modules.command_module.tests.test_preempt_stop impor
     WAIT_S,
     Gate,
     Observer,
+    Reply,
     Stand,
     _Abort,
     bounded,
@@ -307,4 +309,31 @@ def test_h6_preempted_replies_in_submit_order_before_handler(stand: Stand) -> No
         ("handler", None),
     ]
     assert len({ident for _tag, _payload, ident in order}) == 1
+    stand.release_all()
+
+
+def test_h7_targets_all_cancel_before_own_executor_submit(stand: Stand) -> None:
+    """Д2(а) для ``targets="all"`` со своим исполнителем: снятие ДО подачи. Зонд — ``should_reject`` исполнителя
+    ``stop_ex``: его первый вызов идёт внутри ``submit`` на потоке ``handle_command`` и видит, снята ли уже
+    ждущая ``run`` A (приёмка 14 этого не различает: она смотрит только к возврату ``handle_command``)."""
+    run_box: dict[str, Reply] = {}
+    seen_at_submit: list[list[Any]] = []
+
+    def probe() -> bool:
+        if "run" in run_box:
+            seen_at_submit.append(run_box["run"].got())
+        return False
+
+    stand.executor("io")
+    stand.executor("stop_ex", should_reject=probe)
+    stand.ordinary("status", "run")
+    stand.park_all(executor="stop_ex")
+    stand.running("status", "A")
+    run_box["run"] = stand.queue("run", "A")
+    park = Reply()
+
+    assert stand.call("park_all", data={}, reply=park) is DEFERRED
+
+    assert seen_at_submit[0] == [PREEMPTED]
+    assert park.wait() == [{"success": True, "did": "park_all"}]
     stand.release_all()
