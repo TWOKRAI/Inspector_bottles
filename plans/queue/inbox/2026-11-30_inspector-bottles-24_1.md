@@ -1,0 +1,2 @@
+registry: ORDER.md
+| 31 (поправка, при свёртке заменить строку 31) | [lifecycle-stop-ownership](../lifecycle-stop-ownership.md) | 1.9c | 2.0: `_run_when_child_ready` поверх `KeyedExecutor` (меньше слоёв), затем `ServiceHost._cmd_start`, 1.7, 3.1–3.3. **Требование владельца 2026-11-30:** старый механизм убрать, везде новый, и новый не хуже по каждому свойству (ожидание готовности со сроком, `still_relevant`, синхронный путь, не молчать о снятом, ожидание не занимает рабочих) — память `project_one_keyed_queue_replace_pm_ready_gate.md` |

@@ -137,13 +137,15 @@ class ParkView:
 
 
 class RobotState:
-    """Состояние драйвера робота v2 (T5.3f f1, T5.3g, C-29, T5.3e, R2-S1): 39 полей и 4 поля текущего ``_JogRun``
-    под замком ``_lock``; в ``view()`` — 23 из 28 (без ``_ready``, ``_connecting``, ``_connect_linked``,
-    ``_stop_linked``, ``_disconnect_requests``; поля park и R2-S1 в ``view()`` тоже не входят).
+    """Состояние драйвера робота v2 (T5.3f f1, T5.3g, C-29, T5.3e, R2-S1, 2.15a, 2.15c): 42 поля и 4 поля текущего
+    ``_JogRun`` под замком ``_lock``; в ``view()`` — 23 из 28 (без ``_ready``, ``_connecting``, ``_connect_linked``,
+    ``_stop_linked``, ``_disconnect_requests``; поля park, R2-S1 и серво 2.15a в ``view()`` тоже не входят).
+    Серво (2.15a) читается без замка ``servo_view()``.
 
     Защёлка «движение только после „серво ВКЛ“ оператора» (R2-S1) — поле ``_parked``: ставят её успешное новое
     подключение при ``on_connect.servo: false``, «серво ВЫКЛ» оператора (до записи) и park с итогом ``done``;
-    снимает только успешное «серво ВКЛ» своего поколения подключения (``servo_on_done``).
+    снимает успешное «серво ВКЛ» своего поколения подключения (``servo_on_done``), а защёлку park, оставившего серво
+    (2.15c, ``_parked_keep``), — ещё и START при TLM_SERVO = 1 (``release_park_keep``).
 
     Внутреннее, не SPI хаба: переходы зовёт только ``RobotDriverV2``; снаружи — ``view()``.
 
@@ -210,6 +212,9 @@ class RobotState:
         # его не снимает); номер park; причина отмены стопом оператора; вид идущей программы; исход хода домой
         self._parking = False
         self._parked = False
+        # 2.15c: защёлку поставил park, оставивший серво (``servo_off_on_stop: false``) — её снимает и START
+        # (``release_park_keep``); пишется раньше ``_parked``, читается ``servo_view`` после него
+        self._parked_keep = False
         self._park_seq = 0
         self._park_cancel: str | None = None
         self._program_kind: str | None = None
@@ -223,6 +228,10 @@ class RobotState:
         self._connect_check: Callable[[], bool] | None = None
         self._connect_plan: tuple[bool, bool] | None = None
         self._connect_dropped = (0, 0)
+        # 2.15a: серво по последнему TLM (None — нового подключения TLM ещё не читал) и метка записи серво: TLM,
+        # прочитанный до своей записи «ВКЛ» / «ВЫКЛ» или до нового подключения, значение после неё не затирает
+        self._servo_tlm: bool | None = None
+        self._servo_mark = 0
 
     # --- без замка: чтения, которые и раньше шли без него ---
 
@@ -399,10 +408,17 @@ class RobotState:
 
         Новое подключение (``connect_new``): той же секцией растёт поколение, заново решается отложенное «серво ВЫКЛ»
         и при ``latch`` ставится защёлка со снятием очередей (число — ``connect_dropped``).
+
+        2.15a: серво нового подключения забывается (до первого TLM — ``"off"``) ДО ``_ready = True``: ``servo_view``
+        и ``is_connected`` читают без замка, иначе читатель увидел бы готовность со старым ``_servo_tlm = True`` и ещё
+        не поставленной защёлкой — ложное ``"ready"``. Повторное «Подключить» без нового подключения серво не трогает.
         """
         with self._lock:
             if self._stopping or self._shutdown:
                 return False
+            if self._connect_plan is not None:
+                self._servo_tlm = None
+                self._servo_mark += 1  # TLM, прочитанный до этого подключения, значение не ставит
             self._ready = True
             self._stop_unconfirmed = False
             if self._connect_plan is not None:
@@ -1036,17 +1052,23 @@ class RobotState:
             prog_soft = self._program_active and self._program_kind == "program"
             return ParkBegin(None, self._park_seq, run, prog_soft)
 
-    def park_end(self, seq: int, ok: bool) -> tuple[bool, int, int]:
+    def park_end(self, seq: int, ok: bool, keep: bool = False) -> tuple[bool, int, int]:
         """Терминал park сравнением по ``seq``: не свой / уже закрыт -> ``(False, 0, 0)``.
 
-        Свой: ``_parking`` снят, при ``ok`` — ``_parked`` (при ``failed`` не трогается); очереди заданий и возвратов
-        сняты (В-5) -> ``(True, заданий, возвратов)``.
+        Свой: ``_parking`` снят, при ``ok`` — ``_parked`` и ``_parked_keep`` (2.15c: park оставил серво; при
+        ``failed`` оба не трогаются); очереди заданий и возвратов сняты (В-5) -> ``(True, заданий, возвратов)``.
+        R215 Д2 — строгая защёлка не ослабевает: ``_parked_keep = keep and (not _parked or _parked_keep)``. Park поверх
+        защёлки подключения или «ВЫКЛ» оператора (``_parked`` и не ``_parked_keep``) оставляет её строгой — START её
+        не снимает, снимает только «серво ВКЛ». Без защёлки или поверх мягкой — вид ``keep``, как раньше.
+        ``_parked_keep`` пишется раньше ``_parked``: читатель без замка, увидевший новую защёлку, видит и её вид.
         """
         with self._lock:
             if not self._parking or self._park_seq != seq:
                 return False, 0, 0
             self._parking = False
             if ok:
+                # R215 Д2: условие читает старое ``_parked`` — присваивание ДО ``_parked = True``.
+                self._parked_keep = keep and (not self._parked or self._parked_keep)
                 self._parked = True
             jobs, returns = len(self._job_queue), len(self._return_queue)
             self._job_queue.clear()
@@ -1080,7 +1102,11 @@ class RobotState:
     # --- защёлка движения и отложенное «серво ВЫКЛ» (R2-S1) ---
 
     def _latch_motion_locked(self) -> tuple[int, int]:
-        """Защёлка и снятие очередей. -> (снято заданий, снято возвратов)."""
+        """Защёлка и снятие очередей. -> (снято заданий, снято возвратов).
+
+        2.15c: защёлка подключения и «ВЫКЛ» оператора START не снимает — ``_parked_keep = False`` (раньше ``_parked``).
+        """
+        self._parked_keep = False
         self._parked = True
         jobs, returns = len(self._job_queue), len(self._return_queue)
         self._job_queue.clear()
@@ -1120,10 +1146,92 @@ class RobotState:
         """``robot_servo {on: true}`` записан: защёлка (В-4, R2-S1) и отложенное «ВЫКЛ» сняты.
 
         ``generation`` — поколение, взятое до команды: после нового подключения команда не снимает ничего (False).
+
+        2.15a: серво ``True`` и новая метка — ДО снятия защёлки (несущий порядок для ``servo_view``, который читает
+        серво первым): в момент ``_parked = False`` серво уже ``True``, читатель без замка между записями видит
+        ``"locked"``, а не ``"off"`` с последующим ложным ``"ready"``. 2.15c: ``_parked_keep`` снимается ПОСЛЕ
+        ``_parked`` (как в ``release_park_keep``).
         """
         with self._lock:
             if generation is not None and generation != self._conn_generation:
                 return False
+            self._servo_tlm = True
+            self._servo_mark += 1
             self._parked = False
+            self._parked_keep = False
             self._servo_off_pending = False
             return True
+
+    def release_park_keep(self) -> bool:
+        """START (2.15c, ``on_run_start``): снять защёлку park, оставившего серво. Одна секция, без ввода-вывода.
+
+        Pre: нет (зовут из ``resume`` хаба под замком сверки оркестратора).
+        Post: ``_ready and _parked and _parked_keep and _servo_tlm is True`` -> оба флага ``False``, ``True``; иначе
+        ничего не меняется, ``False`` (связи нет, защёлка подключения или «ВЫКЛ» оператора, серво не 1 по последнему
+        TLM, защёлки нет). C19 (ревью ветки): без ``_ready`` TLM — старый, с прошлой связи; START без связи не снимает.
+        ``_parked`` снимается раньше ``_parked_keep``: читатель без замка между записями видит ``"ready"``.
+        """
+        with self._lock:
+            if not (self._ready and self._parked and self._parked_keep and self._servo_tlm is True):
+                return False
+            self._parked = False
+            self._parked_keep = False
+            return True
+
+    # --- состояние серво (2.15a): последний TLM и своя запись с ACK ---
+
+    def servo_mark(self) -> int:
+        """Метка записи серво; тик берёт её ДО чтения TLM и отдаёт в ``servo_tlm_put``."""
+        with self._lock:
+            return self._servo_mark
+
+    def servo_tlm_put(self, mark: int, on: bool) -> None:
+        """TLM_SERVO из тика. Метка сменилась (своя запись или новое подключение после чтения) — значение не пишется."""
+        with self._lock:
+            if mark == self._servo_mark:
+                self._servo_tlm = on
+
+    def servo_off_written(self) -> None:
+        """SERVO 0 записан с ACK: серво выключено сразу, без тика. Упавшая запись этот переход не зовёт."""
+        with self._lock:
+            self._servo_tlm = False
+            self._servo_mark += 1
+
+    def servo_view(self) -> str:
+        """``"locked"`` | ``"off"`` | ``"ready"`` — БЕЗ замка (зовёт поток снимка готовности, замки там запрещены).
+
+        Два атрибута читаются по одному (каждое чтение атомарно под GIL): СНАЧАЛА серво, ПОТОМ защёлка (ревью 2.15a,
+        П1). ``_parked`` переходит True -> False только в ``servo_on_done``, и та же секция раньше пишет
+        ``_servo_tlm = True``: прочитанное ``_parked = False`` после прочитанного ``_servo_tlm = True`` означает, что
+        пара «серво 1, защёлки нет» была в какой-то момент между чтениями — любой ``"ready"`` соответствует реальному
+        моменту. Обратный порядок чтения дал бы ложное ``"ready"`` («ВЫКЛ» оператора и такт между чтениями).
+        ``connect_finish`` сбрасывает серво раньше готовности. Разрыв на одном снимке — только между ``"locked"`` и
+        ``"off"``.
+
+        2.15c: защёлка park, оставившего серво (``_parked_keep``), — ``"ready"`` при серво 1. ``_parked_keep`` читается
+        ПОСЛЕ ``_parked``: ``park_end`` пишет его раньше ``_parked``, увиденная новая защёлка несёт свой вид. Снятие
+        (``release_park_keep``, ``servo_on_done``) пишет ``_parked = False`` раньше ``_parked_keep = False``: пара
+        «защёлка старая, вид новый» дала бы ложное ``"locked"`` на START — перед ``"locked"`` защёлка читается ещё раз;
+        снята — ``"ready"`` (в момент снятия серво было 1: оба снимающих перехода это держат).
+        """
+        servo = self._servo_tlm
+        parked = self._parked
+        keep = self._parked_keep
+        if servo is not True:
+            return "off"
+        if not parked or keep:
+            return "ready"
+        return "locked" if self._parked else "ready"
+
+    def park_keep_view(self) -> bool:
+        """Мягкая защёлка park стоит: ``_parked and _parked_keep`` — БЕЗ замка (R215 Д6, поток снимка готовности).
+
+        Порядок чтения несущий: СНАЧАЛА ``_parked``, ПОТОМ ``_parked_keep``. ``park_end`` пишет ``_parked_keep``
+        раньше ``_parked``: увиденная новая защёлка несёт свой вид. Снятие (``release_park_keep``,
+        ``servo_on_done``) пишет ``_parked = False`` раньше ``_parked_keep = False``; ``_latch_motion_locked`` пишет
+        ``_parked_keep = False`` раньше ``_parked = True``. Обратный порядок чтения отдал бы старый вид при новой
+        защёлке: «ВЫКЛ» оператора между чтениями — ``True`` («START снимет»), хотя защёлка уже строгая (C11). Снятие
+        между чтениями даёт ``False`` при любом порядке (тесты рисков (5) в ``test_park_keep_servo_hazards.py``).
+        """
+        parked = self._parked
+        return parked and self._parked_keep

@@ -481,7 +481,7 @@ Worktree 81 (с главным деревом). Удаление — тольк�
 - 2026-11-26_device-common-base — 7 из 24 · 29%
 - robot-protocol-v2 — 36 из 49 · 73%
 - letters-retrain — 2 из 3 · 67%
-- 2026-11-30_device-signal-foundation — 0 из 25 · 0%
+- 2026-11-30_device-signal-foundation — 4 из 25 · 16%
 - 2026-11-28_foundation-hardening — 1 из 2 · 50%
 - 2026-10-27_system-run-state — 32 из 39 · 82%
 - 2026-11-27_journal-unified-service — 27 из 40 · 68%

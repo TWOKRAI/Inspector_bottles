@@ -9,7 +9,6 @@ import time
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
 from ...observability_declarations import declare_metric
-from ..health.schema import READINESS_BLOCKING_SEVERITIES
 from .cpu_clock import CpuClock
 
 #: Task 1.2c: не чаще одного внеочередного heartbeat за это время, сек (антидребезг ~2 в секунду).
@@ -75,26 +74,24 @@ def _observation_port_of(services: Any) -> Any:
 
 
 def _readiness_signature(readiness: Any) -> tuple[Any, Any, frozenset] | None:
-    """Подпись снимка готовности для решения «слать ли внеочередной heartbeat» (Task 3.3, ADR-PMM-048).
+    """Подпись снимка готовности для решения «слать ли внеочередной heartbeat» (Task 3.3, 2.15f, ADR-PMM-048).
 
-    ``(paused, ready, {(node, severity) блокирующих причин})``. ``at``, ``stale_after_s``, тексты причин,
-    ``out_of_spec`` и ``maintenance`` в подпись не входят: ``at`` растёт на каждом пересчёте (поток ~2 сообщения/с),
-    а остальное в листе PM отстаёт до регулярного heartbeat по решению ADR. ``ready`` отдельно от причин: защёлка
-    boot даёт ``False -> True`` без единой причины. Доступ только ``.get``; ``reasons`` не список и элементы не
-    dict пропускаются, а не бросают. Не dict -> ``None``. Неhashable ``node`` бросит ``TypeError``: зовущий
-    обязан держать вызов в ``try``.
+    ``(paused, ready, {(node, severity, reason) всех причин})``. Степень не фильтруется: смена предупреждения
+    (``out_of_spec``, ``maintenance``) доходит до PM так же быстро, как смена блокирующей причины. Текст причины
+    входит: без него замена причины в той же паре ``(node, severity)`` ждала бы регулярного heartbeat. Не входят
+    ``at`` (растёт на каждом пересчёте: поток ~2 сообщения/с), ``stale_after_s``, ``source``, порядок причин и ключ
+    снимка ``out_of_spec``. ``ready`` отдельно от причин: защёлка boot даёт ``False -> True`` без единой причины.
+    Доступ только ``.get``; ``reasons`` не список и элементы не dict пропускаются, а не бросают. Не dict -> ``None``.
+    Нехэшируемые ``node`` / ``severity`` / ``reason`` бросят ``TypeError`` (производители дают только ``str``):
+    зовущий обязан держать вызов в ``try``.
     """
     if not isinstance(readiness, dict):
         return None
     reasons = readiness.get("reasons")
-    blocking: frozenset = frozenset()
+    found: frozenset = frozenset()
     if isinstance(reasons, list):
-        blocking = frozenset(
-            (r.get("node"), r.get("severity"))
-            for r in reasons
-            if isinstance(r, dict) and r.get("severity") in READINESS_BLOCKING_SEVERITIES
-        )
-    return (readiness.get("paused"), readiness.get("ready"), blocking)
+        found = frozenset((r.get("node"), r.get("severity"), r.get("reason")) for r in reasons if isinstance(r, dict))
+    return (readiness.get("paused"), readiness.get("ready"), found)
 
 
 class ProcessHeartbeat:
@@ -406,16 +403,16 @@ class ProcessHeartbeat:
         """Внеочередной heartbeat, если подпись снимка готовности отличается от ушедшей в PM (Task 1.2c, 3.3).
 
         Зовёт воркер снимка ``ProcessModule`` после каждого пересчёта. ``True`` — сообщение отправлено.
-        Смена — это любое отличие подписи :func:`_readiness_signature`: ``paused``, ``ready`` или набор пар
-        ``(node, severity)`` блокирующих причин. Без смены, без снимка, пока в PM не уходила готовность (первый
-        снимок сменой не считается), при выключенном heartbeat (``heartbeat_interval <= 0``) и внутри окна
-        антидребезга (``_PUSH_MIN_INTERVAL_SEC``) — ``False``; подавленная смена не теряется: сравнение с УШЕДШЕЙ
-        подписью повторится на следующем пересчёте, и итог уйдёт после затишья. Сообщение — тот же формат, что у
-        регулярного (:meth:`_send_heartbeat_locked`); побочные хозяйственные дела такта (телеметрия, health,
-        GC-накачка) остаются на регулярном такте. Недоставка (``send_message`` -> ``False``) подпись не записывает:
-        смена повторится после антидребезга. Сбой отправки или расчёта подписи не бросает: лог ERROR один раз
-        на серию (ключ — тип исключения; сбой расчёта — только тип, без значений причин), повтор — следующим
-        пересчётом.
+        Смена — это любое отличие подписи :func:`_readiness_signature`: ``paused``, ``ready`` или набор троек
+        ``(node, severity, reason)`` всех причин любой степени. Без смены, без снимка, пока в PM не уходила
+        готовность (первый снимок сменой не считается), при выключенном heartbeat (``heartbeat_interval <= 0``) и
+        внутри окна антидребезга (``_PUSH_MIN_INTERVAL_SEC``) — ``False``; подавленная смена не теряется: сравнение
+        с УШЕДШЕЙ подписью повторится на следующем пересчёте, и итог уйдёт после затишья. Сообщение — тот же
+        формат, что у регулярного (:meth:`_send_heartbeat_locked`); побочные хозяйственные дела такта (телеметрия,
+        health, GC-накачка) остаются на регулярном такте. Недоставка (``send_message`` -> ``False``) подпись не
+        записывает: смена повторится после антидребезга. Сбой отправки или расчёта подписи не бросает: лог ERROR
+        один раз на серию (ключ — тип исключения; сбой расчёта — только тип, без значений причин), повтор —
+        следующим пересчётом.
         """
         if not self._started:
             return False
