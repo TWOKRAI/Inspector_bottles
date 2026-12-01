@@ -30,7 +30,9 @@ DESIGN (decided by the lead — you type it, you do not derive it):
           обработчика, в `finally` — независимо от его исхода (ответ-ошибка, `Exception`, `BaseException`). Имя — вопрос 10
           владельцу: `"stop:" + <имя команды>` («повторить каждую разную») либо `"stop"` («только последнюю»); НЕ КОДИРОВАТЬ
           до ответа. Повтор получает снимок сообщения (поверхностная копия `message` и `message["data"]`), снятый ДО первого
-          обработчика. `targets="all"`: своего повтора нет, чужие повторы не снимаются.
+          обработчика. Действие повтора ловит `BaseException` и пишет одну ERROR (исход — как неуспешный ответ): иначе
+          `SystemExit` обработчика на рабочем `io` закрыл бы очередь ВСЕХ приборов.
+          `targets="all"`: своего повтора нет, чужие повторы не снимаются.
       (г) Нет годного ключа в `data` (вариант `key_from`): снятия и повтора нет, обработчик вызван как без `preempts`,
           один WARNING (значение поля не в тексте). Отказа `key_missing` здесь НЕТ.
       (д) `cancel_pending` бросил (`Exception` или `BaseException`): считать `busy = True`, обработчик всё равно вызвать и
@@ -57,13 +59,15 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       рабочем исполнителя и может пересечься с новым СТОП на потоке приёма — обработчик стоп-класса обязан быть
       потокобезопасным. Эти остатки — и в README.
   Д6. Успешная регистрация с `preempts` кладёт `metadata["preempts"] = <имя исполнителя>` (по нему хаб проверяет защиту,
-      F1a Д7). Ключ `preempts` из переданной вызывающим `metadata` убирается всегда. `metadata["executor"]` для команды без
-      своего исполнителя НЕ ставится (по нему роутер решает, передавать ли `reply`). `overwrite_command` снимает и привязку
-      `preempts`.
+      F1a Д7). Ключ `preempts` из переданной вызывающим `metadata` убирается всегда — в `register_command` и в
+      `overwrite_command`; `update_command_metadata` чужое значение не принимает и настоящее не стирает.
+      `metadata["executor"]` для команды без своего исполнителя НЕ ставится (по нему роутер решает, передавать ли
+      `reply`). `overwrite_command` снимает и привязку `preempts`.
   Д7. `KeyedExecutor`: служебная запись (`sticky`) НИКОГДА не исполняется на месте — и при подаче из `action` того же
       исполнителя встаёт в очередь (замена по имени действует, `submit` -> `True`). Причина: на месте повтор СТОП
       исполнялся раньше конца прерываемой операции. Меняет F1k Д6: поправить docstring, `interfaces.py`, README,
-      DECISIONS `worker_module`, тест `test_h3a_sticky_reentry_in_place_does_not_replace` (приёмка 23).
+      DECISIONS `worker_module`, тест `test_h3a_sticky_reentry_in_place_does_not_replace` (приёмка 23). В docstring и
+      `interfaces.py` добавить: `action` не вправе ждать `reply` служебной записи — она встанет за ним в очередь.
 
 ## Файлы и красные
 
@@ -82,15 +86,15 @@ FILES (complete list — nothing else; need another file -> stop and ask the lea
   11. ТОЛЬКО добавить `"preempt_repeat"` в точный список ключей `ctx`: `command_module/tests/test_command_observer.py`,
       `..._hazards.py`, `..._unknown.py`
   12. `Services/journal/tests/test_command_origin.py` (`:59`, `:392`) — то же одно слово. Файл полосы «Журнал»: править
-      только после ответа координатора
+      разрешено координатором 2026-12-01: слово по алфавиту, назвать правку в сообщении коммита
   После правки `DECISIONS.md` — `python -m scripts.sync`.
 
 REDS (predicted red tests, <= 10, `path::test_name`):
   - .../test_preempt_stop.py::test_rule1_waiting_preempted · ::test_rule2_running_then_repeat · ::test_rule3_after_stop_runs
   - ::test_rule5_stop_reply_unchanged · ::test_rule6_cancel_before_handler
   - ::test_rule7_idle_one_stop · ::test_targets_all_no_repeat · ::test_ctx_preempt_repeat
-  - .../test_plugin_preempt_options.py::test_refused_preempts_logs_one_error
   - ::test_repeat_over_global_ceiling
+  - .../test_plugin_preempt_options.py::test_refused_preempts_logs_one_error
   Остальные пункты приёмки — свои имена тестера, каждый пункт назван в докстринге теста.
 
 ## Приёмка: порядок на проводе
@@ -99,6 +103,8 @@ ACCEPTANCE (настоящие `CommandManager`, `KeyedExecutor`; литерал
   Общие фейки: у прибора свой «провод» (список). `status` — медленная: ждёт события теста, затем пишет `'status'`.
   `run` пишет `'run'` и ставит ленту RUNNING; `stop` пишет `'stop'` и ставит STOPPED. Все обычные — с исполнителем
   `io` и `key_from="device_id"`; `stop` — `preempts="io"`, `key_from="device_id"`, без своего исполнителя.
+  Названные «исполняемыми» `run` и `move` тоже ждут события теста и пишут своё имя после него. `park`,
+  `clear_queue` — стоп-класс, как `stop`: пишут своё имя сразу.
   1. `io` с `max_workers=2`: исполняются `status` A и `status` B; ждут `run` A, `status` A, `status` B; `stop` A;
      отпустить -> провод A `['stop','status','stop']`, лента STOPPED; ждущие `run` A и `status` A получают
      `{"success": False, "error": "preempted"}` по одному разу (это и есть «снято 2»), обработчик не вызван; оба `status` B
@@ -110,16 +116,17 @@ ACCEPTANCE (настоящие `CommandManager`, `KeyedExecutor`; литерал
      лента RUNNING)
   4. ответ `stop` при полной очереди `io` и при обычной — байт в байт ответ той же команды без `preempts`; `executor_busy`
      и `preempted` `stop` не получает
-  5. `targets="all"` + `preempts="io"` (обработчик пишет `'park'` в провод R): исполняется `status` A, ждут `run` A и
+  5. `io` с `max_workers=1`; `targets="all"` + `preempts="io"` (обработчик пишет `'park'` в провод R): исполняется `status` A, ждут `run` A и
      `run` B -> обе ждущие `preempted`, R `['park']`, после отпускания A `['status']` — повтора нет
-  6. `ctx` (`stop` зарегистрирован с `metadata={"observe": "full"}`): первый прогон — `preempt_repeat` `False`, повтор —
+  6. `ctx` (`stop` зарегистрирован с `metadata={"observe": "full"}`; исполняется `status` того же прибора): первый прогон — `preempt_repeat` `False`, повтор —
      `True`; снятые — `refused`, `refused_by == "preempted"`, `preempt_repeat` `False`
   7. `base.py`: хук отдаёт `preempts` + `key_from`, регистрация отказана -> ровно одна ERROR; команда зарегистрирована
      синхронной, `metadata` сохранена, ключа `preempts` в ней нет. Отказ опций без `preempts` -> ERROR нет (как сегодня)
   8. `max_workers=2, max_pending=2`, очередь занята ключом B (исполняется `status` B, ждут две), `stop` A при исполняемом
      `run` A -> `['stop','run','stop']`; ответ СТОП прежний; WARNING нет (ни `CommandManager`, ни `keyed_executor.<имя>`)
   9. `get_command_info("stop")["metadata"]["preempts"] == "io"`; ключа `executor` в `metadata` нет; `preempts`,
-     подсунутый вызывающим в `metadata` команды без `preempts`, не виден
+     подсунутый вызывающим в `metadata` команды без `preempts`, не виден — и через `overwrite_command`, и через
+     `update_command_metadata`; последний у `stop` настоящее значение не стирает
 
 ## Приёмка: повторы, отказы, края
 
@@ -137,20 +144,25 @@ ACCEPTANCE (настоящие `CommandManager`, `KeyedExecutor`; литерал
   15. `stop` без `device_id` -> обработчик вызван и отвечает как без `preempts`; очередь не тронута; один WARNING
   16. `reply` снятой команды бросает свой `BaseException`: остальные снятые получили ответ, обработчик `stop` вызван, при
      исполняемой `status` A провод `['stop','status','stop']`, исключение вышло из `handle_command`
-  17. обработчик `stop` бросает `Exception` -> ответ-ошибка как без `preempts`, повтор поставлен; бросает
-     `BaseException` -> вышло наружу, повтор поставлен
+  17. при исполняемой `status` того же прибора обработчик `stop` ТОЛЬКО на первом вызове бросает `Exception` ->
+     ответ-ошибка как без `preempts`, повтор поставлен; бросает `BaseException` -> вышло наружу, повтор поставлен.
+     Обработчик, бросающий `BaseException` и на повторе -> одна ERROR, команда другого прибора после этого
+     исполняется
   18. `stop` D вызван из исполняемой на `io` операции D (без `reply`), после чего она пишет `'move'` ->
      `['stop','move','stop']`
-  19. снимок: обработчик `stop` на первом прогоне чистит `data` -> повтор получает прежний `device_id`
+  19. снимок: при исполняемой `status` того же прибора обработчик `stop` на первом прогоне чистит `data` ->
+     повтор получает прежний `device_id`
   20. обработчик `stop` закрывает `io` (`request_stop`) при исполняемой операции -> один WARNING о повторе с
      `system_stopping`, фаза `refused` с `preempt_repeat` `True`, ответ СТОП прежний
   21. каждый отказ регистрации из Д1 -> `False`, ровно один WARNING, `get_command_info` пуст
   22. после `overwrite_command` без `preempts` очередь этой командой не снимается
   23. `KeyedExecutor` (меняется h3a): служебная из `action` того же исполнителя встаёт в очередь, `submit` -> `True`,
      ждущая с тем же именем получает `preempted` до возврата, провод `['P','nested']`
-  Инъекции: убрать снятие -> 1; убрать повтор -> 2; снятие после обработчика -> 3; повтор без метки -> 6; повтор без
-  `sticky` -> 8, 11; имя без команды -> 10, 13; служебная снова на месте -> 18, 23; не считать `busy` при исключении -> 16;
-  повтор не в `finally` -> 17; без снимка -> 19.
+  Инъекции: убрать снятие -> 1 и все приёмки с повтором (с ним пропадает `busy`); убрать повтор -> 2; снятие после
+  обработчика -> 3; повтор без метки -> 6; повтор без `sticky` -> 8, 10, 11, 13, 18; имя без команды -> 10, 13;
+  служебная снова на месте -> 18, 23; не считать `busy` при исключении -> 16; повтор не в `finally` -> 17; без
+  снимка -> 19; заменённый повтор идёт обычным путём отказа -> 12; снятие после подачи в свой исполнитель -> 14;
+  повтор не ловит `BaseException` -> 17.
 
 ## Прогоны и ловушки
 
