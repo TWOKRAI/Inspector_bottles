@@ -1134,8 +1134,17 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             True если обновлено, False в случае ошибки
 
         F1c Д6: чужое значение ``preempts`` не принимается, настоящее (команды стоп-класса) не стирается.
+        Стоп-класс с ``key_from`` и ``manages_own_reply`` в новых метаданных — ``False`` + WARNING, метаданные
+        прежние: эту пару отказывает и регистрация (повтор ответил бы на тот же запрос второй раз).
         """
         binding = self._preempt_binding(command_name) if self._preempts else None
+        if binding is not None and binding[2] is not None and (metadata or {}).get("manages_own_reply"):
+            self._log_warning(
+                f"Command '{command_name}': metadata не обновлена — "
+                f"manages_own_reply несовместим с preempts и key_from",
+                module=LOG_SOURCE,
+            )
+            return False
         metadata = self._without_preempts_key(metadata)
         if binding is not None:
             metadata = dict(metadata or {})

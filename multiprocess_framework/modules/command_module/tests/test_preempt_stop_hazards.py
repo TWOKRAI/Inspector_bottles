@@ -501,3 +501,40 @@ def test_h12_same_key_other_executor_from_repeat_still_repeats(stand: Stand) -> 
     stand.drain("io2")
 
     assert stand.wire("D") == ["stop", "move", "stop", "stop2", "move2", "stop2"]
+
+
+def test_h13_repeat_mark_cleared_after_repeat(stand: Stand) -> None:
+    """Метка повтора снимается после него: на том же (единственном) рабочем следующая операция D, зовущая ``stop`` D
+    (форма приёмки 18), получает свой повтор — ``['stop','move','stop']`` во второй фазе."""
+    stand.executor(max_workers=1)
+    stand.ordinary("move")
+    stand.stop_class("stop")
+    stand.running("move", "D")
+    assert stand.call("stop", "D") == STOP_OK
+    stand.release_all()
+    stand.drain()
+    assert stand.wire("D") == ["stop", "move", "stop"]  # фаза 1: повтор исполнен на рабочем
+
+    def op(data: dict) -> dict:
+        stand.cm.handle_command(_stop_message("D"))
+        stand.wire("D").append("move")
+        return {"success": True, "did": "op"}
+
+    assert stand.cm.register_command("op", op, executor="io", key_from="device_id") is True
+    assert stand.queue("op", "D").wait() == [{"success": True, "did": "op"}]
+    stand.drain()
+
+    assert stand.wire("D")[3:] == ["stop", "move", "stop"]
+
+
+def test_h14_update_metadata_refuses_manages_own_reply(stand: Stand) -> None:
+    """``update_command_metadata`` не создаёт отказанную пару: стоп-класс с ``key_from`` + ``manages_own_reply`` ->
+    ``False``, один WARNING, метаданные прежние."""
+    stand.executor()
+    stand.stop_class("stop", metadata={"description": "d"})
+    before = len(stand.log.of("warning"))
+
+    assert stand.cm.update_command_metadata("stop", {"manages_own_reply": True}) is False
+
+    assert len(stand.log.of("warning")) - before == 1, stand.log.of("warning")
+    assert stand.cm.get_command_info("stop")["metadata"] == {"description": "d", "preempts": "io"}
