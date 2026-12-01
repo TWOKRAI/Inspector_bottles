@@ -84,16 +84,20 @@
 
 ## Маршрут отказов защищённого прибора
 
-Источник: поправка 66.
+Источник: поправки 66, 97.
 
-- Маршрут отказов: «защищённый» — имя есть в `protected_floor` конфига сборки. Если `tag` команды защищённый, действует
-  `commands_floor[команда]`, когда он есть, иначе `tag`; `commands.routes` слоя выше L1 для такой команды не читается. Нет
-  `protected_floor` — порядок 1.3e.
+- «Защищённый» — имя есть в `protected_floor` конфига сборки. Цель без маршрута — та, что команда получила бы без
+  `commands.routes[команда]`: для `unknown_command` — непустой `commands.unknown`, иначе `tag`, иначе `default`; для прочих
+  — непустой `tag`, иначе `default`. Если эта цель защищённая, действует `commands_floor[команда]`, когда он есть, иначе она;
+  `commands.routes` слоя выше L1 для такой команды не читается. Нет `protected_floor` — порядок 1.3e.
 - Слой выше L1 не меняет `commands.default` и `commands.routes[c]`, чьё значение в L1 — защищённый журнал: остаётся L1,
   строка `{"journal": <защищённый>, "field": "commands.default" | "commands.routes.<c>", "layer": "recipe", "kind":
   "disable"}`.
-- В 1.5a слой выше L1 не уводит команду
-  из защищённого журнала (`rejected`, `kind="disable"`).
+- Слой выше L1 не меняет `commands.unknown`, когда цель неизвестной команды в L1 (непустой `commands.unknown`, иначе
+  `commands.default`) — защищённый журнал: остаётся L1 (не было ключа — не появляется), строка `{"journal": <защищённый>,
+  "field": "commands.unknown", "layer": "recipe", "kind": "disable"}`. Нет ключа и `""` равны.
+- Пока в L1 есть защищённый журнал: не-dict на месте `commands` или `commands.routes` из слоя выше L1 отбрасывается
+  (остаётся L1), строка `{"journal": "", "field": "commands" | "commands.routes", "layer": "recipe", "kind": "invalid"}`.
 
 ## Спутник рецепта (задача 1.5m)
 
@@ -178,3 +182,14 @@ L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL в
     `enabled True, exclude_ops [], collapse_events [], retention_sec 315360000.0`; `policy_rejected == 4`, у 4 строк `layer ==
     "process"`. Плечо: паспорта нет → `passport("verdict")["protected"] is True`, `policy_rejected == 1`. КОНТРОЛЬ: без пола
     паспорт как дан.
+12. routes без обхода (поправка 97), каждое плечо отдельно:
+   (а) L1 `{default: command_refusal, unknown: device_command}`, рецепт `{commands: {unknown: ""}}` → `unknown` из L1, строка
+   `device_command/commands.unknown/disable`; (б) L1 `{default: device_command}`, рецепт `{commands: {unknown:
+   command_refusal}}` → ключа `commands.unknown` в конфиге нет, та же строка; (в) L1 `{default: device_command}`, рецепт
+   `{commands: {routes: {z: ""}}}` → строк отказа нет, отказ `z` без тега: после `flush` 1 запись в `device_command`; (г) L1
+   `{default: command_refusal, unknown: device_command}`, рецепт `{commands: {routes: {nosuch: ""}}}` → отказ
+   `unknown_command` `nosuch`: 1 запись в `device_command`; (д) L1 `{default: device_command}`, рецепт `{commands: null}` →
+   `commands.default == "device_command"`, строка `""/commands/invalid`; L1 `{default: device_command, routes: {y:
+   command_refusal}}`, рецепт `{commands: {routes: null}}` → маршрут `y` из L1, строка `""/commands.routes/invalid`.
+   КОНТРОЛЬ: L1 `{default: command_refusal, unknown: user_action}`, рецепт `{commands: {unknown: command_refusal, routes: {z:
+   ""}}}` → значения рецепта приняты, строк отказа нет; отказ `z` без тега не пишется, `command_route_off == 1`.
