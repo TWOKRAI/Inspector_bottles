@@ -249,15 +249,119 @@ def test_flush_against_running_drain_counts_every_record(build):
 
 def test_close_with_frozen_queued_storage_returns_and_counts_lost(build):
     probe = HazardStorage(freeze_journal="q")
+    # 1.5j: close щупа отпускает замёрзшую запись, и поздний ответ гонялся бы со сверкой ниже
+    # (прогон: outcome — pending 3, следующий stats() — inflight_on_close 0). Здесь close только
+    # помечает; запись отпускается явно после сверки.
+    probe.close = lambda: setattr(probe, "closed", True)
     journal = build({"mem": _probe("frozen", probe)}, {"q": {"delivery": "queued"}})
     for _ in range(3):
         assert journal.record("q", "tick") > 0
 
-    started = time.monotonic()
-    outcome = _run_with_deadline(lambda: journal.close(timeout=0.3), 5.0)
-    assert time.monotonic() - started < 3.0
-    assert outcome == {"written": 0, "lost": 3, "pending": 0}
-    assert journal.stats()["journals"]["q"]["lost_sink"] == 3
+    try:
+        started = time.monotonic()
+        outcome = _run_with_deadline(lambda: journal.close(timeout=0.3), 5.0)
+        assert time.monotonic() - started < 3.0
+        # Отданное хранилищу без ответа к сроку — «в полёте на закрытии» (в pending), не lost_sink.
+        assert outcome == {"written": 0, "lost": 0, "pending": 3}
+        assert journal.stats()["journals"]["q"]["lost_sink"] == 0
+        assert journal.stats()["journals"]["q"]["inflight_on_close"] == 3
+    finally:
+        probe.release.set()
+
+    deadline = time.monotonic() + 5.0  # поздний ответ переносит записи в written
+    row = journal.stats()["journals"]["q"]
+    while (row["written"], row["inflight_on_close"]) != (3, 0) and time.monotonic() < deadline:
+        time.sleep(0.02)
+        row = journal.stats()["journals"]["q"]
+    assert (row["written"], row["lost_sink"], row["inflight_on_close"]) == (3, 0, 0)
+
+
+# --- автор 1.5j: сводка потерь — несшитый журнал, «в полёте» у sync ------------------------
+
+
+class _Lines:
+    """Щуп логгера: строки WARNING после %-склейки."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def warning(self, msg: str, *args) -> None:
+        self.lines.append(msg % args)
+
+
+_UNWIRED_LINE = (
+    "[documents] запись в журнал {!r} некуда: журнал процесса не сшит — дальше считаем молча, "
+    "счётчик introspect.observability -> documents.without_sink"
+)
+
+
+def test_unwired_journal_write_warns_once_per_process_cuts_name_and_skips_nonpositive(monkeypatch):
+    """Строка — раз за процесс (до сброса); имя режется до 64, не-str → ""; count <= 0 — ни счёта, ни строки."""
+    from types import SimpleNamespace
+
+    from multiprocess_framework.modules.process_module.managers import observability_wiring as ow
+
+    lines = _Lines()
+    monkeypatch.setattr(ow, "_unwired_log", lines)
+    reset_current_journal()
+    bare = SimpleNamespace()  # процесс без плоскости: without_sink = только счёт процесса
+    try:
+        ow.note_unwired_journal_write("", 0)
+        ow.note_unwired_journal_write("neg", -3)
+        assert lines.lines == []
+        assert ow.document_plane_report(bare)["documents"]["without_sink"] == 0
+
+        ow.note_unwired_journal_write("x" * 100, 2)
+        ow.note_unwired_journal_write("second", 1)
+        assert lines.lines == [_UNWIRED_LINE.format("x" * 64)]
+        assert ow.document_plane_report(bare)["documents"]["without_sink"] == 3
+
+        reset_current_journal()  # сброс обнуляет и счёт, и флаг строки
+        assert ow.document_plane_report(bare)["documents"]["without_sink"] == 0
+        ow.note_unwired_journal_write(42, 1)  # type: ignore[arg-type]
+        assert lines.lines[1:] == [_UNWIRED_LINE.format("")]
+        assert ow.document_plane_report(bare)["documents"]["without_sink"] == 1
+    finally:
+        reset_current_journal()
+
+
+def test_null_journal_on_drop_runs_outside_its_lock_and_failure_is_swallowed():
+    """Повторный вход из on_drop не виснет (зов вне замка); отказ on_drop не роняет пишущего."""
+    calls: list[tuple[str, int]] = []
+    null: NullJournal
+
+    def reenter(journal: str, count: int) -> None:
+        calls.append((journal, count))
+        if len(calls) == 1:
+            null.record("inner", "e")  # под замком NullJournal это зависание
+
+    null = NullJournal(on_drop=reenter)
+    assert _run_with_deadline(lambda: null.record("outer", "e"), 5.0) == 0
+    assert _run_with_deadline(lambda: null.append({"kind": "a"}), 5.0) is False
+    assert _run_with_deadline(lambda: null.append_records([{}, {}, {}]), 5.0) == 0
+    assert calls == [("outer", 1), ("inner", 1), ("", 1), ("", 3)]
+    assert null.dropped == 6  # 1 + 1 (повторный вход) + 1 + 3
+
+    def broken(journal: str, count: int) -> None:
+        raise RuntimeError("отказ счёта")
+
+    failing = NullJournal(on_drop=broken)
+    assert _run_with_deadline(lambda: failing.record("a", "e"), 5.0) == 0
+    assert _run_with_deadline(lambda: failing.append_records([{}, {}]), 5.0) == 0
+    assert failing.dropped == 3
+
+
+def test_sync_and_unknown_journals_have_zero_in_flight_on_close(build):
+    """«В полёте на закрытии» бывает только у очереди: у sync и необъявленного имени — 0."""
+    journal = build({"mem": MEMORY}, {"s": {"delivery": "sync"}})
+    assert journal.record("s", "tick") > 0
+    assert journal.record("u", "tick") > 0
+    _run_with_deadline(lambda: journal.close(0.3), 5.0)
+    rows = journal.stats()["journals"]
+    assert {name: (rows[name]["written"], rows[name]["inflight_on_close"]) for name in ("s", "u")} == {
+        "s": (1, 0),
+        "u": (1, 0),
+    }
 
 
 def test_blocked_sync_storage_does_not_hold_seq_or_stats_lock(build):
@@ -475,6 +579,7 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "written",
         "dropped_queue",
         "lost_sink",
+        "inflight_on_close",
         "retried",
         "queue_depth",
         "disabled",

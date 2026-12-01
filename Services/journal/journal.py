@@ -1603,12 +1603,13 @@ class Journal:
             unclassified = state.unclassified
             purged = state.purged
             last_error = dict(state.last_error) if state.last_error is not None else None
-        dropped_queue = depth = 0
+        dropped_queue = depth = inflight_on_close = 0  # у sync и без воркера «в полёте» нет (1.5j)
         if state.worker is not None:
             worker = state.worker.counters()
             written += worker["written"]  # state.written у queued — записи пачки мимо очереди
-            lost_sink += worker["sink_failed"] + worker["lost_on_close"]
+            lost_sink += worker["sink_failed"] + worker["lost_on_close"]  # отданное без ответа — не здесь
             dropped_queue = max(0, worker[_DROPPED_QUEUE] - closed_drops)
+            inflight_on_close = worker["inflight_on_close"]
             depth = state.worker.depth
         return {
             "delivery": state.delivery,
@@ -1616,6 +1617,7 @@ class Journal:
             "written": written,
             "dropped_queue": dropped_queue,
             "lost_sink": lost_sink,
+            "inflight_on_close": inflight_on_close,
             "retried": retried,
             "queue_depth": depth,
             "disabled": disabled,

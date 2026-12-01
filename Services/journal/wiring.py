@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from multiprocess_framework.modules._fallback import FallbackLogger
@@ -369,8 +370,31 @@ def current_journal() -> IJournal:
 
 
 def reset_current_journal() -> None:
-    """Сбросить журнал процесса (для тестов): дальше ``current_journal()`` → ``NullJournal``."""
+    """Сбросить журнал процесса (для тестов): дальше ``current_journal()`` → ``NullJournal``.
+
+    1.5j: обнуляет и счёт несшитого журнала — ``_NULL.dropped`` и счёт процесса фреймворка
+    (``reset_unwired_journal_writes``).
+    """
     _clear_current()
+    _NULL._reset_dropped()
+    _reset_unwired()
+
+
+def _note_unwired(journal: str, count: int) -> None:
+    """``on_drop`` журнала «не сшит»: счёт процесса во фреймворке (1.5j). Импорт ленивый — при первом отказе."""
+    from multiprocess_framework.modules.process_module.managers.observability_wiring import (
+        note_unwired_journal_write,
+    )
+
+    note_unwired_journal_write(journal, count)
+
+
+def _reset_unwired() -> None:
+    from multiprocess_framework.modules.process_module.managers.observability_wiring import (
+        reset_unwired_journal_writes,
+    )
+
+    reset_unwired_journal_writes()
 
 
 def status_report() -> dict[str, Any]:
@@ -381,7 +405,10 @@ def status_report() -> dict[str, Any]:
         ``writing`` — журнал привязан (``bind_process``) и не закрыт. Кэша нет, каждый вызов читает заново.
         Исключений нет; ``stats()`` вернул ``{}`` — счётчики 0, ``process``, ``boot``, ``config_rev`` пустые,
         ``summary`` без имени процесса.
+        1.5j: ``lost`` во всех ветках включает ``_NULL.dropped`` (записи, пока журнал не сшит); у сшитого —
+        ещё ``undeclared_rejected``. Закрытый с записями «в полёте на закрытии» называет их число.
     """
+    null_lost = _NULL.dropped
     report: dict[str, Any] = {
         "name": "journal",
         "writing": False,
@@ -390,11 +417,13 @@ def status_report() -> dict[str, Any]:
         "config_rev": "",
         "journals": 0,
         "written": 0,
-        "lost": 0,
+        "lost": null_lost,
         "summary": "не пишет: журнал процесса не сшит",
     }
     journal = _registered_current()
     if journal is None:
+        if null_lost:
+            report["summary"] = f"не пишет: журнал процесса не сшит, потеряно {null_lost}"
         return report
     report["writing"] = not journal._closed
     stats = journal.stats()
@@ -405,13 +434,17 @@ def status_report() -> dict[str, Any]:
     # Объявленные паспортом, а не все имена из stats(): там есть и увиденные только на записи.
     report["journals"] = sum(1 for e in journal.journals()["journals"].values() if e["declared"])
     report["written"] = sum(c["written"] for c in stats["journals"].values())
-    report["lost"] = journal.dropped
+    # Journal.dropped отказы необъявленным не включает (1.5g) — статус складывает их сам.
+    report["lost"] = journal.dropped + int(stats.get("undeclared_rejected", 0) or 0) + null_lost
     if report["writing"]:
         report["summary"] = (
             f"пишет: процесс «{report['process']}», записано {report['written']}, потеряно {report['lost']}"
         )
     else:
+        inflight = sum(int(c.get("inflight_on_close", 0) or 0) for c in stats["journals"].values())
         report["summary"] = f"не пишет: журнал процесса «{report['process']}» закрыт"
+        if inflight:
+            report["summary"] += f"; в полёте на закрытии {inflight}"
     return report
 
 
@@ -422,26 +455,47 @@ class NullJournal:
     """Журнал «не сшит»: ничего не пишет, считает отказы в ``dropped``.
 
     Контракт методов — ``IJournal``; литералы возвратов — contract-v1.md.
+
+    1.5j: ``on_drop(journal, count)`` — кому сказать об отказе (у журнала процесса ``_NULL`` — счёт
+    процесса во фреймворке, ``documents.without_sink``). Зовётся вне ``_lock``; его исключение
+    ловится (строка — раз на экземпляр). ``journal`` — имя из ``record``; у ``append`` и
+    ``append_records`` — ``""``.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, on_drop: Callable[[str, int], Any] | None = None) -> None:
         self._lock = threading.Lock()
         self._dropped = 0
+        self._on_drop = on_drop
+        self._on_drop_failed = False
 
     @property
     def dropped(self) -> int:
         return self._dropped
 
-    def _drop(self, count: int) -> None:
+    def _reset_dropped(self) -> None:
+        with self._lock:
+            self._dropped = 0
+
+    def _drop(self, count: int, journal: str = "") -> None:
         with self._lock:
             self._dropped += count
+        on_drop = self._on_drop
+        if on_drop is None:
+            return
+        try:
+            on_drop(journal, count)
+        except Exception as exc:  # noqa: BLE001 — отказ счёта не роняет пишущего
+            with self._lock:  # флаг под замком ДО строки, строка — вне замка
+                first, self._on_drop_failed = not self._on_drop_failed, True
+            if first:
+                _log.warning("журнал «не сшит»: on_drop отказал (%s) — счёт процесса неполон", type(exc).__name__)
 
     def append(self, record: dict) -> bool:
         self._drop(1)
         return False
 
     def record(self, journal: str, event: str, /, **fields: Any) -> int:
-        self._drop(1)
+        self._drop(1, journal if isinstance(journal, str) else "")
         return 0
 
     def append_records(self, records: list[dict]) -> int:
@@ -495,4 +549,5 @@ class NullJournal:
         return None
 
 
-_NULL = NullJournal()
+# Журнал процесса «не сшит»: отказы видны в documents.without_sink и в status_report (1.5j).
+_NULL = NullJournal(on_drop=_note_unwired)

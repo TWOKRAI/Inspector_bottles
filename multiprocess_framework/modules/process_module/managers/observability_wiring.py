@@ -57,6 +57,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Tuple, Union, cast
 
+from ..._fallback import FallbackLogger
 from ...channel_routing_module.levels import normalize_level_name
 from ...channel_routing_module.observability import (
     KIND_LOG,
@@ -1145,6 +1146,50 @@ def note_document_without_sink(svc: Any, kind: str, source: str) -> None:
     )
 
 
+#: 1.5j: записи в журнал процесса, пока он не сшит (``NullJournal`` сервиса журнала зовёт
+#: :func:`note_unwired_journal_write`). Счёт ПРОЦЕССА, не svc: журнал процесса один на процесс,
+#: а svc у вызывающего нет. Число и флаг строки — под ``_DOCS_WITHOUT_SINK_LOCK``.
+_UNWIRED_JOURNAL_NAME_MAX = 64
+_unwired_journal_writes = 0
+_unwired_journal_warned = False
+_unwired_log = FallbackLogger(__name__)
+
+
+def note_unwired_journal_write(journal: str = "", count: int = 1) -> None:
+    """Учесть ``count`` записей в несшитый журнал процесса; первый раз за процесс — строка WARNING (1.5j).
+
+    Pre: нет. ``count <= 0`` (и не ``int``) — ничего; имя — только ``str``, до 64 символов, иначе ``""``.
+    Post: счёт процесса вырос на ``count``; он входит в ``documents.without_sink`` любого отчёта
+        :func:`document_plane_report`. Флаг «сказано» ставится под замком ДО строки, строка — вне
+        замка (обработчик логов вправе писать обратно). Не бросает.
+    """
+    global _unwired_journal_writes, _unwired_journal_warned
+    try:
+        if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+            return
+        name = journal[:_UNWIRED_JOURNAL_NAME_MAX] if isinstance(journal, str) else ""
+        with _DOCS_WITHOUT_SINK_LOCK:
+            _unwired_journal_writes += count
+            first = not _unwired_journal_warned
+            _unwired_journal_warned = True
+        if first:
+            _unwired_log.warning(
+                "[documents] запись в журнал %r некуда: журнал процесса не сшит — дальше считаем молча, "
+                "счётчик introspect.observability -> documents.without_sink",
+                name,
+            )
+    except Exception:  # nosec B110 — счёт потери не имеет права ронять пишущего
+        pass
+
+
+def reset_unwired_journal_writes() -> None:
+    """Обнулить счёт несшитого журнала процесса и флаг строки (1.5j; для ``reset_current_journal``). Не бросает."""
+    global _unwired_journal_writes, _unwired_journal_warned
+    with _DOCS_WITHOUT_SINK_LOCK:
+        _unwired_journal_writes = 0
+        _unwired_journal_warned = False
+
+
 def _count_without_sink(svc: Any, kind: str, source: str) -> None:
     """``note_document_without_sink`` для аудита и отказов команд; не бросает (1.5e).
 
@@ -1270,10 +1315,13 @@ def document_plane_report(svc: Any) -> Dict[str, Any]:
     """
     sink = getattr(svc, DOCUMENT_SINK_ATTR, None)
     dropped = getattr(sink, "dropped", None) if sink is not None else 0
+    # 1.5j: + записи в несшитый журнал процесса. Оба счёта читаются под замком записи.
+    with _DOCS_WITHOUT_SINK_LOCK:
+        without_sink = int(getattr(svc, _DOCS_WITHOUT_SINK_ATTR, 0) or 0) + _unwired_journal_writes
     report: Dict[str, Any] = {
         "documents": {
             "declared": bool(getattr(sink, "append", None)),
-            "without_sink": int(getattr(svc, _DOCS_WITHOUT_SINK_ATTR, 0) or 0),
+            "without_sink": without_sink,
             "dropped": int(dropped) if isinstance(dropped, int) else None,
         }
     }
