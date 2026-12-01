@@ -9,7 +9,8 @@
 ## Контекст
 
 Требования владельца — `docs/reports/2026-11-27_journal-owner-requirements.md` (выжимка — `decisions.md`, поправка 86).
-Спецификация — [`design.md`](design.md), литералы — [`contract-v1.md`](contract-v1.md), решения — [`decisions.md`](decisions.md).
+Спецификация — [`design.md`](design.md), литералы — [`contract/`](contract/README.md), решения — [`decisions.md`](decisions.md).
+Контракт — лишь на дефект прогона или слово владельца (83).
 **Фаза 4 ждёт `plugin.py` хаба (2.15, F1).**
 
 ## Цели (1.0)
