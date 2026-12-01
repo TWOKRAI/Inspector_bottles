@@ -152,6 +152,23 @@ _AGE_UPTO = f'SELECT MAX("pos") FROM "{_AGE_TABLE}" WHERE "age" <= :before'  # n
 AGE_THIN_AFTER_SEC = 604_800.0
 _DAY_SEC = 86_400
 
+# Уборка кусками (1.5i, ``contract/retention.md`` «Уборка кусками»): строк в куске; пауза после куска и после шага
+# возврата страниц — вне транзакции и вне замка экземпляра (``RLock`` не FIFO: без паузы уборка взяла бы его снова
+# раньше ждущего писателя); страниц в шаге возврата.
+PURGE_CHUNK_ROWS = 2000
+PURGE_CHUNK_PAUSE_SEC = 0.025
+RECLAIM_CHUNK_PAGES = 256
+_CHUNK_TOP = f'SELECT MAX("pos") FROM (SELECT "pos" FROM "{_TABLE}" WHERE {{where}} ORDER BY "pos" LIMIT :chunk)'  # nosec B608
+_CHUNK_DELETE = (
+    f'DELETE FROM "{_TABLE}" WHERE rowid IN '  # nosec B608 — rowid: только SQLite (Д13)
+    f'(SELECT rowid FROM "{_TABLE}" WHERE {{where}} ORDER BY "pos" LIMIT :chunk)'
+)
+
+#: Срок записи ``sync`` по умолчанию, с (1.5i): 2 × наибольший вердикт замера 1.6 (992 мс), вверх до целой секунды.
+DEFAULT_SYNC_BUSY_TIMEOUT_SEC = 2.0
+# Отметка прохода уборки (1.5i, порт ``ISweepStamp``).
+_STAMP_KEY = "sweep_stamp"
+
 
 def _insert_sql(columns: List[str], *, with_pos: bool) -> str:
     names = [*columns, "pos"] if with_pos else list(columns)
@@ -160,10 +177,11 @@ def _insert_sql(columns: List[str], *, with_pos: bool) -> str:
     return f'INSERT INTO "{_TABLE}" ({cols}) VALUES ({marks})'  # nosec B608 — колонки из схемы, значения bind
 
 
-def _failure(action: str, exc: BaseException) -> StorageFailure:
+def _failure(action: str, exc: BaseException, *, removed: int = 0) -> StorageFailure:
     """Отказ хранилища: только имя класса — в ``str(exc)`` SQLAlchemy лежат SQL и параметры.
 
     Причина и код (1.5e) — от отказа драйвера (``orig`` у SQLAlchemy): его класс и ``sqlite_errorname``.
+    ``removed`` (1.5i) — строки, которые уборка удалила до отказа (записанные куски).
     """
     orig = getattr(exc, "orig", None)
     origin = exc if orig is None else orig
@@ -172,7 +190,21 @@ def _failure(action: str, exc: BaseException) -> StorageFailure:
         action=action,
         failure_cause=type(origin).__name__,
         failure_code=getattr(origin, "sqlite_errorname", None) or "",
+        removed=removed,
     )
+
+
+def _stamp_lets(raw: Any, rev: str, min_age: float, moment: float) -> bool:
+    """Отметка прохода пускает: её нет или она не читается, чужая ревизия, часы назад (перезагрузка), срок вышел."""
+    try:
+        stamp = json.loads(raw)
+        mono = float(stamp["mono"])
+        owner = stamp["rev"]
+    except (TypeError, ValueError, KeyError, IndexError):
+        return True
+    if not math.isfinite(mono):
+        return True
+    return owner != rev or moment < mono or moment - mono >= min_age
 
 
 def _closed_failure(action: str, message: str) -> StorageFailure:
@@ -269,9 +301,12 @@ class DocumentStore:
         *,
         clock: Callable[[], float] = time.time,
         dialect: str = "sqlite",
+        sync_busy_timeout_sec: float = DEFAULT_SYNC_BUSY_TIMEOUT_SEC,
     ) -> None:
         """
         Args:
+            sync_busy_timeout_sec: действующий срок записи ``sync`` (порт ``ISyncWait``, 1.5i); проверку ключа
+                и потолок ``busy_timeout_sec`` делает фабрика (``wiring``).
             adapter: синхронный адаптер движка БД.
             retention_sec: срок хранения per-kind в секундах. Род, которого здесь нет,
                 НЕ удаляется никогда — молчание конфига не является разрешением потерять
@@ -304,6 +339,8 @@ class DocumentStore:
         self.reclaim_failed = 0
         self._closed = False
         self._epoch = ""
+        #: Срок записи ``sync``, с (порт ``ISyncWait``): его берёт журнал как ``W`` на весь вызов.
+        self.sync_busy_timeout_sec = float(sync_busy_timeout_sec)
 
         self._ensure_schema(dialect)
         # Порт журнала — только у SQLite-адаптера с транзакциями; двойники без ``connection``
@@ -447,11 +484,16 @@ class DocumentStore:
         with self._adapter.connection() as conn:  # type: ignore[attr-defined]
             yield conn
 
-    def _insert_rows(self, rows: List[Dict[str, Any]]) -> None:
+    def _insert_rows(self, rows: List[Dict[str, Any]], *, deadline: Optional[float] = None) -> None:
         """Вставить строки одной транзакцией; ``pos`` — из счётчика, по порядку входа.
 
         Первый оператор — ``UPDATE`` счётчика: он берёт замок записи, и сосед не прочтёт то же
         значение. Без порта журнала (двойники, прочие диалекты) — вставка шести колонок, как до 1.4.
+
+        ``deadline`` (1.5i, ``write_batch_sync``; по ``time.monotonic``): замок экземпляра — с остатком срока, не
+        взят → ``StorageFailure`` ``ProcessLockTimeout``; первый оператор соединения вызова — ``PRAGMA busy_timeout``
+        на остаток (мс, не меньше 1). ``busy_timeout`` живёт в соединении, а соединение у каждого вызова своё
+        (``NullPool``): следующий вызов снова получает ``busy_timeout`` фабрики.
         """
         columns = list(rows[0])
         if not self._journal:
@@ -460,11 +502,31 @@ class DocumentStore:
                     self._adapter.execute(_insert_sql(columns, with_pos=False), row)
             return
         insert = _insert_sql(columns, with_pos=True)
-        with self._lock, self._adapter.connection() as conn:  # type: ignore[attr-defined]
-            conn.execute(text(_POS_BUMP), {"n": len(rows)})
-            top = int(conn.execute(text(_META_READ), {"key": "pos"}).scalar_one())
-            first = top - len(rows) + 1
-            conn.execute(text(insert), [{**row, "pos": first + i} for i, row in enumerate(rows)])
+        if deadline is None:
+            with self._lock, self._adapter.connection() as conn:  # type: ignore[attr-defined]
+                self._insert_numbered(conn, insert, rows)
+            return
+        if not self._lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            raise StorageFailure(
+                "DocumentStore.write_batch_sync: замок экземпляра не взят за срок sync",
+                action="write_batch",
+                failure_cause="ProcessLockTimeout",
+            )
+        try:
+            with self._adapter.connection() as conn:  # type: ignore[attr-defined]
+                rest_ms = max(1, int((deadline - time.monotonic()) * 1000))
+                conn.exec_driver_sql(f"PRAGMA busy_timeout = {rest_ms}").close()  # целое, не привязка: PRAGMA
+                self._insert_numbered(conn, insert, rows)
+        finally:
+            self._lock.release()
+
+    @staticmethod
+    def _insert_numbered(conn: Any, insert: str, rows: List[Dict[str, Any]]) -> None:
+        """Счётчик ``pos`` (первый оператор — изменяющий), его чтение, вставка с номерами."""
+        conn.execute(text(_POS_BUMP), {"n": len(rows)})
+        top = int(conn.execute(text(_META_READ), {"key": "pos"}).scalar_one())
+        first = top - len(rows) + 1
+        conn.execute(text(insert), [{**row, "pos": first + i} for i, row in enumerate(rows)])
 
     # ------------------------------------------------------------------
     # IDocumentSink
@@ -554,7 +616,7 @@ class DocumentStore:
             self._reclaim_free_pages()
         return removed
 
-    def _reclaim_free_pages(self) -> None:
+    def _reclaim_free_pages(self, was_closed: Optional[bool] = None) -> None:
         """Отдать ОС страницы, освободившиеся после удаления документов.
 
         **Почему это часть ретеншена, а не отдельная забота.** ``DELETE`` в SQLite не
@@ -570,16 +632,31 @@ class DocumentStore:
         Отсутствие способности у адаптера — не отказ: PostgreSQL/MySQL сами управляют
         своим хозяйством, и звать их нечем. Проверка та же, что у :meth:`close` с
         ``dispose``.
+
+        **Шагами (1.5i).** По ``RECLAIM_CHUNK_PAGES`` страниц за шаг, каждый — свой оператор со своим замком записи
+        файла, между шагами — пауза ``PURGE_CHUNK_PAUSE_SEC``: возврат 10 000 страниц одним оператором держал
+        файл 1,2 с. Цикл кончается: шаг вернул меньше просимого (свободных страниц не осталось; 0 — нет
+        продвижения); отказ (``reclaim_failed`` +1); хранилище закрыли после начала (``was_closed`` — состояние на
+        входе в уборку; ``None`` — на входе сюда).
         """
         if self._dialect != "sqlite":
             return
         reclaim = getattr(self._adapter, "incremental_vacuum", None)
         if not callable(reclaim):
             return
-        try:
-            self.pages_reclaimed += int(reclaim())
-        except Exception:  # noqa: BLE001 — документы уже удалены; такт уборки ронять нельзя
-            self.reclaim_failed += 1
+        if was_closed is None:
+            was_closed = self._closed
+        while not (self._closed and not was_closed):
+            try:
+                got = int(reclaim(RECLAIM_CHUNK_PAGES))
+            except Exception:  # noqa: BLE001 — документы уже удалены; такт уборки ронять нельзя
+                self.reclaim_failed += 1
+                return
+            if got > 0:
+                self.pages_reclaimed += got
+            if got < RECLAIM_CHUNK_PAGES:
+                return
+            time.sleep(PURGE_CHUNK_PAUSE_SEC)
 
     def close(self) -> None:
         """Освободить движок БД (graceful teardown процесса).
@@ -626,6 +703,64 @@ class DocumentStore:
         except Exception as exc:  # noqa: BLE001 — наружу только имя класса
             raise _failure("write_batch", exc) from None
         return len(rows)
+
+    def write_batch_sync(self, records: List[Dict[str, Any]], wait_sec: float, /) -> int:
+        """``write_batch`` со сроком ``wait_sec`` на весь вызов (порт ``ISyncWait``, 1.5i).
+
+        Срок — от входа в вызов: замок экземпляра ждётся не дольше остатка, ``busy_timeout`` соединения вызова —
+        остаток. Замок не взят → ``StorageFailure`` ``ProcessLockTimeout``, пачка не записана; чужой замок файла
+        дольше остатка → ``StorageFailure`` ``OperationalError``/``SQLITE_BUSY``. Прочее — как ``write_batch``.
+        """
+        started = time.monotonic()
+        self._require_port()
+        wait = float(wait_sec)
+        if not math.isfinite(wait):
+            raise ValueError("write_batch_sync: wait_sec — конечное число")
+        rows = [_sql_row(stored_row(record)) for record in list(records)]
+        if self._closed:
+            raise _closed_failure("write_batch", "DocumentStore закрыто: запись не принимается")
+        if not rows:
+            return 0
+        try:
+            self._insert_rows(rows, deadline=started + wait)
+        except StorageFailure:
+            raise
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("write_batch", exc) from None
+        return len(rows)
+
+    def claim_pass(self, rev: str, min_age_sec: float, now: Callable[[], float], /) -> bool:
+        """Взять проход уборки (порт ``ISweepStamp``, 1.5i): одна транзакция под замком экземпляра.
+
+        Посев ключа ``sweep_stamp`` — первый оператор, изменяющий (замок записи файла), затем ``m = now()``, затем
+        чтение отметки: так ``m`` и отметка соседа упорядочены замком, и из процессов, пришедших разом, проход
+        берёт один. Правила — ``ISweepStamp.claim_pass``. ``now()`` вернул не конечное число → ``ValueError``,
+        транзакция откатана.
+        """
+        self._require_port()
+        if not isinstance(rev, str) or not rev:
+            raise ValueError("claim_pass: rev — непустая строка")
+        min_age = float(min_age_sec)
+        if not math.isfinite(min_age) or min_age < 0:
+            raise ValueError("claim_pass: min_age_sec — конечное число не меньше 0")
+        if self._closed:
+            raise _closed_failure("claim_pass", "DocumentStore закрыто: отметка прохода не берётся")
+        try:
+            with self._lock, self._adapter.connection() as conn:  # type: ignore[attr-defined]
+                conn.execute(text(_META_SEED), {"key": _STAMP_KEY, "value": ""})
+                moment = float(now())
+                if not math.isfinite(moment):
+                    raise ValueError("claim_pass: now() вернул не конечное число")
+                raw = conn.execute(text(_META_READ), {"key": _STAMP_KEY}).scalar()
+                if not _stamp_lets(raw, rev, min_age, moment):
+                    return False
+                stamp = json.dumps({"rev": rev, "mono": moment, "wall": time.time()})
+                conn.execute(text(_META_SET), {"key": _STAMP_KEY, "value": stamp})
+        except ValueError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+            raise _failure("claim_pass", exc) from None
+        return True
 
     def read(self, q: Dict[str, Any]) -> Dict[str, Any]:
         """Страница по запросу v1: сначала строки, затем отметка уборки (отдельные чтения)."""
@@ -698,37 +833,80 @@ class DocumentStore:
     def _purge_rows(
         self, action: str, journal: str, aged_of: Callable[[Any], Optional[tuple]], keep: Optional[int]
     ) -> int:
-        """Одна транзакция уборки: отметка (первый оператор — изменяющий), условие срока, удаление, отметка вверх.
+        """Уборка кусками (1.5i): порог срока, порог потолка, затем куски по ``PURGE_CHUNK_ROWS``.
 
-        ``aged_of(conn)`` — под замком записи: ``(удаляемые, выжившие, параметры)`` условия срока или ``None``.
+        Порог срока — ``aged_of(conn)`` в первой транзакции после изменяющего первого оператора (посев отметки):
+        ``(удаляемые, выжившие, параметры)`` условия срока или ``None``. Порог потолка — ``pos``
+        (``keep`` + 1)-й новейшей из выживших срока, чтением вне транзакции записи: новые строки приходят только
+        выше. Каждый кусок — своя транзакция под замком экземпляра: посев отметки ``purged:<журнал>`` первым
+        оператором, ``MAX(pos)`` куска, удаление, отметка вверх. Кусок меньше полного — конец. После куска, который
+        удалил строки, — пауза ``PURGE_CHUNK_PAUSE_SEC`` вне замка.
+
+        Хранилище закрыли после начала вызова → выход с суммой записанных кусков, без возврата страниц. Кусок
+        отказал → ``StorageFailure`` с ``removed`` = сумма записанных кусков (они остаются удалёнными, отметка
+        поднята по ним); возврата страниц нет — свободные вернёт следующая уборка.
         """
         mark_key = f"purged:{journal}"
+        was_closed = self._closed  # закрытое до вызова чистится как раньше: адаптер поднимается заново
+        params: Dict[str, Any] = {"journal": journal, "chunk": PURGE_CHUNK_ROWS}
+        chosen: List[str] = []
         try:
             with self._lock, self._port_connection() as conn:
                 conn.execute(text(_META_SEED), {"key": mark_key, "value": "0"})
                 aged = aged_of(conn)
-                if aged is None and keep is None:
-                    return 0
-                params: Dict[str, Any] = {"journal": journal}
-                chosen: List[str] = []
-                survivors = f'SELECT "pos" FROM "{_TABLE}" WHERE "kind" = :journal'  # nosec B608
-                if aged is not None:
-                    chosen.append(aged[0])
-                    survivors += f" AND {aged[1]}"
-                    params.update(aged[2])
-                if keep is not None:
-                    chosen.append(f'"pos" NOT IN ({survivors} ORDER BY "pos" DESC LIMIT :keep)')
-                    params["keep"] = keep
-                where = f'"kind" = :journal AND ({" OR ".join(chosen)})'
-                top = conn.execute(text(f'SELECT MAX("pos") FROM "{_TABLE}" WHERE {where}'), params).scalar()  # nosec B608
-                removed = int(conn.execute(text(f'DELETE FROM "{_TABLE}" WHERE {where}'), params).rowcount or 0)  # nosec B608
-                if top is not None:
-                    conn.execute(text(_MARK_RAISE), {"key": mark_key, "mark": int(top)})
+            if aged is None and keep is None:
+                return 0
+            if aged is not None:
+                chosen.append(aged[0])
+                params.update(aged[2])
+            if keep is not None:
+                cap = self._ceiling_pos(journal, aged, keep)
+                if cap is not None:
+                    chosen.append('"pos" <= :cap')
+                    params["cap"] = cap
         except Exception as exc:  # noqa: BLE001 — наружу только имя класса
             raise _failure(action, exc) from None
+        if not chosen:
+            return 0
+        where = f'"kind" = :journal AND ({" OR ".join(chosen)})'
+        top_sql, delete_sql = text(_CHUNK_TOP.format(where=where)), text(_CHUNK_DELETE.format(where=where))
+        removed = 0
+        while True:
+            try:
+                with self._lock:
+                    if self._closed and not was_closed:
+                        return removed
+                    with self._port_connection() as conn:
+                        conn.execute(text(_META_SEED), {"key": mark_key, "value": "0"})
+                        top = conn.execute(top_sql, params).scalar()
+                        count = int(conn.execute(delete_sql, params).rowcount or 0)
+                        if top is not None:
+                            conn.execute(text(_MARK_RAISE), {"key": mark_key, "mark": int(top)})
+            except Exception as exc:  # noqa: BLE001 — наружу только имя класса
+                raise _failure(action, exc, removed=removed) from None
+            removed += count
+            if count:
+                time.sleep(PURGE_CHUNK_PAUSE_SEC)  # вне транзакции и вне замка: ждущий писатель входит здесь
+            if count < PURGE_CHUNK_ROWS:
+                break
         if removed:
-            self._reclaim_free_pages()
+            self._reclaim_free_pages(was_closed)
         return removed
+
+    def _ceiling_pos(self, journal: str, aged: Optional[tuple], keep: int) -> Optional[int]:
+        """``pos`` (``keep`` + 1)-й новейшей записи журнала из выживших срока; таких нет — ``None``.
+
+        Чтение вне транзакции записи и без замка экземпляра (1.5i): писатели его не ждут.
+        """
+        params: Dict[str, Any] = {"journal": journal, "keep": keep}
+        survivors = '"kind" = :journal'
+        if aged is not None:
+            survivors += f" AND {aged[1]}"
+            params.update(aged[2])
+        sql = f'SELECT "pos" FROM "{_TABLE}" WHERE {survivors} ORDER BY "pos" DESC LIMIT 1 OFFSET :keep'  # nosec B608
+        with self._port_connection() as conn:
+            value = conn.execute(text(sql), params).scalar()
+        return None if value is None else int(value)
 
     # ------------------------------------------------------------------
     # IAgeClock (задача 1.5f, поправка 78)

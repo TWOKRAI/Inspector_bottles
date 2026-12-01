@@ -92,8 +92,13 @@ class SQLiteSyncAdapter(BaseSyncAdapter):
             outcome["error"] = f"{type(e).__name__}: {e}"
         return outcome
 
-    def incremental_vacuum(self) -> int:
+    def incremental_vacuum(self, pages: Union[int, None] = None) -> int:
         """Вернуть ОС свободные страницы файла. Возвращает, сколько страниц отдано.
+
+        ``pages`` (задача 1.5i) — не больше стольких страниц за вызов: длинный возврат идёт шагами, и
+        между шагами пишут соседи (каждый шаг — свой оператор и свой замок записи файла). ``None`` — все
+        свободные, как раньше. Целое ``< 1`` или не целое → ``ValueError``: у SQLite
+        ``incremental_vacuum(0)`` и отрицательное значат «все», а не «ни одной».
 
         Требует режима, который ставит :meth:`migrate_to_incremental_auto_vacuum`. При
         ``auto_vacuum=0`` вызов законен и делает ровно ничего — вернёт 0.
@@ -117,12 +122,20 @@ class SQLiteSyncAdapter(BaseSyncAdapter):
         та же одна страница. SQLAlchemy для этой прагмы считает, что строк нет, и закрывает
         результат — поэтому единственная работающая дорога идёт через курсор драйвера.
         """
+        if pages is None:
+            pragma = "PRAGMA incremental_vacuum"
+        elif isinstance(pages, bool) or not isinstance(pages, int) or pages < 1:
+            raise ValueError(f"incremental_vacuum: pages — целое ≥ 1 или None, а не {pages!r}")
+        else:
+            # PRAGMA не принимает `?`-плейсхолдеры; значение проверено как int выше.
+            pragma = f"PRAGMA incremental_vacuum({int(pages)})"
         if not self._engine:
             raise RuntimeError("Adapter not initialized. Call setup() first.")
         with self.connection() as conn:
             raw = conn.execution_options(isolation_level="AUTOCOMMIT").connection.driver_connection
             before = int(raw.execute("PRAGMA freelist_count").fetchone()[0])
-            raw.execute("PRAGMA incremental_vacuum").fetchall()
+            # Вычерпать курсор и с числом страниц: иначе уходит одна страница (таблица выше).
+            raw.execute(pragma).fetchall()
             after = int(raw.execute("PRAGMA freelist_count").fetchone()[0])
         return before - after
 

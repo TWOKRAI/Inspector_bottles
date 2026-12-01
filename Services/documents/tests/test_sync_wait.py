@@ -325,3 +325,192 @@ def test_purge_releases_lock_between_chunks(tmp_path):
         assert int(mark[0][0]) == 200_000
     finally:
         store.close()
+
+
+# -- опасности автора (1.5i, часть A: хранилище) -----------------------------------------
+#
+# Не слепые: их пишет исполнитель хранилища. Каждая — наблюдаемый итог (строки в файле, отметка, счётчики,
+# время), всё зависающее — в daemon-потоке со сроком.
+
+_REC_VERDICT = {"journal": "verdict", "event": "e"}
+_REC_AUDIT = {"journal": "audit", "event": "w"}
+
+
+class _PauseHook:
+    """Замена ``time`` в ``Services.documents.store``: ``sleep`` (пауза между кусками) сперва зовёт ``on_pause``."""
+
+    def __init__(self, on_pause) -> None:
+        self._on_pause = on_pause
+
+    def __getattr__(self, name: str):
+        return getattr(time, name)
+
+    def sleep(self, seconds: float) -> None:
+        self._on_pause(seconds)
+        time.sleep(seconds)
+
+
+def _mark(db, journal: str = "verdict") -> int:
+    return int(_sql(db, "SELECT value FROM journal_meta WHERE key = ?", (f"purged:{journal}",))[0][0])
+
+
+def test_hazard_chunk_failure_keeps_written_chunks_and_reports_removed(tmp_path, monkeypatch):
+    """Третий кусок упёрся в чужой замок: два записанных куска удалены, отметка по ним, ``removed`` = 4000."""
+    from Services.documents import store as store_module
+    from Services.journal.interfaces import StorageFailure
+
+    db = tmp_path / "documents.db"
+    store = make_journal_storage({"db_path": str(db), "busy_timeout_sec": 0.2})
+    holder = sqlite3.connect(str(db), timeout=0, isolation_level=None, check_same_thread=False)
+    pauses: list[float] = []
+    try:
+        assert store.write_batch([dict(_REC_VERDICT) for _ in range(5000)]) == 5000
+
+        def on_pause(seconds: float) -> None:
+            pauses.append(seconds)
+            if len(pauses) == 2:
+                holder.execute("BEGIN IMMEDIATE")  # чужой замок между вторым и третьим куском
+
+        monkeypatch.setattr(store_module, "time", _PauseHook(on_pause))
+        with pytest.raises(StorageFailure) as caught:
+            _Call(lambda: store.purge("verdict", keep_last=0)).wait(30.0)
+        holder.execute("ROLLBACK")
+
+        failure = caught.value
+        assert (failure.removed, failure.failure_cause, failure.failure_code) == (
+            4000,
+            "OperationalError",
+            "SQLITE_BUSY",
+        )
+        assert pauses == [0.025, 0.025]
+        assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'verdict'") == [(1000,)]
+        assert _mark(db) == 4000
+        # Возврата страниц после отказа нет: ни шага, ни отказа шага.
+        assert (store.pages_reclaimed, store.reclaim_failed) == (0, 0)
+
+        # Следующая уборка доделывает остаток.
+        assert _Call(lambda: store.purge("verdict", keep_last=0)).wait(30.0).value == 1000
+        assert _mark(db) == 5000
+    finally:
+        holder.close()
+        store.close()
+
+
+def test_hazard_store_closed_between_chunks_stops_purge(tmp_path, monkeypatch):
+    """Хранилище закрыли после первого куска: уборка выходит с 2000, без второго куска и без возврата страниц."""
+    from Services.documents import store as store_module
+
+    db = tmp_path / "documents.db"
+    store = make_journal_storage({"db_path": str(db)})
+    pauses: list[float] = []
+    try:
+        assert store.write_batch([dict(_REC_VERDICT) for _ in range(5000)]) == 5000
+
+        def on_pause(seconds: float) -> None:
+            pauses.append(seconds)
+            if len(pauses) == 1:
+                store.close()
+
+        monkeypatch.setattr(store_module, "time", _PauseHook(on_pause))
+        assert _Call(lambda: store.purge("verdict", keep_last=0)).wait(30.0).value == 2000
+        assert pauses == [0.025]
+        assert (store.pages_reclaimed, store.reclaim_failed) == (0, 0)
+        assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'verdict'") == [(3000,)]
+        assert _mark(db) == 2000
+    finally:
+        store.close()
+
+
+class _StepVacuumAdapter:
+    """Двойник адаптера без ``connection``: удаление старой плоскости «удалило» строку, шаги возврата — по сценарию.
+
+    После сценария каждый шаг отдаёт полный шаг: реализация без выхода по сценарию крутилась бы вечно.
+    """
+
+    def __init__(self, steps: list) -> None:
+        self._steps = list(steps)
+        self.calls: list = []
+
+    def execute(self, sql: str, params: dict | None = None) -> int:
+        return 1
+
+    def incremental_vacuum(self, pages=None) -> int:
+        self.calls.append(pages)
+        step = self._steps.pop(0) if self._steps else 256
+        if isinstance(step, BaseException):
+            raise step
+        return step
+
+
+@pytest.mark.parametrize(
+    ("steps", "calls", "reclaimed", "failed"),
+    [
+        ([256, 256, 0], 3, 512, 0),  # нет продвижения
+        ([256, sqlite3.OperationalError("database is locked"), 256], 2, 256, 1),  # отказ
+        ([256, 100], 2, 356, 0),  # меньше шага: свободных не осталось
+    ],
+    ids=["no-progress", "error", "drained"],
+)
+def test_hazard_reclaim_loop_exits(steps, calls, reclaimed, failed):
+    """Цикл возврата страниц кончается на нуле, на отказе и на неполном шаге; шаг — 256 страниц."""
+    from Services.documents.store import DocumentStore
+
+    adapter = _StepVacuumAdapter(steps)
+    store = DocumentStore(adapter, retention_sec={"audit": 10.0}, dialect="sqlite")
+    assert _Call(store.purge_expired).wait(10.0).value == 1
+    assert adapter.calls == [256] * calls
+    assert (store.pages_reclaimed, store.reclaim_failed) == (reclaimed, failed)
+
+
+def test_hazard_write_batch_sync_gives_up_on_instance_lock(tmp_path):
+    """Замок экземпляра держит своя уборка (ждёт чужой замок файла 3 с): ``write_batch_sync`` отказывает за свой
+    срок причиной ``ProcessLockTimeout`` и не пишет ничего; замок свободен — пишет."""
+    from Services.journal.interfaces import StorageFailure
+
+    db = tmp_path / "documents.db"
+    store = make_journal_storage({"db_path": str(db), "busy_timeout_sec": 3.0})
+    try:
+        with _foreign_lock(db):
+            purger = _Call(lambda: store.purge("verdict", keep_last=0))
+            time.sleep(0.3)
+            assert purger.thread.is_alive(), "стенд: уборка не ждёт замка — опасность не воспроизведена"
+            call = _Call(lambda: store.write_batch_sync([dict(_REC_AUDIT)], 0.3))
+            call.thread.join(5.0)
+            assert not call.thread.is_alive(), "write_batch_sync не вернулся за 5 с"
+            assert isinstance(call.error, StorageFailure), call.error
+            assert call.error.failure_cause == "ProcessLockTimeout"
+            assert 0.25 <= call.elapsed < 1.0, f"write_batch_sync вернулся через {call.elapsed:.3f} с"
+            purger.thread.join(10.0)
+            assert not purger.thread.is_alive(), "уборка не вернулась"
+        assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'audit'") == [(0,)]
+        assert _Call(lambda: store.write_batch_sync([dict(_REC_AUDIT)], 0.3)).wait(5.0).value == 1
+        assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'audit'") == [(1,)]
+    finally:
+        store.close()
+
+
+def test_hazard_sync_busy_timeout_stays_on_its_connection(tmp_path):
+    """``PRAGMA busy_timeout`` срока ``sync`` живёт только в соединении вызова: следующий ``write_batch`` ждёт
+    чужой замок свои 3 с и пишет, а не отказывает через 0,3 с."""
+    from Services.journal.interfaces import StorageFailure
+
+    db = tmp_path / "documents.db"
+    store = make_journal_storage({"db_path": str(db), "busy_timeout_sec": 3.0})
+    holder = sqlite3.connect(str(db), timeout=0, isolation_level=None, check_same_thread=False)
+    try:
+        holder.execute("BEGIN IMMEDIATE")
+        sync = _Call(lambda: store.write_batch_sync([dict(_REC_AUDIT)], 0.3))
+        sync.thread.join(5.0)
+        assert not sync.thread.is_alive(), "write_batch_sync не вернулся за 5 с"
+        assert isinstance(sync.error, StorageFailure), sync.error
+        assert (sync.error.failure_cause, sync.error.failure_code) == ("OperationalError", "SQLITE_BUSY")
+        assert 0.25 <= sync.elapsed < 1.0, f"write_batch_sync вернулся через {sync.elapsed:.3f} с"
+
+        plain = _Call(lambda: store.write_batch([dict(_REC_AUDIT)]))
+        time.sleep(0.8)
+        assert plain.thread.is_alive(), "write_batch не ждёт свой busy_timeout: срок sync протёк в другое соединение"
+        holder.execute("ROLLBACK")
+        assert plain.wait(10.0).value == 1
+    finally:
+        holder.close()
+        store.close()
