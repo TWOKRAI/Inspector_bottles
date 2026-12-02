@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
@@ -193,6 +194,33 @@ POLICY_JOURNAL = "_policy"
 RESERVED_PREFIX = "_"
 # Открытых серий схлопывания на журнал (1.1c, поправка 54): полна — самая старая закрывается.
 COLLAPSE_MAX_SERIES = 64
+# На эти события ссылается ref_seq: не схлопываются никогда, имя выбрасывается из collapse_events (1.1c).
+NEVER_COLLAPSED = frozenset({"admit", "outcome"})
+# Поля пола защищённого журнала (1.5a, ``contract/protection.md``, «Пол»); ``protected`` сверяется отдельно.
+FLOOR_FIELDS: tuple[str, ...] = (
+    "retention_sec",
+    "cap_rows",
+    "storage",
+    "delivery",
+    "queue",
+    "retry",
+    "enabled",
+    "collapse_events",
+    "collapse_sec",
+    "exclude_ops",
+)
+
+
+def limit_rank(value: Any) -> float | int:
+    """Срок или потолок для сравнения «ниже» (1.5a): ``None`` и не конечное ``float`` — +∞, прочее — как есть.
+
+    ``int`` с ``float`` Python сравнивает точно, без перевода во ``float``: огромное целое (``10**400``) не бросает
+    ``OverflowError`` (его бросил бы ``math.isfinite``).
+    """
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return math.inf
+    return value
+
 
 # Ключи верхнего уровня ``IJournal.stats()``. Ключи ``journals.<имя>``: ``delivery``,
 # ``accepted``, ``written``, ``dropped_queue``, ``lost_sink``, ``retried``,
@@ -228,6 +256,8 @@ STATS_KEYS: tuple[str, ...] = (
     "group_hint_undeclared",  # 1.8: подсказка годной формы без объявленного предка
     "classify_failed",  # 1.8: сбой сортировщика — запись с group ""
     "group_unknown_keys",  # 1.8: лишние ключи элементов каталога (отброшены)
+    "policy_rejected",  # 1.5a: отказы слоя выше L1 и сверки с полом при сборке (длина rejected_overrides)
+    "rejected_overrides",  # 1.5a: копия строк отказа {journal, field, layer, kind}, всегда список
 )
 
 # Предохранитель уборки (1.5f, поправка 78). ``stats()["storages"][имя]`` — ровно эти ключи.
@@ -378,9 +408,14 @@ class JournalPassport(SchemaBase):
     delivery: Annotated[
         Literal["sync", "queued"], FieldMeta("Доставка: sync — на потоке писателя, queued — очередь", apply="restart")
     ] = "sync"
-    queue: Annotated[int, Field(ge=1, strict=True), FieldMeta("Ёмкость очереди queued-журнала", apply="restart")] = 1024
+    # Верхние границы (1.5a): ``deque`` ёмкости больше ``2**63 - 1`` не строится; ``retry`` больше 10 держал бы воркер.
+    queue: Annotated[
+        int, Field(ge=1, le=2**63 - 1, strict=True), FieldMeta("Ёмкость очереди queued-журнала", apply="restart")
+    ] = 1024
     retry: Annotated[
-        int, Field(ge=0, strict=True), FieldMeta("Число повторов пачки (всего 1 + retry попыток)", apply="restart")
+        int,
+        Field(ge=0, le=10, strict=True),
+        FieldMeta("Число повторов пачки (всего 1 + retry попыток)", apply="restart"),
     ] = 3
     # Отрицательные негодны; 0 сохраняет смысл (удалить всё старше now / не оставить ни одной).
     retention_sec: Annotated[
@@ -429,6 +464,12 @@ class JournalSinkConfig(SchemaBase):
     ``ts_past_max_sec``, ``ts_future_max_sec`` (1.5g) — окно числа ``ts`` писателя вокруг часов процесса; вне окна —
     ``ts`` записи заменяется временем процесса, ``bad_field_values`` +1. ``None`` — граница выключена; негодное
     значение фабрика заменяет на ``None`` со строкой лога.
+    Защита (1.5a, ``contract/protection.md``; все четыре — только из L1, кладёт ``resolve_journal_config``):
+    ``allow_protected_lowering`` — понижение срока и потолка защищённого разрешено; ``protected_floor`` —
+    ``{имя: пол}`` защищённых журналов, журнал сверяет с ним паспорт при сборке; ``commands_floor`` —
+    ``commands.routes`` из L1 для отказов с защищённой целью без маршрута; ``rejected_overrides`` — строки
+    отказа ``{journal, field, layer, kind}`` разрешения. Ключ ``l1_fallback`` (конфиг одного L1) сюда не входит:
+    его снимает ``make_journal_sink``.
     """
 
     default_storage: str = ""
@@ -448,6 +489,10 @@ class JournalSinkConfig(SchemaBase):
     classify: Annotated[
         list[Any], Field(default_factory=list), FieldMeta("Правила группы записи по порядку", apply="live")
     ]
+    allow_protected_lowering: bool = False
+    protected_floor: dict[str, Any] = Field(default_factory=dict)
+    commands_floor: dict[Any, Any] = Field(default_factory=dict)
+    rejected_overrides: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -789,16 +834,18 @@ class IJournal(Protocol):
             ``{"field", "title", "type", "order"}`` на каждое поле ``EnvelopeV1`` в порядке схемы (1.1d).
             ``"commands"`` (1.3e) — есть всегда, и при сбое сборки каталога: ``{"default": str, "routes":
             {команда: журнал | ""}}`` — таблица после разбора, ``""`` — «не писать»; свежие обычные ``dict``.
-            Цели показаны как разобраны, в том числе негодные.
+            Цели показаны как разобраны, в том числе негодные. ``"ignored"`` (1.5a) — ``{команда: действующая
+            цель}`` маршрутов, которые не читаются (цель без маршрута защищённая, ``""`` — «не писать»); пока их
+            нет, ключа нет.
         """
         ...
 
     def reconfigure(self, section: dict, /) -> dict:
-        """Применить новую секцию конфига журнала (тело — 1.5a); не бросает.
+        """Применить новую секцию конфига журнала: заглушка до 1.5d (после 1.0); не бросает.
 
         Pre: ``section`` — dict формы ``observability.documents.config``.
-        Post: ``{"applied": [], "needs_restart": [], "rejected": {}, "config_rev": <текущая>}``
-            до задачи 1.5a: ничего не меняется.
+        Post: ``{"applied": [], "needs_restart": [], "rejected": {}, "config_rev": <текущая>}``:
+            ничего не меняется.
         """
         ...
 
@@ -810,5 +857,8 @@ class IJournal(Protocol):
             наружу не выходит. Маршрут отказа (1.3e): ``commands.routes[command]`` → непустой ``observe_tag``
             → ``commands.default`` → нет. У ``refused_by == "unknown_command"`` (1.3f) после ``routes`` идёт непустой
             ``commands.unknown``, дальше тот же путь. Запись — только в объявленный паспортом ``queued``-журнал.
+            Защищённый прибор (1.5a): цель без маршрута (``unknown`` для неизвестной команды, иначе непустой ``tag``,
+            иначе ``default``) — ``str`` из ``protected_floor`` → действует ``commands_floor[command]``, иначе она;
+            ``commands.routes`` для такой команды не читается (строка лога раз на команду, ``journals()["ignored"]``).
         """
         ...

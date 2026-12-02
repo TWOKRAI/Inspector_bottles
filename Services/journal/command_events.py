@@ -3,7 +3,8 @@
 Purpose: ``Journal.command_observer(phase, ctx)`` зовёт ``observe(journal, phase, ctx)``. Пишется только отказ
 до обработчика (фаза ``refused``); ``received`` и ``finished`` в 1.0 не пишутся (contract-v1, «Отказ команды в
 журнале», поправка 27). Журнал выбирается по порядку ``routes[command]`` → ``tag`` → ``default`` (contract-v1,
-«Маршрут отказов команд», поправка 62). Таблицу разбирает ``build_routes``. Работает на потоке команды:
+«Маршрут отказов команд», поправка 62); защищённый прибор (1.5a, ``contract/protection.md``, «Маршрут отказов
+защищённого прибора») — ``_protected_target``. Таблицу разбирает ``build_routes``. Работает на потоке команды:
 ввод-вывод — только ``record`` и строки лога, замка вокруг выбора нет.
 Кто и откуда (1.3g, поправки 92, 93): ``origin`` записи — вход команды (``ctx["origin"]``: ``gui``, ``backend_ctl``,
 ``line``…; метки нет → ``system``), ``author`` — отправитель (``ctx["sender"]``: ``author`` сообщения, иначе его
@@ -108,19 +109,24 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
         ``refused_by == "unknown_command"`` (1.3f): между ``routes[command]`` и ``tag`` стоит непустой
         ``commands.unknown``. Запись — ``op`` до 128 знаков, ``subject`` пустой (объект не входит в
         ключ серии); объект (до 128) и ``name_len`` имени длиннее 128 — в ``data``.
+
+        Защищённый прибор (1.5a): цель без маршрута — имя из ``protected_floor`` журнала → действует
+        ``commands_floor[command]``, иначе она; ``routes[command]`` не читается (``_protected_target``).
     """
     if phase != "refused":
         return None
     routes: Routes = journal._routes  # одно чтение на вызов: замена таблицы целиком выбор не рвёт
     command = ctx.get("command")
-    target: Any = routes.routes.get(command) if isinstance(command, str) else None
+    refused_by = ctx.get("refused_by")
+    unknown = isinstance(command, str) and refused_by == "unknown_command"
+    tag = ctx.get("tag")
+    target: Any = _protected_target(journal, routes, command, tag, unknown)
+    if target is None:
+        target = routes.routes.get(command) if isinstance(command, str) else None
     if target == "":  # маршрут «не писать»: tag и default не смотрятся (target здесь str или None)
         journal._count_command_route_off()
         return None
-    refused_by = ctx.get("refused_by")
-    unknown = isinstance(command, str) and refused_by == "unknown_command"
     if target is None:
-        tag = ctx.get("tag")
         if unknown and routes.unknown:
             target = routes.unknown
         elif not (tag is None or (isinstance(tag, str) and not tag)):  # без bool() от чужого объекта
@@ -152,3 +158,35 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
         name, "refuse", op=op, reason_code=refused_by, origin=origin, author=author, subject=column, data=extra
     )
     return None
+
+
+def _protected_target(journal: Any, routes: Routes, command: Any, tag: Any, unknown: bool) -> str | None:
+    """Цель отказа, когда цель без маршрута — защищённый журнал (1.5a); иначе ``None`` — порядок 1.3e.
+
+    Цель без маршрута: у неизвестной команды — непустой ``unknown``, дальше непустой ``tag``, иначе ``default``.
+    Защищённой бывает только ``str`` (проверка типа раньше ``in``: нехешируемый ``tag`` бросил бы ``TypeError``).
+    Действует ``commands_floor[command]``: строка — журнал, ``""`` и ``False`` — «не писать», прочее — как нет
+    элемента (тогда сама цель). ``routes[command]``, отличный от действующей цели, — непрочитанный маршрут.
+    """
+    protected = getattr(journal, "_protected", None)
+    if not protected or not isinstance(command, str):
+        return None
+    if unknown and routes.unknown:
+        unrouted: Any = routes.unknown
+    elif not (tag is None or (isinstance(tag, str) and not tag)):
+        unrouted = tag
+    else:
+        unrouted = routes.default
+    if not (isinstance(unrouted, str) and unrouted in protected):
+        return None
+    floor = getattr(journal, "_commands_floor", {}).get(command)
+    if isinstance(floor, str):
+        effective = str.__str__(floor)
+    elif floor is False:
+        effective = ""
+    else:
+        effective = str.__str__(unrouted)
+    route = routes.routes.get(command)
+    if route is not None and route != effective:
+        journal._note_ignored_route(command, effective)
+    return effective
