@@ -124,11 +124,15 @@ class _GateDict(dict):
     def __init__(self) -> None:
         super().__init__()
         self.gate = threading.Barrier(2)
+        self.hits = 0
 
     def __contains__(self, key: object) -> bool:
+        # Ответ берём ДО барьера: иначе поток A успел бы записать ключ раньше проверки потока B.
+        result = super().__contains__(key)
+        self.hits += 1
         with contextlib.suppress(threading.BrokenBarrierError):
             self.gate.wait(timeout=2.0)
-        return super().__contains__(key)
+        return result
 
 
 def test_ignored_route_warns_once_when_two_threads_race(caplog, journals) -> None:
@@ -141,7 +145,8 @@ def test_ignored_route_warns_once_when_two_threads_race(caplog, journals) -> Non
     resolved = policy.resolve_journal_config(l1, {"config": {"commands": {"routes": {"x": ""}}}})
     journal = make_journal_sink(copy.deepcopy(resolved["config"]))
     journals.append(journal)
-    journal._ignored_routes = _GateDict()
+    gate_dict = _GateDict()
+    journal._ignored_routes = gate_dict
     ctx = {"command": "x", "tag": "device_command", "refused_by": "key_missing", "data": {}}
     threads = [
         threading.Thread(target=journal.command_observer, args=("refused", dict(ctx)), daemon=True) for _ in range(2)
@@ -152,6 +157,7 @@ def test_ignored_route_warns_once_when_two_threads_race(caplog, journals) -> Non
         thread.join(10.0)
     assert not any(thread.is_alive() for thread in threads)
     lines = [line for line in _warnings(caplog) if "не читается" in line]
+    assert gate_dict.hits == 2, gate_dict.hits  # подмена сработала: оба потока дошли до проверки
     assert len(lines) == 1, lines
     assert _bounded(journal.journals)["commands"]["ignored"] == {"x": "device_command"}
     assert _bounded(lambda: journal.flush(timeout=5.0))["pending"] == 0
