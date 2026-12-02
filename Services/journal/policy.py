@@ -18,13 +18,36 @@ from typing import Any
 from multiprocess_framework.modules._fallback import FallbackLogger
 
 from .command_events import build_routes
-from .interfaces import DELIVERY_QUEUED, RESERVED_PREFIX, JournalPassport, describe_failure
+from .interfaces import (
+    DELIVERY_QUEUED,
+    FLOOR_FIELDS,
+    NEVER_COLLAPSED,
+    RESERVED_PREFIX,
+    JournalPassport,
+    describe_failure,
+)
 from .wiring import _build_storage, _clean_journals, _from_old_form, config_revision
 
 _log = FallbackLogger(__name__)
 
 # Фабрика стока журнала: только её секцию разрешение переводит, а публикация читает.
 SINK_FACTORY = "Services.journal.wiring:make_journal_sink"
+
+# Ключи «только L1» (1.5a, ``contract/protection.md``, «Только слой приложения (L1)»): из рецепта — строка
+# ``""/<ключ>/invalid``, значение — L1.
+_L1_ONLY = (
+    "allow_protected_lowering",
+    "protected_floor",
+    "commands_floor",
+    "clock_gap_max_sec",
+    "ts_past_max_sec",
+    "ts_future_max_sec",
+    "undeclared",
+    "author_verifier",
+    "l1_fallback",
+)
+# Ключи, которые кладёт само разрешение: из входов (L1 и рецепта) они не берутся.
+_DERIVED = ("protected_floor", "commands_floor", "rejected_overrides", "l1_fallback")
 
 
 # -- разрешение -------------------------------------------------------------
@@ -40,18 +63,247 @@ def resolve_journal_config(l1: dict | None, recipe_l2: dict | None) -> dict:
         слияния, ``purge_interval_sec`` после перевода сохраняется. Рецепт старой формы поверх
         непустого L1 меняет только названное в нём (поправка 71, ``_recipe_layer``). ``(None, None)`` → ``{}``.
         Результат не делит объектов со входами. Файлов не открывает.
+
+        Защита (1.5a, ``contract/protection.md``) — после перевода старой формы, по слою рецепта: ключи «только
+        L1» и ``config`` не-dict при dict в L1 — всегда; при защищённом журнале в L1 — структура секции, поля
+        пола, ``storages.<s>``, ``default_storage``, путь ``commands``. Отвергнутое остаётся из L1, по строке
+        ``{journal, field, layer: "recipe", kind}`` в ``config.rejected_overrides`` (нет отказов — нет ключа).
+        ``config`` += ``protected_floor``, ``commands_floor`` (только непустые), ``l1_fallback`` (конфиг одного L1;
+        только при ``recipe_l2 is not None``). Строк лога об отказах здесь нет: их пишет ``publish_policy``.
     """
     base = _section(l1, "L1")
     over = _section(recipe_l2, "recipe")
+    rows: list[dict] = []
+    l1_sink = base.get("factory") == SINK_FACTORY and isinstance(base.get("config"), dict)
+    app_view = _translated(base["config"]) if l1_sink else {}
+    protected = _protected_names(app_view)
+    if protected:
+        if recipe_l2 is not None and not isinstance(recipe_l2, dict):
+            rows.append(_row("", "documents"))
+        if "factory" in over and over["factory"] != base.get("factory"):
+            rows.append(_row("", "factory"))
+            del over["factory"]
     factory = over["factory"] if "factory" in over else base.get("factory")
-    if factory == SINK_FACTORY:
-        app = base.get("config")
-        if isinstance(app, dict):
-            base["config"] = app = _translated(app)
-        recipe = over.get("config")
-        if isinstance(recipe, dict):
-            over["config"] = _recipe_layer(recipe, app if isinstance(app, dict) else {})
-    return _merge(base, over)
+    if factory != SINK_FACTORY:
+        return _merge(base, over)
+    app = base.get("config")
+    if isinstance(app, dict):
+        base["config"] = app = {key: value for key, value in _translated(app).items() if key not in _DERIVED}
+        if "config" in over and not isinstance(over["config"], dict):
+            rows.append(_row("", "config"))  # config слоя выше не dict: конфиг L1 (решение А)
+            del over["config"]
+    recipe = over.get("config")
+    layer: dict = {}
+    if isinstance(recipe, dict):
+        over["config"] = layer = _recipe_layer(recipe, app if isinstance(app, dict) else {})
+    merged = _merge(base, over)
+    config = merged.get("config")
+    if not isinstance(app, dict) or not isinstance(config, dict):
+        return merged
+    config.pop("rejected_overrides", None)  # строки отказа кладёт только разрешение
+    floor = {name: _floor_of(app, name) for name in sorted(protected)}
+    _guard_l1_only(app, layer, config, rows)
+    if protected:
+        _guard_protected(app, layer, config, floor, rows)
+        routes = app.get("commands", {}).get("routes") if isinstance(app.get("commands"), dict) else None
+        if isinstance(routes, dict) and routes:
+            config["commands_floor"] = copy.deepcopy(routes)
+        config["protected_floor"] = floor
+    if rows:
+        config["rejected_overrides"] = rows
+    if recipe_l2 is not None:
+        alone = resolve_journal_config(l1, None)
+        if alone.get("factory") == SINK_FACTORY and isinstance(alone.get("config"), dict):
+            config["l1_fallback"] = alone["config"]
+    return merged
+
+
+# -- защита (1.5a) ----------------------------------------------------------
+
+
+def _row(journal: str, field: str, kind: str = "invalid") -> dict:
+    return {"journal": journal, "field": field, "layer": "recipe", "kind": kind}
+
+
+def _restore(target: dict, source: dict, key: Any) -> None:
+    """Значение ``key`` — из L1; в L1 его нет — нет и в ``target``.
+
+    Без копии: ``source`` — своя глубокая копия L1 (``_section``), а отвергнутое значение в результате больше нигде
+    не стоит — общих объектов внутри результата не появляется.
+    """
+    if key in source:
+        target[key] = source[key]
+    else:
+        target.pop(key, None)
+
+
+def _protected_names(app: dict) -> set[str]:
+    """Защищённые журналы L1: ``protected`` после разбора по полю, как его примет сток."""
+    return {name for name, raw in _declared(app.get("journals")).items() if _field(raw, "protected") is True}
+
+
+def _storage_of(app: dict, name: Any, storages: Any) -> str:
+    """Разрешённое имя хранилища: пусто или нет в ``storages`` — ``default_storage`` L1 (как ``Journal._resolve``)."""
+    default = app.get("default_storage")
+    default = default if isinstance(default, str) else ""
+    name = name or default
+    return name if isinstance(storages, dict) and name in storages else default
+
+
+def _floor_of(app: dict, name: str) -> dict:
+    """Пол защищённого журнала: значения L1, как их примет сток (раздел «Пол»)."""
+    raw = _declared(app.get("journals"))[name]
+    limits = _limits(raw)
+    return {
+        "retention_sec": limits["retention_sec"],
+        "cap_rows": limits["cap_rows"],
+        "storage": _storage_of(app, _field(raw, "storage"), app.get("storages")),
+        "delivery": _field(raw, "delivery"),
+        "queue": _field(raw, "queue"),
+        "retry": _field(raw, "retry"),
+        "enabled": True,
+        "collapse_events": [e for e in _field(raw, "collapse_events") if e not in NEVER_COLLAPSED],
+        "collapse_sec": _field(raw, "collapse_sec"),
+        "exclude_ops": _field(raw, "exclude_ops"),  # разбор pydantic даёт новый список: с паспортом не общий
+    }
+
+
+def _guard_l1_only(app: dict, layer: dict, config: dict, rows: list[dict]) -> None:
+    """Девять ключей «только L1»: из рецепта — строка, значение L1 (нет в L1 — нет в результате)."""
+    for key in _L1_ONLY:
+        if key in layer:
+            rows.append(_row("", key))
+            _restore(config, app, key)  # производные ключи в app уже сняты: кладёт их само разрешение
+
+
+def _keep(value: Any) -> float:
+    """Срок или потолок для сравнения «ниже»: ``None`` и не конечное — +∞."""
+    return math.inf if value is None or not math.isfinite(value) else value
+
+
+def _guard_protected(app: dict, layer: dict, config: dict, floor: dict[str, dict], rows: list[dict]) -> None:
+    """Защищённые журналы L1: структура, поля пола, хранилища, путь ``commands`` (разделы «Пол», «Структура»)."""
+    app_journals = app.get("journals") if isinstance(app.get("journals"), dict) else {}
+    if "journals" in layer and not isinstance(layer["journals"], dict):
+        rows.append(_row("", "journals"))
+        _restore(config, app, "journals")
+    given = layer.get("journals") if isinstance(layer.get("journals"), dict) else {}
+    merged = config.get("journals")
+    allow = app.get("allow_protected_lowering") is True
+    for name in sorted(floor):
+        if name not in given or name not in app_journals or not isinstance(merged, dict):
+            continue
+        if not isinstance(given[name], dict) or not isinstance(merged.get(name), dict):
+            rows.append(_row(name, ""))
+            _restore(merged, app_journals, name)
+            continue
+        for key in (*FLOOR_FIELDS, "protected"):
+            if key not in given[name]:
+                continue
+            kind = _refusal(key, given[name][key], floor[name], allow, app, config.get("storages"))
+            if kind is not None:
+                rows.append(_row(name, key, kind))
+                _restore(merged[name], app_journals[name], key)
+    over_storages = layer.get("storages")
+    storages = config.get("storages")
+    app_storages = app.get("storages") if isinstance(app.get("storages"), dict) else {}
+    if isinstance(over_storages, dict) and isinstance(storages, dict):  # не-dict storages — откат сборки
+        for name in sorted({entry["storage"] for entry in floor.values()}):
+            if name in over_storages and storages.get(name) != app_storages.get(name):
+                rows.append(_row("", f"storages.{name}"))
+                _restore(storages, app_storages, name)
+    if "default_storage" in layer and config.get("default_storage") != app.get("default_storage"):
+        rows.append(_row("", "default_storage"))
+        _restore(config, app, "default_storage")
+    if "commands" in layer:
+        _guard_commands(app, layer["commands"], config, set(floor), rows)
+
+
+def _refusal(key: str, value: Any, floor: dict, allow: bool, app: dict, storages: Any) -> str | None:
+    """Вид отказа поля паспорта защищённого журнала из рецепта или ``None`` (поле принято)."""
+    if key in ("protected", "enabled"):
+        if not isinstance(value, bool):
+            return "invalid"
+        if value:
+            return None
+        return "unprotect" if key == "protected" else "disable"
+    try:
+        parsed = getattr(JournalPassport.model_validate({key: value}), key)
+    except Exception:  # noqa: BLE001 — негодное значение: вид invalid, значение в строку не идёт
+        return "invalid"
+    if key in ("retention_sec", "cap_rows"):
+        return "lower" if not allow and _keep(parsed) < _keep(floor[key]) else None
+    if key == "storage":
+        return None if _storage_of(app, parsed, storages) == floor["storage"] else "invalid"
+    if key == "collapse_events":
+        parsed = [event for event in parsed if event not in NEVER_COLLAPSED]
+    return None if parsed == floor[key] else "invalid"
+
+
+def _command_target(value: Any) -> str:
+    """Цель ``default`` / ``unknown``, как её разбирает ``build_routes``: строка, прочее — ``""``."""
+    return value if isinstance(value, str) else ""
+
+
+def _route_target(routes: Any, command: str) -> str | None:
+    """Цель ``routes.<c>``: строка — она, ``False`` — ``""``, нет ключа или брак — цели нет."""
+    if not isinstance(routes, dict) or command not in routes:
+        return None
+    value = routes[command]
+    if value is False:
+        return ""
+    return value if isinstance(value, str) else None
+
+
+def _guard_commands(app: dict, over: Any, config: dict, protected: set[str], rows: list[dict]) -> None:
+    """Путь ``commands``: слой выше L1 не уводит цель из защищённого журнала и не делает его новой целью."""
+    app_commands = app.get("commands") if isinstance(app.get("commands"), dict) else {}
+    if not isinstance(over, dict) or not isinstance(config.get("commands"), dict):
+        rows.append(_row("", "commands"))
+        _restore(config, app, "commands")
+        return
+    commands = config["commands"]
+
+    def check(field: str, before: str | None, after: str | None, restore: Any) -> None:
+        if before == after:
+            return
+        if isinstance(before, str) and before in protected:
+            rows.append(_row(before, field, "disable"))
+        elif isinstance(after, str) and after in protected:
+            rows.append(_row(after, field, "invalid"))  # новая защищённая цель (решение Б)
+        else:
+            return
+        restore()
+
+    if "routes" in over and not isinstance(over["routes"], dict):
+        rows.append(_row("", "commands.routes"))
+        _restore(commands, app_commands, "routes")
+    check(
+        "commands.default",
+        _command_target(app_commands.get("default")),
+        _command_target(commands.get("default")),
+        lambda: _restore(commands, app_commands, "default"),
+    )
+    check(  # unknown — после default: его цель без своего значения — default
+        "commands.unknown",
+        _command_target(app_commands.get("unknown")) or _command_target(app_commands.get("default")),
+        _command_target(commands.get("unknown")) or _command_target(commands.get("default")),
+        lambda: _restore(commands, app_commands, "unknown"),
+    )
+    over_routes = over.get("routes")
+    routes = commands.get("routes")
+    if not isinstance(over_routes, dict) or not isinstance(routes, dict):
+        return
+    app_routes = app_commands.get("routes") if isinstance(app_commands.get("routes"), dict) else {}
+    for command in list(over_routes):
+        if not (isinstance(command, str) and command):
+            continue  # брак ключа: build_routes его выбросит, цели нет
+        check(
+            f"commands.routes.{command}",
+            _route_target(app_routes, command),
+            _route_target(routes, command),
+            lambda command=command: _restore(routes, app_routes, command),
+        )
 
 
 def _recipe_layer(recipe: dict, app: dict) -> dict:
@@ -202,6 +454,7 @@ def publish_policy(resolved: dict) -> dict:
             _log.warning("политика срока: config секции не dict (%s) — не публикуется", type(raw_config).__name__)
             return {"published": [], "failed": {}, "bad_routes": []}
         rev = config_revision(raw_config)  # по переданному dict, как config_rev стока (поправка 51)
+        _warn_rejected(raw_config.get("rejected_overrides"))
         config = _from_old_form(raw_config)
         journals = _declared(config.get("journals"))
         bad_routes = _bad_routes(config.get("commands"), journals)
@@ -223,6 +476,21 @@ def publish_policy(resolved: dict) -> dict:
     except Exception as exc:  # noqa: BLE001 — публикация не бросает; трассировка могла бы нести значения
         _log.warning("публикация политики срока прервана (%s)", type(exc).__name__)
     return {"published": sorted(published), "failed": failed, "bad_routes": bad_routes}
+
+
+def _warn_rejected(rows: Any) -> None:
+    """Строка лога на каждый отказ разрешения (1.5a): слой, журнал, поле, вид — без значения."""
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        shown = [str.__str__(v)[:128] if isinstance(v, str) else type(v).__name__ for v in _row_parts(row)]
+        _log.warning("политика срока: отказ слоя %s — журнал %r, поле %s, вид %s", *shown)
+
+
+def _row_parts(row: dict) -> tuple:
+    return row.get("layer"), row.get("journal"), row.get("field"), row.get("kind")
 
 
 _PUBLISHED = "\x00published"
@@ -262,7 +530,7 @@ def _field(raw: dict, key: str) -> Any:
 
     Строки лога нет: тот же паспорт разбирает каждый процесс на сборке и пишет её сам.
     """
-    default = JournalPassport.model_fields[key].default
+    default = JournalPassport.model_fields[key].get_default(call_default_factory=True)  # списки — свежие
     if key not in raw:
         return default
     try:

@@ -23,6 +23,11 @@
 - Одно разрешение срока на систему (задача 1.5, `policy.py`): `resolve_journal_config` (чистое слияние L1 ⊕ рецепт),
   `publish_policy` (политика в каждое общее хранилище, миграция файла тем же открытием); `purge_expired` общего хранилища
   берёт срок из `policy()`, без политики не удаляет (`sweep_without_policy`); `stats()["storages"]` — `path` и `policy_rev`.
+- Защищённые журналы (задача 1.5a, `contract/protection.md`): рецепт не понижает срок и потолок, не снимает `protected` и
+  `enabled`, не меняет прочие поля пола, хранилище, `default_storage`, структуру секции и путь `commands`; девять ключей
+  «только L1»; строки `rejected_overrides`, `stats()["policy_rejected"]`; журнал сам сверяет паспорт с `protected_floor`
+  (слой `process`); маршрут отказа с защищённой целью без маршрута — `commands_floor` (`journals()["commands"]["ignored"]`);
+  откат сборки к L1 (`l1_fallback`); границы паспорта `queue` ≤ 2**63 − 1, `retry` ≤ 10. `reconfigure` — заглушка до 1.5d.
 - Причина отказа видна (задача 1.5e): `last_error`, `storage_errors`, `purged`, строка лога с причиной и кодом,
   `documents.sink_error` у несобранной плоскости. Не проверено на живом стенде (приёмка 1.5c, пункты 5 и 6).
 

@@ -465,6 +465,8 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "group_hint_undeclared",
         "classify_failed",
         "group_unknown_keys",
+        "policy_rejected",
+        "rejected_overrides",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top

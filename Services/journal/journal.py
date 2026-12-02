@@ -12,7 +12,8 @@
   решение «повтор», регистрация серии, запись первой и до 64 сводок. Разбор входа, ``verify`` и
   строки лога — вне его; запись без схлопывания в журнал без открытых серий его не берёт.
 - ``_seq_lock`` — только инкремент ``seq``, никогда вокруг вызова хранилища (Д8).
-- ``_stats_lock`` — только счётчики и множество целей отказа, о которых уже предупредили (1.3e).
+- ``_stats_lock`` — только счётчики и множество целей отказа, о которых уже предупредили (1.3e), и набор
+  непрочитанных маршрутов защищённого прибора (1.5a).
 - Таблица маршрута отказов (``_routes``) читается без замка: объект неизменяем, ссылка заменяется целиком.
 - Таблица групп (``_groups``, 1.8) — так же; её кэш итога правил — dict без замка (операции dict атомарны).
 
@@ -23,6 +24,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import enum
 import json
 import math
@@ -54,11 +56,13 @@ from .interfaces import (
     DELIVERY_QUEUED,
     DELIVERY_SYNC,
     ENVELOPE_V1_FIELDS,
+    FLOOR_FIELDS,
     ERROR_BAD_QUERY,
     ERROR_STORAGE,
     ERROR_UNSUPPORTED,
     LIMIT_DEFAULT,
     LIMIT_MAX,
+    NEVER_COLLAPSED,
     PAGE_MAX_BYTES,
     QUERY_KEYS,
     RESERVED_PREFIX,
@@ -148,8 +152,6 @@ _SERIES_KEY = (
     "author_check",
     "group",  # 1.8: записи разных групп не склеиваются в одну серию
 )
-# На эти события ссылается ref_seq: не схлопываются никогда, имя выбрасывается из collapse_events.
-_NEVER_COLLAPSED = frozenset({"admit", "outcome"})
 # Поля сводки с умолчанием конверта, а не значением первой записи.
 _SUMMARY_DEFAULTS = ("job_id", "ref_seq", "dur_ms")
 # Метка в отложенных строках лога: очередь вытеснила запись — голос воркера после замка (поправка 57).
@@ -429,6 +431,20 @@ class Journal:
         self._group_hint_undeclared = 0
         self._classify_failed = 0
         self._warned_targets: set[str] = set()  # негодные цели: имя или имя типа, под _stats_lock
+        # Защита (1.5a): пол, разрешение понижения и маршрут отказов — со сборки, не меняются. Строки отказа
+        # пополняет только конструктор (сверка с полом); набор непрочитанных маршрутов — под _stats_lock.
+        self._allow_lowering = getattr(config, "allow_protected_lowering", False) is True
+        floor = getattr(config, "protected_floor", {})
+        self._floor: dict[str, dict] = {
+            str(name): dict(entry) if isinstance(entry, dict) else {}
+            for name, entry in (floor.items() if isinstance(floor, dict) else ())
+        }
+        self._protected = frozenset(self._floor)
+        commands_floor = getattr(config, "commands_floor", {})
+        self._commands_floor: dict[Any, Any] = dict(commands_floor) if isinstance(commands_floor, dict) else {}
+        rows = getattr(config, "rejected_overrides", [])
+        self._rejected: list[dict] = [dict(r) for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+        self._ignored_routes: dict[str, str] = {}
         # Отказ необъявленному (1.5g): режим — со сборки; счётчик и имена со сказанной строкой — под _stats_lock.
         self._reject_undeclared = getattr(config, "undeclared", "default") == "reject"
         self._undeclared_rejected = 0
@@ -458,6 +474,12 @@ class Journal:
                 _log.warning("журнал %r: имя на %r закрыто для записи — паспорт пропущен", name, RESERVED_PREFIX)
                 continue
             self._states[name] = self._resolve(name, raw if isinstance(raw, dict) else {})
+        for name, entry in self._floor.items():  # имя пола без паспорта: паспорт — сам пол (1.5a)
+            if not name or name.startswith(RESERVED_PREFIX) or name in self._states:
+                continue
+            self._reject_row(name, "", "invalid")
+            raw = {key: entry[key] for key in FLOOR_FIELDS if key in entry}  # списки копирует разбор паспорта
+            self._states[name] = self._resolve(name, {**raw, "protected": True})
         self._warn_mixed_delivery()
 
     # -- разрешение паспортов ---------------------------------------------
@@ -485,6 +507,8 @@ class Journal:
             _log.warning("паспорт %s не собран — умолчания", name)
             passport = JournalPassport()
         passport = self._drop_never_collapsed(name, passport)
+        if name in self._floor:
+            passport = self._clamp_to_floor(name, passport, self._floor[name])
         storage_name = passport.storage or self._default
         if storage_name not in self._storages:
             _log.warning("журнал %r: хранилища %r нет в storages — пишется в %r", name, storage_name, self._default)
@@ -507,12 +531,62 @@ class Journal:
     def _drop_never_collapsed(self, name: str, passport: JournalPassport) -> JournalPassport:
         """``admit`` и ``outcome`` из ``collapse_events`` — вон, +1 ``passport_bad_values`` на имя (поправка 54)."""
         events = passport.collapse_events
-        kept = [event for event in events if event not in _NEVER_COLLAPSED]
+        kept = [event for event in events if event not in NEVER_COLLAPSED]
         if len(kept) == len(events):
             return passport
         self._passport_bad_values += len(events) - len(kept)
         _log.warning("паспорт %s.collapse_events: admit и outcome не схлопываются — выброшены", name)
         return passport.model_copy(update={"collapse_events": kept})
+
+    def _clamp_to_floor(self, name: str, passport: JournalPassport, floor: dict) -> JournalPassport:
+        """Сверка паспорта защищённого журнала с полом при сборке (1.5a, «Сборка журнала: сверка с полом»).
+
+        Срок и потолок берутся из пола, только если в паспорте они НИЖЕ (``None`` — +∞) и нет
+        ``allow_protected_lowering``; прочие поля пола и ``protected`` — при любом отличии. На отличие — строка
+        слоя ``process``. Негодное поле пола не сверяется. Список пола паспорту не отдаётся: копия.
+        """
+        updates: dict[str, Any] = {}
+        for key in FLOOR_FIELDS:
+            if key not in floor:
+                continue
+            want = floor[key]
+            try:
+                JournalPassport.model_validate({key: want})
+            except Exception:  # noqa: BLE001 — значение в строку лога не идёт
+                _log.warning("пол %s.%s негоден — не сверяется", name, key)
+                continue
+            have = getattr(passport, key)
+            if key == "storage":
+                if self._storage_name(have) == self._storage_name(want):
+                    continue
+                kind = "invalid"
+            elif key in ("retention_sec", "cap_rows"):
+                if self._allow_lowering or not _keep(have) < _keep(want):
+                    continue
+                kind = "lower"
+            else:
+                if have == want:
+                    continue
+                kind = "disable" if key == "enabled" else "invalid"
+            updates[key] = copy.deepcopy(want)  # model_copy не разбирает: без копии паспорт держал бы список пола
+            self._reject_row(name, key, kind)
+        if passport.protected is not True:
+            updates["protected"] = True
+            self._reject_row(name, "protected", "unprotect")
+        return passport.model_copy(update=updates) if updates else passport
+
+    def _storage_name(self, storage: str) -> str:
+        """Имя хранилища, как его разрешит ``_resolve``: пусто или нет в ``storages`` — ``default_storage``."""
+        name = storage or self._default
+        return name if name in self._storages else self._default
+
+    def _reject_row(self, name: str, field: str, kind: str) -> None:
+        """Строка отказа сверки с полом (слой ``process``) и строка лога без значения; зовёт только конструктор."""
+        self._rejected.append({"journal": name, "field": field, "layer": "process", "kind": kind})
+        if field:
+            _log.warning("журнал %r: поле %s паспорта не по полу защищённого (%s) — взято из пола", name, field, kind)
+        else:
+            _log.warning("журнал %r: защищён, паспорта нет — паспорт из пола", name)
 
     def _warn_mixed_delivery(self) -> None:
         by_storage: dict[str, set[str]] = {}
@@ -664,6 +738,18 @@ class Journal:
         """Отказ команды, для которой нет цели: писать некуда (зовёт ``command_events``)."""
         with self._stats_lock:
             self._command_untagged += 1
+
+    def _note_ignored_route(self, command: str, target: str) -> None:
+        """Маршрут ``command`` не читается: цель без маршрута защищённая (1.5a, решение Г; зовёт ``command_events``).
+
+        ``command`` — ключ таблицы ``routes``, набор не длиннее её. Строка лога — раз на команду, вне замка;
+        значение маршрута не печатается.
+        """
+        with self._stats_lock:
+            first = command not in self._ignored_routes
+            self._ignored_routes[command] = target
+        if first:
+            _log.warning("маршрут отказов команды %r не читается: цель защищённая, пишется в %r", command, target)
 
     def _count_command_route_off(self) -> None:
         """Отказ команды с маршрутом «не писать» (зовёт ``command_events``)."""
@@ -1656,6 +1742,8 @@ class Journal:
                     "group_unknown_keys": groups.unknown_keys,
                 }
                 ages = dict(self._storage_age)
+            counters["policy_rejected"] = len(self._rejected)  # строки пополняет только конструктор
+            counters["rejected_overrides"] = [dict(row) for row in self._rejected]
             storages = {}  # policy() — вне _stats_lock: вызов хранилища
             for name, storage in list(self._storages.items()):
                 rev = self._policy_rev(name, storage)
@@ -1692,6 +1780,8 @@ class Journal:
         """
         routes = self._routes
         groups = self._groups
+        with self._stats_lock:
+            ignored = dict(self._ignored_routes)
         head = {
             "v": 1,
             "process": self._process,
@@ -1705,6 +1795,8 @@ class Journal:
             "groups": groups.catalogue(),
             "classify": groups.rule_list(),
         }
+        if ignored:  # непрочитанные маршруты защищённого прибора (1.5a, решение Г); пока их нет, ключа нет
+            head["commands"]["ignored"] = ignored
         try:
             with self._states_lock:  # снимок: запись нового имени идёт параллельно
                 states = list(self._states.values())
@@ -1740,7 +1832,7 @@ class Journal:
             return {**head, "journals": {}, "storages": {}}
 
     def reconfigure(self, section: dict, /) -> dict:
-        """Заглушка до 1.5a: ничего не меняет, отвечает текущей ревизией."""
+        """Заглушка до 1.5d (после 1.0): ничего не меняет, отвечает текущей ревизией."""
         return {"applied": [], "needs_restart": [], "rejected": {}, "config_rev": self._config_rev}
 
     def command_observer(self, phase: str, ctx: dict, /) -> None:
@@ -1750,6 +1842,11 @@ class Journal:
         except Exception as exc:  # noqa: BLE001 — наблюдатель не роняет команду
             _log.warning("наблюдатель команд журнала не отработал (%s)", type(exc).__name__)
         return None
+
+
+def _keep(value: float | int | None) -> float:
+    """Срок или потолок для сравнения «ниже» (1.5a): ``None`` — +∞."""
+    return math.inf if value is None else value
 
 
 def _failure_text(exc: BaseException) -> str:

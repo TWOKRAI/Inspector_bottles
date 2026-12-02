@@ -1005,10 +1005,19 @@ def _unprotected_journals() -> dict:
 
 
 def _closes_before_second_open() -> int:
-    """Сколько закрытий «счётных» хранилищ случилось до второго открытия, то есть до второй сборки."""
-    opens = [index for index, event in enumerate(_EVENTS) if event[0] == "open"]
-    assert len(opens) >= 2, f"второй сборки не было: {_EVENTS}"
-    return sum(1 for event in _EVENTS[: opens[1]] if event[0] == "close")
+    """Сколько закрытий «счётных» хранилищ случилось до второй сборки. Вторая сборка начинается с первого
+    открытия хранилища, уже открывавшегося раньше (первая сборка могла открыть несколько хранилищ подряд)."""
+    seen: set = set()
+    start = None
+    for index, event in enumerate(_EVENTS):
+        if event[0] != "open":
+            continue
+        if event[1] in seen:
+            start = index
+            break
+        seen.add(event[1])
+    assert start is not None, f"второй сборки не было: {_EVENTS}"
+    return sum(1 for event in _EVENTS[:start] if event[0] == "close")
 
 
 _ROLLBACK = {"journal": "", "field": "build", "layer": "recipe", "kind": "invalid"}

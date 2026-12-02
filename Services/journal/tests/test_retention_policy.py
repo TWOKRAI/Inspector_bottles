@@ -474,7 +474,7 @@ def test_resolve_is_pure_and_merges(_own_cwd):
 
     resolved = policy.resolve_journal_config(l1, recipe)
 
-    assert resolved == {
+    assert {**resolved, "config": {k: v for k, v in resolved["config"].items() if k != "l1_fallback"}} == {
         "factory": "Services.journal.wiring:make_journal_sink",
         "config": {
             "default_storage": "main",
