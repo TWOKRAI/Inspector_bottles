@@ -49,4 +49,8 @@ TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(
 
 OUT OF SCOPE: договор драйвера (F1s); тело `robot_park_all`; хук framework (2.0); порядок приборов внутри стадии (владелец: двух стадий хватает)
 TRAPS: робот не дошёл домой виден только в ответе шага и в логе, пока N7 не даст причину `park.failed`
+ИЗ ВЕРДИКТА `cto` 2026-12-01 (владелец согласен), учесть на стадии 0: `safe_stop_all` перед `safe_stop` каждого
+  прибора спрашивает механизм F1g «был ли СТОП этого прибора после приёма общей команды»; тогда в ответе
+  `{"status": "skipped", "reason": "stopped"}`, и это НЕ успех: «робот не дошёл домой». Литералы T1–T3 —
+  `reports/F1c.cto-park-all.md`.
 HANDOFF IN: none

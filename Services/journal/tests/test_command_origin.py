@@ -56,7 +56,19 @@ from Services.journal.wiring import reset_current_journal
 MEMORY = {"mem": {"factory": "Services.journal.memory_storage:make", "config": {}}}
 COMMAND = "robot.move"  # исполнитель с ключом data["robot"]: без ключа — key_missing, с ключом — system_stopping
 NO_KEY = "<нет ключа>"
-CTX_KEYS = ["command", "data", "dur_ms", "ok", "origin", "phase", "refused_by", "result", "sender", "tag"]
+CTX_KEYS = [
+    "command",
+    "data",
+    "dur_ms",
+    "ok",
+    "origin",
+    "phase",
+    "preempt_repeat",
+    "refused_by",
+    "result",
+    "sender",
+    "tag",
+]
 
 
 def _bounded(call: Callable[[], Any], timeout: float = 10.0) -> Any:

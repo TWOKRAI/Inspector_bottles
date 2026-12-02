@@ -17,9 +17,9 @@ DESIGN (decided by the lead — you type it, you do not derive it):
   Д1. Где: `plugin_orchestrator.py::reconcile_run_event` (`:408-445` `main`). Проход паузы — один на процесс, перед обходом
       плагинов, когда хоть одному плагину `pause` положен. Меченые исполнители — `describe()` менеджера с
       `preempt_on_pause: True`; нет меченых — поведение прежнее байт в байт.
-  Д2. Захват 1 (под `_reconcile_lock`): `t0`; каждому меченому `cancel_pending(None)` -> `running` = ИЛИ флагов (F1k Д2,
+  Д2. Захват 1 (под `_reconcile_lock`): `t0`; каждому меченому `cancel_pending(None)` -> `running` = ИЛИ флагов «занято» (исполняется ИЛИ ждёт служебная запись; F1k Д2,
       флаг читается под замком исполнителя); затем `_apply_hook(..., pause=True)` каждому положенному плагину с
-      `commit = not running`. Если `running`: барьер `submit(noop, key=None, reply=event.set, ceiling_exempt=True)` каждому
+      `commit = not running`. Если `running`: барьер `submit(noop, key=None, reply=lambda _result: event.set(), sticky="pause")` каждому
       меченому (F1k Д6), ожидание до `t0 + _PAUSE_PASS_S` (`= 1.8`). Дождались — «второй проход сейчас»; нет — отказ в
       `_hook_failures` (повтор через 1,0 с, `:51`), текст `pause: пауза не подтверждена — команда прибора ещё исполняется`.
   Д3. Захват 2 (следующий такт сверки, 0,05 с): снова снятие и хук; `running` ложно -> `commit=True`, плагин `PAUSED`
@@ -27,7 +27,14 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       (`_SHUTDOWN_LOCK_SEC`); расчёт — `design.md` §8а. Цель сменилась на «работу» между захватами — второго прохода нет.
   Д4. `plugins/base.py::_do_pause(ctx, *, commit: bool = True)`: хук зовётся всегда; `PAUSED` — только при `commit` и прежнем
       `RUNNING` (`:1685-1689`). Прочие вызовы — без аргумента, поведение прежнее.
-  Д5. Барьер, не дождавшийся срока, снимет следующее `cancel_pending(None)` (`preempted`) — ответ барьера это игнорирует.
+  Д5. Барьер, не дождавшийся срока, остаётся в очереди; барьер следующего прохода заменяет его по имени `"pause"`
+      (`preempted` идёт прежнему, которого никто не ждёт). Приёмка из вердикта `cto` (круг 3): R6 — вид `gate` без
+      `pause_action`: `gate_open` G исполняется 0,5 с, `gate_close` G, «Стоп» -> `['close','open','close']`, подтверждено;
+      R7 — `vfd_run` A, `vfd_stop` A, «Стоп» -> `['stop','stop','run','stop','stop']`. ОТКРЫТО (стадия 0 F1p): при висящем
+      приборе ждущий барьер `key=None` не даёт начать команды соседних приборов (зонд `cto`) — если после неподтверждённой
+      паузы цель сменится на «работу», это запрёт все приборы; вариант — опрос «занято» до срока вместо барьера.
+  Для стадии 0 F1p (ревью F1k, круг 2): `reply` барьера сработает и на `system_stopping` — ответ барьера проверять, а не
+      считать его концом исполнявшегося; служебная запись всегда встаёт в очередь, на месте не исполняется (F1c Д7).
   Д6. ADR в `process_module/DECISIONS.md`: П-ПАУЗА, два захвата, опровергатели 5–8 (`design.md` §9).
 
 FILES (complete list — nothing else; need another file -> stop and ask the lead):

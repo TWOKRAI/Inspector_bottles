@@ -208,19 +208,36 @@ config = ThreadConfig(priority=ThreadPriority.REALTIME)
 
 | Член | Контракт |
 |---|---|
-| `KeyedExecutor(name, *, worker_manager, max_pending=64, serial=False, max_workers=4, should_reject=None, log=None)` | Создаёт `max_workers` (при `serial=True` — 1) постоянных SYSTEM-воркеров `keyed-<name>-<i>` через `worker_manager.create_worker(auto_start=True)`. Имя занято → `ValueError`. Отдельного `start()` нет. |
-| `submit(action, key, reply, *, inline_if_idle=False) -> bool` | **Pre:** не закрыт и `should_reject()` не `True`, иначе `reply(system_stopping)` на вызывающем потоке, `False`. **Post:** `reply` ровно раз — результат / `{"success": False, "error": "<тип>: <текст>"}` / `system_stopping` / `executor_busy`. `True` — в очереди; `False` — `reply` уже вызван. Никогда не блокирует. |
+| `KeyedExecutor(name, *, worker_manager, max_pending=64, serial=False, max_workers=4, should_reject=None, log=None, max_pending_per_key=None)` | Создаёт `max_workers` (при `serial=True` — 1) постоянных SYSTEM-воркеров `keyed-<name>-<i>` через `worker_manager.create_worker(auto_start=True)`. Имя занято → `ValueError`; `max_pending_per_key < 1` → `ValueError`. Отдельного `start()` нет. |
+| `submit(action, key, reply, *, inline_if_idle=False, sticky=None) -> bool` | **Pre:** не закрыт и `should_reject()` не `True`, иначе `reply(system_stopping)` на вызывающем потоке, `False`. **Post:** `reply` ровно раз — результат / `{"success": False, "error": "<тип>: <текст>"}` / `system_stopping` / `executor_busy` (потолок общий или на ключ) / `preempted` (снята `cancel_pending` или заменена служебной). `True` — в очереди; `False` — `reply` уже вызван. Никогда не блокирует. `sticky=<имя>` — служебная запись (ниже). |
+| `cancel_pending(key) -> tuple[int, bool]` | Снять ждущие **обычные** записи, чей ключ пересекается с `key` (`None` — все обычные, и `key=None`); каждой — `preempted` ровно раз, на вызывающем потоке до возврата, в порядке подачи. Возврат `(снято, занято)`: «занято» — исполняется пересекающаяся запись (и вложенная на месте) или `key=None`, или ждёт пересекающаяся служебная (для `None` — исполняется хоть что-то или ждёт любая служебная). Исполняемые не прерывает и не ждёт; ответы снятым идут на вызывающем потоке, их время входит в вызов. Подача из `reply` снятой — обычная постановка, не повторный вход. После `request_stop` не бросает. |
 | `request_stop()` | Закрыть приём, снять очередь (каждой — `system_stopping`). Идемпотентен. |
 | `join_until(deadline) -> bool` | Ждать текущие операции и выход рабочих до `time.monotonic()`-срока; `False` + WARNING с именами операций. |
 | `shutdown(deadline) -> bool` | `request_stop(); return join_until(deadline)`. |
 
-Правила:
+### Правила KeyedExecutor
+
 - `max_pending` считает только **ждущие** операции; исполняемые не считаются. На потолке — `executor_busy`,
   один WARNING на эпизод (эпизод кончается, когда очередь опустела).
+- `max_pending_per_key` (F1k): потолок ждущих на **строку** ключа — запись `{a,b}` занимает место и у `a`, и у `b`.
+  Обычная запись отклоняется `executor_busy`, если хотя бы одна строка её ключа на потолке (проверка — после общего
+  потолка); `key=None` в счёт не входит и потолком по ключу не ограничена; исполнение на месте не считается. Свой
+  WARNING раз на эпизод: потолок и имя операции, **без значения ключа**.
+- Служебная запись `sticky=<имя>` (F1k): всегда в очередь (`inline_if_idle` не действует), мимо обоих потолков, но в
+  счёт обоих входит — `len(pending)` может превысить `max_pending`. Ждущая служебная с тем же именем и **равным**
+  ключом снимается (`preempted` до возврата `submit`), новая — в хвост. `cancel_pending` служебную не снимает,
+  `request_stop` / `shutdown` / `should_reject` — снимают (`system_stopping`). Служебная НИКОГДА не исполняется на
+  месте (F1c Д7): поданная из `action` того же исполнителя, она встаёт в очередь (`True`, замена по имени действует) —
+  иначе повтор СТОП исполнялся бы раньше конца прерываемой операции. `action` не вправе ждать `reply` служебной,
+  поданной из неё же. Ставит её только код владельца правила стоп/пауза (`CommandManager`, F1c/F1p), не обработчики.
+  `BaseException` из `reply` заменённой выходит из `submit`, хотя новая запись уже принята: она в очереди и
+  получит свой ответ; заменённая получила `preempted` ровно раз.
+- `preempted` снятой может уйти раньше ответа исполняемой записи того же ключа; порядок между ними не
+  гарантирован (ADR-WRK-005, «Дополнение (F1k)»).
 - `inline_if_idle=True`: ключ не пересекается ни с исполняемыми, ни с ждущими → `action` и `reply` на вызывающем
   потоке, `False`. Решение и захват ключа — под одним локом.
-- Повторный вход (`submit` из `action` этого исполнителя): ключ ⊆ ключа текущей операции (при `serial=True` — любой)
-  → на месте, как часть родителя; иначе обычная постановка. `action` не вправе ждать `reply` вложенной.
+- Повторный вход (`submit` из `action` этого исполнителя): обычная запись с ключом ⊆ ключа текущей операции (при
+  `serial=True` — любой) → на месте, как часть родителя; иначе обычная постановка. `action` не вправе ждать `reply` вложенной.
 - `should_reject` зовётся в `submit` и свободными рабочими на каждом пробуждении (раз в 0,1 с) при непустой очереди —
   и когда ничего не исполнимо (ждущие за занятым ключом снимаются, не дожидаясь его); вне лока, без защёлки;
   исключение → `True`. При `serial=True` единственный рабочий занят операцией — очередь снимется после неё.
@@ -246,7 +263,8 @@ ex.shutdown(time.monotonic() + 2.0)                            # очередь 
 
 **Boundaries.** Не знает про команды, роутер и PM; особенности PM (ожидание готовности, `still_relevant`) живут
 внутри `action`. Зависит от `WorkerManager`, `ThreadConfig`. Тесты: `tests/test_keyed_executor_acceptance.py`
-(слепые R1–R12b), `tests/test_keyed_executor_hazards.py` (H1a, H1b, H2, H5, H7 + контракт).
+(слепые R1–R12b), `tests/test_keyed_executor_hazards.py` (H1a, H1b, H2, H5, H7 + контракт);
+F1k — `tests/test_keyed_executor_preempt.py` (слепые A1–C4), `tests/test_keyed_executor_preempt_hazards.py`.
 
 ---
 
@@ -264,8 +282,9 @@ ex.shutdown(time.monotonic() + 2.0)                            # очередь 
 - *Из конфига процесса* — ключ `executors` в `proc_dict["config"]` (в `ProcessLaunchConfig` — поле `executors`; пустое
   значение из `proc_dict` снимается). `ProcessModule` вызывает `load_config` при сборке менеджеров, до любой регистрации
   команд. На запись — своя попытка: неверная запись даёт одну строку ERROR и пропускается, соседние создаются.
-  Схема записи `ExecutorSpec`: `kind="keyed"`, `serial=False`, `max_workers=4` (≥ 1), `max_pending=64` (≥ 1);
-  лишний ключ — отказ записи (`extra="forbid"`), а не тихий исполнитель с умолчаниями.
+  Схема записи `ExecutorSpec`: `kind="keyed"`, `serial=False`, `max_workers=4` (≥ 1), `max_pending=64` (≥ 1),
+  `max_pending_per_key=None` (≥ 1, потолок ждущих на ключ — F1k), `preempt_on_pause=False` (метка для прохода
+  паузы F1p; ядро её не читает); лишний ключ — отказ записи (`extra="forbid"`), а не тихий исполнитель с умолчаниями.
 - *Из кода* — `create(name, spec=None, *, should_reject=None)` (`should_reject` — код, в конфиг не кладётся) или
   `register(name, executor)` для готового объекта (адаптеры-политики). Менеджер процесса лежит в
   `process.executor_manager` (слот `executors` в `ManagersBundle`; `None`, если bundle собран вручную).
@@ -306,7 +325,8 @@ self.command_manager.register_command("camera.start", handler, executor="io", ke
 **Интроспекция.** Команда `introspect.executors` (процесс отвечает за себя; через backend_ctl —
 `send_command(<процесс>, "introspect.executors")`) возвращает `ExecutorManager.describe()`:
 `{"executors": {<имя>: {...}}, "unavailable": ["pending_depth", "running_keys"]}`. Созданный: `kind`, `source`
-(`config` / `code`), `serial`, `max_workers`, `max_pending`, `owned` (принят областью), `workers`
+(`config` / `code`), `serial`, `max_workers`, `max_pending`, `max_pending_per_key`, `preempt_on_pause` (по ним хаб
+проверяет защиту СТОП, F1k), `owned` (принят областью), `workers`
 (`{<имя воркера>: {"is_alive", "status"}}`; снятый воркер — `"absent"`; при `serial=True` `max_workers` — значение спеки, реальных рабочих 1). Зарегистрированный: `kind="registered"`,
 `source="code"`, `type`. Глубины очереди и ключей в работе нет: у `KeyedExecutor` нет публичного чтения, ядро не правилось
 (`docs/claude/OPEN_QUESTIONS.md`).

@@ -57,6 +57,10 @@ class ExecutorSpec(SchemaBase):
     serial: bool = False
     max_workers: int = Field(default=4, ge=1)
     max_pending: int = Field(default=64, ge=1)
+    #: Потолок ждущих на строку ключа (F1k Д1); ``None`` — без потолка.
+    max_pending_per_key: int | None = Field(default=None, ge=1)
+    #: Метка для прохода паузы F1p: снимать ли ждущие этого исполнителя на паузе. Ядро её не читает.
+    preempt_on_pause: bool = False
 
 
 class _OwnedExecutor:
@@ -260,6 +264,8 @@ class ExecutorManager(BaseManager, ObservableMixin):
                 "serial": spec.serial,
                 "max_workers": spec.max_workers,
                 "max_pending": spec.max_pending,
+                "max_pending_per_key": spec.max_pending_per_key,
+                "preempt_on_pause": spec.preempt_on_pause,
                 "owned": entry.owned,
                 "workers": workers,
             }
@@ -303,6 +309,7 @@ class ExecutorManager(BaseManager, ObservableMixin):
                 max_workers=parsed.max_workers,
                 should_reject=should_reject,
                 log=None,
+                max_pending_per_key=parsed.max_pending_per_key,
             )
         except BaseException:
             self._drop_reservation(name, reserved)

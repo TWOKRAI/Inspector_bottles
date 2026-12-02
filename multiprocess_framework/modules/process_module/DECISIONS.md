@@ -4239,6 +4239,8 @@ Free-threaded Python — пересмотреть.
   именованные аргументы) — меняет вызов у плагинов без хука и у двойников с узкой сигнатурой.
 - *Следствия и риски.* Хук зовётся при `configure`; опции, зависящие от состояния, должны быть готовы до него. Двойники
   `testing.MockCommandManager` и `PluginTestBench` принимают и хранят именованные опции.
+- *Дополнение F1c (2026-12-01, ADR-CMD-009).* `preempts` в белом списке опций; отказ регистрации, среди опций которой
+  был `preempts`, — одна строка ERROR вместо INFO (защита СТОП пропала — тихо нельзя); без `preempts` — как прежде.
 
 **Refs:** `plans/robot-protocol-v2/tasks/SPI.framework.md` (D7, правка framework), ADR-CMD-007, ADR-PM-055,
 `process_module/tests/test_plugin_command_options.py`, `process_module/tests/test_plugin_command_options_acceptance.py`.
