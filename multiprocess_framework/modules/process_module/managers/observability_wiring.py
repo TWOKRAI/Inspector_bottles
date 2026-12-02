@@ -56,7 +56,9 @@ import inspect
 import re
 import threading
 import time
-from typing import Any, Callable, Dict, Iterable, List, Optional, Protocol, Tuple, Union, cast
+from typing import Annotated, Any, Callable, Dict, Iterable, List, Optional, Protocol, Tuple, Union, cast
+
+from pydantic import Field
 
 from ..._fallback import FallbackLogger
 from ...channel_routing_module.levels import normalize_level_name
@@ -71,7 +73,7 @@ from ...channel_routing_module.observability import (
     StoreTapChannel,
     hub_record_to_display,
 )
-from ...data_schema_module import NumberRule, check_number, read_number
+from ...data_schema_module import SchemaBase, check_field, read_config_key
 from ..boundary_safe import _boundary_safe
 
 # Ф2 (задача 2.2): единственный источник дефолтов истории — схема; см.
@@ -363,8 +365,19 @@ DEFAULT_PURGE_INTERVAL_SEC = 3600.0
 #: Верхняя граница периода уборки, сек: неделя. Больше — опечатка, а не политика.
 MAX_PURGE_INTERVAL_SEC = 604_800.0
 
-#: Правило ключа ``purge_interval_sec`` (JIW): ``0 < v <= MAX_PURGE_INTERVAL_SEC``, иначе умолчание и строка WARNING.
-_PURGE_INTERVAL_RULE = NumberRule("purge_interval_sec", DEFAULT_PURGE_INTERVAL_SEC, lo=0.0, hi=MAX_PURGE_INTERVAL_SEC)
+
+class _PurgeIntervalSchema(SchemaBase):
+    """Поле ключа ``purge_interval_sec`` (JIW v4): границы и умолчание объявлены здесь один раз.
+
+    Читатель ``read_field`` судит значение вызовом ``model_validate`` этой схемы: число —
+    только ``int``/``float``, строка (и ``"60"``) и ``bool`` не годятся, ``nan``/``inf`` и
+    больше недели — опечатка, а не политика. Приватное имя: схема — деталь этого модуля.
+    """
+
+    purge_interval_sec: Annotated[float, Field(gt=0, le=MAX_PURGE_INTERVAL_SEC, strict=True, allow_inf_nan=False)] = (
+        DEFAULT_PURGE_INTERVAL_SEC
+    )
+
 
 #: 1.5i: поток уборки документов процесса. Ручка ``_Sweeper`` живёт на процессе под этим
 #: атрибутом; замок — на «проверить и завести» и «снять ручку» (старт и стоп из разных потоков).
@@ -1574,14 +1587,16 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
 def _sane_interval(raw: Any, *, mode: str = "warn") -> float:
     """Период уборки → конечное число в ``(0, MAX_PURGE_INTERVAL_SEC]``, иначе дефолт и строка WARNING.
 
-    Проверка — ``check_number`` по правилу :data:`_PURGE_INTERVAL_RULE` (``data_schema_module``): число —
+    Проверка — ``check_field`` по полю :class:`_PurgeIntervalSchema` (``data_schema_module``): число —
     только ``int``/``float``, строка (и ``"60"``) и ``bool`` не годятся (``True`` дал бы уборку раз в
     секунду), ``nan``/``inf`` и больше недели — опечатка, а не политика. ``purge_periodic`` стока на
     таком числе бросает ``ValueError``, поэтому отсев — до вызова. Причина брака идёт в
     ``_unwired_log.warning`` (читается в момент вызова); ``mode="off"`` — молча, результат тот же.
     Внутренние вызовы по значению, которое сшивка уже проверила, зовут ``mode="off"``.
     """
-    return check_number(raw, _PURGE_INTERVAL_RULE, scope="documents", mode=mode, warn=_unwired_log.warning)
+    return check_field(
+        _PurgeIntervalSchema, "purge_interval_sec", raw, scope="documents", mode=mode, warn=_unwired_log.warning
+    )
 
 
 def _purge_interval(config: Any) -> float:
@@ -1589,7 +1604,9 @@ def _purge_interval(config: Any) -> float:
 
     Ключа нет или конфиг не словарь — умолчание молча. Режим проверки — ``config_check`` того же словаря.
     """
-    return read_number(config, _PURGE_INTERVAL_RULE, scope="documents", warn=_unwired_log.warning)
+    return read_config_key(
+        _PurgeIntervalSchema, config, "purge_interval_sec", scope="documents", warn=_unwired_log.warning
+    )
 
 
 def sweep_process_documents(svc: Any, now: Optional[float] = None) -> Optional[int]:
