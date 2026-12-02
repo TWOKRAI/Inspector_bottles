@@ -1,0 +1,2 @@
+registry: defects.md
+| C-NN | **`history.purge_interval_sec: 0` пишет ложную строку «предел СНЯТ, история растёт без ограничения»** — значение 0.0 проходит (`observability_wiring.py:1940-1944`), а уборщик берёт 300 с (`:2078-2080`); схема разрешает 0 (`min=0.0`) | лид журнала, проба CTO (E3) 2026-12-02; отчёт [../../docs/reports/2026-12-02_config-validation-architecture.md](../../docs/reports/2026-12-02_config-validation-architecture.md) | открыт |

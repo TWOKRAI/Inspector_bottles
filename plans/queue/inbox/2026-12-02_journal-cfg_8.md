@@ -1,0 +1,2 @@
+registry: defects.md
+| C-NN | **`bool(cfg.get("fork_safe"))`: строка `"false"` в конфиге включает флаг** — `Services/sql/adapters/async_adapter.py:33` | лид журнала, карта investigator 2026-12-02 (прочитано, красного теста нет); отдельный багфикс с красным тестом; отчёт [../../docs/reports/2026-12-02_config-validation-architecture.md](../../docs/reports/2026-12-02_config-validation-architecture.md) | открыт |
