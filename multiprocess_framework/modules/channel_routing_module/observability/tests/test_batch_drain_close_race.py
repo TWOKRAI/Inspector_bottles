@@ -14,6 +14,8 @@ from __future__ import annotations
 import threading
 import time
 
+import pytest
+
 from multiprocess_framework.modules.channel_routing_module.observability.batch_drain import BatchDrainWorker
 
 
@@ -522,3 +524,64 @@ def test_abandoned_flag_is_part_of_close_decision_section():
     assert calls == [2]
     assert [snapshot for snapshot in seen if min(snapshot.values()) < 0] == []
     assert worker.counters() == _buckets(2, 0, 2, 0)  # сумма корзин = 4 принятым, очередь и полёт пусты
+
+
+def test_write_without_voice_reports_thread_start_failure_instead_of_voicing(monkeypatch):
+    """write(voice=False): отказ старта потока — ключ ответа, не голос; голос подаёт зовущий (ревью 1.5j)."""
+    from multiprocess_framework.modules.logger_module.core import windowed_voice
+
+    voiced: list[str] = []
+    monkeypatch.setattr(windowed_voice, "log_windowed", lambda key, *args, **kwargs: voiced.append(key))
+    original_start = threading.Thread.start
+
+    def refuse(thread: threading.Thread) -> None:
+        if thread.name == "batch-drain-silent":
+            raise RuntimeError("can't start new thread")
+        original_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    worker = BatchDrainWorker(
+        lambda batch: len(batch), 64, counter_name="dropped", flush_interval_sec=5.0, name="silent"
+    )
+    first = worker.write({"n": 0}, voice=False)
+    second = worker.write({"n": 1}, voice=False)  # пауза повтора: старта нет — и метки нет
+
+    assert (first, second, voiced) == (
+        {"status": "success", "channel": "silent", "dropped": 0, "thread_failed": True},
+        {"status": "success", "channel": "silent", "dropped": 0},
+        [],
+    )
+    worker.voice_thread_failure()
+    assert voiced == ["batch_drain.silent.thread"]
+    assert _bounded(lambda: worker.close(1.0)) == (2, 0)
+
+
+@pytest.mark.parametrize("race", [RuntimeError, AssertionError])
+def test_stdlib_join_race_on_finished_drain_thread_reads_as_gone(race):
+    """join/is_alive кончившегося потока бросает (гонка CPython 3.12, ревью 1.5j) — flush и close не падают.
+
+    Гонку stdlib не вызвать по заказу: поток дренажа подменён кончившимся потоком, чьи join и
+    is_alive бросают так же, как при гонке на его tstate-замке. Записи дожимаются в своём потоке.
+    """
+    received: list[int] = []
+    worker = BatchDrainWorker(
+        lambda batch: received.append(len(batch)), 64, counter_name="dropped", flush_interval_sec=5.0, name="join_race"
+    )
+    worker._ensure_thread = lambda: None
+    for n in range(3):
+        worker.write({"n": n})
+    gone = threading.Thread(target=lambda: None, daemon=True)
+    gone.start()
+    gone.join(5.0)
+
+    def racing(*args, **kwargs):
+        raise race("гонка на tstate-замке")
+
+    gone.join = racing
+    gone.is_alive = racing
+    worker._thread = gone
+
+    assert _bounded(lambda: worker.flush(1.0)) == (3, 0)
+    worker.write({"n": 3})
+    assert _bounded(lambda: worker.close(1.0)) == (4, 0)
+    assert sum(received) == 4

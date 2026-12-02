@@ -154,6 +154,8 @@ _NEVER_COLLAPSED = frozenset({"admit", "outcome"})
 _SUMMARY_DEFAULTS = ("job_id", "ref_seq", "dur_ms")
 # Метка в отложенных строках лога: очередь вытеснила запись — голос воркера после замка (поправка 57).
 _QUEUE_OVERFLOW = "\x00queue_overflow"
+# Метка: поток очереди не поднялся на этой записи — голос воркера после замка (ревью 1.5j).
+_QUEUE_THREAD_FAILED = "\x00queue_thread_failed"
 # Отложенные строки: готовая строка, метка очереди или строка хранилища из сборщика (1.5g).
 type _Deferred = list[str | Notice]
 
@@ -916,6 +918,9 @@ class Journal:
             elif message == _QUEUE_OVERFLOW:
                 if state.worker is not None:
                     state.worker.voice_overflow()
+            elif message == _QUEUE_THREAD_FAILED:
+                if state.worker is not None:
+                    state.worker.voice_thread_failure()
             else:
                 self._say_failure(message)
 
@@ -998,6 +1003,8 @@ class Journal:
             result = state.worker.write(envelope, voice=False)
             if result.get("overflowed"):
                 deferred.append(_QUEUE_OVERFLOW)
+            if result.get("thread_failed"):  # запись принята и ждёт в очереди; голос — после замка
+                deferred.append(_QUEUE_THREAD_FAILED)
             if result.get("closed"):
                 with self._stats_lock:
                     state.accepted -= 1

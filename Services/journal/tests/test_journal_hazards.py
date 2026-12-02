@@ -390,6 +390,38 @@ def test_queued_record_survives_drain_thread_start_failure(build, monkeypatch):
     assert journal.stats()["journals"]["q"]["written"] == 1
 
 
+def test_thread_start_failure_voice_is_not_heard_under_journal_lock(build, monkeypatch):
+    """Ревью 1.5j: голос «поток не поднялся» на пути серий звучит после замка имени, а не под ним.
+
+    Путь: record события из collapse_events → серия под state.lock → _send → write(voice=False).
+    """
+    from multiprocess_framework.modules.logger_module.core import windowed_voice
+
+    original_start = threading.Thread.start
+
+    def refuse(thread: threading.Thread) -> None:
+        if thread.name.startswith("batch-drain-journal."):
+            raise RuntimeError("can't start new thread")
+        original_start(thread)
+
+    journal = build(
+        {"mem": MEMORY},
+        {"verdict": {"delivery": "queued", "queue": 100, "collapse_sec": 5, "collapse_events": ["refuse"]}},
+    )
+    journal.bind_process("p1")
+    state = journal._states["verdict"]
+    heard: list[tuple[str, bool]] = []
+    monkeypatch.setattr(
+        windowed_voice, "log_windowed", lambda key, *a, **kw: heard.append((key, state.lock._is_owned()))
+    )
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    seq = _run_with_deadline(lambda: journal.record("verdict", "refuse"), 5.0)
+    monkeypatch.setattr(threading.Thread, "start", original_start)
+
+    assert seq > 0
+    assert heard == [("batch_drain.journal.verdict.thread", False)]
+
+
 def test_blocked_sync_storage_does_not_hold_seq_or_stats_lock(build):
     probe = HazardStorage(freeze_journal="a")
     journal = build({"mem": _probe("half", probe)}, {"a": {}, "b": {}})
