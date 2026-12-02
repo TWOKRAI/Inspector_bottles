@@ -211,6 +211,68 @@ def test_restart_during_a_stuck_pass_never_sweeps_twice_at_once(plant):
     assert _until(lambda: _sweepers("haz12") == ["documents-sweep-haz12"], 2.0), _sweepers("haz12")
 
 
+class _CountingSink(_PeriodicSink):
+    """Сток со счётчиком одновременных проходов, общим для нескольких стоков одного процесса."""
+
+    def __init__(self, gauge: dict, *, hold: bool = False) -> None:
+        super().__init__(hold=hold)
+        self.gauge = gauge
+
+    def _note(self, argument: object) -> int:
+        with self.gauge["lock"]:
+            self.gauge["active"] += 1
+            self.gauge["peak"] = max(self.gauge["peak"], self.gauge["active"])
+        try:
+            return super()._note(argument)
+        finally:
+            with self.gauge["lock"]:
+                self.gauge["active"] -= 1
+
+
+def test_stop_then_start_with_a_hung_pass_never_overlaps(plant):
+    """Снятие при висящем проходе, пересшивка, новый старт: новый поток ждёт замка прохода, пик одновременных — 1."""
+    gauge = {"lock": threading.Lock(), "active": 0, "peak": 0}
+    first = _CountingSink(gauge, hold=True)
+    svc = plant(first, name="haz14")
+    wiring.start_document_sweeper(svc)
+    assert first.called.wait(1.0)
+    _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert sum(_STUCK in line for line in svc.warnings) == 1, svc.warnings
+
+    second = _CountingSink(gauge)
+    _NEXT_SINK.append(second)
+    assert wiring.wire_document_sink(svc) is second
+    elapsed = _bounded(lambda: wiring.start_document_sweeper(svc))
+    assert elapsed <= 0.2, elapsed
+    time.sleep(0.3)
+    assert second.calls == [], "новый поток убирал при висящем проходе прежнего"
+    first.release.set()
+    assert second.called.wait(2.0), "после конца висящего прохода новый поток не убрал"
+    assert second.calls == [("documents-sweep-haz14", 60.0)]
+    assert gauge["peak"] == 1, gauge
+
+
+def test_unwire_waits_for_a_hung_pass_of_a_replaced_thread(plant):
+    """Висит проход заменённого потока, новый ждёт замка: снятие ждёт проход 0,5 с и говорит, новый не убирает."""
+    first = _PeriodicSink(hold=True)
+    svc = plant(first, name="haz15")
+    wiring.start_document_sweeper(svc)
+    assert first.called.wait(1.0)
+    second = _PeriodicSink()
+    _NEXT_SINK.append(second)
+    assert wiring.wire_document_sink(svc) is second
+    _bounded(lambda: wiring.start_document_sweeper(svc))
+    assert sum(_STUCK in line for line in svc.warnings) == 1, svc.warnings
+
+    elapsed = _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert 0.4 <= elapsed <= 2.5, elapsed
+    assert sum(_STUCK in line for line in svc.warnings) == 2, svc.warnings
+    assert second.closed_at is not None
+    first.release.set()
+    assert _until(lambda: _sweepers("haz15") == [], 2.0), _sweepers("haz15")
+    assert second.calls == []
+
+
 def test_start_without_purge_stops_the_previous_thread(plant):
     """Сток без ``purge_expired``: потока нет, прежний поток процесса остановлен."""
     svc = plant(_PeriodicSink(), name="haz13")
@@ -293,7 +355,7 @@ def test_slow_pass_does_not_trigger_catch_up_burst(plant, monkeypatch):
     svc = plant(_PeriodicSink(), interval=0.1, name="haz5")
     wiring.start_document_sweeper(svc)
     assert _until(lambda: len(seen) >= 3, 3.0), f"проходов {len(seen)}"
-    assert seen[1] - seen[0] >= 0.39, seen
+    assert seen[1] - seen[0] >= 0.3, seen
     assert seen[2] - seen[1] == pytest.approx(0.1, abs=1e-6), seen
 
 

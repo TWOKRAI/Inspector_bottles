@@ -106,3 +106,51 @@
 7. qex, serena, codegraph не использовались (точечные `grep`/`Read`). Поиск по памяти не запускался:
    memory hits — не проверено.
 8. `DECISIONS.md` и `STATUS.md` (отмена «свой поток не заводится», `done.wait` вместо `join`) — часть D, не трогал.
+
+## Итерация ревью этапа 5 (CHANGES REQUESTED, 1 из 2)
+
+Сделаны пункты 1–3. Пункт 4 ждёт решения лида. Пункт 5 не сделан: остановился на пределе контекста.
+Передача: `docs/handoffs/2026-12-02_task-1.5i-teamlead-c3.md`.
+
+Изменения:
+- `test_document_sweeper_hazards.py`: порог `seen[1] - seen[0] >= 0.39` → `>= 0.3`. Остальные временные проверки
+  имеют запас ≥ 50 мс (`0.45 ≤ elapsed` при ожидании 0,5 с; `elapsed ≤ 0.2` при мгновенном стопе); `approx(…, abs=1e-6)`
+  сравнивает вычисленные `due`, а не часы. Новые тесты: `test_stop_then_start_with_a_hung_pass_never_overlaps`
+  (пик одновременных проходов `== 1`), `test_unwire_waits_for_a_hung_pass_of_a_replaced_thread`.
+- `observability_wiring.py`: механика `after` удалена. Вместо неё — один замок прохода на процесс
+  (`_SWEEP_PASS_LOCK_ATTR = "_document_sweep_pass_lock"`). `_take_pass` берёт его порциями по 0,05 с и
+  выходит при остановке. `_sweeper_loop` держит его только на время прохода. `_await_sweeper(svc, handle, pass_lock)`:
+  при снятии плоскости в тот же срок 0,5 с ждёт и конец идущего прохода любого потока процесса. При перезапуске
+  ждёт только выхода прежнего потока: иначе проход нового потока дал бы ложный WARNING. Замок остаётся на процессе
+  после `unwire`, и это закрывает дыру ревьюера «стоп, потом старт».
+- `Services/documents/store.py` `_stamp_lets`: `OverflowError` в перехвате. Новый
+  `Services/documents/tests/test_sweep_stamp_unreadable.py`: 7 нечитаемых отметок (`int-1e400`, `float-inf`, `str`,
+  `bool`, `list`, `null`, `broken`) → `claim_pass` = `True`.
+
+Пункт 4 — решение лида. `IJournal.close` (`Services/journal/interfaces.py` L790–796): `close(self, timeout: float = 2.0)`,
+Pre: «Фреймворк зовёт без аргументов». Шов фреймворка структурный, `Services` не импортирует, а сток старой формы
+(`close(self)`) аргумента не примет. По сигнатуре шов не знает, можно ли передать `timeout`. Варианты — в передаче.
+
+Прогоны (гейт, `inspector-bottles-journal`):
+- `light`: слепые + `test_document_sweeper_hazards.py` + `test_observability_documents_hazards.py` +
+  `test_observability_document_wiring.py` + `test_sweep_stamp_unreadable.py` → `70 passed in 16.06s`;
+- `light`: 39 файлов радиуса → `521 passed in 152.73s`;
+- `medium`: `Services/journal/tests` → `717 passed in 122.55s`;
+- `medium`: `Services/documents/tests` → см. итоговое сообщение;
+- `ruff check` + `ruff format --check` на 5 изменённых файлов → `0`; `git grep` импорта `Services` во фреймворке → пусто.
+
+Новые инъекции (гарантия → файл → ожидаемые красные):
+
+| # | Гарантия | Патч | Ожидаемые красные |
+|---|---|---|---|
+| R1 | новый поток ждёт замка прохода | `W` `_sweeper_loop`: `while _take_pass(...)` → `while not stop.is_set()` и убрать `pass_lock.release()` | `H::test_stop_then_start_with_a_hung_pass_never_overlaps` (пик 2), `H::test_restart_during_a_stuck_pass_never_sweeps_twice_at_once` |
+| R2 | остановленный поток не висит на замке | `W` `_take_pass`: `acquire(timeout=…)` → `acquire()` | надёжного красного нет (см. «Ненадёжно») — в матрицу не включать |
+| R3 | снятие ждёт идущий проход заменённого потока | `W` `_stop_document_sweeper`: третий аргумент `_await_sweeper` → `None` | `H::test_unwire_waits_for_a_hung_pass_of_a_replaced_thread` (elapsed < 0.4, WARNING 1 вместо 2) |
+| R4 | замок прохода переживает `unwire` | `W` `start_document_sweeper`: всегда новый `threading.Lock()` | `H::test_stop_then_start_with_a_hung_pass_never_overlaps` |
+| R5 | нечитаемая отметка пускает | `Services/documents/store.py`: убрать `OverflowError` из перехвата | `test_sweep_stamp_unreadable.py::…[int-1e400]` |
+
+Ненадёжно в этой итерации:
+- R2 слабая: остановленный поток, ждущий замка без срока, получит замок, когда застрявший проход вернётся, и выйдет
+  по проверке `stop` — тесты это не различат. Красного от R2 не обещаю.
+- Красный до правки для `int-1e400` я не запускал: опираюсь на `repro1.py` ревьюера (C).
+- Пункт 5 (тесты с настоящим `Journal`, закрытое хранилище, смена периода) не сделан.

@@ -367,6 +367,8 @@ SWEEPER_THREAD_PREFIX = "documents-sweep-"
 #: Сколько ``unwire_document_sink`` ждёт выхода цикла уборки, сек. Доля бюджета остановки.
 SWEEPER_STOP_TIMEOUT_SEC = 0.5
 _SWEEPER_ATTR = "_document_sweeper"
+#: Замок прохода процесса: проход любого потока уборки этого процесса идёт только под ним.
+_SWEEP_PASS_LOCK_ATTR = "_document_sweep_pass_lock"  # nosec B105 — имя атрибута, не пароль
 _SWEEPER_MIN_WAIT_SEC = 0.05
 _SWEEPER_LOCK = threading.Lock()
 
@@ -1579,25 +1581,14 @@ def sweep_process_documents(svc: Any, now: Optional[float] = None) -> Optional[i
 
 
 class _Sweeper:
-    """Ручка потока уборки на процессе: поток, событие остановки, событие выхода из цикла.
+    """Ручка потока уборки на процессе: поток, событие остановки, событие выхода из цикла."""
 
-    ``after`` — события выхода прежних потоков этого процесса, не вышедших к заведению этого:
-    первый проход ждёт их все, поэтому два потока одного процесса не убирают одновременно.
-    """
+    __slots__ = ("thread", "stop", "done")
 
-    __slots__ = ("thread", "stop", "done", "after")
-
-    def __init__(
-        self,
-        thread: threading.Thread,
-        stop: threading.Event,
-        done: threading.Event,
-        after: tuple[threading.Event, ...] = (),
-    ) -> None:
+    def __init__(self, thread: threading.Thread, stop: threading.Event, done: threading.Event) -> None:
         self.thread = thread
         self.stop = stop
         self.done = done
-        self.after = after
 
 
 def _sweeper_say(svc: Any, message: str) -> None:
@@ -1608,29 +1599,36 @@ def _sweeper_say(svc: Any, message: str) -> None:
         pass
 
 
-def _sweeper_loop(
-    svc: Any, stop: threading.Event, done: threading.Event, after: tuple[threading.Event, ...] = ()
-) -> None:
+def _take_pass(pass_lock: threading.Lock, stop: threading.Event) -> bool:
+    """Взять замок прохода процесса; остановка прерывает ожидание. ``False`` — остановлен, замок не взят."""
+    while not pass_lock.acquire(timeout=_SWEEPER_MIN_WAIT_SEC):
+        if stop.is_set():
+            return False
+    if stop.is_set():
+        pass_lock.release()
+        return False
+    return True
+
+
+def _sweeper_loop(svc: Any, stop: threading.Event, done: threading.Event, pass_lock: threading.Lock) -> None:
     """Цикл потока уборки: проход по сроку ``due`` (монотоника), ожидание — на событии остановки.
 
-    Первый проход — только после выхода прежних потоков процесса (``after``); остановка прерывает
-    и это ожидание. Срок двигается и после отказа прохода: иначе отказ превратился бы в попытку
-    раз в 0,05 с. ``done`` ставится в ``finally``: остановка ждёт его, а не ``Thread.join`` (на
-    CPython 3.12 ``join``/``is_alive`` одного потока из двух потоков сразу может бросить).
+    Проход идёт под замком прохода процесса: поток, заведённый при висящем проходе прежнего, ждёт
+    его, а не убирает параллельно. Срок двигается и после отказа прохода: иначе отказ превратился бы
+    в попытку раз в 0,05 с. ``done`` ставится в ``finally``: остановка ждёт его, а не ``Thread.join``
+    (на CPython 3.12 ``join``/``is_alive`` одного потока из двух потоков сразу может бросить).
     """
     try:
-        for previous in after:
-            while not previous.wait(_SWEEPER_MIN_WAIT_SEC):
-                if stop.is_set():
-                    return
         due = time.monotonic()
-        while not stop.is_set():
+        while _take_pass(pass_lock, stop):
             interval = DEFAULT_PURGE_INTERVAL_SEC
             try:
                 interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None))
                 sweep_process_documents(svc, now=due)
             except Exception as exc:  # noqa: BLE001 — поток живёт, отказ слышен
                 _sweeper_say(svc, f"[observability] поток уборки документов: {type(exc).__name__}")
+            finally:
+                pass_lock.release()
             due += interval
             moment = time.monotonic()
             if due < moment:
@@ -1648,9 +1646,10 @@ def start_document_sweeper(svc: Any) -> bool:
     Post: прежний поток этого процесса остановлен — событие и ожидание его выхода до
     ``SWEEPER_STOP_TIMEOUT_SEC`` (не вышел — WARNING, как в :func:`unwire_document_sink`). У
     ``svc.document_sink`` есть ``purge_expired`` → заведён новый поток, возврат ``True``; иначе потока
-    нет, возврат ``False``. Новый поток не начинает проход, пока не вышли прежние: двух убирающих
-    потоков у процесса не бывает. Первый проход — сразу (срок ``sweep_process_documents`` учитывается),
-    дальше — раз в ``purge_interval_sec``. Остановка — в :func:`unwire_document_sink`.
+    нет, возврат ``False``. Проходы всех потоков процесса идут под одним замком прохода
+    (``_SWEEP_PASS_LOCK_ATTR``): двух убирающих потоков у процесса не бывает, в том числе после
+    ``unwire`` с висящим проходом. Первый проход — сразу (срок ``sweep_process_documents``
+    учитывается), дальше — раз в ``purge_interval_sec``. Остановка — в :func:`unwire_document_sink`.
     """
     store = getattr(svc, DOCUMENT_SINK_ATTR, None)
     wanted = callable(getattr(store, "purge_expired", None))
@@ -1660,18 +1659,20 @@ def start_document_sweeper(svc: Any) -> bool:
         previous = previous if isinstance(previous, _Sweeper) else None
         if previous is not None:
             previous.stop.set()
-        if wanted:
-            after = () if previous is None else (*previous.after, previous.done)
-            after = tuple(event for event in after if not event.is_set())
-            stop, done = threading.Event(), threading.Event()
-            thread = threading.Thread(
-                target=_sweeper_loop,
-                args=(svc, stop, done, after),
-                name=f"{SWEEPER_THREAD_PREFIX}{getattr(svc, 'name', '') or ''}",
-                daemon=True,
-            )
-            fresh = _Sweeper(thread, stop, done, after)
         try:
+            if wanted:
+                pass_lock = getattr(svc, _SWEEP_PASS_LOCK_ATTR, None)
+                if pass_lock is None:
+                    pass_lock = threading.Lock()
+                    setattr(svc, _SWEEP_PASS_LOCK_ATTR, pass_lock)
+                stop, done = threading.Event(), threading.Event()
+                thread = threading.Thread(
+                    target=_sweeper_loop,
+                    args=(svc, stop, done, pass_lock),
+                    name=f"{SWEEPER_THREAD_PREFIX}{getattr(svc, 'name', '') or ''}",
+                    daemon=True,
+                )
+                fresh = _Sweeper(thread, stop, done)
             setattr(svc, _SWEEPER_ATTR, fresh)
             if fresh is not None:
                 fresh.thread.start()
@@ -1687,27 +1688,30 @@ def start_document_sweeper(svc: Any) -> bool:
     return fresh is not None
 
 
-def _await_sweeper(svc: Any, handle: _Sweeper) -> None:
-    """Ждать выхода остановленного потока и его прежних — вместе не дольше ``SWEEPER_STOP_TIMEOUT_SEC``.
+def _await_sweeper(svc: Any, handle: _Sweeper, pass_lock: Any = None) -> None:
+    """Ждать выхода остановленного потока не дольше ``SWEEPER_STOP_TIMEOUT_SEC``; не вышел — WARNING.
 
-    Не вышли — один WARNING. Поток, застрявший в проходе, остаётся daemon'ом и выйдет, когда
-    проход вернётся.
+    С ``pass_lock`` (снятие плоскости) в тот же срок ждётся и конец идущего прохода любого потока
+    процесса: остановленный поток мог ждать замка, пока проход держит прежний, застрявший. Поток,
+    застрявший в проходе, остаётся daemon'ом и выйдет, когда проход вернётся.
     """
     if handle.thread is threading.current_thread():
         return  # остановка из самого прохода: ждать себя нельзя, цикл выйдет после возврата
     deadline = time.monotonic() + SWEEPER_STOP_TIMEOUT_SEC
-    for event in (handle.done, *handle.after):
-        if not event.wait(max(0.0, deadline - time.monotonic())):
-            _process_warn(
-                svc, f"[observability] поток уборки документов не остановился за {SWEEPER_STOP_TIMEOUT_SEC} с"
-            )
-            return
+    quiet = handle.done.wait(SWEEPER_STOP_TIMEOUT_SEC)
+    if quiet and pass_lock is not None:
+        quiet = pass_lock.acquire(timeout=max(0.0, deadline - time.monotonic()))
+        if quiet:
+            pass_lock.release()
+    if not quiet:
+        _process_warn(svc, f"[observability] поток уборки документов не остановился за {SWEEPER_STOP_TIMEOUT_SEC} с")
 
 
 def _stop_document_sweeper(svc: Any) -> None:
-    """Событие остановки и ожидание выхода цикла (:func:`_await_sweeper`).
+    """Событие остановки и ожидание выхода цикла и идущего прохода (:func:`_await_sweeper`).
 
-    Ручка снимается под замком: остановку одного потока ведёт ровно один зовущий.
+    Ручка снимается под замком: остановку одного потока ведёт ровно один зовущий. Замок прохода
+    остаётся на процессе: поток, заведённый после снятия, подождёт застрявший проход.
     """
     with _SWEEPER_LOCK:
         handle = getattr(svc, _SWEEPER_ATTR, None)
@@ -1718,7 +1722,7 @@ def _stop_document_sweeper(svc: Any) -> None:
             setattr(svc, _SWEEPER_ATTR, None)
         except Exception:  # nosec B110 — объект без сеттеров: ручку держит только он
             pass
-    _await_sweeper(svc, handle)
+    _await_sweeper(svc, handle, getattr(svc, _SWEEP_PASS_LOCK_ATTR, None))
 
 
 def unwire_document_sink(svc: Any) -> None:

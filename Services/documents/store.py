@@ -200,7 +200,7 @@ def _stamp_lets(raw: Any, rev: str, min_age: float, moment: float) -> bool:
         stamp = json.loads(raw)
         mono = float(stamp["mono"])
         owner = stamp["rev"]
-    except (TypeError, ValueError, KeyError, IndexError):
+    except (TypeError, ValueError, KeyError, IndexError, OverflowError):  # OverflowError: целое mono за пределами float
         return True
     if not math.isfinite(mono):
         return True
