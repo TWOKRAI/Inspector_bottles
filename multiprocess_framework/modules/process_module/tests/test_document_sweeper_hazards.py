@@ -288,22 +288,27 @@ def test_start_without_purge_stops_the_previous_thread(plant):
 
 
 def test_body_exception_is_heard_and_the_loop_goes_on(plant, monkeypatch):
-    """Отказ прохода — WARNING с классом, поток жив, следующий проход — через период, а не сразу."""
+    """Отказ прохода — WARNING с классом, поток жив, следующий проход — через период от срока, а не от конца отказа.
+
+    Отказавший проход длится 0,03 с: часы ``time.monotonic()`` на Windows тикают по 15,6 мс, и мгновенный
+    отказ не отличил бы расписание «от срока» (0,2 с) от расписания «от конца прохода» (0,23 с).
+    """
     seen: list[float] = []
 
     def flaky(svc, now=None):
         seen.append(now)
         if len(seen) == 1:
+            time.sleep(0.03)
             raise RuntimeError("boom")
         return 0
 
     monkeypatch.setattr(wiring, "sweep_process_documents", flaky)
-    svc = plant(_PeriodicSink(), interval=0.1, name="haz2")
+    svc = plant(_PeriodicSink(), interval=0.2, name="haz2")
     assert wiring.start_document_sweeper(svc) is True
-    assert _until(lambda: len(seen) >= 3, 2.0), f"проходов {len(seen)}"
+    assert _until(lambda: len(seen) >= 3, 3.0), f"проходов {len(seen)}"
     assert _BODY in svc.warnings, svc.warnings
     assert _sweepers("haz2") == ["documents-sweep-haz2"]
-    assert seen[1] - seen[0] == pytest.approx(0.1, abs=1e-6)
+    assert seen[1] - seen[0] == pytest.approx(0.2, abs=1e-6)
 
 
 def test_throwing_logger_does_not_kill_the_loop(plant, monkeypatch):
