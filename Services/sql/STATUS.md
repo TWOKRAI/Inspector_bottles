@@ -22,6 +22,12 @@
 `execute` отдаёт РОВНО ОДНУ страницу из двух тысяч, а `query` падает `ResourceClosedError`;
 до конца её догоняет только сырой курсор DBAPI с `fetchall()`.
 
+**2026-12-01 (задача 1.5i, плана `plans/2026-11-27_journal-unified-service`):** `incremental_vacuum(pages: int | None = None)`.
+`None` — все свободные страницы, как раньше; целое `≥ 1` — не больше стольких за вызов (тот же сырой курсор с
+`fetchall()`: число страниц вычерпывание не заменяет). Целое `< 1`, `bool`, не целое → `ValueError`: у SQLite
+`incremental_vacuum(0)` значит «все». Потребитель — уборка документов шагами по 256 страниц с паузой между
+шагами (`DocumentStore._reclaim_free_pages`). Тесты пакета: 108 зелёных без правок.
+
 ## Чеклист рефакторинга
 
 - [x] Этап 1: interfaces.py, sql_manager_config.py, db_commands.py

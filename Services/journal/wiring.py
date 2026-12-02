@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from multiprocess_framework.modules._fallback import FallbackLogger
@@ -48,12 +49,47 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
     Бросает ``ValueError`` только если ``storages`` пуст или ``default_storage`` не из
     него; исключение фабрики default-хранилища тоже выходит наружу (contract-v1.md).
     Прочие ключи конфига (``purge_interval_sec`` фреймворка) не мешают сборке.
+
+    Откат к L1 (1.5a, ``contract/protection.md``): ключ ``l1_fallback`` (конфиг одного L1, кладёт
+    ``resolve_journal_config``) снимается, журнал собирается из остального. Сборка бросила → открытые хранилища
+    закрыты, журнал собирается из ``l1_fallback`` со строкой отказа ``""/build`` и одной строкой WARNING с именем
+    класса; бросила и она — её исключение наружу. ``config_rev`` удачной сборки — ревизия переданного dict (вместе
+    с ``l1_fallback``), журнала отката — ревизия ``l1_fallback``.
     """
     if isinstance(config, JournalSinkConfig):
         config = config.model_dump()
     if not isinstance(config, dict):
         raise ValueError(f"конфиг журнала не dict ({type(config).__name__})")
     config_rev = config_revision(config)  # по переданному dict, до перевода старой формы (поправка 51)
+    if "l1_fallback" not in config:
+        return _build_sink(config, config_rev)
+    fallback = config["l1_fallback"]
+    config = {key: value for key, value in config.items() if key != "l1_fallback"}
+    if not isinstance(fallback, dict):
+        _log.warning("конфиг журнала: 'l1_fallback' не dict (%s) — без отката", type(fallback).__name__)
+        return _build_sink(config, config_rev)
+    try:
+        return _build_sink(config, config_rev)
+    except Exception as exc:  # noqa: BLE001 — откат к L1; сообщение и значения в лог не идут
+        failed = type(exc).__name__
+    rows = fallback.get("rejected_overrides")
+    rows = [*(rows if isinstance(rows, list) else []), dict(_ROLLBACK_ROW)]
+    fallback = {key: value for key, value in fallback.items() if key != "l1_fallback"}
+    try:
+        journal = _build_sink({**fallback, "rejected_overrides": rows}, config_revision(fallback))
+    except Exception as exc:
+        _log.warning("журнал: сборка со слоем выше L1 не удалась (%s), из L1 тоже (%s)", failed, type(exc).__name__)
+        raise
+    _log.warning("журнал: сборка со слоем выше L1 не удалась (%s) — собран из L1", failed)
+    return journal
+
+
+# Строка отказа отката сборки к L1 (1.5a, решение А).
+_ROLLBACK_ROW = {"journal": "", "field": "build", "layer": "recipe", "kind": "invalid"}
+
+
+def _build_sink(config: dict[str, Any], config_rev: str) -> Journal:
+    """Одна попытка сборки: хранилища, проверяющий, ``Journal``; бросила — открытые хранилища закрыты."""
     config = _from_old_form(config)
     storages_raw = config.get("storages")
     if not isinstance(storages_raw, dict) or not storages_raw:
@@ -97,6 +133,10 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
         ts_future_max_sec=_ts_window(config, "ts_future_max_sec"),
         groups=groups,  # как есть, без _str_keys: брак элемента считает журнал (classify.build_table)
         classify=classify,
+        allow_protected_lowering=config.get("allow_protected_lowering") is True,
+        protected_floor=_str_keys(_dict_key(config, "protected_floor")),
+        commands_floor=_dict_key(config, "commands_floor"),
+        rejected_overrides=_rows_key(config),
     )
 
     storages: dict[str, IJournalStorage | None] = {}
@@ -118,17 +158,39 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
             _log.warning("хранилище журнала %r: открытие не удалось: %s", name, reason)
         _close_all(storages)
         raise
-    if verifier_raw is None or verifier_raw == {}:
-        return Journal(sink_config, storages, config_rev=config_rev, storage_failures=failures)
-    verifier = _build_verifier(verifier_raw)
-    return Journal(
-        sink_config,
-        storages,
-        verifier=verifier,
-        no_verifier=verifier is None,
-        config_rev=config_rev,
-        storage_failures=failures,
-    )
+    try:
+        if verifier_raw is None or verifier_raw == {}:
+            return Journal(sink_config, storages, config_rev=config_rev, storage_failures=failures)
+        verifier = _build_verifier(verifier_raw)
+        return Journal(
+            sink_config,
+            storages,
+            verifier=verifier,
+            no_verifier=verifier is None,
+            config_rev=config_rev,
+            storage_failures=failures,
+        )
+    except Exception:
+        _close_all(storages)  # журнала не будет: открытые хранилища закрываются (1.5a, проба r98 C)
+        raise
+
+
+def _dict_key(config: dict[str, Any], key: str) -> dict:
+    """Ключ защиты (1.5a): нет — ``{}``; не dict — ``{}`` и строка лога с именем типа (фабрика не падает)."""
+    value = config.get(key, {})
+    if isinstance(value, dict):
+        return value
+    _log.warning("конфиг журнала: %r не dict (%s) — пусто", key, type(value).__name__)  # без значения
+    return {}
+
+
+def _rows_key(config: dict[str, Any]) -> list[dict[str, Any]]:
+    """``rejected_overrides`` (1.5a): строки-dict по порядку; не список — пусто и строка лога."""
+    value = config.get("rejected_overrides", [])
+    if not isinstance(value, list):
+        _log.warning("конфиг журнала: 'rejected_overrides' не list (%s) — пусто", type(value).__name__)
+        return []
+    return [_str_keys(row) for row in value if isinstance(row, dict)]
 
 
 def _clock_gap(config: dict[str, Any]) -> float:
@@ -369,8 +431,31 @@ def current_journal() -> IJournal:
 
 
 def reset_current_journal() -> None:
-    """Сбросить журнал процесса (для тестов): дальше ``current_journal()`` → ``NullJournal``."""
+    """Сбросить журнал процесса (для тестов): дальше ``current_journal()`` → ``NullJournal``.
+
+    1.5j: обнуляет и счёт несшитого журнала — ``_NULL.dropped`` и счёт процесса фреймворка
+    (``reset_unwired_journal_writes``).
+    """
     _clear_current()
+    _NULL._reset_dropped()
+    _reset_unwired()
+
+
+def _note_unwired(journal: str, count: int) -> None:
+    """``on_drop`` журнала «не сшит»: счёт процесса во фреймворке (1.5j). Импорт ленивый — при первом отказе."""
+    from multiprocess_framework.modules.process_module.managers.observability_wiring import (
+        note_unwired_journal_write,
+    )
+
+    note_unwired_journal_write(journal, count)
+
+
+def _reset_unwired() -> None:
+    from multiprocess_framework.modules.process_module.managers.observability_wiring import (
+        reset_unwired_journal_writes,
+    )
+
+    reset_unwired_journal_writes()
 
 
 def status_report() -> dict[str, Any]:
@@ -381,7 +466,10 @@ def status_report() -> dict[str, Any]:
         ``writing`` — журнал привязан (``bind_process``) и не закрыт. Кэша нет, каждый вызов читает заново.
         Исключений нет; ``stats()`` вернул ``{}`` — счётчики 0, ``process``, ``boot``, ``config_rev`` пустые,
         ``summary`` без имени процесса.
+        1.5j: ``lost`` во всех ветках включает ``_NULL.dropped`` (записи, пока журнал не сшит); у сшитого —
+        ещё ``undeclared_rejected``. Закрытый с записями «в полёте на закрытии» называет их число.
     """
+    null_lost = _NULL.dropped
     report: dict[str, Any] = {
         "name": "journal",
         "writing": False,
@@ -390,11 +478,13 @@ def status_report() -> dict[str, Any]:
         "config_rev": "",
         "journals": 0,
         "written": 0,
-        "lost": 0,
+        "lost": null_lost,
         "summary": "не пишет: журнал процесса не сшит",
     }
     journal = _registered_current()
     if journal is None:
+        if null_lost:
+            report["summary"] = f"не пишет: журнал процесса не сшит, потеряно {null_lost}"
         return report
     report["writing"] = not journal._closed
     stats = journal.stats()
@@ -405,13 +495,17 @@ def status_report() -> dict[str, Any]:
     # Объявленные паспортом, а не все имена из stats(): там есть и увиденные только на записи.
     report["journals"] = sum(1 for e in journal.journals()["journals"].values() if e["declared"])
     report["written"] = sum(c["written"] for c in stats["journals"].values())
-    report["lost"] = journal.dropped
+    # Journal.dropped отказы необъявленным не включает (1.5g) — статус складывает их сам.
+    report["lost"] = journal.dropped + int(stats.get("undeclared_rejected", 0) or 0) + null_lost
     if report["writing"]:
         report["summary"] = (
             f"пишет: процесс «{report['process']}», записано {report['written']}, потеряно {report['lost']}"
         )
     else:
+        inflight = sum(int(c.get("inflight_on_close", 0) or 0) for c in stats["journals"].values())
         report["summary"] = f"не пишет: журнал процесса «{report['process']}» закрыт"
+        if inflight:
+            report["summary"] += f"; в полёте на закрытии {inflight}"
     return report
 
 
@@ -422,26 +516,47 @@ class NullJournal:
     """Журнал «не сшит»: ничего не пишет, считает отказы в ``dropped``.
 
     Контракт методов — ``IJournal``; литералы возвратов — contract-v1.md.
+
+    1.5j: ``on_drop(journal, count)`` — кому сказать об отказе (у журнала процесса ``_NULL`` — счёт
+    процесса во фреймворке, ``documents.without_sink``). Зовётся вне ``_lock``; его исключение
+    ловится (строка — раз на экземпляр). ``journal`` — имя из ``record``; у ``append`` и
+    ``append_records`` — ``""``.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, on_drop: Callable[[str, int], Any] | None = None) -> None:
         self._lock = threading.Lock()
         self._dropped = 0
+        self._on_drop = on_drop
+        self._on_drop_failed = False
 
     @property
     def dropped(self) -> int:
         return self._dropped
 
-    def _drop(self, count: int) -> None:
+    def _reset_dropped(self) -> None:
+        with self._lock:
+            self._dropped = 0
+
+    def _drop(self, count: int, journal: str = "") -> None:
         with self._lock:
             self._dropped += count
+        on_drop = self._on_drop
+        if on_drop is None:
+            return
+        try:
+            on_drop(journal, count)
+        except Exception as exc:  # noqa: BLE001 — отказ счёта не роняет пишущего
+            with self._lock:  # флаг под замком ДО строки, строка — вне замка
+                first, self._on_drop_failed = not self._on_drop_failed, True
+            if first:
+                _log.warning("журнал «не сшит»: on_drop отказал (%s) — счёт процесса неполон", type(exc).__name__)
 
     def append(self, record: dict) -> bool:
         self._drop(1)
         return False
 
     def record(self, journal: str, event: str, /, **fields: Any) -> int:
-        self._drop(1)
+        self._drop(1, journal if isinstance(journal, str) else "")
         return 0
 
     def append_records(self, records: list[dict]) -> int:
@@ -495,4 +610,5 @@ class NullJournal:
         return None
 
 
-_NULL = NullJournal()
+# Журнал процесса «не сшит»: отказы видны в documents.without_sink и в status_report (1.5j).
+_NULL = NullJournal(on_drop=_note_unwired)

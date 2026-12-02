@@ -479,7 +479,7 @@ def test_old_form_recipe_over_app_without_storages_is_whole(build):
 
     resolved = policy.resolve_journal_config(l1, recipe)
 
-    assert resolved == {
+    assert {**resolved, "config": {k: v for k, v in resolved["config"].items() if k != "l1_fallback"}} == {
         "factory": SINK_FACTORY,
         "config": {
             "node": "line1",

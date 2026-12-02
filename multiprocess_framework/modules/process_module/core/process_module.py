@@ -775,6 +775,7 @@ class ProcessModule(BaseManager, ObservableMixin, IProcessModule):
             error_plane_store_warning,
             resolve_history_policy,
             resolve_history_store_settings,
+            start_document_sweeper,
             wire_document_sink,
             wire_event_selector,
             wire_observability_store,
@@ -787,6 +788,9 @@ class ProcessModule(BaseManager, ObservableMixin, IProcessModule):
         # а hub — только у пилота: сшей мы документы внутри условия ниже, «когда
         # включили DEBUG» отвечалось бы ровно на одном процессе из восьми.
         wire_document_sink(self)
+        # 1.5i: уборка документов — свой поток процесса, не такт пульса: проход по большой
+        # таблице держит вызов секундами. Остановка — в `unwire_document_sink` (`_flush_observability`).
+        start_document_sweeper(self)
 
         # Ф4 (4.1): отбор широких записей — тоже у каждого процесса и по тому же
         # доводу. Селектор читает те же разрешённые слои, поэтому идёт ПОСЛЕ

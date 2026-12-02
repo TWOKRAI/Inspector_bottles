@@ -882,6 +882,61 @@
               "title": "Вердикты"
             }
           },
+          "protected_floor": {
+            "audit": {
+              "cap_rows": null,
+              "collapse_events": [],
+              "collapse_sec": 60.0,
+              "delivery": "sync",
+              "enabled": true,
+              "exclude_ops": [],
+              "queue": 1024,
+              "retention_sec": 31536000.0,
+              "retry": 3,
+              "storage": "main"
+            },
+            "auth_audit": {
+              "cap_rows": null,
+              "collapse_events": [],
+              "collapse_sec": 60.0,
+              "delivery": "sync",
+              "enabled": true,
+              "exclude_ops": [],
+              "queue": 1024,
+              "retention_sec": 31536000.0,
+              "retry": 3,
+              "storage": "main"
+            },
+            "device_command": {
+              "cap_rows": 500000,
+              "collapse_events": [
+                "refuse"
+              ],
+              "collapse_sec": 60.0,
+              "delivery": "queued",
+              "enabled": true,
+              "exclude_ops": [
+                "get_telemetry",
+                "jog_hold"
+              ],
+              "queue": 4096,
+              "retention_sec": 7776000.0,
+              "retry": 3,
+              "storage": "hot"
+            },
+            "verdict": {
+              "cap_rows": null,
+              "collapse_events": [],
+              "collapse_sec": 60.0,
+              "delivery": "sync",
+              "enabled": true,
+              "exclude_ops": [],
+              "queue": 1024,
+              "retention_sec": 315360000.0,
+              "retry": 3,
+              "storage": "main"
+            }
+          },
           "purge_interval_sec": 3600,
           "storages": {
             "hot": {
@@ -1495,6 +1550,61 @@
                   "title": "Вердикты"
                 }
               },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
+                }
+              },
               "purge_interval_sec": 3600,
               "storages": {
                 "hot": {
@@ -2092,6 +2202,61 @@
                   "title": "Вердикты"
                 }
               },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
+                }
+              },
               "purge_interval_sec": 3600,
               "storages": {
                 "hot": {
@@ -2684,6 +2849,61 @@
                   "title": "Вердикты"
                 }
               },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
+                }
+              },
               "purge_interval_sec": 3600,
               "storages": {
                 "hot": {
@@ -3241,6 +3461,61 @@
                   "title": "Вердикты"
                 }
               },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
+                }
+              },
               "purge_interval_sec": 3600,
               "storages": {
                 "hot": {
@@ -3776,6 +4051,61 @@
                   "retention_sec": 315360000,
                   "storage": "main",
                   "title": "Вердикты"
+                }
+              },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
                 }
               },
               "purge_interval_sec": 3600,
@@ -4359,6 +4689,61 @@
                   "title": "Вердикты"
                 }
               },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
+                }
+              },
               "purge_interval_sec": 3600,
               "storages": {
                 "hot": {
@@ -4913,6 +5298,61 @@
                   "title": "Вердикты"
                 }
               },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
+                }
+              },
               "purge_interval_sec": 3600,
               "storages": {
                 "hot": {
@@ -5459,6 +5899,61 @@
                   "retention_sec": 315360000,
                   "storage": "main",
                   "title": "Вердикты"
+                }
+              },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
                 }
               },
               "purge_interval_sec": 3600,
@@ -6031,6 +6526,61 @@
                   "retention_sec": 315360000,
                   "storage": "main",
                   "title": "Вердикты"
+                }
+              },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
                 }
               },
               "purge_interval_sec": 3600,
@@ -6711,6 +7261,61 @@
                   "title": "Вердикты"
                 }
               },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
+                }
+              },
               "purge_interval_sec": 3600,
               "storages": {
                 "hot": {
@@ -7326,6 +7931,61 @@
                   "retention_sec": 315360000,
                   "storage": "main",
                   "title": "Вердикты"
+                }
+              },
+              "protected_floor": {
+                "audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "auth_audit": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 31536000.0,
+                  "retry": 3,
+                  "storage": "main"
+                },
+                "device_command": {
+                  "cap_rows": 500000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [
+                    "get_telemetry",
+                    "jog_hold"
+                  ],
+                  "queue": 4096,
+                  "retention_sec": 7776000.0,
+                  "retry": 3,
+                  "storage": "hot"
+                },
+                "verdict": {
+                  "cap_rows": null,
+                  "collapse_events": [],
+                  "collapse_sec": 60.0,
+                  "delivery": "sync",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 315360000.0,
+                  "retry": 3,
+                  "storage": "main"
                 }
               },
               "purge_interval_sec": 3600,

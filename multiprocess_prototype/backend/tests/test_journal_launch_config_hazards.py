@@ -40,6 +40,13 @@ def _fake_publish(monkeypatch, report: dict | None = None) -> list:
     return calls
 
 
+def _no_fallback(section: Any) -> Any:
+    """Секция ``documents`` без ``config.l1_fallback``: его кладёт разрешение при любом рецепте поверх L1 (1.5a)."""
+    if not isinstance(section, dict) or not isinstance(section.get("config"), dict):
+        return section
+    return {**section, "config": {k: v for k, v in section["config"].items() if k != "l1_fallback"}}
+
+
 def _documents(tmp_path: Path, audit_retention: int = 1000) -> dict:
     data = tmp_path / "data"
     return {
@@ -143,8 +150,11 @@ def test_real_publish_does_not_change_what_processes_get(tmp_path) -> None:
 
     expected = _documents(tmp_path, audit_retention=5000)
     assert (tmp_path / "data" / "documents.db").exists()
-    assert launcher.journal_documents == expected
-    assert _proc_documents(launcher) == {"worker_probe": expected, "ProcessManager": expected}
+    assert _no_fallback(launcher.journal_documents) == expected
+    assert {name: _no_fallback(d) for name, d in _proc_documents(launcher).items()} == {
+        "worker_probe": expected,
+        "ProcessManager": expected,
+    }
 
 
 def test_factory_without_journal_section_creates_no_files(tmp_path) -> None:

@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import time
 from typing import Any, Dict, Optional
@@ -24,7 +25,7 @@ from typing import Any, Dict, Optional
 from multiprocess_framework.modules._fallback import FallbackLogger
 from Services.sql.core.adapter_factory import create_sync_adapter
 
-from .store import DocumentStore, _is_locked
+from .store import DEFAULT_SYNC_BUSY_TIMEOUT_SEC, DocumentStore, _is_locked
 
 __all__ = ["make_document_sink", "make_journal_storage", "DEFAULT_DB_PATH", "DEFAULT_BUSY_TIMEOUT_SEC"]
 
@@ -51,7 +52,10 @@ SCHEMA_VERSION = 1
 _WAL_RETRY_PAUSE_SEC = 0.05
 
 #: Ключи конфига хранилища журнала; прочие ``make_journal_storage`` не читает (поправка 48).
-_JOURNAL_KEYS = ("db_path", "url", "dialect", "busy_timeout_sec")
+_JOURNAL_KEYS = ("db_path", "url", "dialect", "busy_timeout_sec", "sync_busy_timeout_sec")
+
+#: Потолок ``sync_busy_timeout_sec``, с (1.5i): больше — брак ключа, а не долгий срок.
+_SYNC_WAIT_MAX_SEC = 60.0
 
 
 def make_document_sink(config: Optional[Dict[str, Any]] = None) -> DocumentStore:
@@ -174,13 +178,38 @@ def _open_store(cfg: Dict[str, Any], retention: Dict[str, float]) -> DocumentSto
         # документы редки (аудит — единицы на инцидент).
 
     try:
-        store = DocumentStore(adapter, retention_sec=retention, dialect=dialect)
+        store = DocumentStore(
+            adapter,
+            retention_sec=retention,
+            dialect=dialect,
+            sync_busy_timeout_sec=min(_sync_wait(cfg), busy_timeout),
+        )
     except Exception:
         adapter.dispose()  # файл не держим: на Windows неотпущенный движок не даёт удалить каталог
         raise
     store.journal_mode = journal_mode  # type: ignore[attr-defined]
     store.auto_vacuum = auto_vacuum  # type: ignore[attr-defined]
     return store
+
+
+def _sync_wait(cfg: Dict[str, Any]) -> float:
+    """``sync_busy_timeout_sec`` конфига (1.5i): ключа нет — умолчание молча; брак — умолчание и строка.
+
+    Брак: не число, ``bool``, не конечное, ``≤ 0``, ``> 60``, ``None``. Потолок ``busy_timeout_sec`` ставит
+    вызывающий.
+    """
+    if "sync_busy_timeout_sec" not in cfg:
+        return DEFAULT_SYNC_BUSY_TIMEOUT_SEC
+    raw = cfg["sync_busy_timeout_sec"]
+    if (
+        isinstance(raw, (int, float))
+        and not isinstance(raw, bool)
+        and math.isfinite(raw)
+        and 0 < raw <= _SYNC_WAIT_MAX_SEC
+    ):
+        return float(raw)
+    _logger.warning("documents: sync_busy_timeout_sec негоден — взято %s", DEFAULT_SYNC_BUSY_TIMEOUT_SEC)
+    return DEFAULT_SYNC_BUSY_TIMEOUT_SEC
 
 
 def _enable_wal(adapter: Any, busy_timeout: float) -> str:

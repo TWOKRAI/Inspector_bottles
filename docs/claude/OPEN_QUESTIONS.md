@@ -2694,6 +2694,12 @@ Windows. Поймать — повторы с `--tb=long -rf` до первог�
 - Одна запись попадает и в `written`, и в `lost` (`close(timeout=0)`, 52 из 1500 при `setswitchinterval(1e-6)`). Докстринг `_push` это запрещает.
 - Оба были до правки `7091526f2`, она их не вносила (`docs/reviews/2026-11-27_task-1.1-review.md`).
 
+### 2026-12-01, журнал 1.5j: строка `store flush` называет «в полёте» потерей
+- После 1.5j `BatchDrainWorker` держит отдельную корзину `inflight_on_close` (отдано стоку, ответа к сроку `close` нет).
+  `store_tap.close` печатает `store flush: N записано, M потеряно` из пары `close()`, где второе число включает эту
+  корзину (`store_tap.py:249-285`). Запись может дописаться позже, а строка уже назвала её потерянной.
+- Вне задачи 1.5j (файл не в её FILES); `otel_export` — в FILES задачи 1.5j. Хозяин не назначен.
+
 ### 2026-11-27, журнал: три приведения значения к JSON
 - `_boundary_safe` (`multiprocess_framework/modules/process_module/boundary_safe.py:20`), `_json_safe`
   (`multiprocess_framework/modules/registers_module/core/field_info.py:146`) и нормализатор `Services/journal/journal.py`

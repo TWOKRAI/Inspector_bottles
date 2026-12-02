@@ -117,7 +117,7 @@ class _FakeVacuumAdapter(_FakeAdapter):
         self.calls = 0
         self._raises = raises
 
-    def incremental_vacuum(self) -> int:
+    def incremental_vacuum(self, pages=None) -> int:
         self.calls += 1
         if self._raises:
             raise sqlite3.OperationalError("database is locked")

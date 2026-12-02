@@ -4,6 +4,19 @@
 
 ✅ **Production Ready** — модуль готов к использованию
 
+- **2026-12-02 (Task 1.5i, ADR-PM-069, ADR-PM-070; влито в ветку журнала 2026-12-02):** уборка плоскости документов ушла с такта
+  heartbeat на свой поток `documents-sweep-<имя>` (`managers/observability_wiring.py`: `start_document_sweeper`,
+  `_sweeper_loop`, `_stop_document_sweeper`; старт — `core/process_module.py:793`, остановка — в `unwire_document_sink`).
+  `ProcessHeartbeat._sweep_documents` заморожен без вызова. Решение ADR-PM-028 «уборка на такте heartbeat» отменено.
+  `purge_interval_sec` строгий: не число, `bool`, `nan`/`inf`, `≤ 0`, `> 604 800` → 3600. Ожидание выхода потока — `done.wait(0.5)`,
+  не `Thread.join(0.5)` (отступление от буквы контракта). Проходы потоков процесса идут под одним замком
+  прохода (`_SWEEP_PASS_LOCK_ATTR`), не под цепочкой `after` (ревью круга 1, `127876a93`). Тесты:
+  `tests/test_document_sweeper_hazards.py`, `tests/test_document_sweeper_thread.py` (3 слепых),
+  `tests/test_sweeper_unwire_real_journal.py`; на слитом дереве sweeper-тесты процесса — 67 (число из handoff
+  `2026-12-02_journal-15aij-merged.md`, не пересчитано); `process_module/tests` целиком не прогонялся. Бюджет остановки:
+  общий срок плоскости документов 2,0 с от входа в `unwire_document_sink` (`DOCUMENT_STOP_BUDGET_SEC`),
+  `close(timeout=остаток)`; худший случай `3,0 + 2,0 = 5,0` с, ровно на границе `terminate` (до поправки 02.12 было 2,5 с и
+  5,5 с, ADR-PM-070). **Открыто:** замер остановки на стенде — Task 2.6, не решено. Матрица поломок 1.5i идёт.
 - **2026-11-26 (Task 2.2e, ADR-PM-065):** предупреждения «кадры не принимаются» / «обработка стоит» (`generic/inbox_watch.py`, ключ `inbox_stall_s`). Готово: код и тесты. Открыто: срок 15 с на железе; `qsize` на Linux/Orin; статус после `worker.stop`; порядок причин между процессами; груз, не дошедший до очереди получателя; плохой ключ у процесса без processing-плагинов WARNING не даёт
 - **2026-11-02 (C-66, ADR-PM-058):** `HealthState` считает статус из заявок владельцев: закрытие breaker и `ok` плагина снимают только свою заявку, `failed` не понижается; публикуется прежняя одна строка `degraded_reason`.
 - **2026-10-13 (Task 1.2b-2, Р4, ADR-PM-054):** `IProcessModule` получил `close_root()`/`attach_stop_budget()`; раннер — `isinstance(…, IProcessModule)`; `ProcessModule.shutdown` → `_on_shutdown`; `_open_root` ставит `_ON_SHUTDOWN_WAIT_S` экземпляра (`work_s + infra_s`).

@@ -156,10 +156,17 @@ def _effective_documents(config: dict) -> dict | None:
     return layers.resolve().get("documents")
 
 
+def _no_fallback(section: Any) -> Any:
+    """Секция ``documents`` без ``config.l1_fallback``: его кладёт разрешение при любом рецепте поверх L1 (1.5a)."""
+    if not isinstance(section, dict) or not isinstance(section.get("config"), dict):
+        return section
+    return {**section, "config": {k: v for k, v in section["config"].items() if k != "l1_fallback"}}
+
+
 def _assert_documents(config: dict, expected: dict, where: str) -> None:
-    assert config["observability_app"]["documents"] == expected, f"{where}: observability_app.documents"
+    assert _no_fallback(config["observability_app"]["documents"]) == expected, f"{where}: observability_app.documents"
     assert "documents" not in config.get("observability_override", {}), f"{where}: documents остался в слое L2"
-    assert _effective_documents(config) == expected, f"{where}: documents после слияния слоёв"
+    assert _no_fallback(_effective_documents(config)) == expected, f"{where}: documents после слияния слоёв"
 
 
 # ---------------------------------------------------------------------------
@@ -505,7 +512,7 @@ def test_recipe_documents_taken_from_blueprint_both_forms(
     expected = _documents(tmp_path, audit_retention=audit_retention, device_cap=device_cap)
     _assert_documents(dict(launcher._processes)["worker_probe"]["config"], expected, "worker_probe")
     _assert_documents(launcher._orchestrator_config, expected, "ProcessManager")
-    assert launcher.journal_documents == expected
+    assert _no_fallback(launcher.journal_documents) == expected
 
 
 def test_recipe_documents_taken_from_blueprint_both_forms_silent_layers_add_nothing(tmp_path) -> None:
@@ -527,7 +534,7 @@ def test_build_does_not_touch_storages(tmp_path) -> None:
     assert not hot_db.exists()
 
     # КОНТРОЛЬ: те же пути настоящие — публикация того, что build() положил на launcher, их создаёт.
-    assert launcher.journal_documents == _documents(tmp_path, audit_retention=5000)
+    assert _no_fallback(launcher.journal_documents) == _documents(tmp_path, audit_retention=5000)
     from Services.journal import policy
 
     report = policy.publish_policy(launcher.journal_documents)

@@ -15,7 +15,9 @@
 
 from __future__ import annotations
 
+import math
 import re
+from collections.abc import Callable
 from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import Field
@@ -193,6 +195,33 @@ POLICY_JOURNAL = "_policy"
 RESERVED_PREFIX = "_"
 # Открытых серий схлопывания на журнал (1.1c, поправка 54): полна — самая старая закрывается.
 COLLAPSE_MAX_SERIES = 64
+# На эти события ссылается ref_seq: не схлопываются никогда, имя выбрасывается из collapse_events (1.1c).
+NEVER_COLLAPSED = frozenset({"admit", "outcome"})
+# Поля пола защищённого журнала (1.5a, ``contract/protection.md``, «Пол»); ``protected`` сверяется отдельно.
+FLOOR_FIELDS: tuple[str, ...] = (
+    "retention_sec",
+    "cap_rows",
+    "storage",
+    "delivery",
+    "queue",
+    "retry",
+    "enabled",
+    "collapse_events",
+    "collapse_sec",
+    "exclude_ops",
+)
+
+
+def limit_rank(value: Any) -> float | int:
+    """Срок или потолок для сравнения «ниже» (1.5a): ``None`` и не конечное ``float`` — +∞, прочее — как есть.
+
+    ``int`` с ``float`` Python сравнивает точно, без перевода во ``float``: огромное целое (``10**400``) не бросает
+    ``OverflowError`` (его бросил бы ``math.isfinite``).
+    """
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return math.inf
+    return value
+
 
 # Ключи верхнего уровня ``IJournal.stats()``. Ключи ``journals.<имя>``: ``delivery``,
 # ``accepted``, ``written``, ``dropped_queue``, ``lost_sink``, ``retried``,
@@ -200,7 +229,8 @@ COLLAPSE_MAX_SERIES = 64
 # повторы, сведённые схлопыванием 1.1c); 1.5e: ``purged`` (сумма возвратов ``storage.purge``) и
 # ``last_error`` — ``None`` или ``{"op": "write"|"read"|"purge"|"policy"|"open", "cause", "code", "ts"}``
 # (последняя ошибка, не состояние: успех её не сбрасывает); 1.8: ``unclassified`` (записи с итогом группы ``""``,
-# повтор серии тоже; при сбое сортировщика — нет).
+# повтор серии тоже; при сбое сортировщика — нет); 1.5j: ``inflight_on_close`` (отдано хранилищу без ответа к
+# сроку ``close``; у ``sync`` и без очереди — 0; в ``lost_sink`` не входит, поздний ответ переносит в ``written``).
 STATS_KEYS: tuple[str, ...] = (
     "process",
     "boot",
@@ -228,6 +258,9 @@ STATS_KEYS: tuple[str, ...] = (
     "group_hint_undeclared",  # 1.8: подсказка годной формы без объявленного предка
     "classify_failed",  # 1.8: сбой сортировщика — запись с group ""
     "group_unknown_keys",  # 1.8: лишние ключи элементов каталога (отброшены)
+    "policy_rejected",  # 1.5a: отказы слоя выше L1 и сверки с полом при сборке (длина rejected_overrides)
+    "rejected_overrides",  # 1.5a: копия строк отказа {journal, field, layer, kind}, всегда список
+    "sweep_pass",  # 1.5i: {хранилище: bool} — где последний purge_periodic спросил отметку прохода; до первого {}
 )
 
 # Предохранитель уборки (1.5f, поправка 78). ``stats()["storages"][имя]`` — ровно эти ключи.
@@ -248,14 +281,18 @@ class StorageFailure(RuntimeError):
 
     Pre: ``message`` — готовый текст без SQL и значений записей.
     Post: ``str(e) == message``; ``action``, ``failure_cause``, ``failure_code`` — как переданы
-    (``describe_failure`` отдаёт наружу только значения по образцам).
+    (``describe_failure`` отдаёт наружу только значения по образцам). ``removed`` (1.5i) — сколько строк
+    уборка успела удалить до отказа (записанные куски); у прочих отказов — 0.
     """
 
-    def __init__(self, message: str, *, action: str, failure_cause: str, failure_code: str = "") -> None:
+    def __init__(
+        self, message: str, *, action: str, failure_cause: str, failure_code: str = "", removed: int = 0
+    ) -> None:
         super().__init__(message)
         self.action = action
         self.failure_cause = failure_cause
         self.failure_code = failure_code
+        self.removed = removed
 
 
 def _attribute(obj: object, name: str) -> object:
@@ -378,9 +415,14 @@ class JournalPassport(SchemaBase):
     delivery: Annotated[
         Literal["sync", "queued"], FieldMeta("Доставка: sync — на потоке писателя, queued — очередь", apply="restart")
     ] = "sync"
-    queue: Annotated[int, Field(ge=1, strict=True), FieldMeta("Ёмкость очереди queued-журнала", apply="restart")] = 1024
+    # Верхние границы (1.5a): ``deque`` ёмкости больше ``2**63 - 1`` не строится; ``retry`` больше 10 держал бы воркер.
+    queue: Annotated[
+        int, Field(ge=1, le=2**63 - 1, strict=True), FieldMeta("Ёмкость очереди queued-журнала", apply="restart")
+    ] = 1024
     retry: Annotated[
-        int, Field(ge=0, strict=True), FieldMeta("Число повторов пачки (всего 1 + retry попыток)", apply="restart")
+        int,
+        Field(ge=0, le=10, strict=True),
+        FieldMeta("Число повторов пачки (всего 1 + retry попыток)", apply="restart"),
     ] = 3
     # Отрицательные негодны; 0 сохраняет смысл (удалить всё старше now / не оставить ни одной).
     retention_sec: Annotated[
@@ -429,6 +471,12 @@ class JournalSinkConfig(SchemaBase):
     ``ts_past_max_sec``, ``ts_future_max_sec`` (1.5g) — окно числа ``ts`` писателя вокруг часов процесса; вне окна —
     ``ts`` записи заменяется временем процесса, ``bad_field_values`` +1. ``None`` — граница выключена; негодное
     значение фабрика заменяет на ``None`` со строкой лога.
+    Защита (1.5a, ``contract/protection.md``; все четыре — только из L1, кладёт ``resolve_journal_config``):
+    ``allow_protected_lowering`` — понижение срока и потолка защищённого разрешено; ``protected_floor`` —
+    ``{имя: пол}`` защищённых журналов, журнал сверяет с ним паспорт при сборке; ``commands_floor`` —
+    ``commands.routes`` из L1 для отказов с защищённой целью без маршрута; ``rejected_overrides`` — строки
+    отказа ``{journal, field, layer, kind}`` разрешения. Ключ ``l1_fallback`` (конфиг одного L1) сюда не входит:
+    его снимает ``make_journal_sink``.
     """
 
     default_storage: str = ""
@@ -448,6 +496,10 @@ class JournalSinkConfig(SchemaBase):
     classify: Annotated[
         list[Any], Field(default_factory=list), FieldMeta("Правила группы записи по порядку", apply="live")
     ]
+    allow_protected_lowering: bool = False
+    protected_floor: dict[str, Any] = Field(default_factory=dict)
+    commands_floor: dict[Any, Any] = Field(default_factory=dict)
+    rejected_overrides: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -589,6 +641,45 @@ class IAgeClock(Protocol):
         Post: ``upto = MAX(pos)`` точек с ``age ≤ before_age``; удалены записи журнала с ``pos ≤ upto`` (точек нет
             или ``before_age is None`` — по сроку ничего), затем сверх ``keep_last`` самые старые по ``pos``;
             отметка ``purged:<журнал>`` — как у ``purge``. Возврат — число удалённых.
+        """
+        ...
+
+
+@runtime_checkable
+class ISweepStamp(Protocol):
+    """Отметка прохода уборки общего хранилища (1.5i; реализация — ``DocumentStore``).
+
+    Один полный проход за интервал среди процессов своей ревизии: отметку берёт тот, кто первым пришёл
+    после срока. Держателя, продления и освобождения нет.
+    """
+
+    def claim_pass(self, rev: str, min_age_sec: float, now: Callable[[], float], /) -> bool:
+        """Взять проход: одна транзакция под замком экземпляра.
+
+        Pre: ``rev`` — непустая строка; ``min_age_sec`` — конечное число ``≥ 0``, иначе ``ValueError``.
+        Post: посев ключа ``sweep_stamp`` в ``journal_meta`` — первый оператор, изменяющий; затем ``m = now()``;
+            затем чтение отметки. Отметки нет или она не читается (не JSON, нет ключа, не конечное число), её
+            ``rev`` иной, ``m <`` её ``mono`` или ``m −`` её ``mono ≥ min_age_sec`` → записать
+            ``{"rev", "mono": m, "wall": time.time()}``, ``True``; иначе ничего не писать, ``False``.
+            Закрытое хранилище → ``StorageFailure``; отказ БД → ``StorageFailure``.
+        """
+        ...
+
+
+@runtime_checkable
+class ISyncWait(Protocol):
+    """Свой срок ожидания записи ``sync`` (1.5i; реализация — ``DocumentStore``)."""
+
+    #: Действующий срок, с: ``min(sync_busy_timeout_sec конфига, busy_timeout_sec)``.
+    sync_busy_timeout_sec: float
+
+    def write_batch_sync(self, records: list[dict], wait_sec: float, /) -> int:
+        """Как ``write_batch``, но со сроком ``wait_sec`` на весь вызов.
+
+        Pre: ``wait_sec`` — конечное число (``≤ 0`` — одна попытка без ожидания).
+        Post: замок экземпляра берётся со сроком ``wait_sec``; не взят → ``StorageFailure``
+            ``failure_cause="ProcessLockTimeout"``, пачка не записана. Первый оператор соединения вызова —
+            ``PRAGMA busy_timeout = <остаток, мс, не меньше 1>``; дальше — как ``write_batch``.
         """
         ...
 
@@ -745,9 +836,13 @@ class IJournal(Protocol):
     def close(self, timeout: float = 2.0) -> dict:
         """Дожать очереди и закрыть журнал и его хранилища.
 
-        Pre: ``timeout`` — секунды ожидания (> 0). Фреймворк зовёт без аргументов.
-        Post: ``{"written", "lost", "pending"}`` как у ``flush``; брошенное на
-            ``close`` входит в ``lost_sink``. Дальше ``append`` → ``False``,
+        Pre: ``timeout`` — секунды ожидания (> 0). Фреймворк (``unwire_document_sink``, 1.5i) передаёт
+            ``timeout`` = остаток общего срока остановки плоскости документов (2,0 с от входа минус ожидание
+            потока уборки, до 0,5 с), если ``close`` принимает аргумент ``timeout``; иначе зовёт без аргументов.
+        Post: ``{"written", "lost", "pending"}`` как у ``flush``. По сроку (1.5j): отданное хранилищу
+            без ответа — ``inflight_on_close`` журнала, входит в ``pending``, не в ``lost``; поздний ответ
+            переносит его в ``written`` или ``lost_sink``. Взятое очередью, но не отданное, — в
+            ``lost_sink``. Дальше ``append`` → ``False``,
             ``record`` → 0, ``rejected_closed`` +1; ``read`` из памяти работает.
             Схлопывание (1.1c): после ожидания пишущих — сводки всех открытых серий, затем закрытие очередей и
             хранилищ. ``timeout`` ограничивает ожидание пишущих, замка серий и очередей, а не саму запись
@@ -789,16 +884,18 @@ class IJournal(Protocol):
             ``{"field", "title", "type", "order"}`` на каждое поле ``EnvelopeV1`` в порядке схемы (1.1d).
             ``"commands"`` (1.3e) — есть всегда, и при сбое сборки каталога: ``{"default": str, "routes":
             {команда: журнал | ""}}`` — таблица после разбора, ``""`` — «не писать»; свежие обычные ``dict``.
-            Цели показаны как разобраны, в том числе негодные.
+            Цели показаны как разобраны, в том числе негодные. ``"ignored"`` (1.5a) — ``{команда: действующая
+            цель}`` маршрутов, которые не читаются (цель без маршрута защищённая, ``""`` — «не писать»); пока их
+            нет, ключа нет.
         """
         ...
 
     def reconfigure(self, section: dict, /) -> dict:
-        """Применить новую секцию конфига журнала (тело — 1.5a); не бросает.
+        """Применить новую секцию конфига журнала: заглушка до 1.5d (после 1.0); не бросает.
 
         Pre: ``section`` — dict формы ``observability.documents.config``.
-        Post: ``{"applied": [], "needs_restart": [], "rejected": {}, "config_rev": <текущая>}``
-            до задачи 1.5a: ничего не меняется.
+        Post: ``{"applied": [], "needs_restart": [], "rejected": {}, "config_rev": <текущая>}``:
+            ничего не меняется.
         """
         ...
 
@@ -810,5 +907,8 @@ class IJournal(Protocol):
             наружу не выходит. Маршрут отказа (1.3e): ``commands.routes[command]`` → непустой ``observe_tag``
             → ``commands.default`` → нет. У ``refused_by == "unknown_command"`` (1.3f) после ``routes`` идёт непустой
             ``commands.unknown``, дальше тот же путь. Запись — только в объявленный паспортом ``queued``-журнал.
+            Защищённый прибор (1.5a): цель без маршрута (``unknown`` для неизвестной команды, иначе непустой ``tag``,
+            иначе ``default``) — ``str`` из ``protected_floor`` → действует ``commands_floor[command]``, иначе она;
+            ``commands.routes`` для такой команды не читается (строка лога раз на команду, ``journals()["ignored"]``).
         """
         ...
