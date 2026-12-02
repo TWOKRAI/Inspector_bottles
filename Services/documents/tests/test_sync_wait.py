@@ -600,6 +600,33 @@ def test_queued_waits_busy_timeout_not_sync_wait(tmp_path, build):
     assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'audit'") == [(1,)]
 
 
+def test_hazard_queued_only_batch_waits_busy_timeout(tmp_path, build):
+    """Пачка, где группа хранилища ``ISyncWait`` — только записи ``queued``-журнала: прежний ``write_batch`` и
+    ``busy_timeout_sec`` (3 с), не срок ``sync`` (0,5 с). Чужой замок 1,2 с запись не теряет."""
+    db = tmp_path / "documents.db"
+    journal = build(
+        {
+            "default_storage": "main",
+            "storages": {
+                "main": {
+                    "factory": SQL_FACTORY,
+                    "config": {"db_path": str(db), "busy_timeout_sec": 3.0, "sync_busy_timeout_sec": 0.5},
+                }
+            },
+            "journals": {"audit": {"delivery": "queued", "retry": 0}},
+        }
+    )
+    with _foreign_lock(db):
+        call = _Call(lambda: journal.append_records([{"journal": "audit", "event": "w"}]))
+        time.sleep(1.2)
+        assert call.thread.is_alive(), "пачка вернулась раньше снятия замка: она не ждала busy_timeout"
+    call.wait()
+    assert call.value == 1
+    row = journal.stats()["journals"]["audit"]
+    assert (row["written"], row["lost_sink"]) == (1, 0), row
+    assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'audit'") == [(1,)]
+
+
 def test_hazard_batch_name_lock_bounded_by_sync_wait(tmp_path, build):
     """``_write_group``: замок имени держит свой же писатель — пачка ждёт не дольше ``W`` и хранилище не зовёт;
     чужой замок файла — пачка отказывает за ``W`` причиной ``SQLITE_BUSY``."""

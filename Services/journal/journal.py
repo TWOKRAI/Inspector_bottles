@@ -620,9 +620,7 @@ class Journal:
             for items in groups.values():
                 if not items:
                     continue  # все записи группы сняты _lose_blocked
-                deadline = self._group_deadline(items, start)
-                # без срока W — прежний вызов _write_group(items): шов, который подменяют тесты пути записи
-                total += self._write_group(items) if deadline is None else self._write_group(items, deadline)
+                total += self._write_group(items, self._group_deadline(items, start))
             return total
         except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
             # только имя класса: текст и трассировка исключения могут нести значения записей (поправка 23)

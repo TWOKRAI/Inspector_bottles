@@ -1537,7 +1537,7 @@ def test_write_path_failure_logs_class_name_only(build, monkeypatch, caplog):
     def accept_raises(*args, **kwargs):
         raise KeyError("SECRET-WRITE-5150")
 
-    def group_raises(items):
+    def group_raises(items, deadline=None):
         raise LookupError("SECRET-BATCH-6060")
 
     with caplog.at_level(logging.DEBUG, logger="Services.journal"):
