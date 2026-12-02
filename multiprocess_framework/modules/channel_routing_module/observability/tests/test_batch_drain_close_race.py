@@ -69,9 +69,21 @@ def test_close_zero_timeout_counts_every_accepted_record():
     elapsed = time.monotonic() - started
 
     assert outcome == (0, 4)
+    # Корзины, а не только пара totals(): «в полёте» минусом сумму пары не меняет.
+    at_close = worker.counters()
     drain_thread.join(5.0)
     assert not drain_thread.is_alive()
     assert worker.totals() == (1, 3)
+    # Снимок сразу после close гоняется с поздним ответом (1 запись — «в полёте» или уже written):
+    # точно сверяется только итог, здесь — баланс и знак.
+    assert (min(at_close.values()), sum(at_close.values())) == (0, 4)
+    assert worker.counters() == {
+        "written": 1,
+        "sink_failed": 0,
+        "lost_on_close": 3,
+        "inflight_on_close": 0,
+        "dropped": 0,
+    }
     assert batches == [[{"n": 1}]]
     assert elapsed < 3.0
 
@@ -406,3 +418,107 @@ def test_thread_start_failure_keeps_records_queued_and_voices_once(monkeypatch):
     assert _bounded(lambda: worker.close(2.0)) == (51, 0)
     assert sum(received) == 51
     assert voiced == ["batch_drain.no_thread.thread"]
+
+
+class _WindowCondition:
+    """Обёртка ``threading.Condition`` с крюками ``(имя потока, "enter"|"exit")``.
+
+    ``enter`` — до взятия замка, ``exit`` — после его отпуска. Крюк, вернувший ``True``, снимается.
+    """
+
+    def __init__(self, inner: threading.Condition, hooks: dict) -> None:
+        self._inner = inner
+        self._hooks = hooks
+
+    def _fire(self, phase: str) -> None:
+        key = (threading.current_thread().name, phase)
+        hook = self._hooks.get(key)
+        if hook is not None and hook():
+            self._hooks.pop(key, None)
+
+    def __enter__(self):
+        self._fire("enter")
+        return self._inner.__enter__()
+
+    def __exit__(self, *exc):
+        result = self._inner.__exit__(*exc)
+        self._fire("exit")
+        return result
+
+    def wait(self, timeout=None):
+        return self._inner.wait(timeout)
+
+    def notify_all(self) -> None:
+        self._inner.notify_all()
+
+
+def test_abandoned_flag_is_part_of_close_decision_section():
+    """Окно сразу после секции решения close: поток дренажа уже видит брошенность, сток не зовётся.
+
+    Пачка из 4 записей, куски по 2. Поток дренажа перед куском 2 (до замка) запускает close(0) в
+    потоке ``closer-window`` и ждёт конца его секции решения. Close, отпустив ``_progress``, стоит,
+    пока поток дренажа не пройдёт свою секцию перед куском 2. Флаг ``_abandoned`` в секции — кусок 2
+    не отдаётся. Флаг после секции — кусок 2 уходит стоку после решения: детерминированно, без
+    статистики; поздний ответ ещё и разводит корзины (минус или двойной счёт).
+    """
+    calls: list[int] = []
+    after_decision: list[int] = []
+    seen: list[dict] = []
+    section_done, drain_passed = threading.Event(), threading.Event()
+    box: dict = {}
+    hooks: dict = {}
+    worker: BatchDrainWorker
+
+    def sink(batch: list[dict]) -> int:
+        calls.append(len(batch))
+        if section_done.is_set():
+            after_decision.append(len(batch))
+        seen.append(worker.counters())
+        return len(batch)
+
+    def closer_after_section() -> bool:
+        section_done.set()  # решение close принято, замок отпущен
+        drain_passed.wait(5.0)
+        return True
+
+    def drain_left_section() -> bool:
+        drain_passed.set()
+        return True
+
+    def drain_before_chunk_two() -> bool:
+        if len(calls) != 1 or worker.counters()["written"] != 2:
+            return False  # ещё не перед куском 2
+
+        def run() -> None:
+            box["outcome"] = worker.close(0)
+            seen.append(worker.counters())
+
+        hooks[("closer-window", "exit")] = closer_after_section
+        hooks[("batch-drain-window", "exit")] = drain_left_section
+        threading.Thread(target=run, name="closer-window", daemon=True).start()
+        box["section_done"] = section_done.wait(5.0)
+        return True
+
+    hooks[("batch-drain-window", "enter")] = drain_before_chunk_two
+    worker = BatchDrainWorker(sink, 64, counter_name="dropped", batch_size=2, flush_interval_sec=5.0, name="window")
+    worker._progress = _WindowCondition(worker._progress, hooks)
+    worker._ensure_thread = lambda: None  # 4 записи ложатся до подъёма потока: одна пачка, два куска
+    for n in range(4):
+        worker.write({"n": n})
+    del worker._ensure_thread
+    worker._ensure_thread()
+    drain_thread = worker._thread
+    assert drain_thread is not None
+    drain_thread.join(10.0)
+    assert not drain_thread.is_alive()
+    closers = [thread for thread in threading.enumerate() if thread.name == "closer-window"]
+    for thread in closers:
+        thread.join(10.0)
+    seen.append(worker.counters())
+
+    assert box.get("section_done") is True, "крюк не сработал или секция close не кончилась"
+    assert box["outcome"] == (2, 2)
+    assert after_decision == [], "сток зван после решения close"
+    assert calls == [2]
+    assert [snapshot for snapshot in seen if min(snapshot.values()) < 0] == []
+    assert worker.counters() == _buckets(2, 0, 2, 0)  # сумма корзин = 4 принятым, очередь и полёт пусты
