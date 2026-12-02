@@ -52,6 +52,8 @@ heartbeat. Отклонённая гейтом запись стоит ~240 нс
 from __future__ import annotations
 
 import importlib
+import inspect
+import math
 import re
 import threading
 import time
@@ -357,6 +359,22 @@ _PURGE_INTERVAL_ATTR = "_document_purge_interval"
 #: Период уборки по умолчанию, сек. Час — потому что срок хранения документа
 #: измеряется сутками и годами: точность уборки в пределах часа не наблюдаема.
 DEFAULT_PURGE_INTERVAL_SEC = 3600.0
+#: Верхняя граница периода уборки, сек: неделя. Больше — опечатка, а не политика.
+MAX_PURGE_INTERVAL_SEC = 604_800.0
+
+#: 1.5i: поток уборки документов процесса. Ручка ``_Sweeper`` живёт на процессе под этим
+#: атрибутом; замок — на «проверить и завести» и «снять ручку» (старт и стоп из разных потоков).
+SWEEPER_THREAD_PREFIX = "documents-sweep-"
+#: Сколько ``unwire_document_sink`` ждёт выхода цикла уборки, сек. Доля бюджета остановки.
+SWEEPER_STOP_TIMEOUT_SEC = 0.5
+#: Общий срок плоскости документов в ``unwire_document_sink``, сек: ожидание потока + ``close`` стока
+#: (остаток передаётся ``close(timeout=…)``). Прежние 2,0 с ``Journal.close``; контракт даёт 2,5.
+DOCUMENT_STOP_BUDGET_SEC = 2.0
+_SWEEPER_ATTR = "_document_sweeper"
+#: Замок прохода процесса: проход любого потока уборки этого процесса идёт только под ним.
+_SWEEP_PASS_LOCK_ATTR = "_document_sweep_pass_lock"  # nosec B105 — имя атрибута, не пароль
+_SWEEPER_MIN_WAIT_SEC = 0.05
+_SWEEPER_LOCK = threading.Lock()
 
 #: C3 (major-10): документы, которые писали в НЕОБЪЯВЛЕННУЮ плоскость. Симметрия с
 #: четвёртым классом потери записей (``records_without_channels``): «приёмника нет
@@ -1502,14 +1520,27 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
     return sink
 
 
-def _purge_interval(config: Any) -> float:
-    """Период уборки из словаря фабрики. Мусор и ноль → дефолт, а не «никогда»."""
-    raw = config.get("purge_interval_sec") if isinstance(config, dict) else None
+def _sane_interval(raw: Any) -> float:
+    """Период уборки → конечное число в ``(0, MAX_PURGE_INTERVAL_SEC]``, иначе дефолт.
+
+    Число — только ``int``/``float``: строка (и ``"60"``) — не число, ``bool`` — тоже (``True`` дал бы
+    уборку раз в секунду); ``nan``/``inf`` и больше недели — опечатка, а не политика.
+    ``purge_periodic`` стока на таком числе бросает ``ValueError``, поэтому отсев — до вызова.
+    """
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return DEFAULT_PURGE_INTERVAL_SEC
     try:
         value = float(raw)
-    except (TypeError, ValueError):
+    except OverflowError:  # int за пределами float
         return DEFAULT_PURGE_INTERVAL_SEC
-    return value if value > 0 else DEFAULT_PURGE_INTERVAL_SEC
+    if not math.isfinite(value) or value <= 0 or value > MAX_PURGE_INTERVAL_SEC:
+        return DEFAULT_PURGE_INTERVAL_SEC
+    return value
+
+
+def _purge_interval(config: Any) -> float:
+    """Период уборки из словаря фабрики. Мусор и ноль → дефолт, а не «никогда»."""
+    return _sane_interval(config.get("purge_interval_sec") if isinstance(config, dict) else None)
 
 
 def sweep_process_documents(svc: Any, now: Optional[float] = None) -> Optional[int]:
@@ -1518,14 +1549,15 @@ def sweep_process_documents(svc: Any, now: Optional[float] = None) -> Optional[i
     Возвращает число удалённых, либо ``None``, если такт пропущен (плоскости нет или
     срок следующей уборки не наступил).
 
-    **Свой поток не заводится.** Такт heartbeat уже идёт в каждом процессе, уже
-    дренирует hub и уже снимает просроченные правки L3 — четвёртое хозяйственное дело
-    в нём стоит одного ``if``, а поток стоил бы ещё одной процедуры остановки ради
-    операции раз в час.
+    **Зовёт поток уборки процесса** (1.5i, :func:`start_document_sweeper`), не пульс:
+    уборка большой таблицы держит вызов секундами, а такт heartbeat несёт liveness.
+    Решение Ф8.5 «свой поток не заводится» отменено. Сток с ``purge_periodic`` получает
+    его с периодом (отметка прохода общего хранилища); сток старой формы —
+    ``purge_expired()`` без аргументов.
 
-    **Отказ БД такт не роняет** (Р-8.5-Г). Симметрично ``append``: уборка — это
-    хозяйство, а heartbeat — liveness, и потеря первого не имеет права стоить второго.
-    Но глушение именное: отказ уходит в журнал WARNING'ом.
+    **Отказ БД такт не роняет** (Р-8.5-Г). Уборка — хозяйство: её отказ не останавливает
+    поток уборки и не стоит процессу ничего. Но глушение именное: отказ уходит в журнал
+    WARNING'ом.
     """
     store = getattr(svc, DOCUMENT_SINK_ATTR, None)
     purge = getattr(store, "purge_expired", None)
@@ -1535,19 +1567,181 @@ def sweep_process_documents(svc: Any, now: Optional[float] = None) -> Optional[i
     deadline = getattr(svc, _PURGE_DEADLINE_ATTR, None)
     if deadline is not None and moment < float(deadline):
         return None
-    interval = float(getattr(svc, _PURGE_INTERVAL_ATTR, DEFAULT_PURGE_INTERVAL_SEC) or DEFAULT_PURGE_INTERVAL_SEC)
-    # Срок следующей уборки ставится ДО самой уборки: упади она — такт всё равно
-    # не превратится в попытку каждый heartbeat, то есть отказ БД не станет ещё и
-    # источником нагрузки на неё же.
+    interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None))
+    # Срок следующей уборки ставится ДО самой уборки: упади она — следующий проход
+    # всё равно ждёт период, то есть отказ БД не станет ещё и источником нагрузки на неё же.
     try:
         setattr(svc, _PURGE_DEADLINE_ATTR, moment + interval)
     except Exception:  # noqa: BLE001
         pass
+    periodic = getattr(store, "purge_periodic", None)
     try:
+        if callable(periodic):
+            return int(periodic(interval) or 0)
         return int(purge() or 0)
     except Exception as exc:  # noqa: BLE001 — см. докстринг
         _process_warn(svc, f"[observability] уборка плоскости документов не удалась: {exc!r}")
         return None
+
+
+class _Sweeper:
+    """Ручка потока уборки на процессе: поток, событие остановки, событие выхода из цикла."""
+
+    __slots__ = ("thread", "stop", "done")
+
+    def __init__(self, thread: threading.Thread, stop: threading.Event, done: threading.Event) -> None:
+        self.thread = thread
+        self.stop = stop
+        self.done = done
+
+
+def _sweeper_say(svc: Any, message: str) -> None:
+    """WARNING из потока уборки. Логгер, который сам бросает, поток не убивает: сказать больше некуда."""
+    try:
+        _process_warn(svc, message)
+    except Exception:  # nosec B110 — отказ логгера не стоит потока уборки
+        pass
+
+
+def _take_pass(pass_lock: threading.Lock, stop: threading.Event) -> bool:
+    """Взять замок прохода процесса; остановка прерывает ожидание. ``False`` — остановлен, замок не взят."""
+    while not pass_lock.acquire(timeout=_SWEEPER_MIN_WAIT_SEC):
+        if stop.is_set():
+            return False
+    if stop.is_set():
+        pass_lock.release()
+        return False
+    return True
+
+
+def _sweeper_loop(svc: Any, stop: threading.Event, done: threading.Event, pass_lock: threading.Lock) -> None:
+    """Цикл потока уборки: проход по сроку ``due`` (монотоника), ожидание — на событии остановки.
+
+    Проход идёт под замком прохода процесса: поток, заведённый при висящем проходе прежнего, ждёт
+    его, а не убирает параллельно. Срок двигается и после отказа прохода: иначе отказ превратился бы
+    в попытку раз в 0,05 с. ``done`` ставится в ``finally``: остановка ждёт его, а не ``Thread.join``
+    (на CPython 3.12 ``join``/``is_alive`` одного потока из двух потоков сразу может бросить).
+    """
+    try:
+        due = time.monotonic()
+        while _take_pass(pass_lock, stop):
+            interval = DEFAULT_PURGE_INTERVAL_SEC
+            try:
+                interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None))
+                sweep_process_documents(svc, now=due)
+            except Exception as exc:  # noqa: BLE001 — поток живёт, отказ слышен
+                _sweeper_say(svc, f"[observability] поток уборки документов: {type(exc).__name__}")
+            finally:
+                pass_lock.release()
+            due += interval
+            moment = time.monotonic()
+            if due < moment:
+                due = moment
+            if stop.wait(max(_SWEEPER_MIN_WAIT_SEC, due - moment)):
+                break
+    finally:
+        done.set()
+
+
+def start_document_sweeper(svc: Any) -> bool:
+    """1.5i: (пере)завести поток уборки документов процесса — daemon ``documents-sweep-<имя процесса>``.
+
+    Pre: ``wire_document_sink(svc)`` уже прошла.
+    Post: прежний поток этого процесса остановлен — событие и ожидание его выхода до
+    ``SWEEPER_STOP_TIMEOUT_SEC`` (не вышел — WARNING, как в :func:`unwire_document_sink`). У
+    ``svc.document_sink`` есть ``purge_expired`` → заведён новый поток, возврат ``True``; иначе потока
+    нет, возврат ``False``. Проходы всех потоков процесса идут под одним замком прохода
+    (``_SWEEP_PASS_LOCK_ATTR``): двух убирающих потоков у процесса не бывает, в том числе после
+    ``unwire`` с висящим проходом. Первый проход — сразу (срок ``sweep_process_documents``
+    учитывается), дальше — раз в ``purge_interval_sec``. Остановка — в :func:`unwire_document_sink`.
+    """
+    store = getattr(svc, DOCUMENT_SINK_ATTR, None)
+    wanted = callable(getattr(store, "purge_expired", None))
+    fresh: Optional[_Sweeper] = None
+    with _SWEEPER_LOCK:
+        previous = getattr(svc, _SWEEPER_ATTR, None)
+        previous = previous if isinstance(previous, _Sweeper) else None
+        if previous is not None:
+            previous.stop.set()
+        try:
+            if wanted:
+                pass_lock = getattr(svc, _SWEEP_PASS_LOCK_ATTR, None)
+                if pass_lock is None:
+                    pass_lock = threading.Lock()
+                    setattr(svc, _SWEEP_PASS_LOCK_ATTR, pass_lock)
+                stop, done = threading.Event(), threading.Event()
+                thread = threading.Thread(
+                    target=_sweeper_loop,
+                    args=(svc, stop, done, pass_lock),
+                    name=f"{SWEEPER_THREAD_PREFIX}{getattr(svc, 'name', '') or ''}",
+                    daemon=True,
+                )
+                fresh = _Sweeper(thread, stop, done)
+            setattr(svc, _SWEEPER_ATTR, fresh)
+            if fresh is not None:
+                fresh.thread.start()
+        except Exception as exc:  # noqa: BLE001 — без потока процесс живёт, документы копятся
+            _process_warn(svc, f"[observability] поток уборки документов не заведён ({type(exc).__name__})")
+            fresh = None
+            try:
+                setattr(svc, _SWEEPER_ATTR, None)
+            except Exception:  # nosec B110 — объект без сеттеров: ручки и не было
+                pass
+    if previous is not None:
+        _await_sweeper(svc, previous)
+    return fresh is not None
+
+
+def _await_sweeper(svc: Any, handle: _Sweeper, pass_lock: Any = None) -> None:
+    """Ждать выхода остановленного потока не дольше ``SWEEPER_STOP_TIMEOUT_SEC``; не вышел — WARNING.
+
+    С ``pass_lock`` (снятие плоскости) в тот же срок ждётся и конец идущего прохода любого потока
+    процесса: остановленный поток мог ждать замка, пока проход держит прежний, застрявший. Поток,
+    застрявший в проходе, остаётся daemon'ом и выйдет, когда проход вернётся.
+    """
+    if handle.thread is threading.current_thread():
+        return  # остановка из самого прохода: ждать себя нельзя, цикл выйдет после возврата
+    deadline = time.monotonic() + SWEEPER_STOP_TIMEOUT_SEC
+    quiet = handle.done.wait(SWEEPER_STOP_TIMEOUT_SEC)
+    if quiet and pass_lock is not None:
+        quiet = pass_lock.acquire(timeout=max(0.0, deadline - time.monotonic()))
+        if quiet:
+            pass_lock.release()
+    if not quiet:
+        _process_warn(svc, f"[observability] поток уборки документов не остановился за {SWEEPER_STOP_TIMEOUT_SEC} с")
+
+
+def _stop_document_sweeper(svc: Any) -> None:
+    """Событие остановки и ожидание выхода цикла и идущего прохода (:func:`_await_sweeper`).
+
+    Ручка снимается под замком: остановку одного потока ведёт ровно один зовущий. Замок прохода
+    остаётся на процессе: поток, заведённый после снятия, подождёт застрявший проход.
+    """
+    with _SWEEPER_LOCK:
+        handle = getattr(svc, _SWEEPER_ATTR, None)
+        if not isinstance(handle, _Sweeper):
+            return
+        handle.stop.set()
+        try:
+            setattr(svc, _SWEEPER_ATTR, None)
+        except Exception:  # nosec B110 — объект без сеттеров: ручку держит только он
+            pass
+    _await_sweeper(svc, handle, getattr(svc, _SWEEP_PASS_LOCK_ATTR, None))
+
+
+def _close_within(close: Callable[..., Any], budget: float) -> None:
+    """``close(timeout=budget)``, если сигнатура принимает ``timeout``; иначе ``close()``. Вызов — один.
+
+    Проверка — ``inspect.signature(close).bind(timeout=…)``: связывание без вызова, поэтому ``TypeError``
+    изнутри самого ``close`` не превращается во второй вызов без аргумента. Сигнатуру не прочесть
+    (``ValueError`` встроенных) — старая форма.
+    """
+    try:
+        inspect.signature(close).bind(timeout=budget)
+    except (TypeError, ValueError):
+        close()
+        return
+    close(timeout=budget)
 
 
 def unwire_document_sink(svc: Any) -> None:
@@ -1557,9 +1751,15 @@ def unwire_document_sink(svc: Any) -> None:
     Наоборот — и запись, пришедшая между двумя строками, ушла бы в закрытое
     соединение, то есть отказ появился бы ровно на остановке, где его труднее всего
     объяснить.
+
+    Общий срок плоскости (1.5i, ревью этапа 5): ``DOCUMENT_STOP_BUDGET_SEC`` от входа. Ожидание потока
+    уборки (до ``SWEEPER_STOP_TIMEOUT_SEC``) съедает начало срока, ``close`` стока получает остаток
+    аргументом ``timeout``, если его сигнатура такой аргумент принимает; старая форма ``close(self)``
+    зовётся без аргумента. ``close`` зовётся ровно один раз.
     """
     from ..configs.observability_layers import LAYERS_ATTR
 
+    entered = time.monotonic()
     layers = getattr(svc, LAYERS_ATTR, None)
     audit = getattr(layers, "audit", None)
     if audit is not None:
@@ -1574,11 +1774,15 @@ def unwire_document_sink(svc: Any) -> None:
             unsubscribe(_COMMAND_OBSERVER_NAME)
         except Exception:  # nosec B110 — teardown best-effort
             pass
+    # 1.5i: поток уборки — после наблюдателя и ДО close(): проход, вернувшийся до срока, не
+    # встречает закрытый сток. Не вернулся за 0.5 с — WARNING, и сток закрывается при нём.
+    _stop_document_sweeper(svc)
     store = getattr(svc, DOCUMENT_SINK_ATTR, None)
     close = getattr(store, "close", None)
     if callable(close):
+        budget = max(_SWEEPER_MIN_WAIT_SEC, DOCUMENT_STOP_BUDGET_SEC - (time.monotonic() - entered))
         try:
-            close()
+            _close_within(close, budget)
         except Exception:  # nosec B110 — teardown best-effort
             pass
     try:

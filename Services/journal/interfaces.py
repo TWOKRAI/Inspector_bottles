@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Callable
 from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import Field
@@ -258,6 +259,7 @@ STATS_KEYS: tuple[str, ...] = (
     "group_unknown_keys",  # 1.8: лишние ключи элементов каталога (отброшены)
     "policy_rejected",  # 1.5a: отказы слоя выше L1 и сверки с полом при сборке (длина rejected_overrides)
     "rejected_overrides",  # 1.5a: копия строк отказа {journal, field, layer, kind}, всегда список
+    "sweep_pass",  # 1.5i: {хранилище: bool} — где последний purge_periodic спросил отметку прохода; до первого {}
 )
 
 # Предохранитель уборки (1.5f, поправка 78). ``stats()["storages"][имя]`` — ровно эти ключи.
@@ -278,14 +280,18 @@ class StorageFailure(RuntimeError):
 
     Pre: ``message`` — готовый текст без SQL и значений записей.
     Post: ``str(e) == message``; ``action``, ``failure_cause``, ``failure_code`` — как переданы
-    (``describe_failure`` отдаёт наружу только значения по образцам).
+    (``describe_failure`` отдаёт наружу только значения по образцам). ``removed`` (1.5i) — сколько строк
+    уборка успела удалить до отказа (записанные куски); у прочих отказов — 0.
     """
 
-    def __init__(self, message: str, *, action: str, failure_cause: str, failure_code: str = "") -> None:
+    def __init__(
+        self, message: str, *, action: str, failure_cause: str, failure_code: str = "", removed: int = 0
+    ) -> None:
         super().__init__(message)
         self.action = action
         self.failure_cause = failure_cause
         self.failure_code = failure_code
+        self.removed = removed
 
 
 def _attribute(obj: object, name: str) -> object:
@@ -639,6 +645,45 @@ class IAgeClock(Protocol):
 
 
 @runtime_checkable
+class ISweepStamp(Protocol):
+    """Отметка прохода уборки общего хранилища (1.5i; реализация — ``DocumentStore``).
+
+    Один полный проход за интервал среди процессов своей ревизии: отметку берёт тот, кто первым пришёл
+    после срока. Держателя, продления и освобождения нет.
+    """
+
+    def claim_pass(self, rev: str, min_age_sec: float, now: Callable[[], float], /) -> bool:
+        """Взять проход: одна транзакция под замком экземпляра.
+
+        Pre: ``rev`` — непустая строка; ``min_age_sec`` — конечное число ``≥ 0``, иначе ``ValueError``.
+        Post: посев ключа ``sweep_stamp`` в ``journal_meta`` — первый оператор, изменяющий; затем ``m = now()``;
+            затем чтение отметки. Отметки нет или она не читается (не JSON, нет ключа, не конечное число), её
+            ``rev`` иной, ``m <`` её ``mono`` или ``m −`` её ``mono ≥ min_age_sec`` → записать
+            ``{"rev", "mono": m, "wall": time.time()}``, ``True``; иначе ничего не писать, ``False``.
+            Закрытое хранилище → ``StorageFailure``; отказ БД → ``StorageFailure``.
+        """
+        ...
+
+
+@runtime_checkable
+class ISyncWait(Protocol):
+    """Свой срок ожидания записи ``sync`` (1.5i; реализация — ``DocumentStore``)."""
+
+    #: Действующий срок, с: ``min(sync_busy_timeout_sec конфига, busy_timeout_sec)``.
+    sync_busy_timeout_sec: float
+
+    def write_batch_sync(self, records: list[dict], wait_sec: float, /) -> int:
+        """Как ``write_batch``, но со сроком ``wait_sec`` на весь вызов.
+
+        Pre: ``wait_sec`` — конечное число (``≤ 0`` — одна попытка без ожидания).
+        Post: замок экземпляра берётся со сроком ``wait_sec``; не взят → ``StorageFailure``
+            ``failure_cause="ProcessLockTimeout"``, пачка не записана. Первый оператор соединения вызова —
+            ``PRAGMA busy_timeout = <остаток, мс, не меньше 1>``; дальше — как ``write_batch``.
+        """
+        ...
+
+
+@runtime_checkable
 class IAuthorVerifier(Protocol):
     """Порт проверки автора записи (1.1a; подпись и ключи — задачи 3.1, 3.2).
 
@@ -790,7 +835,9 @@ class IJournal(Protocol):
     def close(self, timeout: float = 2.0) -> dict:
         """Дожать очереди и закрыть журнал и его хранилища.
 
-        Pre: ``timeout`` — секунды ожидания (> 0). Фреймворк зовёт без аргументов.
+        Pre: ``timeout`` — секунды ожидания (> 0). Фреймворк (``unwire_document_sink``, 1.5i) передаёт
+            ``timeout`` = остаток общего срока остановки плоскости документов (2,0 с от входа минус ожидание
+            потока уборки, до 0,5 с), если ``close`` принимает аргумент ``timeout``; иначе зовёт без аргументов.
         Post: ``{"written", "lost", "pending"}`` как у ``flush``; брошенное на
             ``close`` входит в ``lost_sink``. Дальше ``append`` → ``False``,
             ``record`` → 0, ``rejected_closed`` +1; ``read`` из памяти работает.

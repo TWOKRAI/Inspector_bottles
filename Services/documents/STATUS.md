@@ -3,7 +3,7 @@
 **Состояние:** плоскость сшита и работает на ДВУХ клиентах — аудит смен наблюдаемости
 (пишет фреймворк) и вердикты об отбраковке (пишет плагин приложения). Оба рода едут в один
 экземпляр стока, каждый со своим сроком хранения.
-**Обновлено:** 2026-11-28 (задача 1.4, `plans/2026-11-27_journal-unified-service/plan.md`)
+**Обновлено:** 2026-12-02 (задача 1.5i, `plans/2026-11-27_journal-unified-service/plan.md`; до того 1.4, 2026-11-28)
 
 ## Готово
 
@@ -15,11 +15,14 @@
 | Ретеншен по времени, per-kind | `DocumentStore.purge_expired` | род без срока не удаляется; `ttl=0` читается как «не задан» |
 | **Фабрика стока по import-path** | [wiring.py](wiring.py) | `PRAGMA journal_mode` реально `wal` на файловой БД; `busy_timeout` — в `connect_args`, то есть на КАЖДОМ соединении |
 | **Сшивка в процесс (вариант B ревью Ф8)** | `observability_wiring.wire_document_sink` | ключ `observability.documents` в конфиге → запись аудита оказывается в БД; отказ фабрики — WARNING с адресом ключа, не тишина |
-| **Уборка по такту heartbeat** | `observability_wiring.sweep_process_documents` | не чаще `purge_interval_sec`; отказ БД такт не роняет и не превращается в шторм попыток |
+| **Уборка потоком процесса** (с 1.5i; до того — такт heartbeat) | `observability_wiring.start_document_sweeper` → `sweep_process_documents` | не чаще `purge_interval_sec`; отказ БД поток не роняет и не превращается в шторм попыток; пульс уборку не зовёт (ADR-PM-069) |
 | **Второй клиент — вердикты** (Ф8.7, ADR-PM-029) | `PluginContext.write_document` → `RobotControlPlugin` | живой прогон: 95 кадров брака → **1** документ (запись на ФРОНТЕ решения); вердикт и аудит в одном файле |
 | **Ретеншен возвращает байты ОС** (3.1, ADR-SQL-012) | `wiring._migrate_auto_vacuum` + `DocumentStore._reclaim_free_pages` | легаси-файл: `auto_vacuum` **0 → 2**, документы целы; удаление 150 крупных документов режет файл больше чем вдвое, свободных страниц остаётся **0**; контроль на файле в режиме 0 — размер не меняется. 15 тестов, 8 инъекций поимённо |
 | **Хранилище журнала** (1.4) | `DocumentStore` реализует `IJournalStorage`; `wiring.make_journal_storage` | общий набор порта на SQL и на памяти; миграция старого файла только добавляет, `integrity_check` `ok`; 243 теста пакета. В приложении не включено — задача 1.5 |
 | **Причина отказа порта** (1.5e) | `store._failure` → `StorageFailure` | `Services/journal/tests/test_failure_diagnostics.py`: запертый файл → `OperationalError SQLITE_BUSY`, текст отказа прежний |
+| **Уборка кусками** (1.5i, ADR-JRN-012) | `store._purge_rows`, `_reclaim_free_pages` | `PURGE_CHUNK_ROWS = 2000`, возврат страниц по `RECLAIM_CHUNK_PAGES = 256`, пауза `PURGE_CHUNK_PAUSE_SEC = 0.025` вне замка; до 1.5i удаление 500 000 строк держало транзакцию 4,756 с (потолок) и 6,075 с (срок) — пробы стадии 0. Тест `Services/documents/tests/test_sync_wait.py::test_purge_releases_lock_between_chunks` (200 000 строк) |
+| **Отметка прохода** (1.5i, ADR-JRN-010) | `DocumentStore.claim_pass` (`ISweepStamp`) | ключ `sweep_stamp` в `journal_meta`; один проход за интервал среди процессов своей ревизии. Тесты — `Services/journal/tests/test_sweep_stamp.py` |
+| **Срок ожидания `sync`** (1.5i, ADR-JRN-011) | `DocumentStore.write_batch_sync` (`ISyncWait`), ключ `sync_busy_timeout_sec` в `wiring.py` | умолчание 2.0, `min` с `busy_timeout_sec`; брак ключа → 2.0 и строка в лог; `queued` ждёт прежний `busy_timeout_sec` (страж `test_queued_waits_busy_timeout_not_sync_wait`) |
 
 Своего движка и пула нет: таблицу собирает `DDLBuilder` из `SQLMeta`. Колонки конверта, индексы и
 `journal_meta` для журнала добавляет `store.py` своими операторами; вставка идёт одной `_insert_rows`.
@@ -39,6 +42,12 @@
 4. **Идентификатора изделия у вердикта нет** — конвейер его не несёт. `reject_seq` живёт
    столько же, сколько процесс. Per-part traceability уровня MES требует внешнего
    идентификатора.
+
+5. **Старый путь `purge_expired` не кусками (1.5i).** `DocumentStore.purge_expired` (плоскость документов без порта
+   журнала) удаляет один род одним `DELETE` под замком экземпляра; куски и отметка `purged:<журнал>` — только у портов
+   `purge`/`purge_aged`. Возврат страниц после него идёт шагами. Решение не принято (ADR-JRN-012, «Открыто»).
+6. **Матрица поломок 1.5i:** предсказания записаны, прогон ждёт разрешения владельца. Тесты `Services/documents/tests`
+   в части D (документация) не запускались.
 
 ## Ловушки
 

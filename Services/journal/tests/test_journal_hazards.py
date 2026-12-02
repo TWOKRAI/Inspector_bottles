@@ -467,6 +467,7 @@ def test_stats_keys_and_passport_journals_present_from_start(build):
         "group_unknown_keys",
         "policy_rejected",
         "rejected_overrides",
+        "sweep_pass",
     }
     assert set(STATS_KEYS) == top
     assert set(stats) == top
@@ -1538,7 +1539,7 @@ def test_write_path_failure_logs_class_name_only(build, monkeypatch, caplog):
     def accept_raises(*args, **kwargs):
         raise KeyError("SECRET-WRITE-5150")
 
-    def group_raises(items):
+    def group_raises(items, deadline=None):
         raise LookupError("SECRET-BATCH-6060")
 
     with caplog.at_level(logging.DEBUG, logger="Services.journal"):
