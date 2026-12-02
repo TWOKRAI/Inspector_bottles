@@ -12,9 +12,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import Field, StrictBool, ValidationError
+from pydantic import Field, StrictBool
 
-from ...data_schema_module import SchemaBase
+from ...data_schema_module import SchemaBase, read_field
 
 #: Положительное конечное число; ``strict`` — ``True`` и ``"2"`` не проходят (``PositiveFloat`` их пропускает).
 type _PositiveSeconds = Annotated[float, Field(gt=0, strict=True, allow_inf_nan=False)]
@@ -39,12 +39,11 @@ def run_config_value(key: str, raw: object) -> tuple[object, bool]:
     ``raw is None`` (ключа нет) -> ``(умолчание поля, True)``; годное -> ``(значение, True)``; негодное ->
     ``(умолчание поля, False)``. Значение входа в результат и в сообщения не попадает (ADR-PMM-044 п.1).
     Ключ не из ``RUN_CONFIG_KEYS`` — ошибка вызывающего (``KeyError``).
+
+    Обёртка над общим читателем ``read_field`` (JIW v4): ``None`` у ключей PM значит «ключа нет» и
+    проверяется до читателя; судья — тот же вызов ``model_validate``, что был здесь раньше.
     """
-    default = RunConfig.model_fields[key].default
     if raw is None:
-        return default, True
-    try:
-        model = RunConfig.model_validate({key: raw})
-    except ValidationError:
-        return default, False
-    return getattr(model, key), True
+        return RunConfig.model_fields[key].default, True
+    value, reason = read_field(RunConfig, key, raw)
+    return value, reason is None
