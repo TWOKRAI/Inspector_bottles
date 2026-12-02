@@ -273,3 +273,90 @@ $ cd "$ROOT" && git grep -F -n NumberRule -- 'multiprocess_framework/**/*.py' 'S
    принимается?
 2. Нужна ли от меня ещё и строка-черновик для `defects.md` по красному тесту, раз ведущий уже подал
    `plans/queue/inbox/2026-12-02_journal-cfg_10.md`?
+
+## Поправки по check-02b, блок А п. 3 (дополнение; текст выше не переписан)
+
+### 1. Строка «финал лога: "Валидация ОК!"» — неверна (стр. 241 этого файла; то же в `02-green.md:73`)
+
+Такой строки `validate.py` не печатает. Откуда взялась прежняя строка: прогон на шаге 2 шёл без
+`PYTHONIOENCODING=utf-8`, хвост лога (`02_validate.log`) читался как CP866-кракозябры, и я написал
+фразу по предположению, а не копией реального вывода. Перегнанный прогон с чистой кодировкой,
+хвост вывода — копия:
+
+```
+$ cd "$ROOT" && PYTHONPATH="$ROOT" PYTHONIOENCODING=utf-8 bash "$GATE" light jiw-delegate "$PY" scripts/validate.py
+(...)
+
+  Ошибок нет!
+  Предупреждений нет!
+
+exit=0
+```
+
+### 2. Команды целиком (вместо `$ ... shift_run.py N` и `<те же 7 файлов>`)
+
+Сдвиги часов (стр. 134, 151, 155 — команда одна, меняется последний аргумент):
+
+```
+$ cd "$ROOT" && PYTHONPATH="$ROOT" bash "$GATE" light jiw-delegate "$PY" "C:/Users/INNOTECH/AppData/Local/Temp/jiw/probe/shift_run.py" 2000
+```
+
+(до правки — `1000` красный, `2000` зелёный; после правки — `1000` и `2000` зелёные).
+
+`ruff format` (стр. 237) — те же 7 файлов, что в `ruff check` строчкой выше:
+
+```
+$ cd "$ROOT" && "$PY" -m ruff format --check multiprocess_framework/modules/data_schema_module/core/validators.py multiprocess_framework/modules/data_schema_module/__init__.py multiprocess_framework/modules/data_schema_module/tests/test_read_field_hazards.py multiprocess_framework/modules/process_manager_module/process/run_config.py multiprocess_framework/modules/process_module/managers/observability_wiring.py Services/documents/wiring.py Services/documents/tests/test_sync_wait.py
+7 files already formatted
+```
+
+Создание временного дерева `main` (стр. 106):
+
+```
+$ cd "$ROOT" && git rev-parse main && git worktree add --detach "C:/Users/INNOTECH/AppData/Local/Temp/jiw/probe-main-tree" main
+```
+
+Блок «строки ошибок (sort | uniq -c)» (стр. 44–51) получен из сохранённого вывода RED-прогона
+пункта 1 (`/tmp/jiw/02b_hazards_red.log`, вне репозитория) командой:
+
+```
+$ grep -E "^E " /tmp/jiw/02b_hazards_red.log | sort | uniq -c | sort -rn | head -8
+```
+
+### 3. Ссылка `journal.py:810` — читать как `journal.py:1347` (стр. 95 и 144)
+
+Значение теста `test_hazard_batch_name_lock_bounded_by_sync_wait` считает путь
+`record()` -> `_submit_open` -> `_store`; `rest = deadline - time.monotonic()` — это
+`Services/journal/journal.py:1347` (в `_store`). На `:810` стоит такая же строка, но в
+`_write_group` (путь пачки `append_records`) — для `storage.calls[0][2]` этого теста значение
+идёт через `_store`. Комментарий в `test_sync_wait.py:655` исправлен отдельным коммитом
+(блок А п. 2).
+
+### 4. Утверждение про вход по alias в «Что осталось открытым» (стр. 262–264) — ложно
+
+`read_field(A, "kk", 7.5)` даёт `KeyError` и до правки, и после: `model_fields` индексируется
+по имени поля, ключа `"kk"` там нет. Настоящий риск другой: мусор под ключом-alias в словаре
+конфига молча игнорируется — `read_config_key(A, {"kk": "garbage"}, "k")` возвращает умолчание
+без предупреждения (ключа `"k"` в словаре нет, а «ключа нет» — штатный молчаливый случай).
+Проба на HEAD `b86db6dbb`:
+
+```
+$ cd "$ROOT" && PYTHONPATH="$ROOT" PYTHONIOENCODING=utf-8 "$PY" -c "
+from pydantic import BaseModel, Field
+from multiprocess_framework.modules.data_schema_module import read_field, read_config_key
+
+class A(BaseModel):
+    k: float = Field(5.0, alias='kk', strict=True)
+
+try:
+    print('read_field по alias:', read_field(A, 'kk', 7.5))
+except KeyError as e:
+    print('read_field по alias -> KeyError:', e)
+
+warns = []
+v = read_config_key(A, {'kk': 'garbage'}, 'k', scope='probe', warn=warns.append)
+print('read_config_key с мусором под alias ->', repr(v), 'warn:', warns)
+"
+read_field по alias -> KeyError: 'kk'
+read_config_key с мусором под alias -> 5.0 warn: []
+```
