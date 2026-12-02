@@ -203,6 +203,7 @@ def ctx_of(command: str, phase: str, **over: Any) -> dict:
         "result": None,
         "ok": False,
         "dur_ms": 0.0,
+        "preempt_repeat": False,
     }
     ctx.update(over)
     return ctx

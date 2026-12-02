@@ -39,7 +39,7 @@ from .interfaces import IProcessServices
 from .manifest import PLUGIN_API_VERSION
 
 # Ключи опций регистрации команды (хук command_options) — именованные аргументы CommandManager.register_command
-_COMMAND_OPTION_KEYS: frozenset[str] = frozenset({"executor", "key_from", "targets", "metadata"})
+_COMMAND_OPTION_KEYS: frozenset[str] = frozenset({"executor", "key_from", "targets", "metadata", "preempts"})
 #: Task 2.7d M1 (ADR-PM-062): хвост текста причины ``failure`` (``source: "config"``) при ``run_locked_invalid``;
 #: полный текст — ``"<плагин>: неверный run_locked_commands"`` (собирает оркестратор).
 RUN_LOCKED_INVALID_REASON: str = "неверный run_locked_commands"
@@ -1852,10 +1852,15 @@ class ProcessModulePlugin(ABC):
         """Опции регистрации команды плагина в ``CommandManager`` (хук; умолчание — опций нет).
 
         Pre: ``command_name`` — ключ ``self.commands``. Зовётся из ``_auto_register_commands`` один раз на команду.
-        Post: подмножество ключей ``{"executor", "key_from", "targets", "metadata"}`` (именованные аргументы
-        ``CommandManager.register_command``). Пусто / ``None`` — регистрация как без хука. Прочие ключи
+        Post: подмножество ключей ``{"executor", "key_from", "targets", "metadata", "preempts"}`` (именованные
+        аргументы ``CommandManager.register_command``). Пусто / ``None`` — регистрация как без хука. Прочие ключи
         отбрасываются с одной строкой ERROR; исполнитель, не принятый менеджером команд, — запасной путь: команда
         регистрируется без исполнителя (с одним ``metadata``) и строкой INFO.
+
+        ``preempts`` (F1c, правило П-СТОП) — команда стоп-класса: имя исполнителя, чьи ждущие операции
+        снимаются (``preempts`` + ``key_from`` без ``executor`` или ``preempts`` + ``targets="all"``). Если
+        регистрация с ``preempts`` отказана, запасной путь тот же (синхронно, ``metadata`` сохранена), но вместо
+        INFO — одна строка ERROR: защита СТОП пропала, тихо это быть не может.
         """
         return {}
 
@@ -1889,7 +1894,16 @@ class ProcessModulePlugin(ABC):
             )
             return
         # WARNING об отказе уже записал CommandManager.register_command; здесь — одна строка INFO
-        ctx.log_info(f"Plugin '{self.name}': команда {cmd_name}: исполнитель не принят — регистрация без исполнителя")
+        # (F1c Д4: среди опций был preempts — одна строка ERROR вместо INFO, защита СТОП пропала)
+        if "preempts" in options:
+            ctx.log_error(
+                f"Plugin '{self.name}': команда {cmd_name}: стоп-класс (preempts) не принят — регистрация "
+                f"синхронная, ждущие операции прибора этой командой НЕ снимаются"
+            )
+        else:
+            ctx.log_info(
+                f"Plugin '{self.name}': команда {cmd_name}: исполнитель не принят — регистрация без исполнителя"
+            )
         fallback = {"metadata": options["metadata"]} if "metadata" in options else {}
         cm.register_command(cmd_name, method, **fallback)
 

@@ -318,6 +318,7 @@ def test_dispatch_raised_gives_finished():
         "result": None,
         "ok": False,
         "dur_ms": dur_ms,
+        "preempt_repeat": False,
     }
     # Как до 1.7: брошенный dispatch исход не учитывает.
     assert "command_manager.command.execution.errors" not in stats.names()

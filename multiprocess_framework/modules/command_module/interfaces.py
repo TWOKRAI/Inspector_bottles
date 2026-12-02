@@ -69,7 +69,11 @@ class ICommandManager(IBaseManager, ABC):
             efficiency: Уровень эффективности
             tags: Список тегов для группировки
             strategy: Стратегия для регистрации
-            **kwargs: Дополнительные аргументы
+            **kwargs: Дополнительные аргументы. У ``CommandManager`` — ``executor``, ``key_from``,
+                ``targets`` (ADR-CMD-006/007) и ``preempts`` (F1c, ADR-CMD-009): команда класса «стоп» —
+                имя исполнителя, чьи ждущие операции ключа снимаются до обработчика; ``preempts`` + ``key_from``
+                без своего ``executor`` или ``preempts`` + ``targets="all"``. Неописанный параметр
+                проглатывается молча.
 
         Returns:
             bool: Успешность регистрации
@@ -206,9 +210,10 @@ class ICommandManager(IBaseManager, ABC):
         события. Фазы: ``refused`` — обработчик не запускался (``key_missing`` или отказ
         исполнителя), у любой команды, кроме ``metadata["observe"] == "off"``; ``received``
         (до ``dispatch``) и ``finished`` (после учёта исхода) — только при
-        ``metadata["observe"] == "full"``. ``ctx`` — всегда 10 ключей: ``command``, ``phase``,
+        ``metadata["observe"] == "full"``. ``ctx`` — всегда 11 ключей: ``command``, ``phase``,
         ``refused_by``, ``tag``, ``sender`` (``message["author"]``, иначе ``message["sender"]``),
-        ``origin`` (вход команды), ``data`` (по ссылке), ``result``, ``ok``, ``dur_ms``.
+        ``origin`` (вход команды), ``data`` (по ссылке), ``result``, ``ok``, ``dur_ms``,
+        ``preempt_repeat`` (F1c: ``True`` только у фаз повтора СТОП, ADR-CMD-009).
         Callback обязан быть потокобезопасным, не блокировать, не менять ``data`` и ``result``.
         Исключение callback (``Exception``) ловится: ответ и ``reply`` не меняются.
 

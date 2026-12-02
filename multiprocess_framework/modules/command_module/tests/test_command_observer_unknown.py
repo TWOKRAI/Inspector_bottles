@@ -86,6 +86,7 @@ def test_unknown_command_gives_one_refused_phase() -> None:
                 "result": None,
                 "ok": False,
                 "dur_ms": 0.0,
+                "preempt_repeat": False,
             },
         )
     ]
