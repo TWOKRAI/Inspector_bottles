@@ -39,3 +39,17 @@
   вероятно, метки не имело; красные одни и те же в обоих толкованиях не проверялись.
 - Причины красных в R1–R4 взяты из строки `assert` в логе (`E   AssertionError: ...`), тела тестов целиком не разбирались.
 - Логи прогонов: `C:\Users\INNOTECH\AppData\Local\Temp\claude\65f734dde6ea3dc7\01d6c279-3121-40e7-bca2-ce67f0607cfc\scratchpad\inj15j\round1\*.log`.
+
+## R6 против нового сторожа
+
+Сторож `Plugins/io/otel_export/tests/test_otel_stop_line_hazards.py::test_stop_line_without_drain_on_stop_reads_zero_in_flight`
+(скопирован из `journal-t15j` в `-inj` на время прогона, после — удалён). Предсказание: с убранным `self._stop_inflight = 0` из `__init__`
+плагина тест красный (`AttributeError` либо пустые строки лога), без патча зелёный. Прогон: `machine_gate.sh light`, по одному процессу pytest.
+
+| Прогон | Результат |
+|---|---|
+| без патча, 1–3 | 1 passed каждый (2.30 с, 1.51 с, 1.01 с) |
+| с патчем, 1–3 | 1 failed каждый: `E   AttributeError: 'OtelExportPlugin' object has no attribute '_stop_inflight'` |
+
+Совпало с предсказанием: красный в 3 из 3, зелёный в 3 из 3. Тест собирает один случай, так что «ничего кроме него» здесь не проверялось.
+После прогона `plugin.py` восстановлен из `.orig` (побайтно), `.orig` и копия теста удалены, `git status --short` пуст, кроме этого отчёта.
