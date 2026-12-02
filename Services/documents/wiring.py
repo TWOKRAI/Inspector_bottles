@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict, Optional
+from typing import Annotated, Any, Dict, Optional
+
+from pydantic import Field
 
 from multiprocess_framework.modules._fallback import FallbackLogger
-from multiprocess_framework.modules.data_schema_module import NumberRule, read_number
+from multiprocess_framework.modules.data_schema_module import SchemaBase, read_config_key
 from Services.sql.core.adapter_factory import create_sync_adapter
 
 from .store import DEFAULT_SYNC_BUSY_TIMEOUT_SEC, DocumentStore, _is_locked
@@ -59,8 +61,18 @@ _JOURNAL_KEYS = ("db_path", "url", "dialect", "busy_timeout_sec", "sync_busy_tim
 #: Потолок ``sync_busy_timeout_sec``, с (1.5i): больше — брак ключа, а не долгий срок.
 _SYNC_WAIT_MAX_SEC = 60.0
 
-#: Правило ключа ``sync_busy_timeout_sec`` (JIW): ``0 < v <= _SYNC_WAIT_MAX_SEC``, иначе умолчание и строка WARNING.
-_SYNC_WAIT_RULE = NumberRule("sync_busy_timeout_sec", DEFAULT_SYNC_BUSY_TIMEOUT_SEC, lo=0.0, hi=_SYNC_WAIT_MAX_SEC)
+
+class _SyncWaitSchema(SchemaBase):
+    """Поле ключа ``sync_busy_timeout_sec`` (JIW v4): границы и умолчание объявлены здесь один раз.
+
+    ``0 < v <= _SYNC_WAIT_MAX_SEC``, иначе умолчание и строка WARNING. Приватное имя: схема —
+    деталь этого модуля. Класс ниже ``_SYNC_WAIT_MAX_SEC`` и после импорта
+    ``DEFAULT_SYNC_BUSY_TIMEOUT_SEC``: умолчание и граница читаются в теле класса.
+    """
+
+    sync_busy_timeout_sec: Annotated[float, Field(gt=0, le=_SYNC_WAIT_MAX_SEC, strict=True, allow_inf_nan=False)] = (
+        DEFAULT_SYNC_BUSY_TIMEOUT_SEC
+    )
 
 
 def make_document_sink(config: Optional[Dict[str, Any]] = None) -> DocumentStore:
@@ -201,11 +213,11 @@ def _open_store(cfg: Dict[str, Any], retention: Dict[str, float]) -> DocumentSto
 def _sync_wait(cfg: Dict[str, Any]) -> float:
     """``sync_busy_timeout_sec`` конфига (1.5i): ключа нет — умолчание молча; брак — умолчание и строка с причиной.
 
-    Проверка — ``read_number`` по правилу :data:`_SYNC_WAIT_RULE` (``data_schema_module``). Брак: не число,
+    Проверка — ``read_config_key`` по полю :class:`_SyncWaitSchema` (``data_schema_module``). Брак: не число,
     ``bool``, не конечное, ``≤ 0``, ``> 60``, ``None``. Режим — ключ ``config_check`` того же словаря. Писатель
     ``_logger.warning`` читается в момент вызова. Потолок ``busy_timeout_sec`` ставит вызывающий (молча).
     """
-    return read_number(cfg, _SYNC_WAIT_RULE, scope="documents", warn=_logger.warning)
+    return read_config_key(_SyncWaitSchema, cfg, "sync_busy_timeout_sec", scope="documents", warn=_logger.warning)
 
 
 def _enable_wal(adapter: Any, busy_timeout: float) -> str:
