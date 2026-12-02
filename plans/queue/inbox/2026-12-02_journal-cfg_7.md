@@ -1,0 +1,2 @@
+registry: defects.md
+| C-NN | **`busy_timeout_sec: 0` молча заменяется умолчанием, отрицательное и `nan` уходят в `sqlite3.connect`; `retention_sec` принимает `True` как 1.0** — `Services/documents/wiring.py:116-118` (`float(x or 5.0)`), :97 (`float(v)`) | лид журнала, карта investigator 2026-12-02 (чтение кода, не воспроизведено); задача T4 серии проверки конфигов; отчёт [../../docs/reports/2026-12-02_config-validation-architecture.md](../../docs/reports/2026-12-02_config-validation-architecture.md) | открыт |

@@ -1,0 +1,355 @@
+<title>Кто есть кто: registers, config, data_schema</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* VOICE work: technical reference for the owner, plain words
+   IDEA a station map: one foundation line (data_schema), two branches above it
+   PICTURE layered SVG: consumers on top, two modules middle, schema at the base, coral = gaps
+   COLOUR deep green band, white/near-black ground, lime-white text on green, coral for gaps
+   TYPE system sans (no external assets allowed), 700 for display
+   LAYOUT green band with finding + figures, full-width diagram, then per-module sections and tables */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#13201c,#e6efe9);--muted:light-dark(#4d5e58,#a7b8b1);--rule:light-dark(#d5ded9,#2a3833);--band:light-dark(#00463c,#00302a);--bandink:#e6f5c8;--accent:light-dark(#00695a,#5fd1b8);--coral:light-dark(#c8402c,#ff8a76);--box:light-dark(#f2f7f4,#17211e);--ok:light-dark(#1d6b3a,#7ad39a);--warn:light-dark(#8a5a00,#f0c060)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.hero{background:var(--band);color:var(--bandink);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.5rem)}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.08;letter-spacing:-.02em;margin:0 0 14px;font-weight:750;max-width:24ch}
+.lead{font-size:18px;max-width:68ch;margin:0 0 22px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:2px;border-top:1px solid color-mix(in srgb,var(--bandink) 35%,transparent);padding-top:14px}
+.figs div{padding-right:12px}
+.figs b{display:block;font-size:clamp(26px,3vw,36px);line-height:1.1;white-space:nowrap}
+.figs span{font-size:14px;opacity:.85}
+h2{font-size:clamp(22px,2.6vw,30px);line-height:1.15;letter-spacing:-.01em;margin:0 0 12px}
+h3{font-size:19px;margin:22px 0 8px}
+p{max-width:72ch}
+.diagram{overflow-x:auto;border-bottom:1px solid var(--rule)}
+.diagram svg{display:block;width:100%;min-width:720px;height:auto;color:var(--ink)}
+svg text{font:13px system-ui,-apple-system,"Segoe UI",sans-serif;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg .t{font-weight:700;font-size:15px}
+svg .s{font-size:12px;fill:var(--muted)}
+figcaption{font-size:14px;color:var(--muted);margin-top:8px;max-width:80ch}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+@media(max-width:980px){.cols{grid-template-columns:minmax(0,1fr)}}
+.mod{border-top:4px solid var(--accent);padding-top:12px}
+.mod h2{font-size:22px;overflow-wrap:anywhere}
+.mod .one{font-size:17px;font-weight:600}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+dt{font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:nowrap}
+dd{margin:0;color:var(--muted)}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:650;border-bottom:2px solid var(--ink)}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+th.n{text-align:right}
+ol.trace{padding-left:22px;max-width:90ch}
+ol.trace li{margin-bottom:8px}
+.gap{border-left:4px solid var(--coral);padding:4px 0 4px 14px;margin:0 0 14px;max-width:96ch}
+.gap.fine{border-left-color:var(--ok)}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border-radius:3px;border:1px solid currentColor;margin-right:6px;white-space:nowrap}
+.tool{color:var(--ok)}.code{color:var(--accent)}.guess{color:var(--warn)}
+.note{font-size:14px;color:var(--muted)}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0}.stack td::before{content:attr(data-l);font-weight:650;color:var(--muted)}}
+</style>
+
+<header class="band hero"><div class="wrap">
+<h1>Фундамент один — data_schema; config и registers стоят на нём и друг друга не знают</h1>
+<p class="lead">Правило поля (тип, границы, единица, права, маршрут) объявляется один раз — в <code>FieldMeta</code> внутри <code>SchemaBase</code>. Но проверка границ сегодня написана дважды внутри самой data_schema, а часть ключей конфига (например, <code>documents.config.purge_interval_sec</code>) в схему не попадает вовсе и проверяется своей частной функцией.</p>
+<div class="figs">
+<div><b>139</b><span>файлов импортируют data_schema напрямую (43 из них — тесты)</span></div>
+<div><b>60</b><span>файлов — registers_module (34 тесты); 21 рабочий файл в прототипе</span></div>
+<div><b>33</b><span>файла — config_module; 14 из 20 рабочих берут только флаги</span></div>
+<div><b>0</b><span>циклов импорта между тремя модулями</span></div>
+<div><b>2</b><span>копии проверки «min ≤ x ≤ max»; NaN проходит обе</span></div>
+</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<figure class="diagram" style="margin:0">
+<svg viewBox="0 0 1000 540" role="img" aria-label="Слои: прототип, модули фреймворка, Services и Plugins опираются на data_schema_module; registers_module и config_module тоже опираются на неё и не зависят друг от друга">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="var(--box)" stroke="var(--rule)" stroke-width="1.5">
+<rect x="20" y="16" width="220" height="70" rx="6"/><rect x="270" y="16" width="260" height="70" rx="6"/><rect x="560" y="16" width="190" height="70" rx="6"/><rect x="780" y="16" width="200" height="70" rx="6"/>
+</g>
+<text x="130" y="44" text-anchor="middle" class="t">multiprocess_prototype</text><text x="130" y="66" text-anchor="middle" class="s">GUI-формы, виджеты, адаптеры</text>
+<text x="400" y="44" text-anchor="middle" class="t">модули фреймворка</text><text x="400" y="66" text-anchor="middle" class="s">process, frontend, process_manager, app</text>
+<text x="655" y="44" text-anchor="middle" class="t">Services</text><text x="655" y="66" text-anchor="middle" class="s">documents, journal, sql, camera…</text>
+<text x="880" y="44" text-anchor="middle" class="t">Plugins</text><text x="880" y="66" text-anchor="middle" class="s">регистры 19 плагинов</text>
+<g fill="none" stroke="var(--accent)" stroke-width="2.5"><rect x="40" y="210" width="280" height="86" rx="6"/><rect x="360" y="210" width="260" height="86" rx="6"/></g>
+<text x="180" y="240" text-anchor="middle" class="t">registers_module</text><text x="180" y="262" text-anchor="middle" class="s">живые значения, подписки,</text><text x="180" y="280" text-anchor="middle" class="s">отправка правки в процесс</text>
+<text x="490" y="240" text-anchor="middle" class="t">config_module</text><text x="490" y="262" text-anchor="middle" class="s">словарь-конфиг, флаги,</text><text x="490" y="280" text-anchor="middle" class="s">слежение за файлом</text>
+<rect x="700" y="210" width="250" height="86" rx="6" fill="none" stroke="var(--coral)" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="825" y="236" text-anchor="middle" style="fill:var(--coral);font-weight:700">мимо config_module</text><text x="825" y="258" text-anchor="middle" class="s">system.yaml читает app_module/builder</text><text x="825" y="276" text-anchor="middle" class="s">частная проверка _sane_interval</text>
+<rect x="20" y="420" width="960" height="104" rx="6" fill="var(--box)" stroke="var(--ink)" stroke-width="2"/>
+<text x="500" y="452" text-anchor="middle" class="t">data_schema_module — SchemaBase + FieldMeta</text>
+<text x="500" y="476" text-anchor="middle">одно объявление поля: тип · min/max · единица · права · правила · маршрут · дефолт</text>
+<text x="500" y="502" text-anchor="middle" style="fill:var(--coral)">границы проверяются дважды: schema_base.py:63 и field_meta.py:397 · общий мягкий читатель read_field — в плане (T0′)</text>
+<g stroke="currentColor" stroke-width="1.6" fill="none" marker-end="url(#ah)">
+<line x1="130" y1="86" x2="150" y2="208"/><line x1="300" y1="86" x2="250" y2="208"/><line x1="450" y1="86" x2="480" y2="208"/>
+<line x1="340" y1="86" x2="340" y2="418"/><line x1="655" y1="86" x2="655" y2="418"/><line x1="968" y1="86" x2="968" y2="418"/>
+<line x1="180" y1="296" x2="180" y2="418"/><line x1="490" y1="296" x2="490" y2="418"/>
+</g>
+<text x="146" y="150">21 файл</text><text x="276" y="132">5</text><text x="474" y="132">18 (13 — флаги)</text>
+<text x="348" y="360">65</text><text x="663" y="360">12</text><text x="960" y="360" text-anchor="end">≈97 через реэкспорт</text>
+<text x="188" y="340">RegistersContainer,</text><text x="188" y="358">apply_values</text>
+<text x="498" y="340">DataConverter,</text><text x="498" y="358">deep_merge, SchemaBase</text>
+</svg>
+<figcaption>Стрелка — «импортирует». Числа — рабочие файлы (без тестов), посчитаны <code>git grep</code> по импортам на main. Plugins берут SchemaBase/FieldMeta не напрямую, а через <code>process_module.plugins</code>: 3 файла импортируют data_schema напрямую, ≈97 упоминают SchemaBase/FieldMeta. registers и config друг на друга не ссылаются; data_schema не импортирует ни одного из них во время работы.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+<article class="mod">
+<h2>data_schema_module</h2>
+<p class="one">Словарь правил: здесь описано, какие бывают поля, какого они типа, в каких границах, кто может их менять и куда их значение отправлять.</p>
+<dl>
+<dt>SchemaBase</dt><dd>база любой схемы и регистра (Pydantic-модель + проверка границ при создании)</dd>
+<dt>FieldMeta</dt><dd>паспорт поля: подпись, min/max, единица, права, rules, apply, enabled_if</dd>
+<dt>FieldRouting</dt><dd>куда уходит значение поля (канал, процессы)</dd>
+<dt>RegisterDispatchMeta</dt><dd>адресаты правок для всего регистра</dd>
+<dt>register_schema / SchemaRegistry</dt><dd>реестр «имя → класс схемы»</dd>
+<dt>DataConverter</dt><dd>dict ⇄ JSON/YAML/файл (граница процессов)</dd>
+<dt>RegistersContainer</dt><dd>хранилище «имя → экземпляр регистра» с проверкой поля</dd>
+<dt>apply_values</dt><dd>запись «всё или ничего» с откатом (SchemaMixin)</dd>
+<dt>deep_merge</dt><dd>единственное слияние словарей в проекте</dd>
+<dt>read_field (в плане, T0′)</dt><dd>мягкое чтение одного ключа по схеме: брак → умолчание + причина; заменит NumberRule из ветки jiw</dd>
+</dl>
+<h3>Кто использует</h3>
+<p>Фреймворк — 65 файлов (process_module 15, frontend_module 13, process_manager 7, config_module 5, worker/message/channel_routing по 3); Services — 12; Plugins — 3 напрямую, остальные через реэкспорт; прототип — 15 (из них domain/entities 8). Тестов — 43.</p>
+<h3>Что использует сам</h3>
+<p>pydantic, pydantic_core, yaml. Других модулей фреймворка во время работы не импортирует (ссылки на process_module и shared_resources — только под <code>TYPE_CHECKING</code>, storage_manager.py:13).</p>
+</article>
+
+<article class="mod">
+<h2>config_module</h2>
+<p class="one">Записная книжка процесса: хранит словарь настроек, отдаёт значения по адресу «a.b.c», сообщает подписчикам об изменении и решает, включён ли флаг.</p>
+<dl>
+<dt>Config</dt><dd>словарь с get/set по адресу «a.b.c» и подписками; при set не проверяет схему</dd>
+<dt>ConfigSection</dt><dd>окно на часть Config</dd>
+<dt>ConfigManager</dt><dd>набор именованных Config, синхронизация через ConfigStore</dd>
+<dt>ConfigManagerConfig</dt><dd>собственная схема менеджера (на SchemaBase)</dd>
+<dt>ConfigLoader</dt><dd>слои: дефолты → файл → env; можно вызвать model_validate</dd>
+<dt>ConfigFileWatcher</dt><dd>перечитывает файл при правке (watchdog)</dd>
+<dt>feature_flags</dt><dd>is_enabled / resolve / validate — флаги функций</dd>
+<dt>tools.deep_merge</dt><dd>тонкий делегат к data_schema.deep_merge</dd>
+</dl>
+<h3>Кто использует</h3>
+<p>Фреймворк — 18 рабочих файлов (process_module 9, process_manager 4, router 2, shared_resources 1, app 1). 14 из 20 рабочих файлов-потребителей берут только <code>feature_flags</code> (во фреймворке 13 из 18). Прототип — 2 (bridge_process, app_services_factory). Services и Plugins — 0. Тестов — 12. ConfigLoader вне модуля не зовёт ни один рабочий файл.</p>
+<h3>Что использует сам</h3>
+<p>data_schema (DataConverter, merge_with_defaults, deep_merge, SchemaBase/FieldMeta), base_manager, logger_module, watchdog; shared_resources — только под <code>TYPE_CHECKING</code> (config_manager.py:22).</p>
+</article>
+
+<article class="mod">
+<h2>registers_module</h2>
+<p class="one">Пульт живых значений: держит регистры (наборы полей, которые крутят из GUI), пропускает правку через проверку схемы, извещает подписчиков и отправляет новое значение нужному процессу.</p>
+<dl>
+<dt>RegistersManager</dt><dd>владелец регистров: set_field_value, subscribe, model_dump_all</dd>
+<dt>IRegistersManager</dt><dd>интерфейс менеджера</dd>
+<dt>FieldInfo</dt><dd>описание поля для построения формы (смотрит в FieldMeta)</dd>
+<dt>extract_fields</dt><dd>список FieldInfo из класса регистра</dd>
+<dt>resolve_dispatch_targets</dt><dd>кому отправить правку: поле → регистр → карта</dd>
+<dt>build_connection_map_from_registers</dt><dd>карта «регистр → процесс»</dd>
+<dt>build_routing_map, send_register_message</dt><dd>адресация и отправка правки через роутер</dd>
+<dt>ROUTING_NOT_FOUND и др.</dt><dd>коды отказа доставки</dd>
+</dl>
+<h3>Кто использует</h3>
+<p>Прототип — 21 рабочий файл (frontend/forms 10, frontend/widgets 6); фреймворк — 5 (process_module 3: plugin_orchestrator, builtin_commands, plugins; frontend_manager 1; корень 1). Services и Plugins — 0 рабочих, 7 и 3 тестовых. Тестов всего — 34.</p>
+<h3>Что использует сам</h3>
+<p>data_schema (RegistersContainer, SchemaBase, FieldMeta, FieldRouting, RegisterDispatchMeta, refusal_text), base_manager, logger_module, pydantic.create_model.</p>
+</article>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Кто что делает: загрузка, проверка, хранение, перевод dict ⇄ модель</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Работа</th><th>data_schema</th><th>config_module</th><th>registers_module</th><th>Кто ещё делает то же</th></tr></thead>
+<tbody>
+<tr><td data-l="Работа">Читает файл yaml/json</td><td data-l="data_schema">DataConverter.load_from_file, registers_from_yaml</td><td data-l="config">ConfigLoader.from_file (через DataConverter), Watcher</td><td data-l="registers">нет</td><td data-l="Ещё">system.yaml — <code>app_module/builder.py:495</code> сам (yaml.safe_load); yaml.safe_load в 18 рабочих файлах фреймворка</td></tr>
+<tr><td data-l="Работа">Проверяет значение</td><td data-l="data_schema">тип — Pydantic; границы — <code>schema_base.py:63</code> и <code>field_meta.py:397</code>; rules — <code>field_meta.py:139</code></td><td data-l="config">только если ConfigLoader.validate(); Config.set — без проверки</td><td data-l="registers">зовёт проверку data_schema, своей нет</td><td data-l="Ещё"><code>_sane_interval</code> (observability_wiring.py:1571), в jiw — <code>NumberRule(...)</code> вручную</td></tr>
+<tr><td data-l="Работа">Хранит живое состояние</td><td data-l="data_schema">RegistersContainer (контейнер)</td><td data-l="config">Config (словарь процесса)</td><td data-l="registers">RegistersManager поверх RegistersContainer + подписчики</td><td data-l="Ещё">—</td></tr>
+<tr><td data-l="Работа">dict ⇄ Pydantic</td><td data-l="data_schema">model_validate / model_dump, DataConverter, registers_to_dict</td><td data-l="config">хранит dict, модель не держит</td><td data-l="registers">model_dump_all / model_validate_all — делегат контейнеру</td><td data-l="Ещё">—</td></tr>
+<tr><td data-l="Работа">Слияние словарей</td><td data-l="data_schema"><code>deep_merge</code> (helpers.py:83) — канон</td><td data-l="config">делегат (merge.py:23→47)</td><td data-l="registers">нет</td><td data-l="Ещё">уже сведено к одному, дубля нет</td></tr>
+<tr><td data-l="Работа">Куда отправить правку</td><td data-l="data_schema">объявляет: FieldRouting, RegisterDispatchMeta</td><td data-l="config">нет</td><td data-l="registers">исполняет: resolve_dispatch_targets (dispatch.py:35)</td><td data-l="Ещё">разделение «объявить / исполнить», не дубль</td></tr>
+</tbody></table></div>
+<p class="note">Направление зависимостей: registers → data_schema, config → data_schema. Обратных импортов во время работы нет; цикла между тремя нет. <code>sentrux check .</code>: 43 правила, единственное нарушение — 4 «god-файла» в Services/device_hub и тестах, к этим модулям отношения не имеет.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Пример 1: ключ observability.documents.config.purge_interval_sec проходит мимо схемы</h2>
+<ol class="trace">
+<li><b>Файл.</b> <code>multiprocess_prototype/backend/config/system.yaml:118</code> — <code>purge_interval_sec: 3600</code> внутри <code>observability.documents.config</code>.</li>
+<li><b>Кто читает.</b> Не config_module. <code>app_module/builder.py:414–440</code> (<code>_resolve_app_observability</code>) берёт секцию <code>observability</code> через <code>_load_yaml_or_json</code> (builder.py:495, обычный <code>yaml.safe_load</code>) и кладёт сырой dict в конфиг каждого процесса (builder.py:235–281, слой L1).</li>
+<li><b>Схема.</b> <code>process_module/configs/observability_config.py:89–92</code>: поле <code>documents.config</code> объявлено как <code>Dict[str, Any]</code>, «отдаётся фабрике as-is». Значит, у <code>purge_interval_sec</code> в этом месте нет FieldMeta — Pydantic видит просто словарь.</li>
+<li><b>В процессе.</b> <code>observability_wiring.py:1446</code> <code>wire_document_sink</code> достаёт секцию из <code>process_observability_layers(svc).resolve()</code> (стр. 1470), а на стр. 1558 кладёт <code>_purge_interval(config)</code> в атрибут процесса.</li>
+<li><b>Проверка.</b> <code>_sane_interval</code> (observability_wiring.py:1571–1586): не число, bool, NaN/inf, ≤ 0 или больше <code>MAX_PURGE_INTERVAL_SEC = 604 800</code> (стр. 364) → дефолт <code>3600</code> (стр. 362). Молча, без строки в журнал.</li>
+<li><b>Где читается.</b> Поток уборки документов <code>start_document_sweeper</code> (стр. 1694) → <code>sweep_process_documents</code> (стр. 1595).</li>
+<li><b>Рядом — тот же ключ, но в схеме.</b> <code>observability.history.purge_interval_sec</code> объявлен с FieldMeta <code>min=0, max=86 400</code>, дефолт <code>300</code> (observability_config.py:283–286). Одно имя — два набора границ (неделя против суток) и два способа проверки.</li>
+<li><b>Ветка jiw (решение изменено после вердикта CTO).</b> В коммите <code>e579462bf</code> <code>_sane_interval</code> заменён на <code>read_number</code> с правилом <code>NumberRule(...)</code>: появилась строка WARNING и режим <code>config_check: off</code>. Но границы записаны рукой, а <code>NumberRule.from_field</code> не вызывается нигде. Поэтому <code>NumberRule</code> в main не пойдёт: тот же ключ станет полем малой схемы, а читать его будет общий <code>read_field</code> (спецификация v4, коммит в ветке jiw).</li>
+</ol>
+
+<h2>Пример 2: правка поля регистра из GUI</h2>
+<ol class="trace">
+<li><b>GUI.</b> Действие «field_set» → <code>multiprocess_prototype/frontend/actions/handlers/field_set_handler.py:54</code> зовёт <code>rm.set_field_value(register, field, value)</code> у RegistersManager на стороне GUI.</li>
+<li><b>registers_module.</b> <code>registers_module/core/manager.py:190</code> <code>set_field_value</code>: есть ли регистр и поле (стр. 197–201) → <code>validate_field_value</code> (стр. 202) → <code>RegistersContainer.validate_field</code> → <code>SchemaMixin.validate_field</code> → <code>FieldMeta.validate_value</code> (field_meta.py:397): права доступа и min/max.</li>
+<li><b>Запись.</b> manager.py:207–209 → <code>apply_values</code> (schema_mixin.py:306): setattr с <code>validate_assignment</code> — Pydantic проверяет тип и rules, потом <code>_check_field_constraints</code> (schema_base.py:63) ещё раз min/max; при отказе — откат, текст без введённого значения.</li>
+<li><b>Дальше.</b> Подписчики получают сохранённое значение (стр. 221–223); <code>resolve_dispatch_targets</code> (dispatch.py:35) выбирает процессы; <code>send_callback</code> шлёт в канал <code>control_&lt;процесс&gt;</code> (стр. 224–239).</li>
+<li><b>В процессе-получателе.</b> <code>process_module/generic/plugin_orchestrator.py:858</code> <code>_on_register_update</code> → снова <code>rm.set_field_value</code> (стр. 882) — та же цепочка проверок по той же схеме.</li>
+</ol>
+<p class="note">Итог примера 2: правило поля одно (FieldMeta в классе регистра), но код «x в границах» исполняется двумя разными функциями подряд, на каждой стороне.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Вердикт простыми словами</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Модуль</th><th>Роль</th><th>Кто на него опирается</th><th>Что НЕ делает</th></tr></thead>
+<tbody>
+<tr><td data-l="Модуль"><b>data_schema_module</b></td><td data-l="Роль">Судья и словарь: объявляет поле и проверяет значение по объявлению</td><td data-l="Опора">все: 65 файлов фреймворка, 12 Services, Plugins через реэкспорт, 15 прототипа</td><td data-l="Не делает">не хранит живые значения процесса, не рассылает правки, не следит за файлами</td></tr>
+<tr><td data-l="Модуль"><b>config_module</b></td><td data-l="Роль">Записная книжка процесса и флаги функций</td><td data-l="Опора">18 файлов фреймворка (13 — ради флагов), 2 прототипа</td><td data-l="Не делает">не читает system.yaml (это app_module), не проверяет значения при set, своих правил не держит</td></tr>
+<tr><td data-l="Модуль"><b>registers_module</b></td><td data-l="Роль">Пульт живых значений: правка → проверка схемой → подписчики → процесс</td><td data-l="Опора">21 файл прототипа (GUI), 5 фреймворка</td><td data-l="Не делает">не объявляет правил и не проверяет сам — передаёт в data_schema; файлов не читает</td></tr>
+</tbody></table></div>
+
+<h3>Разрывы и дубли для «одного источника правды о границах»</h3>
+<div class="gap"><span class="tag code">ПРОЧИТАНО В КОДЕ</span><b>Проверка min/max написана дважды</b> внутри data_schema: <code>schema_base.py:63–90</code> (<code>_check_field_constraints</code>) и <code>field_meta.py:397–414</code> (<code>validate_value</code>), тексты отказа разные. При правке регистра работают обе подряд (manager.py:202 и 207).</div>
+<div class="gap"><span class="tag tool">ПРОВЕРЕНО ИНСТРУМЕНТОМ</span><b>NaN проходит обе проверки.</b> Проба на main: поле <code>float</code> с <code>FieldMeta(min=0, max=10)</code>: <code>model_validate({"x": nan})</code> → принято, x = nan; <code>validate_field("x", nan)</code> → <code>(True, None)</code>. Там же <code>"7"</code> → 7.0 и <code>True</code> → 1.0 приняты (нестрогий режим Pydantic); <code>inf</code> и 99 отвергнуты.</div>
+<div class="gap"><span class="tag code">ПРОЧИТАНО В КОДЕ</span><b>Ключи внутри «словаря as-is» схемой не покрыты.</b> <code>documents.config</code> — <code>Dict[str, Any]</code> (observability_config.py:89); его <code>purge_interval_sec</code> проверяет частная <code>_sane_interval</code> со своими границами (0, 604 800], дефолт 3600, а одноимённый <code>history.purge_interval_sec</code> — FieldMeta [0, 86 400], дефолт 300.</div>
+<div class="gap"><span class="tag tool">ПРОВЕРЕНО ИНСТРУМЕНТОМ</span><b>NumberRule в ветке jiw не берёт границы из схемы</b> и в main не пойдёт. <code>git grep</code>: 2 правила записаны рукой (observability_wiring.py:367, Services/documents/wiring.py:63), вызовов <code>NumberRule.from_field</code> — 0. CTO воспроизвёл то же правило как поле схемы с <code>Field(gt=0, le=604800, strict=True, allow_inf_nan=False)</code>: на 22 входах результат и текст строки совпали на все 22. Значит, третий механизм не нужен (см. раздел ниже).</div>
+<div class="gap"><span class="tag tool">ПРОВЕРЕНО ИНСТРУМЕНТОМ</span><b>Загрузчик config_module обходят.</b> Вне модуля рабочих вызовов <code>ConfigLoader</code> — 0; system.yaml читает <code>app_module/builder.py:495</code>; <code>yaml.safe_load</code> встречается в 18 рабочих файлах фреймворка, 11 Services, 18 прототипа.</div>
+<div class="gap"><span class="tag code">ПРОЧИТАНО В КОДЕ</span><b>ConfigLoader проверяет, но не применяет.</b> <code>loader.py:146–147</code> зовёт <code>model_validate</code> и выбрасывает результат: сохраняется сырой dict (строка «7» остаётся строкой). <code>Config.set</code> (config.py:68) пишет без проверки.</div>
+<div class="gap"><span class="tag guess">ПРЕДПОЛОЖЕНИЕ</span><b>Ещё одна частная проверка чисел</b> — <code>_number(...)</code> для политики истории (observability_wiring.py:~1978). Видел только вызовы, тело не читал.</div>
+<div class="gap fine"><span class="tag code">ПРОЧИТАНО В КОДЕ</span><b>Уже сведено к одному:</b> <code>deep_merge</code> (config_module делегирует в data_schema, merge.py:47); адресаты правки объявляются в data_schema, исполняются в registers — не дубль. Совпадение имён без дубля: <code>extract_fields</code> есть в обоих модулях, но делает разное (helpers.py:162 — вырезка из dict; field_info.py:288 — поля регистра для формы).</div>
+<p class="note">Снимок: main на 0584ddc32 и ветка jiw на e579462bf, 2026-12-02. Полная карта потока конфигов (investigator) пока лежит файлом в scratchpad, в <code>docs/maps/</code> её ещё нет.</p>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>Как сейчас и что изменится</h2>
+<p>Источники: карта потока конфигов (investigator, дерево main), поправка CTO и пробы запуском. Из раздела «станет» в main пока ничего не вошло: всё в ветках.</p>
+
+<h3>Диаграмма 1. Как сейчас: у числа нет одного судьи</h3>
+<figure class="diagram" style="margin:0 0 8px">
+<svg viewBox="0 0 1000 500" role="img" aria-label="Как сейчас: файлы и рецепт превращаются в dict на границе процесса, и каждый читатель проверяет число по-своему; схема проверяет только при сборке">
+<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="var(--box)" stroke="var(--rule)" stroke-width="1.5"><rect x="20" y="20" width="200" height="52" rx="6"/><rect x="20" y="90" width="200" height="52" rx="6"/><rect x="20" y="160" width="200" height="52" rx="6"/></g>
+<text x="120" y="44" text-anchor="middle" class="t">system.yaml</text><text x="120" y="62" text-anchor="middle" class="s">читает app_module/builder</text>
+<text x="120" y="114" text-anchor="middle" class="t">рецепт (yaml)</text><text x="120" y="132" text-anchor="middle" class="s">словарь без схемы</text>
+<text x="120" y="184" text-anchor="middle" class="t">запись из сессии</text><text x="120" y="202" text-anchor="middle" class="s">config.reload, session_set</text>
+<rect x="20" y="240" width="200" height="86" rx="6" fill="none" stroke="var(--coral)" stroke-width="1.5"/>
+<text x="120" y="264" text-anchor="middle" style="fill:var(--coral);font-weight:700">строгая дверь записи</text><text x="120" y="284" text-anchor="middle" class="s">validate_layer_section</text><text x="120" y="302" text-anchor="middle" class="s">свободный documents.config</text><text x="120" y="318" text-anchor="middle" class="s">не видит: "60" и опечатка проходят</text>
+<rect x="260" y="20" width="210" height="306" rx="6" fill="var(--box)" stroke="var(--ink)" stroke-width="2"/>
+<text x="365" y="52" text-anchor="middle" class="t">dict через границу</text><text x="365" y="70" text-anchor="middle" class="t">процесса</text>
+<text x="365" y="102" text-anchor="middle" class="s">схема проверяла только</text><text x="365" y="120" text-anchor="middle" class="s">при сборке: SystemConfig,</text><text x="365" y="138" text-anchor="middle" class="s">ProcessConfig</text>
+<text x="365" y="176" text-anchor="middle" class="s">в процессе слои L1/L2</text><text x="365" y="194" text-anchor="middle" class="s">строятся без проверки,</text><text x="365" y="212" text-anchor="middle" class="s">читатели берут ключи</text><text x="365" y="230" text-anchor="middle" class="s">сырыми: .get(ключ, умолч.)</text>
+<g fill="none" stroke="var(--accent)" stroke-width="2"><rect x="520" y="20" width="460" height="46" rx="6"/><rect x="520" y="76" width="460" height="46" rx="6"/></g>
+<g fill="none" stroke="var(--coral)" stroke-width="2"><rect x="520" y="132" width="460" height="46" rx="6"/><rect x="520" y="188" width="460" height="46" rx="6"/><rect x="520" y="244" width="460" height="46" rx="6"/></g>
+<rect x="520" y="300" width="460" height="46" rx="6" fill="none" stroke="var(--coral)" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="534" y="40" class="t">run_config_value: 4 ключа запуска</text><text x="534" y="58" class="s">Pydantic strict, умолчание + WARNING. Единственный «правильный» судья</text>
+<text x="534" y="96" class="t">журнал: JournalPassport по одному полю</text><text x="534" y="114" class="s">тот же приём, ещё 4 копии (journal.py:540, :596, policy.py:248, :554)</text>
+<text x="534" y="152" class="t">_sane_interval, _sync_wait: руками</text><text x="534" y="170" class="s">границы (0, 604800] и (0, 60]; WARNING только в ветке jiw</text>
+<text x="534" y="208" class="t">история: два разборщика в одном файле</text><text x="534" y="226" class="s">:1923 руками, :2018 схемой; при max_rows=2e8 расходятся</text>
+<text x="534" y="264" class="t">validate_ttl, busy_timeout, heartbeat, device_hub</text><text x="534" y="282" class="s">float()/int() со своими умолчаниями и реакцией на брак</text>
+<text x="534" y="320" class="t">плагины: 60 PluginConfig</text><text x="534" y="338" class="s">ctx.config читается сырым, фреймворк не сверяет</text>
+<rect x="20" y="380" width="960" height="100" rx="6" fill="var(--box)" stroke="var(--ink)" stroke-width="2"/>
+<text x="500" y="410" text-anchor="middle" class="t">data_schema_module: FieldMeta(min, max) в схеме, не зовётся читателями выше</text>
+<text x="500" y="434" text-anchor="middle">границы включительные; nan, True и строка "7" проходят; проверка написана дважды</text>
+<text x="500" y="456" text-anchor="middle" style="fill:var(--coral)">итого: 3 вида судей и около 25 мест проверки в карте, у каждого свои границы и свой ответ на брак</text>
+<g stroke="currentColor" stroke-width="1.6" fill="none" marker-end="url(#ah2)"><line x1="220" y1="46" x2="258" y2="46"/><line x1="220" y1="116" x2="258" y2="116"/><line x1="220" y1="186" x2="258" y2="186"/>
+<line x1="470" y1="43" x2="518" y2="43"/><line x1="470" y1="99" x2="518" y2="99"/><line x1="470" y1="155" x2="518" y2="155"/><line x1="470" y1="211" x2="518" y2="211"/><line x1="470" y1="267" x2="518" y2="267"/><line x1="470" y1="323" x2="518" y2="323"/></g>
+</svg>
+<figcaption>Зелёная рамка читатель с судьёй-схемой; красная читатель с ручной копией. Стрелка «данные идут к читателю». Нижний блок: у схемы есть судья, но читатели им не пользуются, у каждого свой.</figcaption>
+</figure>
+
+<h3>Диаграмма 2. Как предлагает Fable: один судья, две двери, читатели только объявляют ключ</h3>
+<figure class="diagram" style="margin:0 0 8px">
+<svg viewBox="0 0 1000 560" role="img" aria-label="Как предлагает Fable: все источники идут через мягкую или строгую дверь к одному судье в data_schema_module; читатели объявляют ключ полем малой схемы">
+<defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="var(--box)" stroke="var(--rule)" stroke-width="1.5"><rect x="20" y="20" width="300" height="50" rx="6"/><rect x="350" y="20" width="300" height="50" rx="6"/><rect x="680" y="20" width="300" height="50" rx="6"/></g>
+<text x="170" y="42" text-anchor="middle" class="t">system.yaml</text><text x="170" y="60" text-anchor="middle" class="s">граница процесса: dict</text>
+<text x="500" y="42" text-anchor="middle" class="t">рецепт</text><text x="500" y="60" text-anchor="middle" class="s">проверка по слою до слияния (T2)</text>
+<text x="830" y="42" text-anchor="middle" class="t">запись из сессии</text><text x="830" y="60" text-anchor="middle" class="s">config.reload, session_set</text>
+<g fill="none" stroke="var(--accent)" stroke-width="2.5"><rect x="20" y="110" width="470" height="70" rx="6"/><rect x="530" y="110" width="450" height="70" rx="6"/></g>
+<text x="255" y="136" text-anchor="middle" class="t">мягкая дверь: старт и смена конфига</text><text x="255" y="156" text-anchor="middle" class="s">брак → умолчание + одна строка WARNING без значения</text><text x="255" y="172" text-anchor="middle" class="s">режим warn / off; старт и пересборка не падают</text>
+<text x="755" y="136" text-anchor="middle" class="t">строгая дверь: запись и CI-проверка</text><text x="755" y="156" text-anchor="middle" class="s">брак → отказ до записи; в CI: assert not issues</text><text x="755" y="172" text-anchor="middle" class="s">ловит опечатки и мусор до выпуска</text>
+<rect x="20" y="230" width="960" height="110" rx="6" fill="var(--box)" stroke="var(--ok)" stroke-width="3"/>
+<text x="500" y="260" text-anchor="middle" class="t">один судья: схема поля в data_schema_module</text>
+<text x="500" y="284" text-anchor="middle">Pydantic Field(strict=True, gt / le, allow_inf_nan=False): число, не bool, не строка, конечное, в границах</text>
+<text x="500" y="306" text-anchor="middle" class="s">validators.py: read_field → (значение, причина) · check_mode · report (голос отдельной функцией)</text>
+<text x="500" y="326" text-anchor="middle" class="s">причина берётся из ошибки Pydantic по типу; значение в текст не попадает</text>
+<g fill="none" stroke="var(--ok)" stroke-width="2"><rect x="20" y="390" width="182" height="86" rx="6"/><rect x="218" y="390" width="182" height="86" rx="6"/><rect x="416" y="390" width="182" height="86" rx="6"/><rect x="614" y="390" width="182" height="86" rx="6"/><rect x="812" y="390" width="168" height="86" rx="6"/></g>
+<text x="111" y="414" text-anchor="middle" class="t">RunConfig</text><text x="111" y="434" text-anchor="middle" class="s">4 ключа запуска;</text><text x="111" y="450" text-anchor="middle" class="s">run_config_value —</text><text x="111" y="466" text-anchor="middle" class="s">обёртка в 2 строки</text>
+<text x="309" y="414" text-anchor="middle" class="t">process_module</text><text x="309" y="434" text-anchor="middle" class="s">малая схема:</text><text x="309" y="450" text-anchor="middle" class="s">purge_interval_sec</text><text x="309" y="466" text-anchor="middle" class="s">(T0′)</text>
+<text x="507" y="414" text-anchor="middle" class="t">Services/documents</text><text x="507" y="434" text-anchor="middle" class="s">малая схема:</text><text x="507" y="450" text-anchor="middle" class="s">sync_busy_timeout_sec</text><text x="507" y="466" text-anchor="middle" class="s">(T0′), затем T4</text>
+<text x="705" y="414" text-anchor="middle" class="t">история</text><text x="705" y="434" text-anchor="middle" class="s">оба разборщика</text><text x="705" y="450" text-anchor="middle" class="s">на одном читателе,</text><text x="705" y="466" text-anchor="middle" class="s">0 — брак (T2)</text>
+<text x="896" y="414" text-anchor="middle" class="t">журнал</text><text x="896" y="434" text-anchor="middle" class="s">4 копии разбора</text><text x="896" y="450" text-anchor="middle" class="s">→ одна очистка</text><text x="896" y="466" text-anchor="middle" class="s">по схеме (T2)</text>
+<rect x="20" y="504" width="960" height="40" rx="6" fill="none" stroke="var(--rule)" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="500" y="528" text-anchor="middle" class="s">documents.config остаётся свободным словарём (правило слоёв): ключ объявляет тот, кто его читает; общий вход config_schema у фабрики — T5</text>
+<g stroke="currentColor" stroke-width="1.6" fill="none" marker-end="url(#ah3)"><line x1="170" y1="70" x2="170" y2="108"/><line x1="500" y1="70" x2="400" y2="108"/><line x1="830" y1="70" x2="780" y2="108"/>
+<line x1="255" y1="180" x2="255" y2="228"/><line x1="755" y1="180" x2="755" y2="228"/>
+<line x1="111" y1="390" x2="111" y2="342"/><line x1="309" y1="390" x2="309" y2="342"/><line x1="507" y1="390" x2="507" y2="342"/><line x1="705" y1="390" x2="705" y2="342"/><line x1="896" y1="390" x2="896" y2="342"/></g>
+</svg>
+<figcaption>Стрелка «спрашивает». Снизу читатели объявляют свой ключ полем малой схемы и спрашивают судью; сверху обе двери (мягкая и строгая) судят той же схемой. FieldMeta и SchemaBase в этой серии не меняются.</figcaption>
+</figure>
+
+<h3>Почему так лучше</h3>
+<div class="gap fine"><b>Одно правило, одно место.</b> Границу числа объявляют один раз, в схеме. Сегодня их 3 вида судей и около 25 мест в карте; новый ключ добавил бы 26-ю копию. После: ключ это поле малой схемы, остальное делает общий читатель.</div>
+<div class="gap fine"><b>Мягкая и строгая двери не расходятся.</b> Сейчас дверь записи принимает <code>"60"</code> и опечатку в <code>documents.config</code>, а мягкая проверка отвергает <code>"60"</code>. После обе судят одной схемой, поэтому одно и то же значение получает один ответ.</div>
+<div class="gap fine"><b>Брак слышен и не ломает линию.</b> Негодное значение даёт одну строку WARNING с именем ключа, без самого значения; режим <code>off</code> для тишины. Старт и горячая пересборка не падают. Строгость остаётся там, где отказ безопасен: запись из сессии и CI.</div>
+<div class="gap fine"><b>Один плохой ключ не портит соседей.</b> Сегодня брак в рецепте (<code>max_rows=2e8</code>) сбрасывает <code>enabled</code> и <code>db_path</code> и включает выключенное хранилище. После очистка идёт по ключам: негодный выбрасывается, остальные остаются.</div>
+<div class="gap fine"><b>Слои не теряют годное.</b> Сегодня L1 <code>120</code> плюс брак в L2 дают 3600. После проверка идёт по слою до слияния, и годное значение нижнего слоя сохраняется.</div>
+<div class="gap fine"><b>Правило слоёв цело.</b> Фреймворк не знает ключей фабрики: <code>documents.config</code> остаётся словарём, ключ объявляет читатель. Импорты идут вниз: Services → framework.</div>
+<div class="gap fine"><b>Меньше риска.</b> <code>FieldMeta</code> и <code>SchemaBase</code> не трогаем: их наследуют 172 схемы в 125 файлах. Тесты обёрток <code>_sane_interval</code> и <code>_sync_wait</code> остаются приёмкой без изменений. Строгий режим на линии не вводим.</div>
+<div class="gap"><b>Цена и что остаётся.</b> (1) Строки вроде <code>"3.0"</code> перестанут приниматься в ключах, которые переводятся, а при <code>retention_sec</code> род записей останется без срока (с предупреждением): нужно ваше «да». (2) <code>off</code> значит «молча», а подстановка умолчания остаётся. (3) Два языка объявления пока рядом: <code>FieldMeta(min, max)</code> для форм GUI и регистров, <code>Field(strict, …)</code> для границ конфига; свести их в один можно только отдельным решением, потому что это 172 схемы.</div>
+
+<h3>Как сейчас: три разных «судьи» одного и того же числа</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Судья</th><th>Где</th><th>Что принимает</th><th>Что делает при браке</th></tr></thead>
+<tbody>
+<tr><td data-l="Судья"><b>1. FieldMeta(min, max)</b> в схеме</td><td data-l="Где"><code>schema_base.py:63</code>, <code>field_meta.py:397</code></td><td data-l="Принимает">границы включительные; <code>nan</code>, <code>True</code>, строку <code>"7"</code> пропускает</td><td data-l="Брак">исключение при сборке; в регистрах — откат</td></tr>
+<tr><td data-l="Судья"><b>2. Pydantic <code>strict</code></b> в RunConfig</td><td data-l="Где"><code>run_config.py:36-51</code>; 4 вызова в <code>process_manager_process.py</code></td><td data-l="Принимает">только число, без <code>nan</code> и <code>True</code>, больше 0</td><td data-l="Брак">умолчание + WARNING без значения. Но так читаются только 4 ключа запуска</td></tr>
+<tr><td data-l="Судья"><b>3. Ручные копии по месту</b></td><td data-l="Где"><code>_sane_interval</code>, <code>_sync_wait</code>, <code>_number</code> истории (<code>observability_wiring.py:1923</code>), <code>validate_ttl</code>, <code>busy_timeout_sec</code>, <code>heartbeat_interval</code>, 4 места в Services/journal, device_hub</td><td data-l="Принимает">у каждой свои границы: где-то строки проходят, где-то нет, где-то нет верхней границы</td><td data-l="Брак">у каждой своя реакция: умолчание молча, умолчание + WARNING, исключение или значение проходит</td></tr>
+</tbody></table></div>
+
+<h3>Как сейчас: путь конфига</h3>
+<ol class="trace">
+<li><b>Файл → сборка.</b> <code>system.yaml</code> читает <code>app_module/builder.py:495</code> и проверяет схемой <code>SystemConfig</code>. Брак = старт падает. Рецепт идёт словарём без схемы, <code>ProcessConfig</code> проверяет его при сборке; брак = <code>sys.exit(1)</code>.</li>
+<li><b>Через границу процесса идёт dict.</b> Дочерний процесс читает его сырым через <code>get_config</code> и <code>.get(ключ, умолчание)</code>. Умолчания и проверки повторяются руками (например, <code>GenericProcess</code> дублирует умолчания <code>GenericProcessConfig</code>).</li>
+<li><b>Слои наблюдаемости L1/L2</b> строятся в процессе без проверки. Проверка есть только при записи (<code>validate_layer_section</code>) и при разворачивании в <code>ObservabilityConfig</code>.</li>
+<li><b>Свободный словарь <code>documents.config</code></b> отдаётся фабрике как есть; свои ключи читают <code>_sane_interval</code> и <code>_sync_wait</code> руками. По правилу слоёв фреймворк не знает ключей фабрики, и это намеренно.</li>
+<li><b>Плагины.</b> 60 классов <code>PluginConfig</code> с <code>ctx.config</code> не сверяются: схема нужна только для привязки регистров.</li>
+</ol>
+
+<h3>Что не так (воспроизведено запуском)</h3>
+<div class="gap"><span class="tag tool">ПРОВЕРЕНО ИНСТРУМЕНТОМ</span><b>Опечатка рецепта включает выключенное хранилище.</b> Вход: L1 <code>{history: {enabled: False, db_path: "custom.db"}}</code>, L2 <code>{history: {max_rows: 200000000}}</code>. Один разборщик истории берёт <code>max_rows = 200000000</code>, другой возвращает <code>{enabled: True, db_path: ''}</code>. Два разборщика в одном файле: <code>observability_wiring.py:1923</code> и <code>:2018</code>.</div>
+<div class="gap"><span class="tag tool">ПРОВЕРЕНО ИНСТРУМЕНТОМ</span><b>Ложная строка в логе.</b> <code>history.purge_interval_sec: 0</code> пишет «предел СНЯТ, история растёт без ограничения», а уборка при этом берёт 300 с.</div>
+<div class="gap"><span class="tag code">ПРОЧИТАНО В КОДЕ</span><b>Брак в верхнем слое теряет годное значение нижнего.</b> L1 <code>purge_interval_sec: 120</code>, L2 <code>"60"</code>: после слияния получается 3600 вместо 120.</div>
+<div class="gap"><span class="tag code">ПРОЧИТАНО В КОДЕ</span><b>Мелкие дефекты.</b> <code>busy_timeout_sec: 0</code> молча заменяется умолчанием, отрицательное и <code>nan</code> уходят прямо в <code>sqlite3.connect</code> (<code>Services/documents/wiring.py:118</code>); <code>bool("false") == True</code> в <code>sql/async_adapter.py:33</code>; ключ heartbeat записан дважды (<code>process_heartbeat.py:174</code> и поле схемы).</div>
+
+<h3>Что изменится: по шагам</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Шаг</th><th>Что делаем</th><th>Что получаем</th><th>Риск</th></tr></thead>
+<tbody>
+<tr><td data-l="Шаг"><b>T0′</b> (сейчас, ветка jiw)</td><td data-l="Делаем">Общий читатель <code>read_field(схема, ключ, значение)</code> рядом с <code>DataValidator</code>; <code>run_config_value</code> становится его обёрткой, его 4 вызова не меняются; два ключа журнала — поля малых схем. <code>NumberRule</code> в main не идёт</td><td data-l="Получаем">негодный <code>purge_interval_sec</code> и <code>sync_busy_timeout_sec</code> слышны в логе; ручка <code>config_check: off</code>; один судья вместо двух</td><td data-l="Риск">малый: поведение и тексты прежние, тесты обёрток остаются приёмкой</td></tr>
+<tr><td data-l="Шаг"><b>T2</b></td><td data-l="Делаем">Очистка по схеме слой за слоем до слияния; оба разборщика истории на одном читателе; 4 копии разбора в журнале</td><td data-l="Получаем">брак в L2 больше не сбрасывает соседние ключи L1; ноль у <code>purge_interval_sec</code> — брак; годное значение нижнего слоя сохраняется</td><td data-l="Риск">средний: меняется результат слияния слоёв; поведение истории при <code>0</code></td></tr>
+<tr><td data-l="Шаг"><b>T3</b></td><td data-l="Делаем">Проверка поставляемых конфигов в CI</td><td data-l="Получаем">брак в yaml ловится до выпуска, а не в работе</td><td data-l="Риск">малый</td></tr>
+<tr><td data-l="Шаг"><b>T4</b></td><td data-l="Делаем">Перевод <code>busy_timeout_sec</code>, <code>retention_sec</code>, <code>queue_capacity</code> на тот же читатель</td><td data-l="Получаем">строка <code>"3.0"</code> → умолчание + WARNING; <code>0</code>, отрицательное и <code>nan</code> не проходят</td><td data-l="Риск">видимое изменение поведения: нужно ваше «да» по числовым строкам</td></tr>
+<tr><td data-l="Шаг"><b>T5</b></td><td data-l="Делаем">Поле <code>observability.config_check</code>; проверка <code>documents.config</code> на границе записи через схему фабрики</td><td data-l="Получаем">опечатка в имени ключа и брак при записи из сессии отвергаются</td><td data-l="Риск">средний: сдвигается снимок К5 (число ключей L0)</td></tr>
+</tbody></table></div>
+<p class="note">Отдельными задачами, не в этой серии: ключ heartbeat дважды, <code>bool("false")</code> в sql, двойная проверка регистра и <code>nan</code>/<code>"7"</code>/<code>True</code> в ней, сверка 60 <code>PluginConfig</code> с <code>ctx.config</code>.</p>
+
+<h3>Что не меняется</h3>
+<div class="gap fine"><b><code>FieldMeta</code> и <code>SchemaBase</code> в этой серии не трогаем.</b> Их наследуют 172 схемы в 125 файлах; общий судья на уровне поля меняет текст ошибки у всех полей с границами, поэтому это отдельное решение.</div>
+<div class="gap fine"><b>Свободный <code>documents.config</code> остаётся словарём.</b> Это требование правила слоёв: ключи фабрики знает только Services. Ключ объявляет тот, кто его читает.</div>
+<div class="gap fine"><b>Режим только <code>warn</code> и <code>off</code>.</b> Строгий режим в рантайме опасен: остановит старт на линии или оборвёт горячую пересборку. Строгость остаётся у двери записи сессии и в проверке CI.</div>
+
+<h3>Ваши четыре решения (совет Fable совпадает с моим)</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Вопрос</th><th>Совет</th><th>Нужно к шагу</th></tr></thead>
+<tbody>
+<tr><td data-l="Вопрос">Числовые строки (<code>"3.0"</code>)</td><td data-l="Совет">отвергать везде, с предупреждением; <code>RunConfig</code> уже так работает</td><td data-l="Шаг">T4</td></tr>
+<tr><td data-l="Вопрос">Брак в верхнем слое</td><td data-l="Совет">оставлять значение нижнего слоя</td><td data-l="Шаг">T2</td></tr>
+<tr><td data-l="Вопрос">Рецепт ставит <code>config_check: off</code></td><td data-l="Совет">разрешить</td><td data-l="Шаг">T5</td></tr>
+<tr><td data-l="Вопрос">Отрицательный предел истории</td><td data-l="Совет">считать браком (у <code>purge_interval_sec</code> — и ноль)</td><td data-l="Шаг">T2</td></tr>
+</tbody></table></div>
+<p class="note">Не проверено: проходит ли секция рецепта L2 проверку при старте до дочернего процесса; что делает вызывающий код при отказе <code>replace_layer</code>; правило с включительной нижней границей на таблице из 22 входов не прогонялось. Строки про <code>blur</code> и <code>mjpeg_sink</code> в карте собраны со слов помощника.</p>
+</div></section>
