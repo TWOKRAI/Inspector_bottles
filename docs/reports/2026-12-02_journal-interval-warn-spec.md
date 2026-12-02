@@ -51,7 +51,7 @@
 | `Decimal("5")`, `Fraction(1, 2)` | годно | — (`5.0`, `0.5`) |
 | `Decimal("NaN")`, `Decimal("Infinity")`, `Decimal("1E+400")` | `finite_number` | `не конечное число` |
 | `Decimal("sNaN")` | `float_type` | `тип Decimal, нужно число` |
-| `Fraction(10**30, 1)` (поправка 2026-12-02 после проверки шага 2) | `less_than_equal` | `больше 604800` |
+| `Fraction(10**30, 1)` (поправка после шага 2) | `less_than_equal` | `больше 604800` |
 | `Decimal("0")`, `Decimal("1E-400")`, `Fraction(0, 1)` | `greater_than` | `не больше 0` |
 | `Field(ge=0, le=60)`: `-1` | `greater_than_equal`, `ctx={'ge': 0.0}` | `меньше 0` |
 | `Field(ge=0, le=60)`: `0` | годно | — (`0.0`) |
@@ -91,6 +91,9 @@
      `check_field(schema_cls, key, cfg[key], scope=scope, mode=check_mode(cfg.get("config_check")), warn=warn)`.
      **Pre:** `key` объявлен в `schema_cls` (иначе `KeyError`). **Post:** возвращает годное значение или умолчание поля; негодное -> одна строка в `warn` (кроме `mode="off"`, `warn=None`).
    - Сборка «`read_field` -> `warn_rejected`» живёт в одном месте — `check_field` в `validators.py`; её зовут `read_config_key` (словарный уровень) и `_sane_interval` в `observability_wiring.py` (уровень значения) через фасад. Копий сборки нет.
+
+### DESIGN v4: обёртка PM, схемы ключей и вызывающие
+
 2. **`run_config_value(key, raw)`** — короткая обёртка поверх `read_field(RunConfig, key, raw)`: `raw is None` проверяется ДО `read_field` (`None` у ключей PM значит «ключа нет» -> `(RunConfig.model_fields[key].default, True)`),
    иначе `value, reason = read_field(RunConfig, key, raw)` и `(value, reason is None)`. Контракт `(значение, годно)`, `KeyError` на чужой ключ (в обеих ветках) и 4 вызова в `process_manager_process.py` (319, 325, 1450, 1514) не меняются;
    `test_run_config_and_view.py` и `_hazards.py` остаются приёмкой.
