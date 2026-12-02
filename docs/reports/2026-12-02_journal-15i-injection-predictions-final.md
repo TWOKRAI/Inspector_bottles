@@ -8,6 +8,8 @@ Collect: 65 тестов в пяти файлах предсказанных к�
 
 ## Предсказания (записаны ДО прогона)
 
+> **Исправлено по воспроизведению (задача 1.5i-fix, отчёт `2026-12-02_journal-15i-findings-fix.md`).** Строки B-I13, A-I1=C-C2 и C-C3 ниже заменены: прежние предсказания ошибочны (эквивалентный и половинчатый патчи, имя теста без пульса), тесты не слабы. Строка C-C11 верна, но тест был слаб и усилен (коммит `6c6f16e25`). Строка C-C12: патч не применён — якорь `after` удалён коммитом `127876a93`, механизм заменён строкой R1. Остальные строки — как в `fd9b2bd80`.
+
 Источники: коммит `108d0d978` (A, B, C, P), отчёт части C «Итерация ревью» (R1, R3, R4, R5) и «Итерация ревью 1, продолжение» (R6–R14), решения лида. Для `bb088fffb` обновлены якоря C-C3, C-C8, P-3; C-C12 (`after`) удалён кодом, механизм заменён R1. Дубли прогоняются один раз: `P-5=R10`, `P-11=R11`.
 
 | id | файл | предсказанные красные | примечание |
@@ -40,7 +42,7 @@ Collect: 65 тестов в пяти файлах предсказанных к�
 | B-I7d | `Services/journal/journal.py` | test_hazard_batch_series_close_bounded, test_hazard_series_summaries_share_one_sync_wait |  |
 | B-I8=A-I8 | `Services/journal/journal.py` | test_stamp_expiry_reboot_and_manual_ticks |  |
 | B-I9=A-I9 | `Services/journal/journal.py` | test_foreign_revision_never_blocks_own |  |
-| B-I13 | `Services/journal/journal.py` | test_hazard_storage_without_sweep_stamp_sweeps_every_tick |  |
+| B-I13 | `Services/journal/journal.py` | — (красных нет: эквивалентный мутант) | ИСПРАВЛЕНО по воспроизведению (1.5i-fix): `_stamped.get(storage_name, True)` — умолчание недостижимо (`self._storages[storage_name]` стоит выше и роняет `KeyError`; ключи `_stamped` и `_storages` из одного отображения). Неэквивалентный патч того же замысла B-I13b (проверка `_stamped` снята): test_hazard_storage_without_sweep_stamp_sweeps_every_tick |
 | B-I14 | `Services/journal/journal.py` | test_hazard_claim_pass_failure_skips_storage |  |
 | B-I15 | `Services/journal/journal.py` | test_hazard_closed_journal_never_starts_sweep_step_and_close_waits |  |
 | B-I16 | `Services/journal/journal.py` | test_hazard_purge_failure_counts_removed_chunks[4000-4000] |  |
@@ -49,9 +51,9 @@ Collect: 65 тестов в пяти файлах предсказанных к�
 | B-I19 | `Services/journal/journal.py` | test_hazard_queued_only_batch_waits_busy_timeout |  |
 | P-12 | `Services/journal/journal.py` | — (выживет / не выведено) | предсказание лида: хотя бы один красный в test_sweep_stamp.py, какой — не выведено; если все зелёные — находка «допуск не закреплён» |
 | C-C1 | `multiprocess_framework/modules/process_module/core/process_module.py` | test_process_wiring_starts_the_sweeper |  |
-| A-I1=C-C2 | `multiprocess_framework/modules/process_module/heartbeat/process_heartbeat.py` | test_sweeper_thread_lifecycle, test_heartbeat_never_runs_document_sweep, test_heartbeat_does_not_sweep_on_any_thread |  |
+| A-I1=C-C2 | `multiprocess_framework/modules/process_module/heartbeat/process_heartbeat.py` | test_heartbeat_never_runs_document_sweep, test_heartbeat_does_not_sweep_on_any_thread | ИСПРАВЛЕНО по воспроизведению (1.5i-fix): test_sweeper_thread_lifecycle убран — в нём нет `ProcessHeartbeat` |
 | A-I11 | `multiprocess_framework/modules/process_module/managers/observability_wiring.py` | test_sweeper_thread_lifecycle, test_audit_through_real_seam |  |
-| C-C3 | `multiprocess_framework/modules/process_module/managers/observability_wiring.py` | test_sweeper_thread_lifecycle, test_stop_while_a_pass_runs, test_concurrent_unwire_during_a_pass, test_restart_during_a_stuck_pass_never_sweeps_twice_at_once | якорь изменён: в bb088fffb ожидание — handle.done.wait(...), а не event.wait; предсказание то же |
+| C-C3 | `multiprocess_framework/modules/process_module/managers/observability_wiring.py` | test_restart_during_a_stuck_pass_never_sweeps_twice_at_once, test_unwire_waits_for_a_hung_pass_of_a_replaced_thread | ИСПРАВЛЕНО по воспроизведению (1.5i-fix): патч `quiet = True` половинчатый — на пути `unwire` ожидание `pass_lock` держит те же 0,5 с и тот же WARNING; красные только на пути `start`. Прежний список (test_sweeper_thread_lifecycle, test_stop_while_a_pass_runs, test_concurrent_unwire_during_a_pass, test_restart_during_a_stuck_pass_never_sweeps_twice_at_once) верен для патча C-C3b (оба ожидания отключены) |
 | C-C4 | `multiprocess_framework/modules/process_module/managers/observability_wiring.py` | test_sweeper_thread_lifecycle, test_idle_stop_is_immediate_and_quiet |  |
 | C-C5 | `multiprocess_framework/modules/process_module/managers/observability_wiring.py` | test_sweeper_thread_lifecycle, test_interval_is_sanitised_before_purge_periodic, test_poisoned_interval_attribute_is_sanitised_too |  |
 | C-C6 | `multiprocess_framework/modules/process_module/managers/observability_wiring.py` | test_interval_is_sanitised_before_purge_periodic |  |
