@@ -66,14 +66,48 @@ from .interfaces import (
     IAgeClock,
     IAuthorVerifier,
     IJournalStorage,
+    ISweepStamp,
+    ISyncWait,
     JournalPassport,
     JournalSinkConfig,
+    StorageFailure,
     describe_failure,
 )
 
 # Вид наблюдаемости, а не голый logging: строки идут в лог процесса. У handle нет exception —
 # отсюда _log.resolve().exception(...); на путях записи — только имя класса (поправка 23).
 _log = FallbackLogger(__name__)
+
+
+def _storage_sync_wait(storage: Any) -> float | None:
+    """Срок ``W`` хранилища ``ISyncWait`` (1.5i) или ``None``: порта нет или число негодно.
+
+    Решается один раз — при сборке журнала (хранилища не меняются до ``close``). ``isinstance`` протокола на
+    3.12 читает атрибут через ``getattr_static``: свойство при проверке не зовётся.
+    """
+    try:
+        if not isinstance(storage, ISyncWait):
+            return None
+        wait = storage.sync_busy_timeout_sec
+    except Exception:  # noqa: BLE001 — хранилище без годного срока пишет по-старому
+        return None
+    return float(wait) if _is_number(wait) and wait >= 0 else None
+
+
+def _has_sweep_stamp(storage: Any) -> bool:
+    """Хранилище с отметкой прохода ``ISweepStamp`` (1.5i); решается один раз — при сборке журнала."""
+    try:
+        return isinstance(storage, ISweepStamp)
+    except Exception:  # noqa: BLE001 — проверка не роняет сборку: без отметки — проход как сейчас
+        return False
+
+
+def _name_lock_timeout() -> StorageFailure:
+    """Отказ «замок имени журнала не взят за срок ``W``» — причина как у замка экземпляра хранилища."""
+    return StorageFailure(
+        "замок имени журнала не взят за срок sync", action="write_batch", failure_cause="ProcessLockTimeout"
+    )
+
 
 _RETRY_PAUSES_SEC = (0.05, 0.2, 0.8)
 _DATA_HEAD_CHARS = 1024
@@ -399,6 +433,9 @@ class Journal:
         self._verifier_failed = 0
         self._default = config.default_storage
         self._storages: dict[str, IJournalStorage | None] = dict(storages)
+        # 1.5i: порты хранилища решаются один раз при сборке, не на каждой записи (кэш ABC протокола).
+        self._sync_waits: dict[str, float | None] = {name: _storage_sync_wait(st) for name, st in storages.items()}
+        self._stamped: dict[str, bool] = {name: _has_sweep_stamp(st) for name, st in storages.items()}
         # stats()["storages"][имя]["path"]: путь файла на сборке (относительный — от cwd открытия); url — никогда.
         self._storage_paths: dict[str, str] = {name: _spec_path(spec) for name, spec in config.storages.items()}
         self._sweep_without_policy = 0  # такты уборки общего хранилища без политики (на хранилище за вызов, 1.5)
@@ -439,6 +476,8 @@ class Journal:
         self._bad_field_values = 0
         self._data_normalized = 0
         self._last_sweep_ts: float | None = None
+        # 1.5i: хранилище → взял ли проход последний purge_periodic (только где спросил отметку); под _stats_lock.
+        self._sweep_pass: dict[str, bool] = {}
         # Предохранитель уборки (1.5f, поправка 78). База часов процесса — для хранилищ без IAgeClock;
         # ставится при сборке и не меняется. Часы — только через атрибут модуля ``time``.
         self._wall0, self._mono0 = time.time(), time.monotonic()
@@ -567,13 +606,24 @@ class Journal:
         records = _elements(records)  # снимок: писатель вправе дописывать список во время обхода
         if not records:
             return 0
+        start = time.monotonic()  # 1.5i: срок W sync-журналов — от входа в вызов
         if not self._enter():
             self._reject_closed_batch(records)
             return 0
         try:
-            self._close_batch_series(records)  # сводки — раньше разбора пачки и замков групп (поправка 54)
+            # сводки — раньше разбора пачки и замков групп (поправка 54); blocked — замок серий не взят за W
+            blocked = self._close_batch_series(records, start)
             groups = self._accept_batch(records)
-            return sum(self._write_group(items) for items in groups.values())
+            if blocked:
+                self._lose_blocked(groups, blocked)
+            total = 0
+            for items in groups.values():
+                if not items:
+                    continue  # все записи группы сняты _lose_blocked
+                deadline = self._group_deadline(items, start)
+                # без срока W — прежний вызов _write_group(items): шов, который подменяют тесты пути записи
+                total += self._write_group(items) if deadline is None else self._write_group(items, deadline)
+            return total
         except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
             # только имя класса: текст и трассировка исключения могут нести значения записей (поправка 23)
             _log.error("пачка журнала не разобрана (%s)", type(exc).__name__)
@@ -626,21 +676,67 @@ class Journal:
             groups.setdefault(state.storage_name, []).append((state, envelope))
         return groups
 
-    def _write_group(self, items: list[tuple[_JournalState, dict]]) -> int:
-        """Один ``write_batch`` группы под замками имён ``sync``-журналов по ``sorted(имя)``."""
+    def _lose_blocked(self, groups: dict[str, list[tuple[_JournalState, dict]]], blocked: set[str]) -> None:
+        """Записи пачки журналов, чей замок серий не взят за срок ``W``: не пишутся, ``lost_sink`` +1 (1.5i).
+
+        Записи уже приняты (``_accept_batch``): ``accepted = written + lost_sink`` сохраняется. Строка лога —
+        раз на журнал, после разбора.
+        """
+        lost: dict[str, _JournalState] = {}
+        for storage_name, items in groups.items():
+            kept: list[tuple[_JournalState, dict]] = []
+            for state, envelope in items:
+                if state.name in blocked:
+                    lost.setdefault(state.name, state)
+                    with self._stats_lock:
+                        state.lost_sink += 1
+                else:
+                    kept.append((state, envelope))
+            groups[storage_name] = kept
+        for state in lost.values():
+            self._say_failure(self._note_failure(state, state.storage_name, "write", _name_lock_timeout()))
+
+    def _group_deadline(self, items: list[tuple[_JournalState, dict]], start: float) -> float | None:
+        """Срок ``W`` пачки группы (1.5i): в группе есть ``sync``-журнал и хранилище ``ISyncWait`` — ``start + W``.
+
+        Группа только из ``queued`` — ``None``: прежний ``write_batch`` и ``busy_timeout_sec`` хранилища.
+        """
+        if all(state.delivery == DELIVERY_QUEUED for state, _ in items):
+            return None
+        wait = self._sync_waits.get(items[0][0].storage_name)
+        return None if wait is None else start + wait
+
+    def _write_group(self, items: list[tuple[_JournalState, dict]], deadline: float | None = None) -> int:
+        """Один ``write_batch`` группы под замками имён ``sync``-журналов по ``sorted(имя)``.
+
+        1.5i: ``deadline`` (``_group_deadline``) — замки имён и ``write_batch_sync`` в остатке срока ``W``; замок
+        не взят — хранилище не зовётся, вся группа — ``lost_sink`` с ``ProcessLockTimeout``. ``None`` — как до 1.5i.
+        """
         storage = items[0][0].storage
         envelopes = [envelope for _, envelope in items]
         locked = {state.name: state for state, _ in items if state.delivery != DELIVERY_QUEUED}
         failure: Exception | None = None
+        notices: list = []
+        written = 0
         with contextlib.ExitStack() as stack:
+            taken = True
             for name in sorted(locked):
-                stack.enter_context(locked[name].lock)
-            with collecting_notices() as notices:
-                try:
-                    written = _written_count(storage.write_batch(envelopes))
-                except Exception as exc:  # noqa: BLE001 — отказ хранилища: lost_sink группе, без повтора
-                    written = 0
-                    failure = exc
+                lock = locked[name].lock
+                if not self._take(lock, deadline):
+                    taken, failure = False, _name_lock_timeout()
+                    break
+                stack.callback(lock.release)
+            if taken:
+                with collecting_notices() as notices:
+                    try:
+                        if deadline is None:
+                            written = _written_count(storage.write_batch(envelopes))
+                        else:
+                            rest = deadline - time.monotonic()
+                            written = _written_count(storage.write_batch_sync(envelopes, rest))
+                    except Exception as exc:  # noqa: BLE001 — отказ хранилища: lost_sink группе, без повтора
+                        written = 0
+                        failure = exc
         for notice in notices:  # строки хранилища — после замков имён
             say_notice(notice)
         written = min(max(written, 0), len(items))  # короткий возврат: первые n записаны
@@ -745,6 +841,26 @@ class Journal:
             if self._inflight == 0:
                 self._gate.notify_all()
 
+    def _deadline(self, state: _JournalState, start: float) -> float | None:
+        """Срок ``W`` записи ``sync`` (1.5i): ``start + W`` у хранилища ``ISyncWait``, иначе ``None`` (ждать)."""
+        if state.delivery == DELIVERY_QUEUED or state.storage is None:
+            return None
+        wait = self._sync_waits.get(state.storage_name)
+        return None if wait is None else start + wait
+
+    @staticmethod
+    def _take(lock: Any, deadline: float | None) -> bool:
+        """Взять замок: ``deadline`` ``None`` — ждать; иначе с остатком срока, истёк — ``False``.
+
+        Истёкший срок — ``False`` и при своём ``RLock``: сводки прохода, не успевшие в ``W``, не пишутся.
+        """
+        if deadline is None:
+            return lock.acquire()
+        rest = deadline - time.monotonic()
+        if rest <= 0:
+            return False
+        return lock.acquire(timeout=min(rest, threading.TIMEOUT_MAX))
+
     def _submit(self, name: str, fields: dict, event: Any, *, from_record: bool) -> int:
         """Ядро ``append`` и ``record``: вернуть ``seq`` принятой записи или 0."""
         if name.startswith(RESERVED_PREFIX):  # раньше close и enabled (CTO §B п. 4)
@@ -768,6 +884,7 @@ class Journal:
             self._leave()
 
     def _submit_open(self, name: str, fields: dict, event: Any, from_record: bool) -> int:
+        start = time.monotonic()  # 1.5i: срок W sync-записи — от входа в вызов
         state = self._state(name)
         passport = state.passport
         if not passport.enabled:
@@ -776,25 +893,46 @@ class Journal:
             return 0
         envelope = self._accept(state, fields, event, from_record)  # разбор и verify — вне замка серий
         collapsing = passport.collapse_sec > 0 and envelope["event"] in passport.collapse_events
+        deadline = self._deadline(state, start)
         deferred: _Deferred = []
         try:
             if not collapsing and not state.series:  # сегодняшний путь: замок серий не берётся
                 self._admit(state, envelope)
-                return self._send(state, envelope, deferred)
-            with state.lock:
-                return self._submit_series(state, envelope, collapsing, deferred)
+                return self._send(state, envelope, deferred, deadline)
+            if not self._take(state.lock, deadline):  # замок серий не взят за W: запись принята и потеряна
+                self._admit(state, envelope)
+                with self._stats_lock:
+                    state.lost_sink += 1
+                line = self._note_failure(state, state.storage_name, "write", _name_lock_timeout())
+                if line is not None:
+                    deferred.append(line)
+                return 0
+            try:
+                return self._submit_series(state, envelope, collapsing, deferred, deadline)
+            finally:
+                state.lock.release()
         finally:
             self._warn_deferred(state, deferred)  # строки лога — после выхода из замка (поправка 54)
 
-    def _submit_series(self, state: _JournalState, envelope: dict, collapsing: bool, deferred: _Deferred) -> int:
-        """Шаги 2.1–2.4 «Запись в журнал со схлопыванием» (поправка 54); зовётся под ``state.lock``."""
-        self._close_series(state, _expired(state), deferred)  # 2.1: срок — раньше сравнения ключа
+    def _submit_series(
+        self,
+        state: _JournalState,
+        envelope: dict,
+        collapsing: bool,
+        deferred: _Deferred,
+        deadline: float | None = None,
+    ) -> int:
+        """Шаги 2.1–2.4 «Запись в журнал со схлопыванием» (поправка 54); зовётся под ``state.lock``.
+
+        ``deadline`` — срок ``W`` вызова (1.5i): сводки и сама запись пишутся в его остатке.
+        """
+        self._close_series(state, _expired(state), deferred, deadline)  # 2.1: срок — раньше сравнения ключа
         key = tuple(envelope[field] for field in _SERIES_KEY) if collapsing else None
         full = False
         if key is not None:
             series = state.series.get(key)
             if series is None and len(state.series) >= COLLAPSE_MAX_SERIES:  # 2.3: закрыть открытую раньше всех
-                self._close_series(state, [next(iter(state.series.items()))], deferred)
+                self._close_series(state, [next(iter(state.series.items()))], deferred, deadline)
                 # Хранилище могло писать в журнал изнутри write_batch сводки: таблица читается заново
                 # (ревью стадии 5, п. 2). Повтор не регистрируется поверх открытой серии; таблица, снова
                 # полная, — запись идёт без серии (второго вытеснения нет: обход без границы).
@@ -808,22 +946,33 @@ class Journal:
                 return series.result
         self._admit(state, envelope)  # 2.4: обычный путь
         if key is None or full:
-            return self._send(state, envelope, deferred)
+            return self._send(state, envelope, deferred, deadline)
         series = _Series(envelope)
         state.series[key] = series  # до записи: хранилище, пишущее в журнал изнутри write_batch, видит серию
-        series.result = self._send(state, envelope, deferred)
+        series.result = self._send(state, envelope, deferred, deadline)
         return series.result
 
-    def _close_series(self, state: _JournalState, items: list[tuple[tuple, _Series]], deferred: _Deferred) -> None:
-        """Закрыть серии: снять из таблицы, затем сводка при ``repeats >= 1``; зовётся под ``state.lock``."""
+    def _close_series(
+        self,
+        state: _JournalState,
+        items: list[tuple[tuple, _Series]],
+        deferred: _Deferred,
+        deadline: float | None = None,
+    ) -> None:
+        """Закрыть серии: снять из таблицы, затем сводка при ``repeats >= 1``; зовётся под ``state.lock``.
+
+        ``deadline`` (1.5i) — общий срок ``W`` на проход: сводка после срока не пишется (``lost_sink``).
+        """
         for key, series in items:
             if state.series.get(key) is not series:
                 continue  # уже закрыта вложенным вызовом (хранилище писало в журнал изнутри write_batch)
             del state.series[key]
             if series.repeats >= 1:
-                self._write_summary(state, series, deferred)
+                self._write_summary(state, series, deferred, deadline)
 
-    def _write_summary(self, state: _JournalState, series: _Series, deferred: _Deferred) -> None:
+    def _write_summary(
+        self, state: _JournalState, series: _Series, deferred: _Deferred, deadline: float | None = None
+    ) -> None:
         """Сводка серии мимо ``_envelope`` и ``verify``: свой ``seq``, путь записи журнала (поправка 54)."""
         envelope = dict(series.first)
         for field in _SUMMARY_DEFAULTS:
@@ -836,10 +985,16 @@ class Journal:
         envelope["repeats"] = series.repeats
         envelope["data"] = {"collapse": {"first_ts": series.first_ts, "first_seq": series.first_seq}}
         self._admit(state, envelope)
-        self._send(state, envelope, deferred)
+        self._send(state, envelope, deferred, deadline)
 
     def _sweep_series(
-        self, state: _JournalState, *, timeout: float | None, expired_only: bool = False, always: bool = False
+        self,
+        state: _JournalState,
+        *,
+        timeout: float | None,
+        expired_only: bool = False,
+        always: bool = False,
+        deadline: float | None = None,
     ) -> bool:
         """Закрыть серии журнала под его замком: ``timeout`` ``None`` — ждать, иначе срок; ``False`` — не взят.
 
@@ -847,10 +1002,14 @@ class Journal:
         ``write_batch`` сводки, остаётся до следующего закрытия (иначе обход без конца). ``always`` — брать
         замок и при пустой таблице: пишущий под замком мог снять серию и ещё писать её сводку (``close``).
         Срок ожидания ограничен сверху ``threading.TIMEOUT_MAX`` (``math.inf`` и 1e7 — не ``OverflowError``).
+        ``deadline`` (1.5i, только поток писателя) — срок ``W``: замок и все сводки прохода в его остатке;
+        ``close``, ``flush`` и уборка его не дают.
         """
         if not state.series and not always:
             return True
-        if timeout is None:
+        if deadline is not None:
+            locked = self._take(state.lock, deadline)
+        elif timeout is None:
             locked = state.lock.acquire()
         else:
             locked = state.lock.acquire(timeout=min(max(0.0, timeout), threading.TIMEOUT_MAX))
@@ -859,7 +1018,7 @@ class Journal:
         deferred: _Deferred = []
         try:
             items = _expired(state) if expired_only else list(state.series.items())
-            self._close_series(state, items, deferred)
+            self._close_series(state, items, deferred, deadline)
         finally:
             state.lock.release()
             self._warn_deferred(state, deferred)
@@ -891,19 +1050,27 @@ class Journal:
             except Exception as exc:  # noqa: BLE001 — сбой одного журнала не роняет соседей
                 _log.warning("журнал %r: сводки уборки не записаны (%s)", state.name, type(exc).__name__)
 
-    def _close_batch_series(self, records: list) -> None:
-        """``append_records``: у журналов пачки — все серии, по одному замку за раз (поправка 54)."""
+    def _close_batch_series(self, records: list, start: float | None = None) -> set[str]:
+        """``append_records``: у журналов пачки — все серии, по одному замку за раз (поправка 54).
+
+        1.5i: у ``sync``-журнала на хранилище ``ISyncWait`` замок и сводки — в сроке ``W`` от ``start``; замок не
+        взят — имя в возврате (записи пачки этого журнала теряются, ``ProcessLockTimeout``).
+        """
+        blocked: set[str] = set()
         if not any(state.series for state in list(self._states.values())):
-            return  # серий нет ни у одного журнала: пачка не платит за разбор имён (ревью стадии 5, п. 6)
+            return blocked  # серий нет ни у одного журнала: пачка не платит за разбор имён (ревью стадии 5, п. 6)
         names = dict.fromkeys(name for name in map(_record_name, records) if name is not None)
         for name in names:
             state = self._states.get(name)
             if state is None:
                 continue
+            deadline = self._deadline(state, start) if start is not None else None
             try:
-                self._sweep_series(state, timeout=None)
+                if not self._sweep_series(state, timeout=None, deadline=deadline):
+                    blocked.add(name)
             except Exception as exc:  # noqa: BLE001 — сбой сводок не роняет пачку
                 _log.warning("журнал %r: сводки перед пачкой не записаны (%s)", name, type(exc).__name__)
+        return blocked
 
     def _warn_deferred(self, state: _JournalState, deferred: _Deferred) -> None:
         """Отложенные строки лога — после замка серий; метка вытеснения — голос очереди (поправка 57).
@@ -985,8 +1152,11 @@ class Journal:
             if not state.known:
                 self._unknown_writes += 1
 
-    def _send(self, state: _JournalState, envelope: dict, deferred: _Deferred) -> int:
-        """Доставка принятой записи: её ``seq`` или 0; строки лога — в ``deferred``, вывод после замка."""
+    def _send(self, state: _JournalState, envelope: dict, deferred: _Deferred, deadline: float | None = None) -> int:
+        """Доставка принятой записи: её ``seq`` или 0; строки лога — в ``deferred``, вывод после замка.
+
+        ``deadline`` — срок ``W`` записи ``sync`` (1.5i) или ``None``; очереди ``queued`` не касается.
+        """
         seq = envelope["seq"]
         if state.storage is None:
             with self._stats_lock:
@@ -1005,7 +1175,7 @@ class Journal:
                     state.closed_drops += 1
                 return 0
             return seq
-        return seq if self._store(state, envelope, deferred) else 0
+        return seq if self._store(state, envelope, deferred, deadline) else 0
 
     def _check_author(self, state: _JournalState, envelope: dict, credential: Any) -> None:
         """``author_check`` / ``author_verified`` ставит только библиотека (contract-v1, 1.1a).
@@ -1066,15 +1236,29 @@ class Journal:
             self._seq[key] = value
         return value
 
-    def _store(self, state: _JournalState, envelope: dict, deferred: _Deferred) -> bool:
+    def _store(self, state: _JournalState, envelope: dict, deferred: _Deferred, deadline: float | None = None) -> bool:
+        """Запись под замком имени. ``deadline`` (1.5i): замок — с остатком срока ``W``, не взят — хранилище не
+        зовётся (``ProcessLockTimeout``); взят — ``write_batch_sync`` с остатком. ``None`` — как до 1.5i."""
         storage = state.storage  # не None: проверено в _send
         failure: Exception | None = None
-        with state.lock, collecting_notices() as notices:
+        notices: list = []
+        written = 0
+        if not self._take(state.lock, deadline):
+            failure = _name_lock_timeout()
+        else:
             try:
-                written = _written_count(storage.write_batch([envelope]))
-            except Exception as exc:  # noqa: BLE001 — отказ хранилища: False и lost_sink
-                written = 0
-                failure = exc
+                with collecting_notices() as notices:
+                    try:
+                        if deadline is None:
+                            written = _written_count(storage.write_batch([envelope]))
+                        else:
+                            rest = deadline - time.monotonic()
+                            written = _written_count(storage.write_batch_sync([envelope], rest))
+                    except Exception as exc:  # noqa: BLE001 — отказ хранилища: False и lost_sink
+                        written = 0
+                        failure = exc
+            finally:
+                state.lock.release()
         deferred.extend(notices)  # строки хранилища — тоже после замка имени (выводит зовущий)
         with self._stats_lock:
             if written >= 1:
@@ -1368,18 +1552,8 @@ class Journal:
                     self._close_expired_series(journal)
                 finally:
                     self._leave()
-            groups: dict[str, list[_JournalState]] = {}  # хранилище → его журналы, в порядке паспортов
-            for state in list(self._states.values()):
-                if journal is not None and state.name != journal:
-                    continue
-                if state.known and state.storage is not None:
-                    groups.setdefault(state.storage_name, []).append(state)
-            if journal is None:  # полный такт двигает часы и тех общих хранилищ, где у процесса нет журналов
-                for name, storage in self._storages.items():
-                    if storage is not None:
-                        groups.setdefault(name, [])
             total = 0
-            for storage_name, states in groups.items():
+            for storage_name, states in self._purge_groups(journal).items():
                 total += self._sweep_storage(storage_name, states, moment, wall, mono, full=journal is None)
             if journal is None:
                 self._last_sweep_ts = moment if moment is not None else wall
@@ -1387,6 +1561,64 @@ class Journal:
         except Exception:  # noqa: BLE001
             _log.resolve().exception("уборка журнала не удалась")
             return 0
+
+    def _purge_groups(self, journal: str | None) -> dict[str, list[_JournalState]]:
+        """Хранилище → его журналы в порядке паспортов; полный такт (``journal`` ``None``) — и хранилища без них."""
+        groups: dict[str, list[_JournalState]] = {}
+        for state in list(self._states.values()):
+            if journal is not None and state.name != journal:
+                continue
+            if state.known and state.storage is not None:
+                groups.setdefault(state.storage_name, []).append(state)
+        if journal is None:  # полный такт двигает часы и тех общих хранилищ, где у процесса нет журналов
+            for name, storage in self._storages.items():
+                if storage is not None:
+                    groups.setdefault(name, [])
+        return groups
+
+    def purge_periodic(self, interval_sec: float, /) -> int:
+        """Такт потока уборки (1.5i): полный ``purge_expired()`` с отметкой прохода общего хранилища.
+
+        Pre: ``interval_sec`` — конечное число ``> 0`` (не ``bool``), иначе ``ValueError`` до любого вызова
+            хранилища.
+        Post: хранилище ``ISweepStamp`` с политикой своей ревизии (П3) — ``claim_pass(ревизия, interval_sec −
+            min(60, interval_sec / 10), time.monotonic)``: ``False`` или исключение — хранилище пропущено (ни
+            удаления, ни ``advance_age_clock``; исключение — ``storage_errors.<имя>.op = "purge"``). Чужая или пустая
+            ревизия, хранилище без ``ISweepStamp`` — проход как у ``purge_expired()``. Каждый шаг хранилища — внутри
+            ``_enter``/``_leave``: закрытый журнал шаг не начинает, ``close`` ждёт идущий. ``stats()["sweep_pass"]``
+            — хранилища, где этот вызов спросил отметку. ``last_sweep_ts`` — если цикл не прерван закрытием.
+        """
+        if not _is_number(interval_sec) or interval_sec <= 0:
+            raise ValueError("purge_periodic: интервал — конечное число > 0")
+        passes: dict[str, bool] = {}
+        try:
+            wall, mono = time.time(), time.monotonic()
+            if self._enter():  # сводки истёкших серий — как у purge_expired; после close — нет
+                try:
+                    self._close_expired_series(None)
+                finally:
+                    self._leave()
+            total = 0
+            interrupted = False
+            for storage_name, states in self._purge_groups(None).items():
+                if not self._enter():
+                    interrupted = True  # журнал закрыт: следующий шаг не начинается
+                    break
+                try:
+                    total += self._sweep_storage(
+                        storage_name, states, None, wall, mono, full=True, interval=interval_sec, passes=passes
+                    )
+                finally:
+                    self._leave()
+            if not interrupted:
+                self._last_sweep_ts = wall
+            return total
+        except Exception:  # noqa: BLE001
+            _log.resolve().exception("уборка журнала не удалась")
+            return 0
+        finally:
+            with self._stats_lock:
+                self._sweep_pass = passes
 
     def _sweep_storage(
         self,
@@ -1397,11 +1629,15 @@ class Journal:
         mono: float | None,
         *,
         full: bool,
+        interval: float | None = None,
+        passes: dict[str, bool] | None = None,
     ) -> int:
         """Уборка одного хранилища за такт; отказ любого шага не роняет соседние хранилища.
 
         Явный ``moment`` — срез по ``ts`` у всех хранилищ, часы возраста не читаются. Иначе общее хранилище с
         ``IAgeClock`` — по точкам часов возраста (``purge_aged``), прочие — по ``min(w, wall0 + (m − mono0))``.
+        ``interval`` (1.5i, только ``purge_periodic``): своя ревизия и ``ISweepStamp`` — сперва отметка прохода,
+        итог в ``passes``; не взята — ``0`` без удаления и без ``advance_age_clock``.
         """
         storage = self._storages[storage_name]
         mode = _purge_mode(storage)
@@ -1430,6 +1666,18 @@ class Journal:
         if policy is not None and not current:
             with self._stats_lock:
                 self._sweep_policy_mismatch += 1  # П3: на хранилище за вызов
+        # 1.5i: отметка — после age_clock() и policy(), до удаления; только своя ревизия и ISweepStamp.
+        if interval is not None and current and self._stamped.get(storage_name, False):
+            try:
+                min_age = interval - min(60.0, interval / 10.0)
+                won = bool(storage.claim_pass(self._config_rev, min_age, time.monotonic))
+            except Exception as exc:  # noqa: BLE001 — отметка не взята: проход пропущен, соседи убираются
+                won = False
+                self._say_failure(self._note_failure(None, storage_name, "purge", exc))
+            if passes is not None:
+                passes[storage_name] = won
+            if not won:
+                return 0
         total = 0
         for state in states:
             if mode == _PURGE_BY_PASSPORT:
@@ -1449,6 +1697,12 @@ class Journal:
                     older = moment - retention if retention is not None else None
                     removed = storage.purge(state.name, older_than_ts=older, keep_last=cap)
             except Exception as exc:  # noqa: BLE001 — уборка одного журнала не роняет остальные
+                # 1.5i: записанные куски до отказа (StorageFailure.removed) — в purged и в возврат
+                removed = _written_count(getattr(exc, "removed", 0))
+                if removed > 0:
+                    with self._stats_lock:
+                        state.purged += removed
+                    total += removed
                 self._say_failure(self._note_failure(state, storage_name, "purge", exc))
                 continue
             count = _written_count(removed)
@@ -1654,6 +1908,7 @@ class Journal:
                     "group_hint_undeclared": self._group_hint_undeclared,
                     "classify_failed": self._classify_failed,
                     "group_unknown_keys": groups.unknown_keys,
+                    "sweep_pass": dict(self._sweep_pass),  # 1.5i
                 }
                 ages = dict(self._storage_age)
             storages = {}  # policy() — вне _stats_lock: вызов хранилища

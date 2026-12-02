@@ -514,3 +514,176 @@ def test_hazard_sync_busy_timeout_stays_on_its_connection(tmp_path):
     finally:
         holder.close()
         store.close()
+
+
+# -- опасности автора (1.5i, часть B: журнал) --------------------------------------------
+#
+# Срок ``W`` журнала — на весь вызов писателя: замки имён (``_store``, ``_write_group``, ``_submit_open``,
+# ``_close_batch_series``) и сводки серий одного прохода. Двойник ``ISyncWait`` держит запись по событию или
+# спит ``delay``; и ``write_batch``, и ``write_batch_sync`` идут через задержку, так что прежний путь (без срока)
+# краснеет временем, а не стендом. Всё зависающее — в daemon-потоке со сроком.
+
+_GATED_STORAGES: list = []
+
+
+class _GatedSyncStorage(MemoryStorage):
+    """``sync_busy_timeout_sec = 0.3``; запись ждёт ``gate`` до 5 с (``hold``) или спит ``delay``."""
+
+    sync_busy_timeout_sec = 0.3
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[str, list[tuple], float | None]] = []  # (вид, [(event, repeats)], wait_sec)
+        self.entered = threading.Event()
+        self.gate = threading.Event()
+        self.hold = False
+        self.delay = 0.0
+
+    def _slow(self, kind: str, records: list[dict], wait_sec: float | None) -> None:
+        self.calls.append((kind, [(r.get("event"), r.get("repeats")) for r in records], wait_sec))
+        self.entered.set()
+        if self.hold:
+            self.gate.wait(5.0)
+        elif self.delay:
+            time.sleep(self.delay)
+
+    def write_batch(self, records: list[dict]) -> int:
+        self._slow("plain", records, None)
+        return super().write_batch(records)
+
+    def write_batch_sync(self, records: list[dict], wait_sec: float, /) -> int:
+        self._slow("sync", records, wait_sec)
+        return super().write_batch(records)
+
+
+def make_gated_sync(config: dict) -> _GatedSyncStorage:
+    storage = _GatedSyncStorage()
+    _GATED_STORAGES.append(storage)
+    return storage
+
+
+def _gated_config(**passport) -> dict:
+    return {
+        "default_storage": "gated",
+        "storages": {"gated": {"factory": f"{__name__}:make_gated_sync", "config": {}}},
+        "journals": {"verdict": {"delivery": "sync", **passport}},
+    }
+
+
+def _counts(journal, name: str = "verdict") -> tuple[int, int, int]:
+    row = journal.stats()["journals"][name]
+    return row["accepted"], row["written"], row["lost_sink"]
+
+
+def test_queued_waits_busy_timeout_not_sync_wait(tmp_path, build):
+    """Страж: ``queued``-журнал на хранилище со сроком ``sync`` ждёт свой ``busy_timeout_sec`` (3 с), а не
+    ``sync_busy_timeout_sec`` (0,5 с): чужой замок 1,2 с запись не теряет (``retention.md``, страж автора)."""
+    db = tmp_path / "documents.db"
+    journal = build(
+        {
+            "default_storage": "main",
+            "storages": {
+                "main": {
+                    "factory": SQL_FACTORY,
+                    "config": {"db_path": str(db), "busy_timeout_sec": 3.0, "sync_busy_timeout_sec": 0.5},
+                }
+            },
+            "journals": {"audit": {"delivery": "queued", "retry": 0}},
+        }
+    )
+    with _foreign_lock(db):
+        assert journal.record("audit", "w") > 0
+        time.sleep(1.2)
+    journal.flush(5.0)
+    row = journal.stats()["journals"]["audit"]
+    assert (row["written"], row["lost_sink"]) == (1, 0), row
+    assert _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'audit'") == [(1,)]
+
+
+def test_hazard_batch_name_lock_bounded_by_sync_wait(tmp_path, build):
+    """``_write_group``: замок имени держит свой же писатель — пачка ждёт не дольше ``W`` и хранилище не зовёт;
+    чужой замок файла — пачка отказывает за ``W`` причиной ``SQLITE_BUSY``."""
+    journal = build(_gated_config())
+    storage = _GATED_STORAGES[-1]
+    storage.hold = True
+    first = _Call(lambda: journal.record("verdict", "a"))
+    assert storage.entered.wait(2.0), "стенд: первая запись не дошла до хранилища"
+    second = _Call(lambda: journal.append_records([{"journal": "verdict", "event": "b"}])).wait()
+    storage.gate.set()
+    first.wait()
+    assert second.elapsed < 1.0, f"пачка ждала замок имени {second.elapsed:.3f} с"
+    assert second.value == 0
+    assert _last_error(journal)["cause"] == "ProcessLockTimeout"
+    assert [(kind, [event for event, _ in events]) for kind, events, _ in storage.calls] == [("sync", ["a"])]
+    wait_sec = storage.calls[0][2]
+    assert 0.0 < wait_sec <= 0.3, f"хранилищу отдан не остаток срока: {wait_sec}"
+    assert _counts(journal) == (2, 1, 1), "accepted != written + lost_sink"
+
+    # Плечо 2: SQL, чужой замок файла.
+    db = tmp_path / "documents.db"
+    journal = build(_sql_config(db))
+    with _foreign_lock(db):
+        call = _Call(lambda: journal.append_records([{"journal": "verdict", "event": "b"}])).wait()
+        assert 0.45 <= call.elapsed < 1.0, f"пачка вернулась через {call.elapsed:.3f} с"
+        assert call.value == 0
+        error = _last_error(journal)
+        assert (error["cause"], error["code"]) == ("OperationalError", "SQLITE_BUSY")
+
+
+def test_hazard_collapsing_record_bounded_on_series_lock(build):
+    """``_submit_open``: схлопываемая запись берёт замок серий со сроком ``W`` — не ждёт чужую долгую запись."""
+    journal = build(_gated_config(collapse_sec=60, collapse_events=["e"]))
+    storage = _GATED_STORAGES[-1]
+    storage.hold = True
+    first = _Call(lambda: journal.record("verdict", "x"))
+    assert storage.entered.wait(2.0), "стенд: первая запись не дошла до хранилища"
+    second = _Call(lambda: journal.record("verdict", "e")).wait()
+    storage.gate.set()
+    first.wait()
+    assert second.elapsed < 1.0, f"схлопываемая запись ждала {second.elapsed:.3f} с"
+    assert second.value == 0
+    assert _last_error(journal)["cause"] == "ProcessLockTimeout"
+    assert len(storage.calls) == 1
+    assert _counts(journal) == (2, 1, 1), "accepted != written + lost_sink"
+
+
+def test_hazard_batch_series_close_bounded(build):
+    """``_close_batch_series``: замок серий журнала пачки держит писатель — пачка ждёт не дольше ``W``, её запись
+    этого журнала теряется (``ProcessLockTimeout``), хранилище не зовётся."""
+    journal = build(_gated_config(collapse_sec=60, collapse_events=["e"]))
+    storage = _GATED_STORAGES[-1]
+    storage.hold = True
+    first = _Call(lambda: journal.record("verdict", "e"))  # серия открыта до записи, замок серий — у писателя
+    assert storage.entered.wait(2.0), "стенд: первая запись не дошла до хранилища"
+    second = _Call(lambda: journal.append_records([{"journal": "verdict", "event": "z"}])).wait()
+    storage.gate.set()
+    first.wait()
+    assert second.elapsed < 1.0, f"пачка ждала замок серий {second.elapsed:.3f} с"
+    assert second.value == 0
+    assert _last_error(journal)["cause"] == "ProcessLockTimeout"
+    assert len(storage.calls) == 1
+    assert _counts(journal) == (2, 1, 1), "accepted != written + lost_sink"
+
+
+def test_hazard_series_summaries_share_one_sync_wait(build):
+    """Сводки серий одного прохода — общий срок ``W`` (0,3 с), а не свежий на каждую: 5 сводок по 0,2 с не
+    пишутся все, пачка возвращается раньше 1 с, недописанное — ``lost_sink`` с ``ProcessLockTimeout``."""
+    journal = build(_gated_config(collapse_sec=60, collapse_events=["e"]))
+    storage = _GATED_STORAGES[-1]
+    for i in range(5):  # 5 серий, у каждой один повтор
+        for _ in range(2):
+            assert journal.record("verdict", "e", subject=f"s{i}") > 0
+    assert _counts(journal) == (5, 5, 0), "стенд: серии не открылись"
+    storage.calls.clear()
+    storage.delay = 0.2
+
+    call = _Call(lambda: journal.append_records([{"journal": "verdict", "event": "z"}])).wait()
+
+    summaries = [events for _, events, _ in storage.calls if events[0][0] == "e"]  # сводки серий события "e"
+    assert len(summaries) == len(storage.calls), f"стенд: запись пачки дошла до хранилища: {storage.calls}"
+    assert call.elapsed < 1.0, f"сводки и пачка шли {call.elapsed:.3f} с — срок W свежий на каждую сводку"
+    assert 1 <= len(summaries) <= 3, f"сводок записано {len(summaries)} из 5"
+    assert call.value == 0, "запись пачки прошла после истёкшего срока"
+    assert _last_error(journal)["cause"] == "ProcessLockTimeout"
+    lost = 5 - len(summaries) + 1  # недописанные сводки и запись пачки
+    assert _counts(journal) == (5 + 5 + 1, 5 + len(summaries), lost), "accepted != written + lost_sink"

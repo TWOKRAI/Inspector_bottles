@@ -355,3 +355,217 @@ def test_stamp_claim_contract(tmp_path):
         assert isinstance(store, interfaces.ISweepStamp)
     finally:
         store.close()
+
+
+# -- опасности автора (1.5i, часть B: журнал) --------------------------------------------
+#
+# Не слепые: их пишет исполнитель журнала. Хранилище без ``ISweepStamp`` и с отказом ``claim_pass`` — подкласс
+# ``DocumentStore``, экземпляру которого фабрика меняет ``__class__`` (НЕ ``monkeypatch`` на ``DocumentStore``:
+# кэш ABC протокола помнит прошлый положительный ``isinstance``).
+
+from Services.documents.store import DocumentStore  # noqa: E402
+from Services.journal.interfaces import StorageFailure  # noqa: E402
+from Services.journal.memory_storage import MemoryStorage  # noqa: E402
+
+
+class _NoStamp(DocumentStore):
+    claim_pass = None  # протокол ISweepStamp не выполнен
+
+
+class _BusyStamp(DocumentStore):
+    def claim_pass(self, rev, min_age_sec, now, /):
+        raise StorageFailure(
+            "отметка не взята", action="claim_pass", failure_cause="OperationalError", failure_code="SQLITE_BUSY"
+        )
+
+
+_STORE_CLASS: list = [None]  # класс, который фабрика ставит следующему хранилищу; None — как есть
+
+
+def make_switch_storage(config: dict):
+    store = make_journal_storage(config)
+    if _STORE_CLASS[0] is not None:
+        store.__class__ = _STORE_CLASS[0]
+    return store
+
+
+@pytest.fixture
+def switch():
+    _STORE_CLASS[0] = None
+    yield _STORE_CLASS
+    _STORE_CLASS[0] = None
+
+
+def _switch_config(db) -> dict:
+    """Как ``_verdict_config``, но фабрика хранилища — ``make_switch_storage`` (политика той же ревизии)."""
+    section = {
+        "factory": SINK_FACTORY,
+        "config": {
+            "default_storage": "main",
+            "storages": {"main": {"factory": f"{__name__}:make_switch_storage", "config": {"db_path": str(db)}}},
+            "journals": {"verdict": {"delivery": "sync", "retention_sec": _MONTH}},
+        },
+    }
+    resolved = policy.resolve_journal_config(section, None)
+    result = _bounded(lambda: policy.publish_policy(resolved))
+    assert result["failed"] == {} and result["published"], result
+    return resolved["config"]
+
+
+def _rows(db) -> int:
+    return _sql(db, "SELECT COUNT(*) FROM documents WHERE kind = 'verdict'")[0][0]
+
+
+def test_hazard_storage_without_sweep_stamp_sweeps_every_tick(tmp_path, clock, build, switch):
+    """Хранилище без ``ISweepStamp``: отметка не спрашивается (``sweep_pass == {}``, строки ``sweep_stamp``
+    нет), каждый такт — полный проход."""
+    db = tmp_path / "documents.db"
+    config = _switch_config(db)
+    switch[0] = _NoStamp
+    a, b = build(config), build(config)
+    _tick(a)
+    _tick(b)
+    assert a.stats()["sweep_pass"] == {} and b.stats()["sweep_pass"] == {}
+    assert _sql(db, "SELECT COUNT(*) FROM journal_meta WHERE key = 'sweep_stamp'") == [(0,)]
+    _write8(a)
+    _tick(a)  # точка часов возраста после записей: их возраст доказан порядком
+    clock.advance(31 * _DAY)
+    assert _tick(b) == 8, "без отметки такт удаляет по сроку"
+    assert _rows(db) == 0
+
+
+def test_hazard_claim_pass_failure_skips_storage(tmp_path, clock, build, switch):
+    """``claim_pass`` бросает: хранилище пропущено (ни удаления, ни ``advance_age_clock``),
+    ``storage_errors.main.op == "purge"``, ``sweep_pass == {"main": False}``."""
+    db = tmp_path / "documents.db"
+    config = _switch_config(db)
+    a = build(config)
+    switch[0] = _BusyStamp
+    b = build(config)
+    _tick(a)  # A берёт отметку и ставит точку часов возраста
+    _write8(a)
+    assert _bounded(a.purge_expired) == 0  # ручной такт: точка часов после записей, отметку не трогает
+    clock.advance(31 * _DAY)
+    points = _points(db)
+
+    assert _tick(b) == 0
+    assert b.stats()["storage_errors"]["main"]["op"] == "purge"
+    assert b.stats()["sweep_pass"] == {"main": False}
+    assert _points(db) == points, "пропущенный проход поднял часы возраста"
+    assert b.stats()["storages"]["main"]["age"] is None
+    assert _rows(db) == 8
+    assert _tick(a) == 8, "стенд: записи удалимы — плечо B не пустое"
+
+
+_EVENTS: list = []
+
+
+class _GatedPurgeStorage(MemoryStorage):
+    """``purge`` пишет начало и конец и ждёт ``gate`` до 5 с; ``close`` пишет «close»."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gate = threading.Event()
+        self.started = threading.Event()
+        self.removed: object = None  # не None — purge бросает StorageFailure(removed=...)
+
+    def purge(self, journal, *, older_than_ts=None, keep_last=None):
+        _EVENTS.append("purge-start")
+        self.started.set()
+        if self.removed is not None:
+            raise StorageFailure(
+                "кусок отказал",
+                action="purge",
+                failure_cause="OperationalError",
+                failure_code="SQLITE_BUSY",
+                removed=self.removed,
+            )
+        self.gate.wait(5.0)
+        _EVENTS.append("purge-end")
+        return super().purge(journal, older_than_ts=older_than_ts, keep_last=keep_last)
+
+    def close(self) -> None:
+        _EVENTS.append("close")
+        super().close()
+
+
+_GATED_PURGE: list = []
+
+
+def make_gated_purge(config: dict) -> _GatedPurgeStorage:
+    storage = _GatedPurgeStorage()
+    _GATED_PURGE.append(storage)
+    return storage
+
+
+def _gated_purge_journal():
+    """Без ``Clock``: ``close`` ждёт по настоящим часам."""
+    _EVENTS.clear()
+    _GATED_PURGE.clear()
+    return make_journal_sink(
+        {
+            "default_storage": "mem",
+            "storages": {"mem": {"factory": f"{__name__}:make_gated_purge", "config": {}}},
+            "journals": {"verdict": {"delivery": "sync", "retention_sec": 60}},
+        }
+    )
+
+
+def test_hazard_closed_journal_never_starts_sweep_step_and_close_waits():
+    """Закрытый журнал шаг уборки не начинает; ``close`` ждёт идущий шаг (порядок «начало, конец, close»)."""
+    journal = _gated_purge_journal()
+    try:
+        journal.close()
+        assert _bounded(lambda: journal.purge_periodic(3600.0), 10.0) == 0
+        assert "purge-start" not in _EVENTS
+        assert journal.stats()["sweep_pass"] == {}
+    finally:
+        reset_current_journal()
+
+    journal = _gated_purge_journal()
+    storage = _GATED_PURGE[-1]
+    try:
+        sweeper = threading.Thread(target=lambda: journal.purge_periodic(3600.0), daemon=True)
+        sweeper.start()
+        assert storage.started.wait(5.0), "стенд: уборка не дошла до purge"
+        closer = threading.Thread(target=lambda: journal.close(2.0), daemon=True)
+        closer.start()
+        time.sleep(0.3)
+        assert "close" not in _EVENTS, f"close не ждёт идущий шаг: {_EVENTS}"
+        storage.gate.set()
+        sweeper.join(10.0)
+        closer.join(10.0)
+        assert not sweeper.is_alive() and not closer.is_alive()
+        assert _EVENTS == ["purge-start", "purge-end", "close"]
+    finally:
+        storage.gate.set()
+        journal.close()
+        reset_current_journal()
+
+
+@pytest.mark.parametrize(("removed", "expected"), [(4000, 4000), (True, 0), (-3, 0)])
+def test_hazard_purge_failure_counts_removed_chunks(removed, expected):
+    """Отказ уборки после записанных кусков: ``removed`` идёт в ``purged`` и в возврат; ``True`` и ``-3`` — 0."""
+    journal = _gated_purge_journal()
+    _GATED_PURGE[-1].removed = removed
+    try:
+        assert _bounded(lambda: journal.purge_periodic(3600.0), 10.0) == expected
+        row = journal.stats()["journals"]["verdict"]
+        assert row["purged"] == expected
+        assert row["last_error"]["op"] == "purge"
+    finally:
+        journal.close()
+        reset_current_journal()
+
+
+@pytest.mark.parametrize("interval", [0, -1.0, math.nan, math.inf, True])
+def test_hazard_purge_periodic_rejects_bad_interval_before_storage(interval):
+    """Негодный интервал — ``ValueError`` до любого вызова хранилища."""
+    journal = _gated_purge_journal()
+    try:
+        with pytest.raises(ValueError):
+            journal.purge_periodic(interval)
+        assert _EVENTS == []
+    finally:
+        journal.close()
+        reset_current_journal()

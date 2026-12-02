@@ -10,6 +10,8 @@ from .interfaces import (
     IAuthorVerifier,
     IJournal,
     IJournalStorage,
+    ISweepStamp,
+    ISyncWait,
     JournalPassport,
 )
 from .wiring import current_journal, journal_of, make_journal_sink
@@ -20,6 +22,8 @@ __all__ = [
     "IAuthorVerifier",
     "IJournal",
     "IJournalStorage",
+    "ISweepStamp",
+    "ISyncWait",
     "JournalPassport",
     "current_journal",
     "journal_of",
