@@ -118,35 +118,44 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     ]
 
 
-def test_ignored_route_warns_once_under_concurrent_refusals(caplog, journals) -> None:
-    """Решение Г: 8 потоков по 50 отказов команды с защищённой целью — ровно одна строка WARNING, набор
-    ``ignored`` — одна команда; все 400 отказов записаны в защищённый журнал."""
+class _GateDict(dict):
+    """``__contains__`` ждёт второй поток до 2 с: без замка оба потока проходят проверку «первый ли» вместе."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gate = threading.Barrier(2)
+
+    def __contains__(self, key: object) -> bool:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            self.gate.wait(timeout=2.0)
+        return super().__contains__(key)
+
+
+def test_ignored_route_warns_once_when_two_threads_race(caplog, journals) -> None:
+    """Решение Г, детерминированно: два потока отказывают команду ``x`` одновременно. Проверка «первый ли» под
+    ``_stats_lock``: второй поток ждёт замок, пока первый стоит в ``__contains__`` (барьер ломается по сроку),
+    — ровно одна строка WARNING. Без замка оба прошли бы барьер вместе — две строки."""
     caplog.set_level(logging.WARNING, logger="Services.journal")
     l1 = _l1()
     l1["config"]["journals"]["device_command"]["collapse_events"] = []  # без схлопывания: каждый отказ — запись
     resolved = policy.resolve_journal_config(l1, {"config": {"commands": {"routes": {"x": ""}}}})
     journal = make_journal_sink(copy.deepcopy(resolved["config"]))
     journals.append(journal)
+    journal._ignored_routes = _GateDict()
     ctx = {"command": "x", "tag": "device_command", "refused_by": "key_missing", "data": {}}
-    start = threading.Barrier(8)
-
-    def worker() -> None:
-        start.wait(5.0)
-        for _ in range(50):
-            journal.command_observer("refused", dict(ctx))
-
-    threads = [threading.Thread(target=worker, daemon=True) for _ in range(8)]
+    threads = [
+        threading.Thread(target=journal.command_observer, args=("refused", dict(ctx)), daemon=True) for _ in range(2)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(20.0)
+        thread.join(10.0)
     assert not any(thread.is_alive() for thread in threads)
     lines = [line for line in _warnings(caplog) if "не читается" in line]
     assert len(lines) == 1, lines
     assert _bounded(journal.journals)["commands"]["ignored"] == {"x": "device_command"}
-    outcome = _bounded(lambda: journal.flush(timeout=5.0))
-    assert outcome["pending"] == 0
-    assert _bounded(journal.stats)["journals"]["device_command"]["written"] == 400
+    assert _bounded(lambda: journal.flush(timeout=5.0))["pending"] == 0
+    assert _bounded(journal.stats)["journals"]["device_command"]["written"] == 2
 
 
 def test_unhashable_tag_with_protected_floor_counts_bad_target(caplog, journals) -> None:
@@ -297,3 +306,199 @@ def test_recipe_rows_and_same_factory_are_not_refusals() -> None:
     assert "l1_fallback" in resolved["config"]
     alone = policy.resolve_journal_config(_l1(), None)
     assert "l1_fallback" not in alone["config"] and "rejected_overrides" not in alone["config"]
+
+
+# -- ревью 1: имена не str, огромные числа, вторая линия (сверка в журнале) -----------------------------------
+
+
+def _one_journal_l1(journals: dict) -> dict:
+    return {
+        "factory": SINK_FACTORY,
+        "config": {
+            "default_storage": "main",
+            "storages": {"main": {"factory": MEMORY_FACTORY, "config": {}}},
+            "journals": journals,
+        },
+    }
+
+
+@pytest.mark.parametrize("recipe_key", [123, "123"])
+def test_non_str_journal_name_is_still_guarded(recipe_key, journals) -> None:
+    """Защищённый журнал с ключом 123 в L1: рецепт с ключом 123 или "123" не понижает срок; имя — "123"."""
+    l1 = _one_journal_l1({123: {"protected": True, "retention_sec": 100}})
+    resolved = policy.resolve_journal_config(l1, {"config": {"journals": {recipe_key: {"retention_sec": 1}}}})
+    config = resolved["config"]
+    assert config["journals"] == {"123": {"protected": True, "retention_sec": 100}}
+    assert config["rejected_overrides"] == [
+        {"journal": "123", "field": "retention_sec", "layer": "recipe", "kind": "lower"}
+    ]
+    assert config["protected_floor"]["123"]["retention_sec"] == 100.0
+    journal = make_journal_sink(copy.deepcopy(config))
+    journals.append(journal)
+    assert journal.passport("123")["retention_sec"] == 100
+
+
+def test_int_and_str_name_collision_last_wins_like_sink(journals) -> None:
+    """Совпали после приведения к ``str`` — берётся последний по порядку ключ, как у стока (``_clean_journals``)."""
+    protected_last = _one_journal_l1({123: {"retention_sec": 5}, "123": {"protected": True, "retention_sec": 100}})
+    resolved = policy.resolve_journal_config(protected_last, {"config": {"journals": {"123": {"retention_sec": 1}}}})
+    assert resolved["config"]["journals"] == {"123": {"protected": True, "retention_sec": 100}}
+    assert resolved["config"]["rejected_overrides"] == [
+        {"journal": "123", "field": "retention_sec", "layer": "recipe", "kind": "lower"}
+    ]
+    plain_last = _one_journal_l1({"123": {"protected": True, "retention_sec": 100}, 123: {"retention_sec": 5}})
+    resolved = policy.resolve_journal_config(plain_last, {"config": {"journals": {"123": {"retention_sec": 1}}}})
+    assert resolved["config"]["journals"] == {"123": {"retention_sec": 1}}
+    assert "rejected_overrides" not in resolved["config"] and "protected_floor" not in resolved["config"]
+    journal = make_journal_sink(copy.deepcopy(plain_last["config"]))  # сток видит то же: последний ключ
+    journals.append(journal)
+    assert journal.passport("123")["protected"] is False
+
+
+@pytest.mark.parametrize(
+    ("huge", "retention_rows"),
+    [
+        (10**308, []),
+        (10**309, [{"journal": "audit", "field": "retention_sec", "layer": "recipe", "kind": "invalid"}]),
+        (10**400, [{"journal": "audit", "field": "retention_sec", "layer": "recipe", "kind": "invalid"}]),
+    ],
+)
+def test_huge_limits_never_raise(huge, retention_rows) -> None:
+    """Огромное целое в сроке или потолке — не исключение: потолок защищённого — повышение, срок не ``float`` —
+    ``invalid``; у незащищённого — как дан."""
+    given = {"audit": {"cap_rows": huge}, "user_action": {"cap_rows": huge, "retention_sec": huge}}
+    resolved = policy.resolve_journal_config(_l1(), {"config": {"journals": given}})
+    config = resolved["config"]
+    assert config["journals"]["audit"]["cap_rows"] == huge
+    assert (config["journals"]["user_action"]["cap_rows"], config["journals"]["user_action"]["retention_sec"]) == (
+        huge,
+        huge,
+    )
+    assert "rejected_overrides" not in config
+    resolved = policy.resolve_journal_config(_l1(), {"config": {"journals": {"audit": {"retention_sec": huge}}}})
+    assert resolved["config"].get("rejected_overrides", []) == retention_rows
+
+
+def test_huge_l1_cap_and_lower_recipe(journals) -> None:
+    """L1 ``cap_rows`` ``10**400``, рецепт 5 — понижение: строка ``lower``, потолок L1; журнал собирается."""
+    l1 = _l1()
+    l1["config"]["journals"]["audit"]["cap_rows"] = 10**400
+    resolved = policy.resolve_journal_config(l1, {"config": {"journals": {"audit": {"cap_rows": 5}}}})
+    assert resolved["config"]["journals"]["audit"]["cap_rows"] == 10**400
+    assert resolved["config"]["rejected_overrides"] == [
+        {"journal": "audit", "field": "cap_rows", "layer": "recipe", "kind": "lower"}
+    ]
+    journal = make_journal_sink(copy.deepcopy(resolved["config"]))
+    journals.append(journal)
+    assert journal.passport("audit")["cap_rows"] == 10**400
+    assert _bounded(journal.stats)["policy_rejected"] == 1
+
+
+def _floor_config(floor: dict, passport: dict) -> dict:
+    return {
+        "default_storage": "main",
+        "storages": {name: {"factory": MEMORY_FACTORY, "config": {}} for name in ("main", "hot")},
+        "journals": {"v": passport},
+        "protected_floor": {"v": floor},
+    }
+
+
+def _process_rows(*pairs: tuple[str, str]) -> list[dict]:
+    return sorted(
+        ({"journal": "v", "field": field, "layer": "process", "kind": kind} for field, kind in pairs),
+        key=lambda row: row["field"],
+    )
+
+
+def test_journal_returns_every_floor_field_with_process_row(journals) -> None:
+    """Вторая линия: паспорт отличается от пола в каждом из 10 полей и в ``protected`` — журнал берёт каждое из
+    пола, по строке слоя ``process`` на поле, ``policy_rejected`` 11."""
+    floor = {
+        "retention_sec": 1000.0,
+        "cap_rows": 100,
+        "storage": "main",
+        "delivery": "queued",
+        "queue": 4096,
+        "retry": 5,
+        "enabled": True,
+        "collapse_events": ["refuse"],
+        "collapse_sec": 30.0,
+        "exclude_ops": ["jog"],
+    }
+    passport = {
+        "storage": "hot",
+        "delivery": "sync",
+        "queue": 10,
+        "retry": 0,
+        "enabled": False,
+        "collapse_events": ["set"],
+        "collapse_sec": 5.0,
+        "exclude_ops": ["x"],
+        "retention_sec": 1,
+        "cap_rows": 1,
+        "protected": False,
+    }
+    journal = make_journal_sink(_floor_config(copy.deepcopy(floor), passport))
+    journals.append(journal)
+    got = journal.passport("v")
+    assert {key: got[key] for key in floor} == {
+        "retention_sec": 1000.0,
+        "cap_rows": 100,
+        "storage": "main",
+        "delivery": "queued",
+        "queue": 4096,
+        "retry": 5,
+        "enabled": True,
+        "collapse_events": ["refuse"],
+        "collapse_sec": 30.0,
+        "exclude_ops": ["jog"],
+    }
+    assert got["protected"] is True
+    stats = _bounded(journal.stats)
+    assert stats["policy_rejected"] == 11
+    assert sorted(stats["rejected_overrides"], key=lambda row: row["field"]) == _process_rows(
+        ("retention_sec", "lower"),
+        ("cap_rows", "lower"),
+        ("storage", "invalid"),
+        ("delivery", "invalid"),
+        ("queue", "invalid"),
+        ("retry", "invalid"),
+        ("enabled", "disable"),
+        ("collapse_events", "invalid"),
+        ("collapse_sec", "invalid"),
+        ("exclude_ops", "invalid"),
+        ("protected", "unprotect"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("floor_limits", "given", "expected", "rows"),
+    [
+        ((None, None), (1, 5), (None, None), [("retention_sec", "lower"), ("cap_rows", "lower")]),
+        ((100.0, 10), (200, 20), (200, 20), []),
+        ((100.0, 10), (None, None), (None, None), []),
+    ],
+)
+def test_journal_limits_none_is_widest(floor_limits, given, expected, rows, journals) -> None:
+    """Вторая линия, срок и потолок: ``None`` — +∞. Пол ``None`` и паспорт 1 / 5 — из пола (``None``), строки
+    ``lower``; повышение и ``None`` в паспорте остаются без строк."""
+    floor = {
+        "retention_sec": floor_limits[0],
+        "cap_rows": floor_limits[1],
+        "storage": "main",
+        "delivery": "sync",
+        "queue": 1024,
+        "retry": 3,
+        "enabled": True,
+        "collapse_events": [],
+        "collapse_sec": 60.0,
+        "exclude_ops": [],
+    }
+    passport = {"storage": "main", "protected": True, "retention_sec": given[0], "cap_rows": given[1]}
+    journal = make_journal_sink(_floor_config(floor, passport))
+    journals.append(journal)
+    got = journal.passport("v")
+    assert (got["retention_sec"], got["cap_rows"]) == expected
+    stats = _bounded(journal.stats)
+    assert sorted(stats["rejected_overrides"], key=lambda row: row["field"]) == _process_rows(*rows)
+    assert stats["policy_rejected"] == len(rows)

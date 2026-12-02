@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
@@ -208,6 +209,18 @@ FLOOR_FIELDS: tuple[str, ...] = (
     "collapse_sec",
     "exclude_ops",
 )
+
+
+def limit_rank(value: Any) -> float | int:
+    """Срок или потолок для сравнения «ниже» (1.5a): ``None`` и не конечное ``float`` — +∞, прочее — как есть.
+
+    ``int`` с ``float`` Python сравнивает точно, без перевода во ``float``: огромное целое (``10**400``) не бросает
+    ``OverflowError`` (его бросил бы ``math.isfinite``).
+    """
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return math.inf
+    return value
+
 
 # Ключи верхнего уровня ``IJournal.stats()``. Ключи ``journals.<имя>``: ``delivery``,
 # ``accepted``, ``written``, ``dropped_queue``, ``lost_sink``, ``retried``,

@@ -25,6 +25,7 @@ from .interfaces import (
     RESERVED_PREFIX,
     JournalPassport,
     describe_failure,
+    limit_rank,
 )
 from .wiring import _build_storage, _clean_journals, _from_old_form, config_revision
 
@@ -88,14 +89,16 @@ def resolve_journal_config(l1: dict | None, recipe_l2: dict | None) -> dict:
         return _merge(base, over)
     app = base.get("config")
     if isinstance(app, dict):
-        base["config"] = app = {key: value for key, value in _translated(app).items() if key not in _DERIVED}
+        translated = _str_names(_translated(app))
+        base["config"] = app = {key: value for key, value in translated.items() if key not in _DERIVED}
         if "config" in over and not isinstance(over["config"], dict):
             rows.append(_row("", "config"))  # config слоя выше не dict: конфиг L1 (решение А)
             del over["config"]
     recipe = over.get("config")
     layer: dict = {}
     if isinstance(recipe, dict):
-        over["config"] = layer = _recipe_layer(recipe, app if isinstance(app, dict) else {})
+        layer = _str_names(_recipe_layer(_str_names(recipe), app if isinstance(app, dict) else {}))
+        over["config"] = layer
     merged = _merge(base, over)
     config = merged.get("config")
     if not isinstance(app, dict) or not isinstance(config, dict):
@@ -119,6 +122,25 @@ def resolve_journal_config(l1: dict | None, recipe_l2: dict | None) -> dict:
 
 
 # -- защита (1.5a) ----------------------------------------------------------
+
+
+# Ключи, имена в которых сток приводит к ``str`` (``_clean_journals``, ``specs``); ``retention_sec`` — старая форма.
+_NAMED_KEYS = ("journals", "storages", "retention_sec")
+
+
+def _str_names(config: dict) -> dict:
+    """Имена журналов и хранилищ — ``str`` в одном месте, до всех сверок (1.5a, ревью 1).
+
+    Правило то же, что у стока: имя — ``str(ключ)``; совпали после приведения (``123`` и ``"123"``) — берётся
+    последний по порядку ``dict``. Иначе пол (имена ``str``) и слой с ключом ``int`` не сошлись бы, и сверка
+    пропустила бы защищённый журнал. Вход не меняется: копия верхнего уровня и приведённых ``dict``.
+    """
+    out = dict(config)
+    for key in _NAMED_KEYS:
+        value = out.get(key)
+        if isinstance(value, dict) and not all(isinstance(name, str) for name in value):
+            out[key] = {name if isinstance(name, str) else str(name): item for name, item in value.items()}
+    return out
 
 
 def _row(journal: str, field: str, kind: str = "invalid") -> dict:
@@ -176,11 +198,6 @@ def _guard_l1_only(app: dict, layer: dict, config: dict, rows: list[dict]) -> No
             _restore(config, app, key)  # производные ключи в app уже сняты: кладёт их само разрешение
 
 
-def _keep(value: Any) -> float:
-    """Срок или потолок для сравнения «ниже»: ``None`` и не конечное — +∞."""
-    return math.inf if value is None or not math.isfinite(value) else value
-
-
 def _guard_protected(app: dict, layer: dict, config: dict, floor: dict[str, dict], rows: list[dict]) -> None:
     """Защищённые журналы L1: структура, поля пола, хранилища, путь ``commands`` (разделы «Пол», «Структура»)."""
     app_journals = app.get("journals") if isinstance(app.get("journals"), dict) else {}
@@ -232,7 +249,7 @@ def _refusal(key: str, value: Any, floor: dict, allow: bool, app: dict, storages
     except Exception:  # noqa: BLE001 — негодное значение: вид invalid, значение в строку не идёт
         return "invalid"
     if key in ("retention_sec", "cap_rows"):
-        return "lower" if not allow and _keep(parsed) < _keep(floor[key]) else None
+        return "lower" if not allow and limit_rank(parsed) < limit_rank(floor[key]) else None
     if key == "storage":
         return None if _storage_of(app, parsed, storages) == floor["storage"] else "invalid"
     if key == "collapse_events":

@@ -62,6 +62,7 @@ from .interfaces import (
     ERROR_UNSUPPORTED,
     LIMIT_DEFAULT,
     LIMIT_MAX,
+    limit_rank,
     NEVER_COLLAPSED,
     PAGE_MAX_BYTES,
     QUERY_KEYS,
@@ -561,7 +562,7 @@ class Journal:
                     continue
                 kind = "invalid"
             elif key in ("retention_sec", "cap_rows"):
-                if self._allow_lowering or not _keep(have) < _keep(want):
+                if self._allow_lowering or not limit_rank(have) < limit_rank(want):
                     continue
                 kind = "lower"
             else:
@@ -1842,11 +1843,6 @@ class Journal:
         except Exception as exc:  # noqa: BLE001 — наблюдатель не роняет команду
             _log.warning("наблюдатель команд журнала не отработал (%s)", type(exc).__name__)
         return None
-
-
-def _keep(value: float | int | None) -> float:
-    """Срок или потолок для сравнения «ниже» (1.5a): ``None`` — +∞."""
-    return math.inf if value is None else value
 
 
 def _failure_text(exc: BaseException) -> str:
