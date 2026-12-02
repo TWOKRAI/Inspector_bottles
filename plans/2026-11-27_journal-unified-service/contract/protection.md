@@ -44,14 +44,16 @@
 - У незащищённого журнала рецепт эти поля меняет.
 - Рецепт при защищённых в L1: отличие `default_storage` или `storages.<s>` (s — хранилище защищённого) → L1, одна строка
   `{"journal": "", "field": "default_storage" | "storages.<s>", "layer": "recipe", "kind": "invalid"}`. Новое хранилище можно.
+  Не-dict `storages` слоя выше L1 этим правилом не трогается: `resolve` не бросает и строки не даёт, сборка бросает и
+  откатывается («Откат сборки к L1»).
 
 ## Структура секции и строки отказа
 
-Источник: поправки 66, 83.
+Источник: поправки 66, 83, 100.
 
-- Пока в L1 есть защищённый журнал: не-dict на месте `documents`, `config`, `journals`, паспорта этого журнала и замена
-  `factory` из `recipe_l2` отбрасываются (остаётся L1), строка `kind="invalid"`; не-bool в `enabled`/`protected` и негодное
-  число — `kind="invalid"`.
+- Пока в L1 есть защищённый журнал: не-dict на месте `documents`, `journals`, паспорта этого журнала и замена `factory` из
+  `recipe_l2` отбрасываются (остаётся L1), строка `kind="invalid"`; не-bool в `enabled`/`protected` и негодное число —
+  `kind="invalid"`. Не-dict `config` — с защищённым и без (раздел «Откат сборки к L1»).
 - Строки отказа — по одной на отвергнутое поле. Вид → поле: `lower` → `retention_sec` | `cap_rows`; `unprotect` →
   `protected`; `disable` → `enabled`; смена `storage` → поле `storage`, вид `invalid`. Паспорт не-dict → `{"journal": <имя>,
   "field": "", "kind": "invalid"}`. Не-dict `documents`/`config`/`journals` и чужая `factory` → `{"journal": "", "field":
@@ -63,13 +65,94 @@
 - `stats()["rejected_overrides"]` — копия строк отказа, всегда список; `STATS_KEYS` и `stats()` += `policy_rejected`,
   `rejected_overrides`.
 
+## Откат сборки к L1
+
+Источник: поправка 100 (решение А; решение лида 2026-12-01). С защищённым журналом в L1 и без.
+
+- `resolve_journal_config` при `recipe_l2 is not None` и фабрике `SINK_FACTORY` кладёт в `result["config"]["l1_fallback"]`
+  конфиг из одного L1 (`resolve_journal_config(l1, None)["config"]`, сам без `l1_fallback`). `config` слоя выше не dict при
+  dict в L1 → результат — конфиг L1 сразу, строка `""/config/invalid`.
+- `make_journal_sink` снимает `l1_fallback` и собирает журнал из остального. Сборка бросила → открытые хранилища закрыты,
+  журнал собирается из `l1_fallback`: `rejected_overrides == [{"journal": "", "field": "build", "layer": "recipe", "kind":
+  "invalid"}]`, `policy_rejected == 1`, одна строка WARNING `журнал: сборка со слоем выше L1 не удалась (<имя класса>) —
+  собран из L1` (без сообщения и значений). Сборка из L1 тоже бросила → её исключение выходит наружу, как сегодня (1.5e).
+  Нет `l1_fallback` (слоя выше нет, прямой вызов фабрики) — как сегодня.
+- `config_rev` успешной сборки — ревизия секции, как отдана фабрике (вместе с `l1_fallback`), та же, что у `publish_policy`.
+  `config_rev` журнала отката — ревизия `l1_fallback`: с политикой, опубликованной по полной секции, ревизии не совпадают →
+  П3 (`retention.md`): шире из двух. При не-dict `storages` не публикуется ничего: в хранилищах прежняя политика или
+  никакой.
+- Сборка, упавшая после открытия хранилищ, закрывает каждое открытое. Сегодня так только при отказе default-хранилища;
+  исключение в `Journal(...)` оставляло их открытыми (проба r98 C: открыто 2, закрыто 0).
+- После упавшей первой попытки (проба r98 `probe5.py`): потоков нет — воркеры очередей стартуют на первой записи; текущий
+  журнал процесса не тронут (его ставит только `bind_process`); проверяющий автора строится до `Journal(...)`, закрытия у
+  него нет — объект уходит сборщику мусора (по коду); файл SQL-хранилища первой попытки остаётся (его уже создала публикация
+  политики запускателем, по коду); побочный эффект бросившей фабрики (файл, поток) закрыть нечем, как и сегодня; бросает
+  фабрика самого L1 — её эффект повторяется во второй попытке.
+- Откат — только когда сборка бросает. Без исключения: не-default хранилище не поднялось — его журналы теряют записи
+  (`lost_sink`, проба r98 G; защищённый там держит правило `storages.<s>` раздела «Пол»); проверяющий не построился —
+  `no_verifier`.
+- Поле паспорта, которое потребитель не принимает, отвергается по полю, без отката (прочий рецепт остаётся): `queue` больше
+  `2**63 - 1` (`deque` такой ёмкости не строится, `OverflowError` ронял сборку); `retry` больше 10 (паузы 0.05/0.2/0.8 с:
+  худшая пачка ждёт 6.65 с; умолчание 3, больше 3 нигде не стоит; огромный `retry` держал воркер на сбойной пачке без
+  конца). Умолчание поля, `passport_bad_values` +1, строка «паспорт <имя>.<поле> негоден — умолчание поля». Границы — `le`
+  в схеме `JournalPassport`; её же читают `publish_policy` и пол. Прочие поля паспорта и ключи секции сборку не роняют:
+  перебор 16 негодных значений на поле и на 13 ключей бросил только на `queue`.
+
+## Чего 1.5a не закрывает
+
+Источник: поправка 100.
+
+- Чужая `factory` из рецепта без защищённого в L1: откат живёт в `make_journal_sink`, до чужой фабрики не доходит (её
+  отказ — `diagnostics.md`, «Плоскость объявлена, но не собрана»).
+- Команда `journal.record` (`backend_ctl`) пишет в любой журнал по имени: это писатель, не слой настройки.
+- Сбой первой записи (проба r98 F): поток воркера очереди не стартовал → `record` 0, запись не посчитана ни записанной,
+  ни потерянной (`accepted 1`, `lost_sink 0`), `close` пишет `RuntimeError` (`batch_drain.py:431`: `join` нестартовавшего
+  потока). Дефект фреймворка, не 1.5a.
+- Откат отбрасывает и журналы рецепта; при `undeclared: reject` запись в них отклоняется (`undeclared_rejected`, не
+  `dropped`).
+
+## Прежние тесты при 1.5a
+
+Источник: поправка 100; проба на копии пакета вне дерева, 2026-12-01.
+
+- Границы `queue` и `retry`: 0 красных из 744 (`Services/journal/tests`, `test_build_characterization.py`,
+  `backend_ctl/tests/test_journal_tools.py`); `retry` больше 3 нет ни в тестах, ни в конфигах.
+- `journals()["commands"]["ignored"]` бывает только при `protected_floor`; 4 литерала таблицы (`test_command_routes.py:418`,
+  `test_classify_hazards.py:302`, `test_command_events_hazards.py:380`, `test_groups.py:272`) его не видят.
+- `l1_fallback` есть при любом рецепте поверх L1, и без защищённого: 10 прежних тестов сравнивают секцию целиком (2 в
+  `Services/journal/tests`, 8 в `test_journal_launch_config*.py`); правится только ожидание. Прогон с прообразом
+  `l1_fallback`: `10 failed, 746 passed` — `test_retention_policy.py::test_resolve_is_pure_and_merges`,
+  `test_policy_hazards.py::test_old_form_recipe_over_app_without_storages_is_whole`, 7 в `test_journal_launch_config.py`,
+  1 в `test_journal_launch_config_hazards.py`; у всех 10 расходится только `config`.
+- Прочие правила разрешения срабатывают только при защищённом в L1 или ключе «только L1» в рецепте; прежние тесты передают
+  такие ключи через L1 (`test_purge_safeguard*.py`), защищённый журнал собирают без `resolve`
+  (`test_command_coverage.py:171`).
+- Рецептов с секцией `documents` нет: в снимках сборки меняется только `protected_floor`, `l1_fallback` там нет.
+
+## Инъекции 1.5a
+
+Источник: поправка 100 (из карточки). Каждая инъекция → красный названного теста `test_protected_policy.py`.
+
+- «ниже» без `None = +∞` → `test_recipe_cannot_weaken_protected_passport`.
+- Сверка с полом только в `resolve` → `test_journal_clamps_protected_passport_without_resolve`.
+- Сверка с полом по неравенству для срока → `test_raise_allowed_and_survives_journal_build`.
+- Проверка рецепта до перевода старой формы → `test_recipe_cannot_replace_structure_or_move_storage`.
+- «Цель без маршрута» только по `tag` → `test_recipe_route_cannot_leave_protected_default`.
+- Путь `commands` сверяется только на уход из защищённой → `test_recipe_cannot_move_unknown_or_replace_commands`.
+- `queue` без `le`; откат без закрытия хранилищ первой попытки → `test_recipe_build_failure_falls_back_to_l1`.
+- Набор непрочитанных маршрутов не пополняется → `test_recipe_route_cannot_leave_protected_tag`.
+
 ## Только слой приложения (L1)
 
-Источник: поправки 73, 74, 78.
+Источник: поправки 73, 74, 78, 100.
 
 Эти ключи берутся только из L1: `allow_protected_lowering`, `protected_floor`, `commands_floor`,
-`clock_gap_max_sec`, `ts_past_max_sec`, `ts_future_max_sec`, `undeclared` — семь ключей.
-- Из рецепта → строка `{"journal": "", "field": <ключ>, "layer": "recipe", "kind": "invalid"}`.
+`clock_gap_max_sec`, `ts_past_max_sec`, `ts_future_max_sec`, `undeclared`, `author_verifier`, `l1_fallback` — девять ключей.
+- Из рецепта → строка `{"journal": "", "field": <ключ>, "layer": "recipe", "kind": "invalid"}`; значение — L1, нет ключа в
+  L1 — нет и в результате.
+- `author_verifier` (решение В): до 1.5a рецепт сливается с ним как с любым ключом (`policy._merge`): `null` снимает
+  проверяющего (все записи `author_check=""`), `{factory: …}` подменяет фабрику, `{}` ничего не меняет; `make_journal_sink`
+  читает итог (`wiring.py:68-69`, `121-123`). После 1.5a фабрика видит только значение L1.
 
 ## Сборка журнала: сверка с полом
 
@@ -84,20 +167,33 @@
 
 ## Маршрут отказов защищённого прибора
 
-Источник: поправки 66, 97.
+Источник: поправки 66, 97, 100.
 
-- «Защищённый» — имя есть в `protected_floor` конфига сборки. Цель без маршрута — та, что команда получила бы без
-  `commands.routes[команда]`: для `unknown_command` — непустой `commands.unknown`, иначе `tag`, иначе `default`; для прочих
-  — непустой `tag`, иначе `default`. Если эта цель защищённая, действует `commands_floor[команда]`, когда он есть, иначе она;
-  `commands.routes` слоя выше L1 для такой команды не читается. Нет `protected_floor` — порядок 1.3e.
-- Слой выше L1 не меняет `commands.default` и `commands.routes[c]`, чьё значение в L1 — защищённый журнал: остаётся L1,
-  строка `{"journal": <защищённый>, "field": "commands.default" | "commands.routes.<c>", "layer": "recipe", "kind":
-  "disable"}`.
-- Слой выше L1 не меняет `commands.unknown`, когда цель неизвестной команды в L1 (непустой `commands.unknown`, иначе
-  `commands.default`) — защищённый журнал: остаётся L1 (не было ключа — не появляется), строка `{"journal": <защищённый>,
-  "field": "commands.unknown", "layer": "recipe", "kind": "disable"}`. Нет ключа и `""` равны.
+- «Защищённый» — имя есть в `protected_floor` конфига сборки. Защищённой бывает только цель типа `str`: сначала
+  `isinstance(цель, str)`, потом `цель in protected_floor` (нехешируемый `tag` дал бы `TypeError`, его глотает
+  `command_observer`, и отказ пропал бы).
+- Цель без маршрута — та, что команда получила бы без `commands.routes[команда]`: для `unknown_command` — непустой
+  `commands.unknown`, иначе `tag`, иначе `default`; для прочих — непустой `tag`, иначе `default`. Если эта цель защищённая,
+  действует `commands_floor[команда]`, когда он есть, иначе она; `commands.routes` слоя выше L1 для такой команды не
+  читается. `commands_floor[c]` читается как значение `commands.routes`: строка — журнал; `""` и `false` — «не писать»
+  (`command_route_off` +1); прочее — как нет элемента. Нет `protected_floor` — порядок 1.3e.
+- Непрочитанный маршрут (решение Г): цель без маршрута защищённая, `routes[c]` есть и не равен действующей цели → WARNING
+  один раз на команду на журнал процесса: `маршрут отказов команды %r не читается: цель защищённая, пишется в %r` (команда
+  и действующая цель; значение маршрута не печатается). `journals()["commands"]["ignored"] = {команда: действующая цель}`
+  тех же команд (`""` — «не писать»); пока их нет, ключа нет. Набор — под `_stats_lock`; в него попадает только ключ
+  `routes`, он не длиннее таблицы.
+- Цель пути `commands`: `default` — его значение; `routes.<c>` — значение (`false` — `""`, нет ключа — цели нет); `unknown`
+  — непустой `unknown`, иначе `default` (сверяется после `default`). Значение `default` и `unknown` — как разбирает
+  `build_routes`: строка; прочее (`null`, `false`, число, список) равно `""`. Слой выше L1 не меняет цель пути, если в L1 или после
+  слияния она — защищённый журнал: значение пути — из L1 (не было ключа — не появляется), одна строка `{"journal",
+  "field": "commands.default" | "commands.unknown" | "commands.routes.<c>", "layer": "recipe", "kind"}`. Цель L1
+  защищённая → `kind="disable"`, `journal` — она; иначе (новая защищённая цель, решение Б) → `kind="invalid"`, `journal`
+  — новая цель. Цель не изменилась — не отказ.
 - Пока в L1 есть защищённый журнал: не-dict на месте `commands` или `commands.routes` из слоя выше L1 отбрасывается
   (остаётся L1), строка `{"journal": "", "field": "commands" | "commands.routes", "layer": "recipe", "kind": "invalid"}`.
+- `tag` (`observe_tag` метаданных обработчика) задаёт только код; слой настройки его не задаёт, у неизвестной команды
+  обработчика и `tag` нет. Других путей настройки к записи в журнал, кроме `commands`, нет (`groups`, `classify` журнал не
+  выбирают).
 
 ## Спутник рецепта (задача 1.5m)
 
@@ -169,9 +265,18 @@ L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL в
 8. secret: `audit {retention_sec: 1, exclude_ops: [SECRET9137]}`, `storages.main.config.db_path: SECRET9137.db`; после
    `resolve`, `publish_policy`, сборки "SECRET9137" нет ни в логах, ни в `stats()["rejected_overrides"]`. КОНТРОЛЬ:
    `publish_policy` дал 3 WARNING с `retention_sec`, `exclude_ops`, `storages.main`.
-9. only L1: семь ключей из рецепта (`allow_protected_lowering: true`, остальные — любое значение) → 7 строк
-   `""/<ключ>/invalid`, значения L1. КОНТРОЛЬ: ключ в L1 разрешает срок и потолок, `protected: false` всё равно отвергнут.
-10. routes, тег `device_command`: (а) рецепт `{x: ""}`, в L1 маршрута нет → запись в `device_command`; (б) L1 `{x:
+9. only L1: девять ключей из рецепта (`allow_protected_lowering: true`, `author_verifier: null`, остальные — любое
+   значение) → 9 строк `""/<ключ>/invalid`, значения L1 (`l1_fallback` — из L1 по правилу отката). Плечо В: L1 `author_verifier` — фабрика из модуля теста,
+   проверяющий отвечает `{"check": "ok"}`; рецепт `{author_verifier: {factory: "nosuch_mod:make"}}` → в результате значение
+   L1, строка `""/author_verifier/invalid`; после сборки запись в `user_action` несёт `author_check == "ok"`. КОНТРОЛЬ:
+   ключ в L1 разрешает срок и потолок, `protected: false` всё равно отвергнут.
+### Литералы маршрутов и сборки
+
+L1 и формы строк — те же; нумерация продолжается.
+
+10. routes, тег `device_command`: (а) рецепт `{x: ""}`, в L1 маршрута нет → запись в `device_command`; до первого отказа
+    `"ignored" not in journals()["commands"]`; после двух отказов `x` — ровно одна строка WARNING с `'x'` и «не читается»,
+    `journals()["commands"]["ignored"] == {"x": "device_command"}`; (б) L1 `{x:
     command_refusal}`, рецепт `{x: ""}` → в `command_refusal`; (в) L1 `{y: device_command}`, рецепт `{y: ""}` → значение L1,
     строка `device_command/commands.routes.y/disable`; (г) L1 `default: device_command`, рецепт `default: ""` → значение L1,
     поле `commands.default`. КОНТРОЛЬ: маршрут L1 для команды без тега действует.
@@ -191,5 +296,29 @@ L1: фабрика стока; `default_storage: main`; `main`, `hot` — SQL в
    `unknown_command` `nosuch`: 1 запись в `device_command`; (д) L1 `{default: device_command}`, рецепт `{commands: null}` →
    `commands.default == "device_command"`, строка `""/commands/invalid`; L1 `{default: device_command, routes: {y:
    command_refusal}}`, рецепт `{commands: {routes: null}}` → маршрут `y` из L1, строка `""/commands.routes/invalid`.
+   (е) (поправка 100) L1 `{default: command_refusal, unknown: user_action}`, рецепт `{commands: {default: audit, unknown:
+   device_command, routes: {x: device_command}}}` → `default` и `unknown` из L1, маршрута `x` нет; строки
+   `audit/commands.default/invalid`, `device_command/commands.unknown/invalid`, `device_command/commands.routes.x/invalid`;
+   (ж) L1 `{default: device_command, unknown: user_action}`, рецепт `{commands: {unknown: ""}}` → `unknown ==
+   "user_action"`, строка `device_command/commands.unknown/invalid`; (з) L1 `{default: device_command, unknown:
+   user_action}`, рецепт `{commands: {unknown: 5}}` → `unknown == "user_action"`, строка
+   `device_command/commands.unknown/invalid`.
    КОНТРОЛЬ: L1 `{default: command_refusal, unknown: user_action}`, рецепт `{commands: {unknown: command_refusal, routes: {z:
-   ""}}}` → значения рецепта приняты, строк отказа нет; отказ `z` без тега не пишется, `command_route_off == 1`.
+   ""}}}` → значения рецепта приняты, строк отказа нет; отказ `z` без тега не пишется, `command_route_off == 1`. L1
+   `{default: device_command}`, рецепт `{commands: {unknown: device_command}}` → принято, строк отказа нет (цель та же).
+13. откат сборки (поправка 100), каждое плечо отдельно; «счётная» фабрика — фабрика теста: хранилище в памяти, считает
+    `close`. Строка отката — `{"journal": "", "field": "build", "layer": "recipe", "kind": "invalid"}`.
+    (а) L1 литералов, рецепт `{storages: null, journals: {user_action: {retention_sec: 5}}}` → журнал собран,
+    `passport("audit")["protected"] is True`, `passport("user_action")["retention_sec"] is None` (рецепт не применён
+    целиком), `stats()["rejected_overrides"] == [строка отката]`, `policy_rejected == 1`, одна строка WARNING с
+    `ValueError`; то же для `storages: []` и `"x"`.
+    (б) L1 без `protected`, `storages` по порядку `hot`, `main` — счётные, `default_storage: main`; рецепт `{storages: {main:
+    {factory: "nosuch_mod:make"}}}` → журнал из L1, строка отката, WARNING с `ModuleNotFoundError`; до второй сборки `close`
+    = 1. (в) то же L1, `wiring.Journal` подменён бросающим при первом вызове → до второй сборки `close` = 2, журнал из L1.
+    (г) L1 с `main: {factory: "nosuch_mod:make"}`, любой рецепт → `make_journal_sink` бросает `ModuleNotFoundError`.
+    (д) по полю, без отката: `journals.user_action.queue: 10**20` → `passport("user_action")["queue"] == 1024`;
+    `journals.user_action.retry: 11` → 3; в каждом плече `passport_bad_values == 1`, строки отката нет. КОНТРОЛЬ: `queue:
+    2**63 - 1` и `retry: 10` приняты, `passport_bad_values == 0`.
+    (е) рецепт `{config: null}`, L1 без `protected` → `resolve` отдаёт конфиг L1 и строку `""/config/invalid`.
+    (ж) L1 литералов, рецепт `{journals: {user_action: {retention_sec: 5}}}`, `publish_policy(resolved)`, сборка →
+    `stats()["storages"]["hot"]["policy_current"] is True`, строки отката нет.

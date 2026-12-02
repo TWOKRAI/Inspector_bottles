@@ -27,16 +27,18 @@
   `purge_interval_sec` → `needs_restart`. Коды и порядок: `reserved`, `unknown_field`, `invalid`, `protected`, затем
   `needs_restart`. Не-dict → пустой ответ с текущей `config_rev`. `config_rev = config_revision(переданная секция)`, даже если
   часть отвергнута. Повторный вызов с секцией сборки возвращает паспорта и `config_rev` к значениям сборки.
-- `protected_floor`, `commands_floor`, `allow_protected_lowering` берутся только из конфига сборки; эти ключи и
+- Ключи «только L1» (`protection.md`, в том числе `author_verifier` и `l1_fallback`) берутся только из конфига сборки; они и
   `rejected_overrides` в `section` не действуют; отличие от сборки → `rejected[ключ] = "invalid"`. Отсутствие этих ключей
   в `section` — не отличие.
 - Пути: `journals.<имя>.<поле>`; новый журнал в `applied` — `journals.<имя>`. У защищённого понижение, `protected: false`,
   `enabled: false`, смена `storage` → `protected`; паспорт не-dict → `rejected["journals.<имя>"] = "invalid"`. Команды:
-  принятая смена — `commands` в `applied`; увод из защищённой цели → `rejected["commands.default" | "commands.routes.<c>"]
-  = "protected"`, в том числе когда секция убрала маршрут L1.
+  принятая смена — `commands` в `applied`; отказ по пути `commands` (ниже) → `rejected["commands.default" |
+  "commands.unknown" | "commands.routes.<c>"] = "protected"`, в том числе когда секция убрала маршрут L1.
 - Горячий ключ `commands`: таблица заменяется одним присваиванием; под `_stats_lock`: `command_route_bad` += негодные,
-  набор предупреждённых целей очищается (и при добавлении журнала тоже); путь `commands` в `applied`. Слой выше L1 не уводит
-  команду из защищённой цели L1 (`routes[c]`, иначе `default`): остаётся L1, `rejected[путь] = "protected"`.
+  набор предупреждённых целей очищается (и при добавлении журнала тоже); путь `commands` в `applied`. Цель пути `commands`
+  сверяется, как в `protection.md` («Маршрут отказов защищённого прибора», поправка 100): не уходит из защищённой цели
+  сборки и не становится защищённой, если у сборки там другая цель (`default`, затем `unknown` — непустой `unknown`, иначе
+  `default`; `routes.<c>`); отвергнутое остаётся из сборки. Набор непрочитанных маршрутов (Г) при смене таблицы очищается.
 - Пол — `protected_floor` конфига сборки; нет его — значения сборки.
 
 ## `reconfigure`: замки и применение
