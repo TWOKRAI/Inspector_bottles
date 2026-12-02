@@ -50,7 +50,8 @@
 | `604800.5`, `1e10`, `10**308` | `less_than_equal`, `ctx={'le': 604800.0}` | `больше 604800` |
 | `Decimal("5")`, `Fraction(1, 2)` | годно | — (`5.0`, `0.5`) |
 | `Decimal("NaN")`, `Decimal("Infinity")`, `Decimal("1E+400")` | `finite_number` | `не конечное число` |
-| `Decimal("sNaN")`, `Fraction(10**30, 1)` | `float_type` | `тип Decimal, нужно число`, `тип Fraction, нужно число` |
+| `Decimal("sNaN")` | `float_type` | `тип Decimal, нужно число` |
+| `Fraction(10**30, 1)` (поправка 2026-12-02 после проверки шага 2) | `less_than_equal` | `больше 604800` |
 | `Decimal("0")`, `Decimal("1E-400")`, `Fraction(0, 1)` | `greater_than` | `не больше 0` |
 | `Field(ge=0, le=60)`: `-1` | `greater_than_equal`, `ctx={'ge': 0.0}` | `меньше 0` |
 | `Field(ge=0, le=60)`: `0` | годно | — (`0.0`) |

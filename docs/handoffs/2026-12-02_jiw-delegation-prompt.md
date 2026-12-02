@@ -83,3 +83,32 @@
 Правила честности: не пиши «работает», «невозможно», «гарантировано» без команды и вывода рядом. Пропущенный шаг назови пропущенным.
 Две неудачные попытки на одном месте — `STATUS: BLOCKED` и остановка, не третья наугад. Отчёты коммить вместе с шагом.
 После СТОП напиши владельцу одну строку: «Шаг N готов, отчёт: <путь>».
+
+## 6. Правила, добавленные после проверки шага 2 (действуют для всех следующих шагов)
+
+1. **«Было и до меня» доказывается на `main`,** а не на базе своей ветки: временное дерево в своей временной папке, полная команда и вывод дословно.
+2. **Слова «детерминированный», «флейк», «тайминг» — только с доказательством:** строка кода, где считается значение; от чего оно зависит
+   (часы, порядок потоков, данные); минимум три прогона, для часов — со сдвигом `time.monotonic`.
+3. **Команды целиком:** гейт, cwd, `PYTHONPATH`, все имена файлов. Заглушки вида `<5 файлов диффа>` не принимаются.
+4. **Дельта поведения** обязательна при замене реализации: таблица «вход / было / стало», включая numpy, `Decimal`, `Fraction`, подклассы, `None`.
+5. **Новый публичный API проверяй за пределами спеки:** для каждого обещания докстринга («не бросает», «на браке есть причина») придумай
+   схему или вход, которого нет в таблице (другой тип поля, alias, другая граница), и покажи вывод. Не выполнил обещание — это находка, а не мелочь.
+6. **Самооценка не заменяет проверку.** Не пиши оценок «качество выше среднего»; пиши, что ты проверил и что нет.
+7. **`--amend`** — только для своего последнего неопубликованного коммита и только ради сообщения или хука; коммит с отчётом не переписывать.
+8. **Красный вне реестра:** приложи черновик строки для `defects.md` (симптом, команда, вывод, есть ли на `main`); вносит его ведущий.
+9. **Открытые пункты спеки,** которые уже можно выполнить, выполняй на этом же шаге или называй пропущенными поимённо.
+
+Команды (подставь свой cwd; тесты фреймворка — из `multiprocess_framework/modules`):
+
+```bash
+ROOT="D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.claude/worktrees/jiw"
+PY="D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.venv/Scripts/python.exe"
+GATE="D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/scripts/machine_gate.sh"
+export PYTHONPATH="$ROOT"
+cd "$ROOT/multiprocess_framework/modules"
+bash "$GATE" medium jiw-delegate "$PY" -m pytest data_schema_module/tests tests/test_import_cycles_ratchet.py -q
+bash "$GATE" medium jiw-delegate "$PY" -m pytest process_module/tests/test_purge_interval_warning.py process_module/tests/test_f2_task29_*.py -q
+cd "$ROOT"
+bash "$GATE" medium jiw-delegate "$PY" -m pytest Services/documents/tests Services/journal/tests/test_journal_hazards.py -q
+bash "$GATE" light jiw-delegate "$PY" scripts/validate.py
+```
