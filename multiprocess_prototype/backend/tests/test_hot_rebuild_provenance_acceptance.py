@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -396,14 +397,26 @@ def test_hot_rebuild_config_matches_the_real_ipc_seam(scenario: _Scenario) -> No
     именно этого шва (докстринг ``sys_config_for_orchestrator``): 12 ключей
     верхнего уровня на боевом файле, а не 23 (полный дамп без ``exclude_unset``,
     прежний регресс).
+
+    Единственное законное отличие горячей секции от дампа шва — производный
+    ``documents.config.protected_floor`` (1.5a): его кладёт разрешение журнала,
+    в L1 его нет; он снимается с копии и сверяется отдельно, по именам.
     """
     independent_dump = sys_config_for_orchestrator(scenario.sys_config)  # НЕЗАВИСИМЫЙ повторный вызов шва
     expected_app_section = independent_dump.get("observability")
     assert expected_app_section, "sys_config_for_orchestrator не дал секцию observability — сверяться не с чем"
 
-    assert scenario.hot_config.get(APP_CONFIG_KEY) == expected_app_section, (
+    # 1.5a: разрешение журнала (``resolve_journal_config``) кладёт в ``documents.config`` производный
+    # ``protected_floor`` — в L1 его нет (литерал оттуда не берётся). Снимаем его с КОПИИ и сверяем отдельно.
+    hot_section = copy.deepcopy(scenario.hot_config.get(APP_CONFIG_KEY) or {})
+    hot_floor = hot_section.get("documents", {}).get("config", {}).pop("protected_floor", None)
+    assert hot_section == expected_app_section, (
         "секция observability на дочернем процессе (горячая дорога) не совпала с независимым "
         "вызовом sys_config_for_orchestrator — вход пришёл не тем швом, каким он едет в проде"
+    )
+    # Литерал: журналы с ``protected: true`` в system.yaml (измерено чтением файла 2026-12-02).
+    assert sorted(hot_floor or {}) == ["audit", "auth_audit", "device_command", "verdict"], (
+        f"protected_floor горячей дороги назвал {sorted(hot_floor or {})!r} — пол защищённых журналов не довезён"
     )
     assert len(expected_app_section) == 12, (
         f"sys_config_for_orchestrator().observability имеет {len(expected_app_section)} ключей "
