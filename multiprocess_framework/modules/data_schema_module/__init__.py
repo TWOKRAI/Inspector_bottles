@@ -100,6 +100,7 @@ from .core.field_types import (
     register_field_type,
 )
 from .core.number_rule import NumberRule, check_mode, check_number, read_number
+from .core.validators import check_field, read_config_key, read_field, warn_rejected
 from .core.helpers import (
     deep_merge,
     extract_fields,
@@ -198,6 +199,10 @@ __all__ = [
     "check_number",
     "read_number",
     "check_mode",
+    "read_field",
+    "check_field",
+    "read_config_key",
+    "warn_rejected",
     "RegisterDispatchMeta",
     "DataValidator",
     # Declarative API (Django-style descriptors)
