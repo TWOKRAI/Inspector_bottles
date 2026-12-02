@@ -184,11 +184,23 @@ _MODE_WARN = "warn"
 _FALLBACK_REASON = "значение не подходит"
 
 
+def _bound_reason(prefix: str, bound: Any) -> str:
+    """Граница в тексте причины: ``.15g`` (``:g`` дал бы 6 цифр: ``5184000.0`` -> ``5.184e+06``).
+
+    Нечисловая граница (``date`` и т.п.) форматируется с ошибкой — тогда запасной текст:
+    читатель не бросает на негодном значении, какой бы ни была граница поля.
+    """
+    try:
+        return f"{prefix} {format(bound, '.15g')}"
+    except (TypeError, ValueError):
+        return _FALLBACK_REASON
+
+
 def _reject_reason(raw: Any, error: ValidationError) -> str:
     """Причина брака по типу ошибки и классу входа; значение входа в текст не попадает.
 
-    ``msg`` и ``input`` ошибки не читаются. Границы из ``ctx`` приходят как ``float``;
-    ``format(x, ".15g")`` печатает ``604800.0`` как ``604800`` (``:g`` дал бы ``6.048e+05``).
+    ``msg`` и ``input`` ошибки не читаются. Границы из ``ctx`` числовых полей приходят как
+    ``float``; нечисловые (``date`` и т.п.) уходят в запасной текст (:func:`_bound_reason`).
     """
     err = error.errors()[0]
     etype = err["type"]
@@ -204,11 +216,11 @@ def _reject_reason(raw: Any, error: ValidationError) -> str:
         return "не конечное число"
     ctx = err.get("ctx") or {}
     if etype == "greater_than":
-        return f"не больше {format(ctx['gt'], '.15g')}"
+        return _bound_reason("не больше", ctx.get("gt"))
     if etype == "greater_than_equal":
-        return f"меньше {format(ctx['ge'], '.15g')}"
+        return _bound_reason("меньше", ctx.get("ge"))
     if etype == "less_than_equal":
-        return f"больше {format(ctx['le'], '.15g')}"
+        return _bound_reason("больше", ctx.get("le"))
     return _FALLBACK_REASON
 
 
