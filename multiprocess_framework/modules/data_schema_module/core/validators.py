@@ -189,10 +189,11 @@ def _bound_reason(prefix: str, bound: Any) -> str:
 
     Нечисловая граница (``date`` и т.п.) форматируется с ошибкой — тогда запасной текст:
     читатель не бросает на негодном значении, какой бы ни была граница поля.
+    ``OverflowError`` — целочисленная граница за пределами ``float`` (``le=10**400``).
     """
     try:
         return f"{prefix} {format(bound, '.15g')}"
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return _FALLBACK_REASON
 
 
@@ -239,6 +240,8 @@ def read_field(schema_cls: type[BaseModel], key: str, raw: Any) -> tuple[Any, st
     ``run_config_value``); у всех полей схемы статическое умолчание (стражится тестом
     ``test_config_key_schemas_pre.py``). У поля с ``alias`` вход подаётся по ИМЕНИ поля
     (судится с ``by_name=True``, pydantic >= 2.13): значение под самим alias читатель не ждёт.
+    Исключение валидатора схемы, отличное от ``ValidationError``, читатель не ловит
+    (пример: ``mode="before"`` с ``x.strip()`` на ``5`` -> ``AttributeError``).
     """
     default = schema_cls.model_fields[key].default
     try:

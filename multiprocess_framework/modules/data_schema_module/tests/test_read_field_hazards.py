@@ -8,6 +8,9 @@
   Числовые причины (``не больше 0`` / ``меньше 0`` / ``больше 60``) при этом не меняются.
 - D2: поле с ``alias`` — значение, поданное по имени поля, судится (``by_name=True``),
   а не пропускается молча с умолчанием.
+- D3 (check-02b, блок А): целочисленная граница за пределами ``float`` (``le=10**400``) —
+  ``format(x, ".15g")`` на ней бросает ``OverflowError``; читатель обязан отдать
+  умолчание поля и запасной текст.
 
 Ожидания — литералы; схемы объявлены на уровне модуля. Всё синхронное, потоков нет.
 """
@@ -93,3 +96,30 @@ def test_d2_garbage_by_field_name_is_judged_not_silently_defaulted():
 
 def test_d2_valid_value_by_field_name_is_returned():
     assert _api("read_field")(_Aliased, "k", 7.5) == (7.5, None)
+
+
+# -- D3: целочисленная граница за пределами float (check-02b, блок А) -------------------------------
+
+
+class _HugeLe(BaseModel):
+    k: int = Field(5, le=10**400)
+
+
+class _HugeGe(BaseModel):
+    k: int = Field(5, ge=10**400)
+
+
+class _HugeGt(BaseModel):
+    k: int = Field(5, gt=10**400)
+
+
+def test_d3_huge_int_le_bound_gives_default_and_fallback_text():
+    assert _api("read_field")(_HugeLe, "k", 10**401) == (5, "значение не подходит")
+
+
+def test_d3_huge_int_ge_bound_gives_default_and_fallback_text():
+    assert _api("read_field")(_HugeGe, "k", 5) == (5, "значение не подходит")
+
+
+def test_d3_huge_int_gt_bound_gives_default_and_fallback_text():
+    assert _api("read_field")(_HugeGt, "k", 5) == (5, "значение не подходит")
