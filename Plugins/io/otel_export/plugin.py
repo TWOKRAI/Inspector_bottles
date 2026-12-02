@@ -302,6 +302,8 @@ class OtelExportPlugin(ProcessModulePlugin):
         #: существует, а очередь «на дефолтах» приняла бы записи в размер,
         #: которого оператор не заказывал.
         self._queue: BatchDrainWorker | None = None
+        #: 1.5j: K строки останова — отдано отправке, ответа к сроку нет (ставит `_drain_on_stop`).
+        self._stop_inflight = 0
         #: Сколько вытеснений очереди УЖЕ перенесено в счётчики плагина. Как и у
         #: пула Resource: канал считает нарастающим итогом, `record_metric` —
         #: counter, и отдать абсолют значило бы сложить его само с собой.
@@ -507,20 +509,26 @@ class OtelExportPlugin(ProcessModulePlugin):
             )
 
         outcome = self._drain_on_stop()
+        # 1.5j: K — отдано отправке, ответа к сроку нет («в полёте», не «потеряно»); снято
+        # тем же снимком, что и исход, а не в FlushOutcome.
+        inflight = self._stop_inflight
         # Уровень по факту: недожатое — не рутина. Строка одна на обе ветки,
         # чтобы стенд искал один литерал, а не два.
         flush_line = f"otel flush: {outcome.flushed} дожато, {outcome.lost} потеряно"
-        if outcome.lost:
+        if inflight:
+            flush_line += f", {inflight} в полёте на закрытии"
+        if outcome.lost or inflight:
             ctx.log_warning(flush_line)
         else:
             ctx.log_info(flush_line)
 
         with self._counters_lock:
             snapshot = dict(self._counters)
-        lost = outcome.lost
+        lost = outcome.lost + inflight  # всё, что не дожато к сроку
+        in_flight_tail = f", из них в полёте {inflight}" if inflight else ""
         message = (
             f"otel_export: остановлен, state={self._state}, "
-            f"потеряно вместе с процессом (не дожато за {self._flush_timeout_sec():.1f} с) {lost}, "
+            f"потеряно вместе с процессом (не дожато за {self._flush_timeout_sec():.1f} с) {lost}{in_flight_tail}, "
             f"счётчики {snapshot}"
         )
         # Уровень выбирается по факту, а не по месту: потеря — не рутина, и INFO
@@ -897,10 +905,28 @@ class OtelExportPlugin(ProcessModulePlugin):
         queue = self._queue
         if queue is None:
             return FlushOutcome(flushed=0, lost=0)
-        written_before, lost_before = queue.totals()
+        before = queue.counters()
         queue.flush(timeout)
-        written_after, lost_after = queue.totals()
-        return FlushOutcome(flushed=written_after - written_before, lost=lost_after - lost_before)
+        return self._outcome_between(queue, before, queue.counters())
+
+    @staticmethod
+    def _outcome_between(queue: Any, before: dict, after: dict) -> FlushOutcome:
+        """Исход по двум снимкам ``counters()`` очереди (1.5j).
+
+        Дожато — Δ``written``; потеряно — Δ(``sink_failed + lost_on_close + <counter_name>``): «в полёте
+        на закрытии» сюда не входит, поэтому поздний ответ не делает «потеряно» меньше.
+        """
+        name = queue.counter_name
+
+        def lost(counters: dict) -> int:
+            return (
+                int(counters.get("sink_failed", 0)) + int(counters.get("lost_on_close", 0)) + int(counters.get(name, 0))
+            )
+
+        return FlushOutcome(
+            flushed=int(after.get("written", 0)) - int(before.get("written", 0)),
+            lost=lost(after) - lost(before),
+        )
 
     def _drain_on_stop(self) -> FlushOutcome:
         """Останов: дожать и ЗАКРЫТЬ очередь, уложившись в общий дедлайн.
@@ -916,21 +942,24 @@ class OtelExportPlugin(ProcessModulePlugin):
         него запись, приехавшая с опозданием, попадает в корзину «после
         закрытия», а не в «переполнение».
         """
+        self._stop_inflight = 0
         queue = self._queue
         if queue is None:
             return FlushOutcome(flushed=0, lost=0)
 
         budget = self._flush_timeout_sec()
         deadline = time.monotonic() + budget
-        written_before, lost_before = queue.totals()
+        before = queue.counters()
         queue.flush(budget)
         queue.close(max(0.0, deadline - time.monotonic()))
-        written_after, lost_after = queue.totals()
+        after = queue.counters()
+        # 1.5j: отдано отправке, ответа к сроку нет — K строки останова (не в FlushOutcome).
+        self._stop_inflight = int(after.get("inflight_on_close", 0))
         self._sync_queue_counters()
         # Остаток окна публикуется БЕЗУСЛОВНО: последняя порция потерь иначе
         # исчезнет вместе с процессом, а после падения ищут именно её.
         self._publish_overflow(force=True)
-        return FlushOutcome(flushed=written_after - written_before, lost=lost_after - lost_before)
+        return self._outcome_between(queue, before, after)
 
     def _sync_queue_counters(self) -> None:
         """Перенести вытеснения очереди в счётчики плагина ДЕЛЬТОЙ, не значением.
@@ -1092,7 +1121,11 @@ class OtelExportPlugin(ProcessModulePlugin):
         }
 
     def _queue_snapshot(self) -> dict:
-        """Показания очереди дренажа с РАЗВЕДЁННЫМИ корзинами потерь."""
+        """Показания очереди дренажа с РАЗВЕДЁННЫМИ корзинами потерь.
+
+        1.5j: ``inflight_on_close`` — отдано отправке, ответа к сроку останова нет; это не потеря,
+        поздний ответ переносит запись в ``written`` или ``sink_failed``.
+        """
         queue = self._queue
         if queue is None:
             return {}
@@ -1108,6 +1141,7 @@ class OtelExportPlugin(ProcessModulePlugin):
             "dropped_overflow": dropped_overflow,
             "sink_failed": int(info.get("sink_failed", 0)),
             "lost_on_close": int(info.get("lost_on_close", 0)),
+            "inflight_on_close": int(info.get("inflight_on_close", 0)),
             # Разность двух показаний очереди: `counters()` складывает
             # «не поместилось» и «пришло после close()» под именем вызывающего,
             # а `get_info()["dropped"]` — только первое.

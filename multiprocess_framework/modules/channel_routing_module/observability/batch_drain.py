@@ -32,7 +32,11 @@
 * **записано** — сток принял запись (``_written``);
 * **потеряно на переполнении** — буфер был полон (счётчик ``BoundedChannel``);
 * **потеряно у стока / на останове** — сток бросил или вернул меньше, чем ему
-  дали; либо остаток не дожали до дедлайна ``close()``.
+  дали; либо остаток не дожали до дедлайна ``close()``;
+* **в полёте на закрытии** (1.5j, ``inflight_on_close``) — отдано стоку, ответа
+  к сроку ``close()`` нет. Это не потеря: поздний ответ переносит запись в
+  ``written`` или ``sink_failed``. Корзины не пересекаются: принято = сумма
+  пяти корзин ``counters()`` + очередь + полёт.
 
 :meth:`totals` отдаёт пару, :meth:`flush` возвращает её же. **Пара — НАКОПЛЕННЫЕ
 итоги за жизнь экземпляра, а не дельта этого вызова.** Дельта здесь была бы
@@ -77,6 +81,9 @@ DEFAULT_FLUSH_INTERVAL_SEC = 0.1
 
 #: Дедлайн по умолчанию для :meth:`BatchDrainWorker.close`.
 DEFAULT_CLOSE_TIMEOUT_SEC = 2.0
+
+#: 1.5j: пауза повтора старта потока дренажа после отказа ``Thread.start``, сек.
+_THREAD_RETRY_SEC = 1.0
 
 
 def _resolve_sink(sink: Any) -> Callable[[List[Dict[str, Any]]], Any]:
@@ -168,11 +175,19 @@ class BatchDrainWorker:
         # дедлайну; работа остаётся в потоке.
         self._progress = threading.Condition()
         self._inflight_items = 0
+        # 1.5j: часть ``_inflight_items``, уже ОТДАННАЯ стоку и без ответа. Взятое, но не
+        # отданное, — разность. На закрытии по сроку отданное идёт в ``inflight_on_close``,
+        # не отданное — в ``lost_on_close``. Меняется только под ``_progress``.
+        self._handed_items = 0
         self._abandoned = False
+        # Сколько из ``_inflight_items`` держит НЕРЕШЁННЫМ каждый поток (свои кадры ``_push``):
+        # ``close`` из стока или из своего ``_drain_inline`` себя не ждёт.
+        self._own = threading.local()
         self._counters_lock = threading.Lock()
         self._written = 0
         self._lost_sink = 0
         self._lost_closed = 0
+        self._inflight_on_close = 0
         self._dropped_after_close = 0
 
         self._wake = threading.Event()
@@ -181,6 +196,8 @@ class BatchDrainWorker:
         self._closed = False
         self._thread: Optional[threading.Thread] = None
         self._thread_lock = threading.Lock()
+        self._thread_retry_at = 0.0  # 1.5j: не раньше — повтор старта потока после отказа
+        self._thread_failure = ""  # 1.5j: класс последнего отказа старта — для голоса
 
     # ------------------------------------------------------------------
     # Приём (горячий путь эмитента)
@@ -191,10 +208,11 @@ class BatchDrainWorker:
 
         Args:
             record: запись для стока.
-            voice: ``True`` (умолчание) — голос о вытеснении звучит здесь же, как
-                раньше. ``False`` — голоса нет, факт вытеснения уходит зовущему
-                ключом ``"overflowed": True`` в ответе; голос он подаёт сам
-                (:meth:`voice_overflow`), когда отпустит свои замки. Нужен тому,
+            voice: ``True`` (умолчание) — голоса (о вытеснении; 1.5j — о потоке
+                дренажа, который не поднялся) звучат здесь же. ``False`` — голосов
+                нет, факты уходят зовущему ключами ответа ``"overflowed": True`` и
+                ``"thread_failed": True``; голоса он подаёт сам (:meth:`voice_overflow`,
+                :meth:`voice_thread_failure`), когда отпустит свои замки. Нужен тому,
                 кто зовёт ``write`` под своим замком: голос идёт в обработчики
                 логов, а обработчик вправе писать обратно и ждать этот замок.
 
@@ -202,7 +220,9 @@ class BatchDrainWorker:
             Ответ ``BoundedChannel.write`` (``status``/``channel``/``dropped``)
             либо ``{"status": "dropped", ...}``, если воркер уже закрыт. Ключ
             ``"overflowed"`` есть только при ``voice=False`` и вытеснении (при
-            любой политике переполнения); прочий ответ прежний.
+            любой политике переполнения), ``"thread_failed"`` — только при
+            ``voice=False`` и отказе старта потока на этой записи (запись при этом
+            принята и ждёт в очереди); прочий ответ прежний.
         """
         # Решение «принимаю» и сама постановка — под ОДНИМ локом (ревью, Б-2).
         # Прежняя редакция читала флаг, а клала в канал уже вне его: эмитент,
@@ -237,7 +257,12 @@ class BatchDrainWorker:
                 result["overflowed"] = True  # голос — за зовущим, вне его замков (voice_overflow)
 
         if self._thread is None:
-            self._ensure_thread()
+            failure = self._ensure_thread()
+            if failure is not None:  # поток не поднялся: запись ждёт в очереди
+                if voice:
+                    self._voice_thread_failure()
+                else:
+                    result["thread_failed"] = True  # голос — за зовущим, вне его замков (voice_thread_failure)
         # Досрочное пробуждение — только на пересечении порога: `is_set()` это
         # чтение атрибута, а `set()` берёт лок Event'а, и звать его на каждой
         # записи после порога значило бы платить локом за уже отданный сигнал.
@@ -263,36 +288,76 @@ class BatchDrainWorker:
         ``(0, 0)``). После того как ``close()`` объявил остаток потерянным
         (:attr:`_abandoned`), ни одна пачка не имеет права ещё и записаться в
         ``written`` — иначе тот же остаток был бы посчитан дважды.
+
+        1.5j: брошенность проверяется и кусок помечается «отдан» ОДНОЙ секцией
+        ``_progress`` перед каждым куском — после брошенности сток не зовётся, а
+        отданное до неё ``close`` числит ``inflight_on_close``. Ответ по куску —
+        тоже одной секцией: до брошенности ``written``/``sink_failed`` и снять с
+        полёта; после — снять с ``inflight_on_close`` и разложить по ответу
+        (поздний ответ — в ``written``). Голос — вне замков, после брошенности
+        его нет.
         """
-        for start in range(0, len(items), self._batch_size):
-            if self._abandoned:
-                break
-            chunk = list(items[start : start + self._batch_size])
-            try:
-                accepted = self._sink(chunk)
-            except Exception as exc:  # сток упал — пачка потеряна, но НЕ молча
-                if not self._abandoned:
+        total = len(items)
+        done = 0  # решено записей этой пачки (ответ учтён)
+        handed = 0  # отданный стоку кусок без учтённого ответа
+        self._own.held = getattr(self._own, "held", 0) + total
+        try:
+            for start in range(0, total, self._batch_size):
+                chunk = list(items[start : start + self._batch_size])
+                size = len(chunk)
+                with self._progress:
+                    if self._abandoned:
+                        # Остаток уже счёл close() (lost_on_close); стоку он не идёт.
+                        break
+                    self._handed_items += size
+                    handed = size
+                failure: Optional[BaseException] = None
+                try:
+                    accepted = self._sink(chunk)
+                except Exception as exc:  # сток упал — кусок потерян, но НЕ молча
+                    failure, taken = exc, 0
+                else:
+                    # Сток, вернувший число, судит сам: `append_records` отвечает 0 на
+                    # `database is locked`. Не-число (None у произвольного вызываемого)
+                    # читается как «принял всё» — иначе всякий сток без возврата
+                    # выглядел бы полностью потерянным.
+                    if isinstance(accepted, int) and not isinstance(accepted, bool):
+                        taken = max(0, min(size, accepted))
+                    else:
+                        taken = size
+                with self._progress:
+                    late = self._abandoned
                     with self._counters_lock:
-                        self._lost_sink += len(chunk)
-                    self._voice_sink_failure(len(chunk), exc)
-                self._note_inflight_done(len(chunk))
-                continue
-            # Сток, вернувший число, судит сам: `append_records` отвечает 0 на
-            # `database is locked`. Не-число (None у произвольного вызываемого)
-            # читается как «принял всё» — иначе всякий сток без возврата
-            # выглядел бы полностью потерянным.
-            if isinstance(accepted, int) and not isinstance(accepted, bool):
-                taken = max(0, min(len(chunk), accepted))
-            else:
-                taken = len(chunk)
-            missed = len(chunk) - taken
-            if not self._abandoned:
-                with self._counters_lock:
-                    self._written += taken
-                    self._lost_sink += missed
-                if missed:
-                    self._voice_sink_failure(missed, None)
-            self._note_inflight_done(len(chunk))
+                        if late:  # close по сроку счёл кусок «в полёте» — ответ переносит его
+                            self._inflight_on_close -= size
+                        self._written += taken
+                        self._lost_sink += size - taken
+                    if not late:
+                        self._inflight_items = max(0, self._inflight_items - size)
+                        self._handed_items = max(0, self._handed_items - size)
+                    handed = 0
+                    done += size
+                    self._own.held -= size
+                    self._progress.notify_all()
+                if not late and taken < size:
+                    self._voice_sink_failure(size - taken, failure)
+        finally:
+            rest = total - done
+            if rest:
+                # Выход мимо штатного учёта (брошенность, BaseException): нерешённое решается здесь.
+                with self._progress:
+                    late = self._abandoned
+                    with self._counters_lock:
+                        if late:  # не отданное close уже счёл lost_on_close; отданный кусок — отказ
+                            self._inflight_on_close -= handed
+                            self._lost_sink += handed
+                        else:
+                            self._lost_sink += rest
+                    if not late:
+                        self._inflight_items = max(0, self._inflight_items - rest)
+                        self._handed_items = max(0, self._handed_items - handed)
+                    self._own.held -= rest
+                    self._progress.notify_all()
 
     def _drain_inline(self) -> None:
         """Слить очередь В ТЕКУЩЕМ потоке. Только когда потока дренажа нет или он мёртв.
@@ -300,8 +365,11 @@ class BatchDrainWorker:
         Нужен ради ЖИВУЧЕСТИ: если поток так и не поднялся (записей ещё не
         было) или умер, ``flush()`` обязан всё равно донести записи, а не
         отсидеть дедлайн и объявить их потерянными.
+
+        1.5j: записи берутся через :meth:`_take_batch` — с отметкой «в полёте»;
+        иначе ``close`` рядом не видел пачку в этом кадре и отчитывался ``(0, 0)``.
         """
-        items = self._channel.drain()
+        items = self._take_batch()
         if items:
             self._push(items)
 
@@ -329,12 +397,6 @@ class BatchDrainWorker:
             self._progress.notify_all()
         return items
 
-    def _note_inflight_done(self, count: int) -> None:
-        """Судьба пачки решена (записана либо потеряна) — полёт окончен."""
-        with self._progress:
-            self._inflight_items = max(0, self._inflight_items - count)
-            self._progress.notify_all()
-
     def _wake_flush_waiters(self) -> None:
         with self._progress:
             self._progress.notify_all()
@@ -347,12 +409,9 @@ class BatchDrainWorker:
             closing = self._closed
             items = self._take_batch()
             if items:
-                try:
-                    self._push(items)
-                finally:
-                    # Страховка на случай выхода мимо штатного учёта: полёт
-                    # обязан закончиться, иначе flush() ждал бы дедлайн зря.
-                    self._note_inflight_done(len(items))
+                # Полёт снимает сам _push (его finally решает нерешённое): второй
+                # снятой страховки здесь нет — она вычла бы чужой полёт.
+                self._push(items)
             else:
                 self._wake_flush_waiters()
             if closing and len(self._channel) == 0:
@@ -365,12 +424,54 @@ class BatchDrainWorker:
         Экземпляров, которые создали и ни разу не написали, в дереве много
         (tap на менеджере, который не сработал ни разу); поток на каждый из них
         был бы платой за ничего.
+
+        1.5j (проба F): поток, который не поднялся (``can't start new thread``), — не
+        исключение пишущему. Прежде ``_thread`` ставился ДО ``start()``: запись уже лежала в
+        канале, ``write`` бросал (журнал отвечал ``record`` → 0 при ``accepted`` 1), а
+        ``close`` падал на ``join`` неподнятого потока, и запись не попадала ни в одну
+        корзину. Теперь ``_thread`` ставится только поднятому потоку; записи ждут в очереди
+        (их дожимают ``flush``/``close`` сами, :meth:`_drain_inline`), повтор старта — на
+        записи не чаще :data:`_THREAD_RETRY_SEC`.
+
+        Returns:
+            Исключение отказа ``start()`` на этой попытке либо ``None`` (поток поднят,
+            уже есть, воркер закрыт или пауза повтора не прошла). Голоса здесь нет: его
+            подаёт :meth:`write` по своему ``voice`` (ревью 1.5j: голос под замком журнала).
         """
         with self._thread_lock:
             if self._thread is not None or self._closed:
-                return
-            self._thread = threading.Thread(target=self._run, name=f"batch-drain-{self._name}", daemon=True)
-            self._thread.start()
+                return None
+            now = time.monotonic()
+            if now < self._thread_retry_at:
+                return None
+            thread = threading.Thread(target=self._run, name=f"batch-drain-{self._name}", daemon=True)
+            try:
+                thread.start()
+            except Exception as exc:  # noqa: BLE001 — нет потока: очередь живёт без него
+                self._thread_retry_at = now + _THREAD_RETRY_SEC
+                self._thread_failure = type(exc).__name__
+                return exc
+            self._thread = thread
+            return None
+
+    @staticmethod
+    def _alive(thread: threading.Thread, join_timeout: Optional[float] = None) -> bool:
+        """``join`` (со сроком) и ``is_alive`` потока дренажа; гонку stdlib читает как «потока нет».
+
+        CPython 3.12: ``join``/``is_alive`` одного кончающегося потока из двух потоков сразу (``flush``
+        рядом с ``close``) делят его tstate-замок, и stdlib бросает ``RuntimeError``/``AssertionError``
+        (ревью 1.5j: 3 из 3000 голых пар ``join``; ``flush`` рядом с ``close`` — 10 из 800, исключение
+        выходило из ``close`` и ``flush``). Бросает он только после того, как поток отпустил этот замок, то
+        есть кончился, — это и есть ответ. Прочие ``RuntimeError`` ``join`` здесь невозможны: свой поток
+        зовущие отсекают, а ``_thread`` ставится только поднятому потоку. Своего замка нет — новых рёбер
+        порядка замков тоже.
+        """
+        try:
+            if join_timeout is not None:
+                thread.join(timeout=join_timeout)
+            return thread.is_alive()
+        except (RuntimeError, AssertionError):
+            return False
 
     # ------------------------------------------------------------------
     # Останов и исход
@@ -392,9 +493,14 @@ class BatchDrainWorker:
 
         Записи, оставшиеся в очереди по дедлайну, не числятся ни записанными,
         ни потерянными — их судьбу закрывает :meth:`close`.
+
+        **Без потока дедлайна нет** (1.5j, ревью): если поток так и не поднялся
+        (отказ ``Thread.start``) или умер, ``flush`` зовёт сток В СВОЁМ потоке
+        (:meth:`_drain_inline`), и зависший сток держит зовущего сколько угодно
+        дольше ``timeout``.
         """
         thread = self._thread
-        if thread is None or thread is threading.current_thread() or not thread.is_alive():
+        if thread is None or thread is threading.current_thread() or not self._alive(thread):
             # Передать работу некому (потока нет, он мёртв) либо мы САМИ и есть
             # поток дренажа — ждать себя было бы дедлоком.
             self._drain_inline()
@@ -411,7 +517,20 @@ class BatchDrainWorker:
         return self.totals()
 
     def close(self, timeout: float = DEFAULT_CLOSE_TIMEOUT_SEC) -> Tuple[int, int]:
-        """Закрыть приём, дожать остаток, назвать исход. Идемпотентно."""
+        """Закрыть приём, дожать остаток, назвать исход. Идемпотентно.
+
+        1.5j: по сроку исход раскладывается на три корзины, и ни одна запись не
+        считается дважды: отданное стоку без ответа — ``inflight_on_close``
+        (поздний ответ переносит его в ``written`` или ``sink_failed``); взятое
+        потоком, но не отданное, и остаток канала — ``lost_on_close``. Свой полёт
+        (``close`` из стока или из своего :meth:`_drain_inline`) не ждётся.
+
+        **Без потока дедлайна нет** (ревью 1.5j): поток не поднялся (отказ
+        ``Thread.start``) или умер — остаток канала ``close`` отдаёт стоку В СВОЁМ
+        потоке (:meth:`_drain_inline`), и медленный сток держит его дольше
+        ``timeout`` (ревью: ``close(0.3)`` вернул ``(5, 0)`` через 4,0 с).
+        """
+        deadline = time.monotonic() + max(0.0, float(timeout))
         with self._thread_lock:
             already = self._closed
             # Флаг ставится под ПРИЁМНЫМ локом (Б-2): пока он взят, ни одна
@@ -424,47 +543,46 @@ class BatchDrainWorker:
             return self.totals()
 
         self._wake.set()
-        if thread is not None and thread is not threading.current_thread():
+        me = threading.current_thread()
+        # Нерешённая часть пачек, которые держит ЭТОТ поток (не вся пачка): из стока
+        # или из своего _drain_inline ждать её — ждать себя до срока.
+        own = getattr(self._own, "held", 0)
+        alive = False
+        if thread is not None and thread is not me:
             # Поток сам знает, когда закончил: его условие выхода — «закрыты и
             # очередь пуста». Join с дедлайном, потому что зависший сток не
-            # имеет права держать останов процесса.
-            thread.join(timeout=max(0.0, float(timeout)))
-        if thread is None or not thread.is_alive():
+            # имеет права держать останов процесса. Гонка stdlib join — в _alive.
+            alive = self._alive(thread, max(0.0, deadline - time.monotonic()))
+        if own == 0 and (thread is None or (thread is not me and not alive)):
             # Конкурента у стока нет — можно дожать здесь же (потока не было
             # вовсе или он уже закончил и мог не успеть забрать последнее).
+            # Из своего же кадра стока (own > 0) сток второй раз не зовётся.
             self._drain_inline()
-        else:
-            # Поток не уложился в дедлайн — он застрял В СТОКЕ (`database is
-            # locked` дольше `busy_timeout`, мёртвый коллектор у трека otel).
-            # Записи, которые он уже забрал из очереди, лежат у него в руках:
-            # в очереди их нет, в счётчиках тоже — и без этой ветки останов
-            # отчитался бы «0 записано, 0 потеряно» при двадцати принятых
-            # (воспроизведено). Объявляем их ПОТЕРЯННЫМИ: пере-считать потерю
-            # безопасно, недо-считать — это и есть «исчезла молча». Флаг
-            # `_abandoned` запрещает потоку зачесть их вторым разом, если сток
-            # всё же ответит.
-            with self._progress:
-                self._abandoned = True
-                abandoned = self._inflight_items
-                self._inflight_items = 0
-                # Остаток канала забирается в ТОЙ ЖЕ секции, что и решение «брошено» (CTO,
-                # отчёт журнала §A). Хвостовой drain() ниже стоял уже вне секции: сток,
-                # ответивший в этом окне, отдавал поток в следующий виток, `_take_batch`
-                # уносил остаток в брошенную корзину, и он не попадал ни в `written`, ни в
-                # `lost` (принято 4 → `close(0)` = (0, 1)). `_take_batch` берёт тот же
-                # `_progress`, поэтому после этой секции забирать ему нечего.
-                abandoned += len(self._channel.drain())
-            if abandoned:
-                with self._counters_lock:
-                    self._lost_closed += abandoned
 
-        # Всё, что не дожали, — ПОТЕРЯ с именем, а не исчезнувшее. Забираем
-        # остаток сами (drain опустошает буфер), поэтому close() канала ниже
-        # уже ничего не досчитает — двойного счёта нет.
-        leftovers = self._channel.drain()
-        if leftovers:
+        with self._progress:
+            # Чужой полёт (поток дренажа, flush без потока в другом потоке) — до срока.
+            while self._inflight_items - own > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self._progress.wait(remaining)
+            # Секция решения — ВСЕГДА, и остаток канала забирается в ней же (CTO, отчёт
+            # журнала §A): вне секции поток, получивший ответ стока в этом окне, уносил
+            # остаток в брошенную корзину мимо счётчиков. `_take_batch` берёт тот же
+            # `_progress`, поэтому после секции забирать ему нечего, а `_push` перед
+            # каждым куском видит `_abandoned` и стоку больше ничего не отдаёт.
+            self._abandoned = True
+            handed = self._handed_items
+            taken_not_handed = max(0, self._inflight_items - handed)
+            rest = len(self._channel.drain())
+            self._inflight_items = 0
+            self._handed_items = 0
+            # Порядок замков `_progress` -> `_counters_lock`; обратного нет нигде.
             with self._counters_lock:
-                self._lost_closed += len(leftovers)
+                self._inflight_on_close += handed
+                self._lost_closed += taken_not_handed + rest
+            self._progress.notify_all()
+        # Канал пуст (остаток забрала секция), поэтому close() канала ничего не досчитает.
         self._channel.close()
         return self.totals()
 
@@ -473,7 +591,12 @@ class BatchDrainWorker:
     # ------------------------------------------------------------------
 
     def totals(self) -> Tuple[int, int]:
-        """``(записано, потеряно)`` — накопленные итоги за жизнь экземпляра."""
+        """``(записано, не подтверждено записанным)`` — накопленные итоги за жизнь экземпляра.
+
+        Второе число (1.5j) — ``sink_failed + lost_on_close + inflight_on_close +
+        <counter_name>``: на закрытии оно прежнее у всех пользователей, а поздний
+        ответ стока переносит запись из него в первое.
+        """
         # Свои слагаемые — под одним локом (ревью, М-4): та же дисциплина, что у
         # ``BoundedChannel.get_info`` этажом ниже и у ``counters()`` рядом.
         # ЧУЖОЙ счётчик ``self._channel.dropped`` читается БЕЗ лока канала, и
@@ -482,7 +605,13 @@ class BatchDrainWorker:
         # от этого не портится — счётчик монотонный, сверки идут через ``>=``,
         # — но снимок пары может разъехаться на запись, летящую в этот момент.
         with self._counters_lock:
-            lost = self._lost_sink + self._lost_closed + self._dropped_after_close + self._channel.dropped
+            lost = (
+                self._lost_sink
+                + self._lost_closed
+                + self._inflight_on_close
+                + self._dropped_after_close
+                + self._channel.dropped
+            )
             written = self._written
         return written, lost
 
@@ -497,6 +626,8 @@ class BatchDrainWorker:
                 self._counter_name: self._channel.dropped + after_close,
                 "sink_failed": self._lost_sink,
                 "lost_on_close": self._lost_closed,
+                # 1.5j: отдано стоку, ответа к сроку close нет (не пересекается с прочими).
+                "inflight_on_close": self._inflight_on_close,
                 "written": self._written,
             }
 
@@ -552,6 +683,21 @@ class BatchDrainWorker:
         вызовы не дают строки чаще окна.
         """
         self._voice_overflow()
+
+    def voice_thread_failure(self) -> None:
+        """Голос «поток дренажа не поднялся» — тот же, что у :meth:`write` (1.5j).
+
+        Для зовущего ``write(..., voice=False)``: он получил ``"thread_failed": True`` и подаёт
+        голос сам, когда отпустил свои замки. Окно голоса — общее с ``write``.
+        """
+        self._voice_thread_failure()
+
+    def _voice_thread_failure(self) -> None:
+        self._voice(
+            "thread",
+            "поток дренажа не поднялся — записи ждут в очереди, дожмёт flush/close",
+            reason=self._thread_failure,
+        )
 
     def _voice_overflow(self) -> None:
         # Переменная часть — в ctx, постоянная — в тексте (иначе ключ окна и
