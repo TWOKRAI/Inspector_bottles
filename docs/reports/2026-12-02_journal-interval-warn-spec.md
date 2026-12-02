@@ -6,6 +6,7 @@
 **Ветка:** `fix/journal-purge-interval-warn` (от `main` 0584ddc32). **Refs:** `plans/2026-11-27_journal-unified-service/plan.md`.
 **Module contract:** новый публичный API `data_schema_module` (README/STATUS/DECISIONS модуля — обязательны, пишет docs-этап).
 **Handoff:** none.
+**Версия:** v4 (вердикт CTO 2026-12-02) — см. раздел «v4» в конце файла; разделы DESIGN/FILES/Acceptance/Out of scope ниже — v3, история.
 
 ## Goal
 
@@ -192,3 +193,133 @@ LoggerManager, иначе `caplog` пуст). Резерв — подмена п
 `test_observability_documents_hazards.py`, `Services/documents/tests`, `Services/journal/tests/test_journal_hazards.py`,
 `logger_module/tests/test_std_logger_guard.py`, `validate.py`. Перед `main`: любой не-md файл в `multiprocess_framework/` → полный набор
 фреймворка (`heavy`, окно) + `Services/journal`, `Services/documents`, `Plugins/io/otel_export/tests`, `multiprocess_prototype/backend/tests`.
+
+
+---
+
+# v4 — вердикт CTO (2026-12-02): судья «один ключ через схему», `NumberRule` не идёт в `main`
+
+**Статус:** v3 выше сохранена как история и действует только там, где v4 её не меняет. Коммит `e579462bf` (GREEN по v3) остаётся в истории ветки;
+серия, уходящая в `main`, без `number_rule.py` (см. FILES v4). Код и тесты по v4 пока не менялись.
+
+**Почему.** В проекте уже есть судья «один ключ через схему»: `run_config_value` (`process_manager_module/process/run_config.py:36-51`, 4 вызова в
+`process_manager_process.py`, `Field(gt=0, strict=True, allow_inf_nan=False)`, ADR-PMM-049) и 4 копии в `Services/journal`. `NumberRule` стал бы третьим
+языком объявления границ. Судья — Pydantic на поле схемы; причина берётся из `ValidationError.errors()[0]` (`type`, `ctx`) и класса входа; значение входа в
+текст не подставляется (`msg` и `input` ошибки не читаются).
+
+## Проверка до записи (запуск, не чтение)
+
+Дерево `worktrees/jiw`, HEAD `e579462bf`, Pydantic 2.13.2; путь `multiprocess_framework.__file__` внутри `jiw`.
+
+- **E1** (`cto_repro2.py`, без правок): `E1 generic schema reader vs committed check_number: 22/22 identical (value, type, text)`. Пример:
+  `(3600.0, 'не конечное число') (3600.0, 'строка, нужно число') (120.0, None)`.
+- **Типы ошибок по входам** (схема `Annotated[float, Field(gt=0, le=604800, strict=True, allow_inf_nan=False)] = 3600.0`, один ключ):
+
+| вход | `errors()[0]` | причина (текст v3) |
+|---|---|---|
+| `True`, `False` | `float_type` | `bool, нужно число` (по классу входа) |
+| `"60"`, `"abc"` | `float_type` | `строка, нужно число` |
+| `None`, `[1]`, `{}`, `(1,)`, `b"1"`, `1j` | `float_type` | `тип <имя>, нужно число` |
+| `10**400`, `-(10**400)` | `float_type` | `не конечное число` (вход — `int`) |
+| `nan`, `inf`, `-inf` | `finite_number` | `не конечное число` |
+| `-1.0`, `0`, `0.0`, `-0.0` | `greater_than`, `ctx={'gt': 0.0}` | `не больше 0` |
+| `604800.5`, `1e10`, `10**308` | `less_than_equal`, `ctx={'le': 604800.0}` | `больше 604800` |
+| `Field(ge=0, le=60)`: `-1` | `greater_than_equal`, `ctx={'ge': 0.0}` | `меньше 0` |
+| `Field(ge=0, le=60)`: `0` | годно, `0.0` | — |
+| без границ: `-7`, `1e12` | годно, `-7.0`, `1000000000000.0` | — |
+
+  `ctx`-границы приходят как `float`; `format(x, ".15g")` даёт `0` и `604800`, то есть тексты v3 (`не больше 0`, `больше 604800`) дословны. Грамматика сообщений
+  Pydantic не нужна: таблица из пяти типов ошибок (`float_type` — четыре строки по классу входа: `bool` -> `str` -> `int` -> иной; `finite_number`;
+  `greater_than`; `greater_than_equal`; `less_than_equal`). Годное значение возвращается как `float` (`60 -> 60.0`, `IntEnum` -> `1.0`).
+
+**Места, где не ложится или не определено (вход -> результат):**
+
+1. **`Decimal` и `Fraction` схема принимает**: `Decimal("5") -> 5.0`, `Fraction(1, 2) -> 0.5` (v3 `check_number` отвергал: `тип Decimal, нужно число`).
+   В 22 входах E1 их нет, в тестах H/W/D их нет (`git grep`), YAML/JSON таких значений не даёт. Решение лида: принять (судья — Pydantic) либо добавить в
+   `read_field` предпроверку `isinstance(raw, int | float)` (формально точечный `isinstance`, но в общем читателе, не в обёртке). Предложение: принять и записать как известное отличие.
+2. **Соседнее поле без умолчания**: `model_validate({key: raw})` на схеме с полем `other: int` (без умолчания) падает `missing loc=('other',)` даже на годном значении
+   (`3 -> missing`), на негодном `"x"` в `errors()` два элемента. Для двух малых схем безразлично (у всех полей умолчание), поэтому `Pre` у `read_field`: у всех полей
+   схемы статическое умолчание (не `default_factory`). Проверено запасное решение: `inst = Schema.model_construct(); inst.k = raw` (у `SchemaBase`
+   `validate_assignment=True`) даёт те же типы ошибок и годное значение (`3 -> 3.0`, `99 -> less_than_equal`) и при обязательном соседе.
+3. **Не числовое поле**: у `RunConfig.run_gate` (`StrictBool`) тип ошибки `bool_type` (входы `"yes"`, `1`, `None`, `0`) — в таблице причин его нет. Нужен литерал-запасной
+   для типа ошибки вне таблицы; предложение: `значение не подходит`. `run_config_value` причину не использует.
+4. **`config_check` — не поле схемы**: мусор в режиме обязан давать `warn`, а не отказ (H13, D1: `"config_check": "мусор"` -> одна запись). Валидация схемой это нарушила бы;
+   режим читает `check_mode`. Поэтому «схема Services наследует схему фреймворка там, где ключ общий» не нужна: общий ключ один, и он не в схеме.
+5. **Словарный уровень** (`ключа нет -> умолчание молча`, `ключ есть (в том числе None) -> проверка`, `config_check` из того же словаря) в v4 не получил владельца: в v3
+   это `read_number`. Предложение (решает лид): `read_config_key(schema_cls, cfg, key, *, scope, warn=None) -> float` в `validators.py` — три строки поверх `read_field`,
+   `check_mode`, `report`; два вызывающих (`_purge_interval`, `_sync_wait`). Без него те же пять строк дублируются в двух обёртках.
+
+## DESIGN v4 (заменяет §1 v3; §2–§4 v3 действуют с оговорками ниже)
+
+1. **`data_schema_module/core/validators.py`** (рядом с `DataValidator`), экспорт из `data_schema_module/__init__.py` (правило R-1: потребители ходят через фасад):
+   - `read_field(schema_cls, key, raw) -> tuple[float, str | None]`: один вызов `schema_cls.model_validate({key: raw})`; годное -> `(значение, None)`; негодное ->
+     `(schema_cls.model_fields[key].default, причина)`. Причина — по таблице выше (`bool` -> `str` -> иной тип `тип <имя>, нужно число` -> `не конечное число` -> нижняя -> верхняя),
+     тип ошибки вне таблицы — `значение не подходит`. `.15g` для границ. `None` — обычное значение (`тип NoneType, нужно число`): «ключа нет» решает вызывающий.
+     `Pre`: у всех полей `schema_cls` статическое умолчание; `key` есть в `model_fields` (иначе `KeyError`). Не бросает на негодном значении; значение входа в результат не попадает.
+   - `check_mode(raw) -> str`: `"off"` -> `"off"`, остальное (в том числе мусор) -> `"warn"` (переезжает из `number_rule.py` как есть).
+   - `report(reason, *, key, default, scope, mode="warn", warn=None) -> None`: голос. Строка `f"{scope}: {key} негоден — {reason}; взято {default}"`, один вызов `warn`;
+     `mode="off"` и `warn=None` — ничего; `try/except Exception: pass` вокруг `warn`. Отдельно от `read_field`: читатель чист, голос подключается вызывающим.
+   - (предложение, п. 5 выше) `read_config_key(...)`.
+   - Помощник ничего не логирует сам и не импортирует `logger_module`; писатель — параметр `warn`.
+2. **`run_config_value(key, raw)`** — обёртка в две строки поверх `read_field(RunConfig, key, raw)`: сохраняется `raw is None -> (умолчание, True)` (для ключей PM `None` значит «ключа нет»),
+   контракт `(значение, годно)`, `KeyError` на чужой ключ и 4 вызова в `process_manager_process.py` не меняются; тесты `test_run_config_and_view.py` и `_hazards.py` остаются приёмкой.
+3. **Две малые схемы рядом с читателем** (границы объявлены в `Field` один раз, константы `DEFAULT_*`/`MAX_*` переиспользуются):
+   - `observability_wiring.py`: схема с полем `purge_interval_sec: Annotated[float, Field(gt=0, le=MAX_PURGE_INTERVAL_SEC, strict=True, allow_inf_nan=False)] = DEFAULT_PURGE_INTERVAL_SEC`
+     (`_PURGE_INTERVAL_RULE` уходит);
+   - `Services/documents/wiring.py`: схема с полем `sync_busy_timeout_sec: Annotated[float, Field(gt=0, le=_SYNC_WAIT_MAX_SEC, strict=True, allow_inf_nan=False)] = DEFAULT_SYNC_BUSY_TIMEOUT_SEC`
+     (`_SYNC_WAIT_RULE` уходит); `config_check` в `_JOURNAL_KEYS` остаётся (§3 v3).
+   - `_sane_interval`, `_purge_interval`, `_sync_wait` сохраняют поведение, тексты записей, `mode="off"` у двух внутренних вызовов и чтение писателя (`_unwired_log.warning`, `_logger.warning`)
+     в момент вызова (§2–§3 v3).
+4. **В `main` не идут**: `core/number_rule.py`, `NumberRule`, `from_field`, `check_number`, `read_number` и их экспорт из `data_schema_module/__init__.py`. Ничего публичного без вызывающих.
+5. `FieldMeta` и `SchemaBase` этой серией не трогаются; мост `from_field` (§1 v3) отменён.
+6. Тест-храповик: вхождений `NumberRule` в не-тестовых `*.py` (`multiprocess_framework/`, `Services/`) — 0.
+
+## FILES v4
+
+Код (GREEN-2, после слова лида; отдельными коммитами поверх `e579462bf`):
+1. `multiprocess_framework/modules/data_schema_module/core/validators.py` — `read_field`, `check_mode`, `report` (+ `read_config_key`, если лид примет п. 5).
+2. `multiprocess_framework/modules/data_schema_module/__init__.py` — экспорт этих функций вместо `NumberRule`, `check_number`, `read_number`, `check_mode` из v3.
+3. `multiprocess_framework/modules/data_schema_module/core/number_rule.py` — удалить.
+4. `multiprocess_framework/modules/process_manager_module/process/run_config.py` — `run_config_value` обёрткой.
+5. `multiprocess_framework/modules/process_module/managers/observability_wiring.py` — малая схема, `_sane_interval`, `_purge_interval` на `read_field`/`report`.
+6. `Services/documents/wiring.py` — малая схема, `_sync_wait` на `read_field`/`report`.
+7. `Services/documents/tests/test_sync_wait.py` — как в `e579462bf` (таблица «значение -> причина»), без изменений.
+
+Слепой тестер: переводит `test_number_rule.py` (см. Acceptance v4), добавляет храповик.
+Docs (после GREEN-2): README/STATUS/DECISIONS `data_schema_module` (читатель, голос, режим; граница «писатель — параметр»), `process_manager_module/DECISIONS.md` (ADR-PMM-049: `run_config_value` стал обёрткой),
+`process_module/DECISIONS.md` (~стр. 4754) и `STATUS.md` (~стр. 11).
+
+## Acceptance v4
+
+**Без изменений (приёмка обёрток):** `test_purge_interval_warning.py` (W1–W6, 29) и `test_sync_wait_rule.py` (D1–D3, 16) остаются как есть; W7 (`test_interval_is_sanitised_before_purge_periodic`,
+`test_zero_and_garbage_interval_fall_back_to_the_default`) и `test_run_config_and_view.py` / `test_run_config_and_view_hazards.py` — прогоном исполнителя.
+
+**`data_schema_module/tests/test_number_rule.py` (H1–H14, 68 тестов) переезжает в новый файл на `read_field` / `report`; вызов меняется так:**
+
+| группа (тесты) | было (v3) | станет (v4) |
+|---|---|---|
+| H1–H6 (`test_h1_bool_is_rejected` … `test_h6_upper_bound_…`) | `check_number(raw, rule, scope=, warn=calls.append) == 3600.0` и `calls == [строка]` | `read_field(Schema, "k", raw) == (3600.0, причина)`; таблица «значение -> причина» та же; строка целиком проверяется отдельным тестом `report` |
+| H7 (`test_h7_valid_value_…`) | `check_number(...) == число`, `calls == []` | `read_field(...) == (число_float, None)` |
+| H8 (`test_h8_value_never_enters_the_text`) | `warn` вызван один раз, текст без значения | `report(...)` вызван один раз, текст без значения; причина из `read_field` на `"секрет-60"` и `["секрет-60"]` — литерал без значения |
+| H9 (`test_h9_mode_off_…`, `test_h9_any_mode_except_off_…`) | `check_number(..., mode="off" / warn=None / mode=мусор)` | `report(причина, key=, default=, scope=, mode="off")`, `warn=None`, `mode="мусор"` -> тот же `warn` (кроме `"off"`) |
+| H10 (`test_h10_failing_writer_…`) | `check_number("60", rule, warn=boom) == 3600.0` | `report(..., warn=boom)` не бросает; `read_field` и без `report` возвращает умолчание |
+| H11 (`test_h11_rule_without_bounds_…`, 3) | `NumberRule("k", 5.0)` | схема без границ (`Annotated[float, Field(strict=True, allow_inf_nan=False)] = 5.0`): `-7 -> (-7.0, None)`, `1e12 -> (1e12, None)`, `"x" -> (5.0, "строка, нужно число")` |
+| H12 (`test_h12_…`, 3) | `read_number(cfg, rule, ...)` | `read_config_key(Schema, cfg, "k", ...)`, если лид примет п. 5; иначе уходит (покрыто W4/D1) |
+| H13 (`test_h13_check_mode_table`, `…off_silences_read_number`, `…garbage_config_check…`) | `check_mode`, `read_number` | `check_mode` без изменений; `read_number` -> `read_config_key` (п. 5) или W4/D1 |
+| H14 (`test_h14_…`, 6) | `NumberRule.from_field("k", 2.0, FieldMeta("x", min=0, max=60))` | `from_field` отменён; границы читает схема: `Field(ge=0, le=60)`: `0 -> (0.0, None)`, `-1 -> причина "меньше 0"`, `61 -> "больше 60"`, `60 -> (60.0, None)`; `Field(gt=0, le=60)`: `0 -> "не больше 0"`; без границ — любое конечное |
+
+**Новое:** (а) храповик: сканирование не-тестовых `*.py` в `multiprocess_framework/` и `Services/` на `NumberRule` — 0 вхождений; (б) `run_config_value`: старые тесты зелёные без правок;
+(в) `read_field` на схеме с `bool_type` (`RunConfig.run_gate`): `("yes") -> (False, "значение не подходит")`, значение входа в причине нет; (г) при решении лида по п. 1 — один тест на `Decimal("5")`
+(принят `(5.0, None)` или отвергнут `тип Decimal, нужно число`).
+
+## Out of scope v4 (серия T2+; пункты v3 про `busy_timeout_sec`, `retention_sec`, `_number` истории, `queue_capacity`, `max_rows_per_journal`, «только L1» остаются в силе)
+
+- `sanitize` по слою; двойной разборщик истории; `purge_interval_sec <= 0` у истории (E3: `0 -> 0.0`, «предел СНЯТ»); пульс (`heartbeat`) дважды; `bool(fork_safe)`; `PluginConfig`; `FieldMeta`.
+
+## Что осталось открытым (для лида)
+
+1. Decimal/Fraction (п. 1) — принять или предпроверить.
+2. Владелец словарного уровня (п. 5): `read_config_key` в `validators.py` или дублирование в двух обёртках.
+3. Литерал-запасной `значение не подходит` для типов ошибок вне таблицы (п. 3).
+4. Как убирать `number_rule.py` из серии: новыми коммитами поверх `e579462bf` (удаление) или пересборка ветки; в спеке принято первое, решение слияния (squash) — лида.
+5. `Pre` читателя («у всех полей статическое умолчание») без проверки на импорте; запасной путь `model_construct()` + присваивание проверен только пробой, не тестом.
