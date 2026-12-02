@@ -1,0 +1,456 @@
+"""Опасности потока уборки документов (задача 1.5i, часть C): тесты автора реализации.
+
+Повторный старт, исключение в теле цикла, расписание по ``due``, остановка при идущем проходе,
+пульс без уборки, отсев периода. Сток — двойник, подключается настоящим ``wire_document_sink``
+по строке фабрики. Каждый поток уборки останавливается в teardown фикстуры; вызовы, которые
+могут зависнуть, идут в daemon-потоке со сроком.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+
+import pytest
+
+from multiprocess_framework.modules.process_module.heartbeat.process_heartbeat import ProcessHeartbeat
+from multiprocess_framework.modules.process_module.managers import observability_wiring as wiring
+from multiprocess_framework.modules.process_module.tests.test_observability_documents_hazards import _section, _Svc
+from multiprocess_framework.modules.worker_module import WorkerManager
+
+_PREFIX = "documents-sweep-"
+_STUCK = "[observability] поток уборки документов не остановился за 0.5 с"
+_BODY = "[observability] поток уборки документов: RuntimeError"
+
+_NEXT_SINK: list = []
+
+
+class _ExpiredOnlySink:
+    """Сток без ``purge_periodic``: вызовы пишутся ``(имя потока, аргумент)``, проход ждёт ``release``."""
+
+    def __init__(self, *, hold: bool = False) -> None:
+        self.calls: list[tuple[str, object]] = []
+        self.called = threading.Event()
+        self.release = threading.Event()
+        if not hold:
+            self.release.set()
+        self.closed_at: float | None = None
+
+    def append(self, document: dict) -> bool:
+        return True
+
+    def _note(self, argument: object) -> int:
+        self.calls.append((threading.current_thread().name, argument))
+        self.called.set()
+        self.release.wait(8.0)
+        return 0
+
+    def purge_expired(self, now: float | None = None) -> int:
+        return self._note("purge_expired")
+
+    def close(self) -> None:
+        self.closed_at = time.perf_counter()
+
+
+class _PeriodicSink(_ExpiredOnlySink):
+    def purge_periodic(self, interval: float) -> int:
+        return self._note(interval)
+
+
+class _DeafSvc(_Svc):
+    """Процесс, чей логгер сам бросает."""
+
+    def _log_warning(self, message: str, module: str = "") -> None:
+        raise RuntimeError("логгер упал")
+
+
+def _factory(config: dict):
+    return _NEXT_SINK.pop()
+
+
+def _sweepers(name: str) -> list[str]:
+    return [t.name for t in threading.enumerate() if t.name == f"{_PREFIX}{name}" and t.is_alive()]
+
+
+def _gone(timeout: float) -> bool:
+    deadline = time.perf_counter() + timeout
+    while [t for t in threading.enumerate() if t.name.startswith(_PREFIX) and t.is_alive()]:
+        if time.perf_counter() >= deadline:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def _until(predicate, timeout: float) -> bool:
+    deadline = time.perf_counter() + timeout
+    while not predicate():
+        if time.perf_counter() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
+def _bounded(fn, timeout: float = 15.0) -> float:
+    """Вызов в daemon-потоке со сроком; возврат — длительность по ``perf_counter``."""
+    box: dict = {}
+
+    def run() -> None:
+        started = time.perf_counter()
+        try:
+            fn()
+        except BaseException as exc:  # noqa: BLE001 — переносится в поток теста
+            box["error"] = exc
+        box["elapsed"] = time.perf_counter() - started
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    assert not thread.is_alive(), f"вызов не вернулся за {timeout} с"
+    if "error" in box:
+        raise box["error"]
+    return box["elapsed"]
+
+
+@pytest.fixture
+def plant(monkeypatch):
+    """``plant(sink, interval, name, svc_class)`` — процесс с настоящей сшивкой; после теста потоки сняты.
+
+    ``monkeypatch`` запрошен здесь, чтобы его откат шёл ПОСЛЕ остановки потоков: поток не должен
+    увидеть настоящую функцию на полпути.
+    """
+    made: list = []
+    _NEXT_SINK.clear()
+
+    def wire(sink, interval: object = 60, name: str = "haz", svc_class=_Svc):
+        _NEXT_SINK.append(sink)
+        svc = svc_class({"observability_app": _section(f"{__name__}:_factory", purge_interval_sec=interval)}, name=name)
+        assert wiring.wire_document_sink(svc) is sink, svc.warnings
+        made.append((svc, sink))
+        return svc
+
+    yield wire
+    for _, sink in made:
+        sink.release.set()
+    for svc, _ in made:
+        _bounded(lambda svc=svc: wiring.unwire_document_sink(svc))
+    _NEXT_SINK.clear()
+    assert _gone(5.0), "поток уборки пережил тест"
+
+
+# -- повторный старт ---------------------------------------------------------------------
+
+
+def test_repeat_and_concurrent_start_keep_one_thread(plant):
+    """Восемь одновременных стартов и повторный старт: прежний поток остановлен, живой — один, лишнего прохода нет."""
+    assert wiring.start_document_sweeper(_Svc({}, name="haz_none")) is False
+    assert _sweepers("haz_none") == []
+
+    sink = _PeriodicSink()
+    svc = plant(sink, name="haz1")
+    gate = threading.Barrier(8)
+    results: list = []
+
+    def start() -> None:
+        gate.wait(5.0)
+        results.append(wiring.start_document_sweeper(svc))
+
+    starters = [threading.Thread(target=start, daemon=True) for _ in range(8)]
+    for t in starters:
+        t.start()
+    for t in starters:
+        t.join(5.0)
+    assert sink.called.wait(1.0)
+    assert results == [True] * 8
+    assert _until(lambda: _sweepers("haz1") == ["documents-sweep-haz1"], 2.0), _sweepers("haz1")
+
+    # Повторный старт при живом простаивающем потоке: остановка мгновенная, без WARNING.
+    box: dict = {}
+    elapsed = _bounded(lambda: box.setdefault("started", wiring.start_document_sweeper(svc)))
+    assert box["started"] is True
+    assert elapsed <= 0.2, elapsed
+    time.sleep(0.2)
+    assert _sweepers("haz1") == ["documents-sweep-haz1"]
+    assert sink.calls == [("documents-sweep-haz1", 60.0)], "перезапуск обошёл срок уборки"
+    assert not any(_STUCK in line for line in svc.warnings), svc.warnings
+
+    # После остановки новый старт на том же процессе заводит свежий поток на новом стоке.
+    _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert _until(lambda: _sweepers("haz1") == [], 2.0)
+    fresh = _PeriodicSink()
+    _NEXT_SINK.append(fresh)
+    assert wiring.wire_document_sink(svc) is fresh
+    assert wiring.start_document_sweeper(svc) is True
+    assert fresh.called.wait(1.0)
+    assert fresh.calls == [("documents-sweep-haz1", 60.0)]
+    assert sink.calls == [("documents-sweep-haz1", 60.0)]
+
+
+def test_restart_during_a_stuck_pass_never_sweeps_twice_at_once(plant):
+    """Пересшивка и перезапуск при висящем проходе: стоп ждёт 0,5 с и говорит, новый поток ждёт выхода прежнего."""
+    first = _PeriodicSink(hold=True)
+    svc = plant(first, name="haz12")
+    wiring.start_document_sweeper(svc)
+    assert first.called.wait(1.0)
+
+    second = _PeriodicSink()
+    _NEXT_SINK.append(second)
+    assert wiring.wire_document_sink(svc) is second
+    box: dict = {}
+    elapsed = _bounded(lambda: box.setdefault("started", wiring.start_document_sweeper(svc)))
+    assert box["started"] is True
+    assert 0.45 <= elapsed <= 2.5, elapsed
+    assert sum(_STUCK in line for line in svc.warnings) == 1, svc.warnings
+
+    time.sleep(0.3)
+    assert second.calls == [], "новый поток убирал, пока прежний в проходе"
+    first.release.set()
+    assert second.called.wait(2.0), "после выхода прежнего новый поток не убрал"
+    assert second.calls == [("documents-sweep-haz12", 60.0)]
+    assert first.calls == [("documents-sweep-haz12", 60.0)]
+    assert _until(lambda: _sweepers("haz12") == ["documents-sweep-haz12"], 2.0), _sweepers("haz12")
+
+
+def test_start_without_purge_stops_the_previous_thread(plant):
+    """Сток без ``purge_expired``: потока нет, прежний поток процесса остановлен."""
+    svc = plant(_PeriodicSink(), name="haz13")
+    assert wiring.start_document_sweeper(svc) is True
+    assert _until(lambda: _sweepers("haz13") == ["documents-sweep-haz13"], 1.0)
+    setattr(svc, wiring.DOCUMENT_SINK_ATTR, object())
+    assert wiring.start_document_sweeper(svc) is False
+    assert _until(lambda: _sweepers("haz13") == [], 2.0), _sweepers("haz13")
+    assert not any(_STUCK in line for line in svc.warnings), svc.warnings
+
+
+# -- исключение в теле цикла -------------------------------------------------------------
+
+
+def test_body_exception_is_heard_and_the_loop_goes_on(plant, monkeypatch):
+    """Отказ прохода — WARNING с классом, поток жив, следующий проход — через период, а не сразу."""
+    seen: list[float] = []
+
+    def flaky(svc, now=None):
+        seen.append(now)
+        if len(seen) == 1:
+            raise RuntimeError("boom")
+        return 0
+
+    monkeypatch.setattr(wiring, "sweep_process_documents", flaky)
+    svc = plant(_PeriodicSink(), interval=0.1, name="haz2")
+    assert wiring.start_document_sweeper(svc) is True
+    assert _until(lambda: len(seen) >= 3, 2.0), f"проходов {len(seen)}"
+    assert _BODY in svc.warnings, svc.warnings
+    assert _sweepers("haz2") == ["documents-sweep-haz2"]
+    assert seen[1] - seen[0] == pytest.approx(0.1, abs=1e-6)
+
+
+def test_throwing_logger_does_not_kill_the_loop(plant, monkeypatch):
+    """Отказ прохода при логгере, который сам бросает: поток жив и продолжает по расписанию."""
+    seen: list[float] = []
+
+    def failing(svc, now=None):
+        seen.append(now)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(wiring, "sweep_process_documents", failing)
+    svc = plant(_PeriodicSink(), interval=0.1, name="haz3", svc_class=_DeafSvc)
+    assert wiring.start_document_sweeper(svc) is True
+    assert _until(lambda: len(seen) >= 3, 2.0), f"проходов {len(seen)}"
+    assert _sweepers("haz3") == ["documents-sweep-haz3"]
+
+
+# -- расписание по due -------------------------------------------------------------------
+
+
+def test_schedule_steps_by_interval_from_due(plant, monkeypatch):
+    """Быстрые проходы: ``now`` растёт ровно на период — расписание по сроку, не по концу прохода."""
+    seen: list[float] = []
+
+    def quick(svc, now=None):
+        seen.append(now)
+        time.sleep(0.03)
+        return 0
+
+    monkeypatch.setattr(wiring, "sweep_process_documents", quick)
+    svc = plant(_PeriodicSink(), interval=0.2, name="haz4")
+    wiring.start_document_sweeper(svc)
+    assert _until(lambda: len(seen) >= 4, 3.0), f"проходов {len(seen)}"
+    steps = [b - a for a, b in zip(seen[:3], seen[1:4])]
+    assert steps == [pytest.approx(0.2, abs=1e-6)] * 3, steps
+
+
+def test_slow_pass_does_not_trigger_catch_up_burst(plant, monkeypatch):
+    """Проход дольше периода: срок в прошлом → ``monotonic()``, догоняющей пачки проходов нет."""
+    seen: list[float] = []
+
+    def slow_first(svc, now=None):
+        seen.append(now)
+        if len(seen) == 1:
+            time.sleep(0.4)
+        return 0
+
+    monkeypatch.setattr(wiring, "sweep_process_documents", slow_first)
+    svc = plant(_PeriodicSink(), interval=0.1, name="haz5")
+    wiring.start_document_sweeper(svc)
+    assert _until(lambda: len(seen) >= 3, 3.0), f"проходов {len(seen)}"
+    assert seen[1] - seen[0] >= 0.39, seen
+    assert seen[2] - seen[1] == pytest.approx(0.1, abs=1e-6), seen
+
+
+def test_real_sweep_is_not_skipped_by_its_own_deadline(plant):
+    """Поток и ``sweep_process_documents`` считают срок одинаково: за 0,9 с при периоде 0,2 проходов не меньше 4."""
+    sink = _PeriodicSink()
+    svc = plant(sink, interval=0.2, name="haz6")
+    wiring.start_document_sweeper(svc)
+    assert sink.called.wait(1.0)
+    time.sleep(0.9)
+    calls = list(sink.calls)
+    assert len(calls) >= 4, calls
+    assert {argument for _, argument in calls} == {0.2}
+
+
+# -- остановка ---------------------------------------------------------------------------
+
+
+def test_stop_while_a_pass_runs(plant):
+    """Висящий проход: стоп ждёт 0,5 с, говорит об этом, закрывает сток; после отпускания нового прохода нет."""
+    sink = _PeriodicSink(hold=True)
+    svc = plant(sink, interval=0.05, name="haz7")
+    wiring.start_document_sweeper(svc)
+    assert sink.called.wait(1.0)
+    elapsed = _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert 0.45 <= elapsed <= 2.5, elapsed
+    assert sum(_STUCK in line for line in svc.warnings) == 1, svc.warnings
+    assert sink.closed_at is not None
+    sink.release.set()
+    assert _until(lambda: _sweepers("haz7") == [], 2.0)
+    assert len(sink.calls) == 1, sink.calls
+
+
+def test_concurrent_unwire_during_a_pass(plant):
+    """Два снятия одновременно при висящем проходе: оба возвращаются, исключений нет, WARNING один."""
+    sink = _PeriodicSink(hold=True)
+    svc = plant(sink, name="haz8")
+    wiring.start_document_sweeper(svc)
+    assert sink.called.wait(1.0)
+    errors: list = []
+
+    def unwire() -> None:
+        try:
+            wiring.unwire_document_sink(svc)
+        except BaseException as exc:  # noqa: BLE001 — переносится в поток теста
+            errors.append(exc)
+
+    pair = [threading.Thread(target=unwire, daemon=True) for _ in range(2)]
+    for t in pair:
+        t.start()
+    for t in pair:
+        t.join(5.0)
+    assert [t.is_alive() for t in pair] == [False, False]
+    assert errors == []
+    assert sum(_STUCK in line for line in svc.warnings) == 1, svc.warnings
+    sink.release.set()
+    assert _until(lambda: _sweepers("haz8") == [], 2.0)
+
+
+def test_idle_stop_is_immediate_and_quiet(plant):
+    """Поток ждёт следующего часа: стоп прерывает ожидание сразу и без WARNING."""
+    sink = _PeriodicSink()
+    svc = plant(sink, name="haz9")
+    wiring.start_document_sweeper(svc)
+    assert sink.called.wait(1.0)
+    time.sleep(0.1)
+    elapsed = _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert elapsed <= 0.2, elapsed
+    assert not any(_STUCK in line for line in svc.warnings), svc.warnings
+    assert _until(lambda: _sweepers("haz9") == [], 2.0)
+
+
+# -- отсев периода -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (60, 60.0),
+        (0.5, 0.5),
+        (604_800, 604_800.0),
+        (604_800.5, 3600.0),
+        (1e10, 3600.0),
+        (True, 3600.0),
+        (False, 3600.0),
+        (0, 3600.0),
+        (-1, 3600.0),
+        (math.nan, 3600.0),
+        (math.inf, 3600.0),
+        (-math.inf, 3600.0),
+        ("часто", 3600.0),
+        ("60", 3600.0),
+        (None, 3600.0),
+    ],
+)
+def test_interval_is_sanitised_before_purge_periodic(plant, raw, expected):
+    sink = _PeriodicSink()
+    svc = plant(sink, interval=raw, name="haz10")
+    assert wiring.sweep_process_documents(svc, now=1000.0) == 0
+    assert sink.calls == [(threading.current_thread().name, expected)]
+    assert svc.warnings == []
+
+
+def test_poisoned_interval_attribute_is_sanitised_too(plant):
+    """Период, записанный в процесс мимо сшивки, тоже отсеивается: ``purge_periodic`` не получает ``nan``."""
+    sink = _PeriodicSink()
+    svc = plant(sink, name="haz11")
+    setattr(svc, wiring._PURGE_INTERVAL_ATTR, math.nan)
+    assert wiring.sweep_process_documents(svc, now=1000.0) == 0
+    assert sink.calls == [(threading.current_thread().name, 3600.0)]
+
+
+# -- пульс без уборки --------------------------------------------------------------------
+
+
+class _PulseServices:
+    """Минимальный процесс для настоящего ``ProcessHeartbeat``: пульс 0,05 с, сток лежит прямо на процессе."""
+
+    def __init__(self, worker_manager: WorkerManager, sink) -> None:
+        self.name = "pulse_haz"
+        self.worker_manager = worker_manager
+        self.document_sink = sink
+        self.sends = 0
+        self._config = {"heartbeat_interval": 0.05}
+
+    def get_config(self, key: str, default=None):
+        return self._config.get(key, default)
+
+    def send_message(self, target: str, message: dict) -> bool:
+        self.sends += 1
+        return True
+
+    def log_info(self, msg: str, **kw) -> None: ...
+
+    def log_debug(self, msg: str, **kw) -> None: ...
+
+    def log_warning(self, msg: str, **kw) -> None: ...
+
+    def log_error(self, msg: str, **kw) -> None: ...
+
+
+def test_heartbeat_does_not_sweep_on_any_thread():
+    """Пульс уборку не зовёт вовсе (не только на своём потоке); замороженный ``_sweep_documents`` цел."""
+    sink = _PeriodicSink()
+    manager = WorkerManager(manager_name="wm_pulse_haz")
+    manager.initialize()
+    services = _PulseServices(manager, sink)
+    heartbeat = ProcessHeartbeat(services)
+    try:
+        heartbeat.start()
+        time.sleep(0.6)
+        sends = services.sends
+        calls = list(sink.calls)
+    finally:
+        manager.stop_all_workers()
+    assert sends >= 3, sends
+    assert calls == []
+
+    heartbeat._sweep_documents()
+    assert sink.calls == [(threading.current_thread().name, 3600.0)]
