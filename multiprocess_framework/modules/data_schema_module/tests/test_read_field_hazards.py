@@ -6,6 +6,8 @@
 - D1: нечисловая граница поля (``datetime.date`` в ``gt``/``ge``/``le``) — ``format(x, ".15g")``
   на ней бросает; читатель обязан отдать умолчание поля и запасной текст, а не исключение.
   Числовые причины (``не больше 0`` / ``меньше 0`` / ``больше 60``) при этом не меняются.
+- D2: поле с ``alias`` — значение, поданное по имени поля, судится (``by_name=True``),
+  а не пропускается молча с умолчанием.
 
 Ожидания — литералы; схемы объявлены на уровне модуля. Всё синхронное, потоков нет.
 """
@@ -76,3 +78,18 @@ def test_d1_numeric_bound_texts_are_unchanged():
     assert read_field(_NumGt, "k", -1) == (5.0, "не больше 0")
     assert read_field(_NumGeLe, "k", -1) == (5.0, "меньше 0")
     assert read_field(_NumGeLe, "k", 61) == (5.0, "больше 60")
+
+
+# -- D2: поле с alias ------------------------------------------------------------------------------
+
+
+class _Aliased(BaseModel):
+    k: float = Field(5.0, alias="kk", strict=True)
+
+
+def test_d2_garbage_by_field_name_is_judged_not_silently_defaulted():
+    assert _api("read_field")(_Aliased, "k", "garbage") == (5.0, "строка, нужно число")
+
+
+def test_d2_valid_value_by_field_name_is_returned():
+    assert _api("read_field")(_Aliased, "k", 7.5) == (7.5, None)

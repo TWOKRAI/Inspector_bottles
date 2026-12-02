@@ -237,11 +237,12 @@ def read_field(schema_cls: type[BaseModel], key: str, raw: Any) -> tuple[Any, st
 
     Pre: ``key`` объявлен в ``schema_cls.model_fields`` (чужой ключ — ``KeyError``, как у
     ``run_config_value``); у всех полей схемы статическое умолчание (стражится тестом
-    ``test_config_key_schemas_pre.py``).
+    ``test_config_key_schemas_pre.py``). У поля с ``alias`` вход подаётся по ИМЕНИ поля
+    (судится с ``by_name=True``, pydantic >= 2.13): значение под самим alias читатель не ждёт.
     """
     default = schema_cls.model_fields[key].default
     try:
-        model = schema_cls.model_validate({key: raw})
+        model = schema_cls.model_validate({key: raw}, by_name=True)
     except ValidationError as exc:
         return default, _reject_reason(raw, exc)
     return getattr(model, key), None
