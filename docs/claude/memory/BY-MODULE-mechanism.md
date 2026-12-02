@@ -58,9 +58,10 @@
 - [project_topology_event_ordering](project_topology_event_ordering.md)
 - [project_vfd_bridge_robot_reboot](project_vfd_bridge_robot_reboot.md)
 
-## break-injection (30)
+## break-injection (31)
 
 - [feedback_a_fix_that_narrows_input_unguards_the_condition_below](feedback_a_fix_that_narrows_input_unguards_the_condition_below.md)
+- [feedback_a_named_red_absent_may_be_an_equivalent_patch](feedback_a_named_red_absent_may_be_an_equivalent_patch.md)
 - [feedback_a_test_that_pins_a_hole_is_green_both_ways](feedback_a_test_that_pins_a_hole_is_green_both_ways.md)
 - [feedback_inject_only_after_the_work_is_committed](feedback_inject_only_after_the_work_is_committed.md)
 - [feedback_inject_the_call_site_not_only_the_helper](feedback_inject_the_call_site_not_only_the_helper.md)

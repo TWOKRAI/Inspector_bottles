@@ -1,8 +1,8 @@
 ---
 name: feedback-a-named-red-absent-may-be-an-equivalent-patch
 description: "Названный красный отсутствует" в матрице поломок — не всегда слабый тест: патч может быть эквивалентным мутантом (умолчание .get над ключами, что есть всегда) или половинчатым (одно из двух дублирующих ожиданий). Сначала проверить, меняет ли патч поведение на достижимом пути / injection matrix, named red absent, equivalent mutant, redundant wait
-module: [process_module, journal]
-mechanism: [injection]
+module: [process_module, services/journal]
+mechanism: [break-injection]
 metadata:
   type: feedback
   last-verified: 2026-12-02
