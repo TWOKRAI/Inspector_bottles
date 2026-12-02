@@ -52,6 +52,7 @@ heartbeat. Отклонённая гейтом запись стоит ~240 нс
 from __future__ import annotations
 
 import importlib
+import inspect
 import math
 import re
 import threading
@@ -366,6 +367,9 @@ MAX_PURGE_INTERVAL_SEC = 604_800.0
 SWEEPER_THREAD_PREFIX = "documents-sweep-"
 #: Сколько ``unwire_document_sink`` ждёт выхода цикла уборки, сек. Доля бюджета остановки.
 SWEEPER_STOP_TIMEOUT_SEC = 0.5
+#: Общий срок плоскости документов в ``unwire_document_sink``, сек: ожидание потока + ``close`` стока
+#: (остаток передаётся ``close(timeout=…)``). Прежние 2,0 с ``Journal.close``; контракт даёт 2,5.
+DOCUMENT_STOP_BUDGET_SEC = 2.0
 _SWEEPER_ATTR = "_document_sweeper"
 #: Замок прохода процесса: проход любого потока уборки этого процесса идёт только под ним.
 _SWEEP_PASS_LOCK_ATTR = "_document_sweep_pass_lock"  # nosec B105 — имя атрибута, не пароль
@@ -1725,6 +1729,21 @@ def _stop_document_sweeper(svc: Any) -> None:
     _await_sweeper(svc, handle, getattr(svc, _SWEEP_PASS_LOCK_ATTR, None))
 
 
+def _close_within(close: Callable[..., Any], budget: float) -> None:
+    """``close(timeout=budget)``, если сигнатура принимает ``timeout``; иначе ``close()``. Вызов — один.
+
+    Проверка — ``inspect.signature(close).bind(timeout=…)``: связывание без вызова, поэтому ``TypeError``
+    изнутри самого ``close`` не превращается во второй вызов без аргумента. Сигнатуру не прочесть
+    (``ValueError`` встроенных) — старая форма.
+    """
+    try:
+        inspect.signature(close).bind(timeout=budget)
+    except (TypeError, ValueError):
+        close()
+        return
+    close(timeout=budget)
+
+
 def unwire_document_sink(svc: Any) -> None:
     """Отцепить сток от аудита и закрыть его (graceful teardown).
 
@@ -1732,9 +1751,15 @@ def unwire_document_sink(svc: Any) -> None:
     Наоборот — и запись, пришедшая между двумя строками, ушла бы в закрытое
     соединение, то есть отказ появился бы ровно на остановке, где его труднее всего
     объяснить.
+
+    Общий срок плоскости (1.5i, ревью этапа 5): ``DOCUMENT_STOP_BUDGET_SEC`` от входа. Ожидание потока
+    уборки (до ``SWEEPER_STOP_TIMEOUT_SEC``) съедает начало срока, ``close`` стока получает остаток
+    аргументом ``timeout``, если его сигнатура такой аргумент принимает; старая форма ``close(self)``
+    зовётся без аргумента. ``close`` зовётся ровно один раз.
     """
     from ..configs.observability_layers import LAYERS_ATTR
 
+    entered = time.monotonic()
     layers = getattr(svc, LAYERS_ATTR, None)
     audit = getattr(layers, "audit", None)
     if audit is not None:
@@ -1755,8 +1780,9 @@ def unwire_document_sink(svc: Any) -> None:
     store = getattr(svc, DOCUMENT_SINK_ATTR, None)
     close = getattr(store, "close", None)
     if callable(close):
+        budget = max(_SWEEPER_MIN_WAIT_SEC, DOCUMENT_STOP_BUDGET_SEC - (time.monotonic() - entered))
         try:
-            close()
+            _close_within(close, budget)
         except Exception:  # nosec B110 — teardown best-effort
             pass
     try:

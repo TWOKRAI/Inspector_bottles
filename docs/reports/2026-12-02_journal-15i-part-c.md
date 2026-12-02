@@ -154,3 +154,102 @@ Pre: «Фреймворк зовёт без аргументов». Шов фр�
   по проверке `stop` — тесты это не различат. Красного от R2 не обещаю.
 - Красный до правки для `int-1e400` я не запускал: опираюсь на `repro1.py` ревьюера (C).
 - Пункт 5 (тесты с настоящим `Journal`, закрытое хранилище, смена периода) не сделан.
+
+## Итерация ревью 1, продолжение (пункты 4 и 5)
+
+Решение по п. 4 — лида (бриф c4). Правки не закоммичены, коммитит лид.
+
+### Изменения
+
+- `observability_wiring.py`: константа `DOCUMENT_STOP_BUDGET_SEC = 2.0`; `unwire_document_sink` засекает вход
+  (`time.monotonic()`), после `_stop_document_sweeper` считает остаток `2.0 − прошло` и зовёт `_close_within(close, остаток)`.
+  `_close_within`: `inspect.signature(close).bind(timeout=…)` без вызова; связалось → `close(timeout=остаток)`,
+  `TypeError`/`ValueError` связывания → `close()`. Вызов `close` всегда один. Отклонение от брифа: остаток снизу
+  ограничен `0.05` (`_SWEEPER_MIN_WAIT_SEC`), чтобы Pre `timeout > 0` держался и при логгере, вставшем дольше 2 с.
+  На обычном пути ограничение не действует.
+- `Services/journal/interfaces.py`: Pre `IJournal.close` — фреймворк передаёт остаток общего срока, если `close`
+  принимает `timeout`; иначе зовёт без аргументов.
+- `test_document_sweeper_hazards.py`: 4 теста — `test_unwire_passes_remaining_budget_to_close` (висящий проход →
+  `1.5 ± 0.05`), `test_quick_stop_leaves_close_almost_the_whole_budget` (`1.7 ≤ t ≤ 2.0`),
+  `test_old_form_close_is_called_without_argument`, `test_type_error_inside_close_is_not_retried` (вызов один).
+- Новый `Services/journal/tests/test_sweeper_unwire_real_journal.py` (п. 5а): настоящий `Journal`
+  (`make_journal_sink`, SQLite в `tmp_path`, политика опубликована, `cap_rows: 0`), вызывающий — шов фреймворка.
+  Проход растянут настройкой хранилища (`PURGE_CHUNK_ROWS` 100, `PURGE_CHUNK_PAUSE_SEC` 0,3; 2000 строк ≈ 6 с).
+  Долгий проход: `1.9 ≤ elapsed ≤ 2.3`, WARNING один, `at_close − final ≤ 100` (не больше куска), `final > 0`.
+  Короткий (300 строк, пауза 0,03): WARNING нет, строк 0, `elapsed ≤ 0.8`.
+- Новый `Services/documents/tests/test_store_closed_and_interval_change.py` (п. 5б, 5в). Закрытое хранилище:
+  `claim_pass` → `StorageFailure("DocumentStore закрыто: отметка прохода не берётся", action="claim_pass",
+  failure_cause="StoreClosed")`, `now()` не зван, отметка в файле прежняя (`mono` 1000.0); пустой `rev`, `min_age`
+  `-1`/`nan` на закрытом → `ValueError` (проверка аргументов раньше «закрыто»). `write_batch_sync` → `StorageFailure`
+  `action="write_batch"` (не `write_batch_sync`), `StoreClosed`, и для пустой пачки; `wait_sec=inf` → `ValueError`;
+  строк не прибавилось; повторный `close` — не ошибка. Смена периода (`r1`): 3540 при 1000 → `True`; 3540 при 1539 →
+  `False`; 540 при 1539 → `False`, при 1540 → `True`; 540 при 2079 → `False`, при 2080 → `True`; 3540 при 2620 и
+  5619 → `False`, при 5620 → `True`; отметка `("r1", 5620.0)`.
+
+### Прогоны
+
+Красный до правки (команда — гейт `light`, `-k "budget or old_form or type_error"`):
+`FAILED …::test_unwire_passes_remaining_budget_to_close` — `AssertionError: [2.0]` (ожидалось `1.5 ± 0.05`);
+`1 failed, 3 passed`. После правки зелёный.
+
+Замер долгого прохода с настоящим `Journal` (зонд в scratchpad, 3 повтора): `elapsed` 2.005 / 2.005 / 1.999,
+`at_close = final = 1300`, WARNING 1. До правки ожидается ~2,5 с (0,5 + `Journal.close(timeout=2.0)`).
+
+Прогоны (гейт, `inspector-bottles-journal`, python — main `.venv`, `PYTHONPATH` = дерево; `multiprocess_framework`
+→ `…\worktrees\journal-t15i\multiprocess_framework\__init__.py`):
+- `light`: 4 новых теста до правки → `1 failed, 3 passed`;
+- `light`: `test_document_sweeper_hazards.py` + `test_document_sweeper_thread.py` → `37 passed in 12.93s`;
+- `light`: `test_sweeper_unwire_real_journal.py` → `2 passed in 5.46s`;
+- `light`: `test_store_closed_and_interval_change.py` → `3 passed in 2.97s`;
+- `medium`: `Services/journal/tests` → `719 passed in 83.98s` (717 + 2);
+- `medium`: `Services/documents/tests` → `294 passed in 138.15s` (291 + 3);
+- `light`: 10 файлов фреймворка, которые зовут `unwire_document_sink`/`_flush_observability` (`git grep -l`):
+  sweeper hazards/thread, `test_observability_documents_hazards.py`, `test_observability_document_wiring.py`,
+  `test_observability_documents_real_wiring.py`, `test_command_observer_seam.py`, `test_process_root_acceptance.py`,
+  `test_wide_event_real_wiring.py`, `process_manager_module/tests/test_process_root_pm_acceptance.py`,
+  `test_stop_summary_hazards.py` → `109 passed in 20.25s`;
+- `ruff check -q` + `ruff format --check` на 5 файлов → `rc=0`, `5 files already formatted`; `bandit -ll` → `rc=0`;
+- `git grep -nE "^\s*(from|import)\s+Services" -- multiprocess_framework ':!*.md' ':!**/tests/**'` → пусто.
+
+### Новые инъекции
+
+Гарантия → патч → ожидаемые красные. `J` = `Services/journal/tests/test_sweeper_unwire_real_journal.py`,
+`D` = `Services/documents/tests/test_store_closed_and_interval_change.py`, `S` = `Services/documents/store.py`:
+
+| # | Гарантия | Патч | Ожидаемые красные |
+|---|---|---|---|
+| R6 | `close` получает остаток срока | `W` `unwire_document_sink`: `_close_within(close, budget)` → `close()` | `H::test_unwire_passes_remaining_budget_to_close` (`[2.0]`), `J::test_unwire_during_a_long_pass_keeps_the_shared_deadline` (`elapsed` ≈ 2,5 > 2,3) |
+| R7 | срок считается от входа | `W` `unwire_document_sink`: `budget = DOCUMENT_STOP_BUDGET_SEC` | те же два, что R6 |
+| R8 | `close` зовётся один раз | `W` `_close_within`: `try: close(timeout=budget)` / `except TypeError: close()` вместо `bind` | `H::test_type_error_inside_close_is_not_retried` (`len == 2`) |
+| R9 | старая форма — без аргумента | `W` `_close_within`: всегда `close(timeout=budget)` | `H::test_old_form_close_is_called_without_argument` (`closed_at is None`); вероятно, и другие двойники `close(self)` во фреймворке |
+| R10 | после `close` не больше куска | `S` `_purge_rows`: удалить `if self._closed and not was_closed: return removed` | `J::test_unwire_during_a_long_pass…` (`final > 0` или `at_close − final ≤ 100`), `test_sync_wait.py::test_hazard_store_closed_between_chunks_stops_purge` |
+| R11 | `claim_pass` на закрытом отказывает | `S` `claim_pass`: удалить проверку `self._closed` | `D::test_claim_pass_on_a_closed_store` |
+| R12 | аргументы проверяются раньше «закрыто» | `S` `claim_pass`: перенести `if self._closed` выше проверки `rev` | `D::test_claim_pass_on_a_closed_store` (`StorageFailure` вместо `ValueError`) |
+| R13 | `write_batch_sync` на закрытом отказывает и для пустой пачки | `S` `write_batch_sync`: `if not rows: return 0` выше проверки `self._closed` | `D::test_write_batch_sync_on_a_closed_store` |
+| R14 | граница `min_age` включительно | `S` `_stamp_lets`: `moment - mono >= min_age` → `>` | `D::test_interval_change_between_passes` (1540 → `False`), тесты `test_sweep_stamp.py` с границей |
+
+### Предлагаемая строка для ADR-PM-070
+
+Не вносил, решает лид:
+«Общий срок плоскости документов в `unwire_document_sink` — 2,0 с от входа (`DOCUMENT_STOP_BUDGET_SEC`): ожидание потока
+уборки (до 0,5 с) входит в него, `close` стока получает остаток аргументом `timeout`, если его сигнатура такой аргумент
+принимает (`inspect.signature(...).bind`, без вызова); иначе `close()`. Плоскость снова укладывается в 2,0 с, как до 1.5i.
+Отвергнуто: повтор `close()` по `TypeError` (второй вызов при `TypeError` изнутри `close`); признак на стоке
+(`close_accepts_timeout`) — новая поверхность протокола.»
+
+### Что я оставил открытым / ненадёжным
+
+1. Нижняя граница остатка (`0.05`) тестом не покрыта: для этого нужен логгер или `remove_observer`, вставший дольше
+   2 с до `close`. Инъекция на неё не предлагается.
+2. Короткий проход в `J::test_unwire_during_a_short_pass…` может закончиться раньше вызова `unwire` (≈ 0,1 с). Тогда тест
+   проверяет тихий стоп без идущего прохода: он остаётся зелёным, но слабее. Строгий вариант — зацепка за паузу
+   хранилища (`_PauseHook` из `test_sync_wait.py`).
+3. Долгий проход держится на реальных паузах 0,3 с и реальном `Journal.close`. На сильно нагруженной машине
+   `elapsed` может выйти за 2,3 с; запас до старых 2,5 с — 0,2 с.
+4. `J` подменяет константы хранилища через `monkeypatch` (`PURGE_CHUNK_ROWS`, `PURGE_CHUNK_PAUSE_SEC`). Код прохода
+   настоящий, но размер куска не боевой (2000).
+5. Список из 39 файлов радиуса части C буквально в отчёте не записан. Вместо него прогнаны 10 файлов фреймворка,
+   которые зовут `unwire_document_sink`/`_flush_observability`, и две папки `Services` (`medium`).
+6. R9 предсказан не полностью: какие ещё тесты фреймворка покраснеют, не проверял (инъекции не запускал — по брифу).
+7. `sentrux check .`, qex, serena не запускались. Поиск по памяти: `scripts/memory/search.py sweeper close timeout
+   journal unwire` → 8 попаданий, ни одно не о сроке `close`.

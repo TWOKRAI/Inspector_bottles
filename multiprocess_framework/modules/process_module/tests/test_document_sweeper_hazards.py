@@ -428,6 +428,84 @@ def test_idle_stop_is_immediate_and_quiet(plant):
     assert _until(lambda: _sweepers("haz9") == [], 2.0)
 
 
+# -- общий срок остановки: close получает остаток (ревью этапа 5, п. 4) -------------------
+
+
+class _BudgetSink(_PeriodicSink):
+    """Сток с ``close(timeout=2.0)`` как у ``Journal``: каждый вызов пишет полученный срок."""
+
+    def __init__(self, *, hold: bool = False) -> None:
+        super().__init__(hold=hold)
+        self.close_args: list[float] = []
+
+    def close(self, timeout: float = 2.0) -> None:
+        self.close_args.append(timeout)
+        super().close()
+
+
+class _InnerTypeErrorSink(_PeriodicSink):
+    """``close(timeout)`` принимает срок, но сам бросает ``TypeError`` изнутри."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.close_args: list[float] = []
+
+    def close(self, timeout: float = 2.0) -> None:
+        self.close_args.append(timeout)
+        raise TypeError("отказ внутри close")
+
+
+def test_unwire_passes_remaining_budget_to_close(plant):
+    """Висящий проход: 0,5 с ушло на ожидание потока, ``close`` получает остаток общих 2,0 с — 1,5 с."""
+    sink = _BudgetSink(hold=True)
+    svc = plant(sink, name="haz10")
+    wiring.start_document_sweeper(svc)
+    assert sink.called.wait(1.0)
+    elapsed = _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert 0.45 <= elapsed <= 2.5, elapsed
+    assert sum(_STUCK in line for line in svc.warnings) == 1, svc.warnings
+    assert len(sink.close_args) == 1, sink.close_args
+    assert sink.close_args[0] == pytest.approx(1.5, abs=0.05), sink.close_args
+    sink.release.set()
+    assert _until(lambda: _sweepers("haz10") == [], 2.0)
+
+
+def test_quick_stop_leaves_close_almost_the_whole_budget(plant):
+    """Поток ждёт следующего часа: стоп мгновенный, ``close`` получает почти все 2,0 с."""
+    sink = _BudgetSink()
+    svc = plant(sink, name="haz11")
+    wiring.start_document_sweeper(svc)
+    assert sink.called.wait(1.0)
+    time.sleep(0.1)
+    _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert len(sink.close_args) == 1, sink.close_args
+    assert 1.7 <= sink.close_args[0] <= 2.0, sink.close_args
+    assert not any(_STUCK in line for line in svc.warnings), svc.warnings
+
+
+def test_old_form_close_is_called_without_argument(plant):
+    """Сток старой формы ``close(self)``: зовётся без аргумента, закрыт, отказа в логе нет."""
+    sink = _PeriodicSink()
+    svc = plant(sink, name="haz12")
+    wiring.start_document_sweeper(svc)
+    assert sink.called.wait(1.0)
+    _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert sink.closed_at is not None
+    assert svc.warnings == [], svc.warnings
+
+
+def test_type_error_inside_close_is_not_retried(plant):
+    """``TypeError`` изнутри ``close(timeout)``: вызов ровно один, второго «без аргумента» нет."""
+    sink = _InnerTypeErrorSink()
+    svc = plant(sink, name="haz13")
+    wiring.start_document_sweeper(svc)
+    assert sink.called.wait(1.0)
+    _bounded(lambda: wiring.unwire_document_sink(svc))
+    assert len(sink.close_args) == 1, sink.close_args
+    assert 1.7 <= sink.close_args[0] <= 2.0, sink.close_args
+    assert getattr(svc, "document_sink", None) is None
+
+
 # -- отсев периода -----------------------------------------------------------------------
 
 
