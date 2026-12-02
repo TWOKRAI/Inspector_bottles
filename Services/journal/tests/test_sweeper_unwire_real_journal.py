@@ -173,7 +173,9 @@ def test_unwire_during_a_short_pass_is_quiet_and_lets_it_finish(plane):
 
     elapsed = _bounded(lambda: wiring.unwire_document_sink(svc))
 
-    assert elapsed <= 0.8, elapsed
+    assert 0.03 <= elapsed <= 0.8, (
+        elapsed
+    )  # нижняя граница: проход шёл на входе, снятие его дождалось (замер 0,10–0,14 с)
     assert not any(_STUCK in line for line in svc.warnings), svc.warnings
     assert _rows(db) == 0
     assert _until(lambda: not _alive("jrn-short"), 2.0)
