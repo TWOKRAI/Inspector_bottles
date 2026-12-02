@@ -30,7 +30,6 @@ SINK_FACTORY = "Services.journal.wiring:make_journal_sink"
 SQL_FACTORY = "Services.documents.wiring:make_journal_storage"
 
 _MONTH = 2_592_000  # 30 сут
-_BAD_LINE = "documents: sync_busy_timeout_sec негоден — взято 2.0"
 
 # Двойники ``ISyncWait``, построенные фабрикой по строке (тест забирает последний).
 _SLOW_STORAGES: list = []
@@ -257,9 +256,19 @@ def test_sync_wait_key_values(tmp_path, caplog):
     assert opened("quarter", sync_busy_timeout_sec=0.25) == (0.25, [])
     assert opened("capped", sync_busy_timeout_sec=5.0, busy_timeout_sec=3.0)[0] == 3.0
 
-    bad = (0, -1, "x", True, math.nan, math.inf, None, 61)
-    for index, raw in enumerate(bad):
-        assert opened(f"bad{index}", sync_busy_timeout_sec=raw) == (2.0, [_BAD_LINE]), f"значение {raw!r}"
+    bad = (
+        (0, "не больше 0"),
+        (-1, "не больше 0"),
+        ("x", "строка, нужно число"),
+        (True, "bool, нужно число"),
+        (math.nan, "не конечное число"),
+        (math.inf, "не конечное число"),
+        (None, "тип NoneType, нужно число"),
+        (61, "больше 60"),
+    )
+    for index, (raw, reason) in enumerate(bad):
+        line = f"documents: sync_busy_timeout_sec негоден — {reason}; взято 2.0"
+        assert opened(f"bad{index}", sync_busy_timeout_sec=raw) == (2.0, [line]), f"значение {raw!r}"
 
     # Порт: DocumentStore — это ISyncWait.
     store = make_journal_storage({"db_path": str(tmp_path / "port.db")})

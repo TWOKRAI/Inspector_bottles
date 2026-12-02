@@ -99,6 +99,7 @@ from .core.field_types import (
     get_field_type,
     register_field_type,
 )
+from .core.number_rule import NumberRule, check_mode, check_number, read_number
 from .core.helpers import (
     deep_merge,
     extract_fields,
@@ -193,6 +194,10 @@ __all__ = [
     "FieldMeta",
     "WidgetType",
     "FieldRouting",
+    "NumberRule",
+    "check_number",
+    "read_number",
+    "check_mode",
     "RegisterDispatchMeta",
     "DataValidator",
     # Declarative API (Django-style descriptors)

@@ -53,7 +53,6 @@ from __future__ import annotations
 
 import importlib
 import inspect
-import math
 import re
 import threading
 import time
@@ -72,6 +71,7 @@ from ...channel_routing_module.observability import (
     StoreTapChannel,
     hub_record_to_display,
 )
+from ...data_schema_module import NumberRule, check_number, read_number
 from ..boundary_safe import _boundary_safe
 
 # Ф2 (задача 2.2): единственный источник дефолтов истории — схема; см.
@@ -362,6 +362,9 @@ _PURGE_INTERVAL_ATTR = "_document_purge_interval"
 DEFAULT_PURGE_INTERVAL_SEC = 3600.0
 #: Верхняя граница периода уборки, сек: неделя. Больше — опечатка, а не политика.
 MAX_PURGE_INTERVAL_SEC = 604_800.0
+
+#: Правило ключа ``purge_interval_sec`` (JIW): ``0 < v <= MAX_PURGE_INTERVAL_SEC``, иначе умолчание и строка WARNING.
+_PURGE_INTERVAL_RULE = NumberRule("purge_interval_sec", DEFAULT_PURGE_INTERVAL_SEC, lo=0.0, hi=MAX_PURGE_INTERVAL_SEC)
 
 #: 1.5i: поток уборки документов процесса. Ручка ``_Sweeper`` живёт на процессе под этим
 #: атрибутом; замок — на «проверить и завести» и «снять ручку» (старт и стоп из разных потоков).
@@ -1568,27 +1571,25 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
     return sink
 
 
-def _sane_interval(raw: Any) -> float:
-    """Период уборки → конечное число в ``(0, MAX_PURGE_INTERVAL_SEC]``, иначе дефолт.
+def _sane_interval(raw: Any, *, mode: str = "warn") -> float:
+    """Период уборки → конечное число в ``(0, MAX_PURGE_INTERVAL_SEC]``, иначе дефолт и строка WARNING.
 
-    Число — только ``int``/``float``: строка (и ``"60"``) — не число, ``bool`` — тоже (``True`` дал бы
-    уборку раз в секунду); ``nan``/``inf`` и больше недели — опечатка, а не политика.
-    ``purge_periodic`` стока на таком числе бросает ``ValueError``, поэтому отсев — до вызова.
+    Проверка — ``check_number`` по правилу :data:`_PURGE_INTERVAL_RULE` (``data_schema_module``): число —
+    только ``int``/``float``, строка (и ``"60"``) и ``bool`` не годятся (``True`` дал бы уборку раз в
+    секунду), ``nan``/``inf`` и больше недели — опечатка, а не политика. ``purge_periodic`` стока на
+    таком числе бросает ``ValueError``, поэтому отсев — до вызова. Причина брака идёт в
+    ``_unwired_log.warning`` (читается в момент вызова); ``mode="off"`` — молча, результат тот же.
+    Внутренние вызовы по значению, которое сшивка уже проверила, зовут ``mode="off"``.
     """
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return DEFAULT_PURGE_INTERVAL_SEC
-    try:
-        value = float(raw)
-    except OverflowError:  # int за пределами float
-        return DEFAULT_PURGE_INTERVAL_SEC
-    if not math.isfinite(value) or value <= 0 or value > MAX_PURGE_INTERVAL_SEC:
-        return DEFAULT_PURGE_INTERVAL_SEC
-    return value
+    return check_number(raw, _PURGE_INTERVAL_RULE, scope="documents", mode=mode, warn=_unwired_log.warning)
 
 
 def _purge_interval(config: Any) -> float:
-    """Период уборки из словаря фабрики. Мусор и ноль → дефолт, а не «никогда»."""
-    return _sane_interval(config.get("purge_interval_sec") if isinstance(config, dict) else None)
+    """Период уборки из словаря фабрики. Мусор и ноль → дефолт, а не «никогда»; брак ключа — строка WARNING.
+
+    Ключа нет или конфиг не словарь — умолчание молча. Режим проверки — ``config_check`` того же словаря.
+    """
+    return read_number(config, _PURGE_INTERVAL_RULE, scope="documents", warn=_unwired_log.warning)
 
 
 def sweep_process_documents(svc: Any, now: Optional[float] = None) -> Optional[int]:
@@ -1615,7 +1616,7 @@ def sweep_process_documents(svc: Any, now: Optional[float] = None) -> Optional[i
     deadline = getattr(svc, _PURGE_DEADLINE_ATTR, None)
     if deadline is not None and moment < float(deadline):
         return None
-    interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None))
+    interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None), mode="off")
     # Срок следующей уборки ставится ДО самой уборки: упади она — следующий проход
     # всё равно ждёт период, то есть отказ БД не станет ещё и источником нагрузки на неё же.
     try:
@@ -1675,7 +1676,7 @@ def _sweeper_loop(svc: Any, stop: threading.Event, done: threading.Event, pass_l
         while _take_pass(pass_lock, stop):
             interval = DEFAULT_PURGE_INTERVAL_SEC
             try:
-                interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None))
+                interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None), mode="off")
                 sweep_process_documents(svc, now=due)
             except Exception as exc:  # noqa: BLE001 — поток живёт, отказ слышен
                 _sweeper_say(svc, f"[observability] поток уборки документов: {type(exc).__name__}")
