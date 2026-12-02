@@ -652,7 +652,8 @@ def test_hazard_batch_name_lock_bounded_by_sync_wait(tmp_path, build):
     assert _last_error(journal)["cause"] == "ProcessLockTimeout"
     assert [(kind, [event for event, _ in events]) for kind, events, _ in storage.calls] == [("sync", ["a"])]
     wait_sec = storage.calls[0][2]
-    assert 0.0 < wait_sec <= 0.3, f"хранилищу отдан не остаток срока: {wait_sec}"
+    # Допуск 1e-6: rest = (start + W) - now (journal.py:810) на больших показаниях monotonic даёт W + эпсилон float.
+    assert 0.0 < wait_sec <= 0.3 + 1e-6, f"хранилищу отдан не остаток срока: {wait_sec}"
     assert _counts(journal) == (2, 1, 1), "accepted != written + lost_sink"
 
     # Плечо 2: SQL, чужой замок файла.
