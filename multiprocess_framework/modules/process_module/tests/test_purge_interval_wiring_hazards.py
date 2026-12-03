@@ -6,6 +6,8 @@
 на дублёре процесса (стенд повторяет ``test_journal_seam.py``); суд — по СТРОКАМ журнала с ключом
 ``purge_interval_sec``, а не по тому, какая функция была вызвана. Перехват — ``caplog`` по логгеру
 ``ow.__name__`` (синглтон ``LoggerManager`` сбрасывает ``modules/conftest.py``), как в слепом тесте.
+Второй канал предупреждений — ``svc.warnings`` (через ``_process_warn`` → ``process_say``): ``caplog``
+его не видит, поэтому каждый тест отдельно судит, что строк с ключом там нет (check-04b, В.2).
 
 Каждое «строки нет» стоит рядом с достижимостью: сшивка дошла до чтения ключа — атрибут
 ``_PURGE_INTERVAL_ATTR`` записан значением из конфига (годное 120 доезжает как 120.0, брак — как
@@ -24,6 +26,11 @@ from multiprocess_framework.modules.process_module.managers import observability
 
 _DEFAULT = 3600.0
 _LINE = "documents: purge_interval_sec негоден — строка, нужно число; взято 3600.0"
+
+
+def _svc_warnings_without_key(svc: "_Svc") -> list[str]:
+    """Строки ``svc.warnings`` с ключом — должны быть пусты: этот канал ключ не голосит."""
+    return [w for w in svc.warnings if "purge_interval_sec" in w]
 
 
 class _Svc:
@@ -96,6 +103,7 @@ def test_bad_key_at_wiring_gives_exactly_one_line(wired_svc, purge_lines):
     assert sink is not None
     assert getattr(svc, ow._PURGE_INTERVAL_ATTR) == _DEFAULT
     assert purge_lines() == [_LINE]
+    assert _svc_warnings_without_key(svc) == []
 
 
 def test_good_key_at_wiring_gives_no_line(wired_svc, purge_lines):
@@ -105,6 +113,7 @@ def test_good_key_at_wiring_gives_no_line(wired_svc, purge_lines):
     assert sink is not None
     assert getattr(svc, ow._PURGE_INTERVAL_ATTR) == 120.0
     assert purge_lines() == []
+    assert _svc_warnings_without_key(svc) == []
     # достижимость: на негодном значении того же ключа строка ЕСТЬ
     assert ow.wire_document_sink(wired_svc({"purge_interval_sec": "60"})) is not None
     assert purge_lines() == [_LINE]
@@ -117,6 +126,7 @@ def test_bad_key_with_config_check_off_gives_no_line(wired_svc, purge_lines):
     assert sink is not None
     assert getattr(svc, ow._PURGE_INTERVAL_ATTR) == _DEFAULT
     assert purge_lines() == []
+    assert _svc_warnings_without_key(svc) == []
     # достижимость: тот же ключ без режима пишет
     assert ow.wire_document_sink(wired_svc({"purge_interval_sec": "60"})) is not None
     assert purge_lines() == [_LINE]
