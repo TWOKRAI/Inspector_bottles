@@ -1,0 +1,2 @@
+registry: ORDER.md
+| 29a | [2026-11-26_device-common-base](../2026-11-26_device-common-base/plan.md) | 1.1 | **Решение владельца 2026-12-03 · фундамент камер взят из 2.0 вперёд:** 1.1–1.3, 2.1, 2.2, C4.5, C4.6a–d, C5.3 и LK1 (после слияния ветки журнала `fix/journal-purge-interval-warn`). 1.4a–1.5 — после окна четырёх приборов. Задачи 1.0 идут первыми. Порядок и промты: `docs/handoffs/2026-12-03_camera-foundation-prompts.md` |
