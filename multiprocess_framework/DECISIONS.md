@@ -2746,7 +2746,7 @@
 | Модуль | Файл | Слой | Статус |
 |--------|------|------|--------|
 | `base_manager` | [`modules/base_manager/DECISIONS.md`](modules/base_manager/DECISIONS.md) | Foundation | ADR-BM-001…009 (Удаление PluginRegistry/ObservablePlugin из base_manager, ..., Шаблонный `BaseManager.shutdown()` и `BaseManager.scope`) |
-| `data_schema_module` | [`modules/data_schema_module/DECISIONS.md`](modules/data_schema_module/DECISIONS.md) | Foundation | ADR-DS-001…011 (Удаление `_compat.py`, ..., `FieldMeta.apply` и `FieldMeta.enabled_if` — режим применения и условная активность поля) |
+| `data_schema_module` | [`modules/data_schema_module/DECISIONS.md`](modules/data_schema_module/DECISIONS.md) | Foundation | ADR-DS-001…012 (Удаление `_compat.py`, ..., Общий читатель ключа конфига (`core/validators.py`): `read_field` / `check_field` / `read_config_key`) |
 | `dispatch_module` | [`modules/dispatch_module/DECISIONS.md`](modules/dispatch_module/DECISIONS.md) | Routing primitives | ADR-DSP-001…004 (Извлечение ScenarioManager из Dispatcher, ..., Асимметрия дефолта `expects_full_message` (Dispatcher vs RouterManager)) |
 | `channel_routing_module` | [`modules/channel_routing_module/DECISIONS.md`](modules/channel_routing_module/DECISIONS.md) | Routing primitives | ADR-CRM-001…020 (Паттерн CRM (ChannelRoutingManager), ..., закрытый логгер отвечает часовым `REFUSED`, а окно голоса спрашивает `is_closed` отдельно (Task 0.6)) |
 | `logger_module` | [`modules/logger_module/DECISIONS.md`](modules/logger_module/DECISIONS.md) | Observability | ADR-LOG-001…012 (Удаление LogDispatcher, ..., Окно голоса — общий механизм с политикой процесса, факт и голос разделены (Ф1.4 / M17)) |

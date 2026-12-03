@@ -682,6 +682,25 @@ config_module/
 
 `RegisterBase` / `RegisterMixin` и `SchemaBase` / `SchemaMixin` экспортируются из корня пакета (`__init__.py`); предпочтительны канонические имена `SchemaBase` / `SchemaMixin`.
 
+### Решение 6: Общий читатель ключа конфига (JIW v4, ADR-DS-012)
+
+**Принцип:** Проверка ключа конфига — один судья на всех потребителей: вызов `model_validate` схемы. Границы и умолчание объявлены в поле схемы один раз; на браке читатель не бросает, а возвращает умолчание поля и причину, голос подключает вызывающий.
+
+```python
+from data_schema_module import SchemaBase, check_field, read_config_key, read_field
+
+# Уровень значения: (годное значение или умолчание поля, причина | None)
+read_field(MySchema, "purge_interval_sec", raw)
+
+# Сборка «прочитать + одна строка в warn» (копий этой сборки в потребителях нет)
+check_field(MySchema, "purge_interval_sec", raw, scope="documents", warn=log.warning)
+
+# Словарный уровень: ключ из dict-конфига; режим — из ключа config_check того же словаря
+read_config_key(MySchema, cfg, "purge_interval_sec", scope="documents", warn=log.warning)
+```
+
+Переходные обёртки с прежними сигнатурами (`_sane_interval` в `process_module`, `run_config_value` в `process_manager_module`) ходят в этот читатель, своего суда не держат. Потребители вне читателя (разборщики истории журнала, `PluginConfig`, `FieldMeta` и пр.) — серия задач T2–T5, см. ADR-DS-012.
+
 ---
 
 ## 🔌 Интеграция с другими модулями

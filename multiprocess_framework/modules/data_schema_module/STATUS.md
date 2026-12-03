@@ -176,6 +176,14 @@ from data_schema_module import RegisterBase, RegisterMixin, IRegisterStorage
 from data_schema_module import SchemaBase, SchemaMixin, ISchemaStorage  # рекомендуется
 ```
 
+### 6. Общий читатель ключа конфига ✅ (2026-12-02, JIW v4, ADR-DS-012)
+
+**Решение:** `core/validators.py` — читатель ключа конфига: судья — один вызов `model_validate` схемы (`by_name=True`), на браке умолчание поля + причина, без исключений; голос (`warn_rejected`) отдельно.
+
+- ✅ `read_field`, `check_field`, `read_config_key`, `check_mode`, `warn_rejected` — экспорты корневого фасада
+- ✅ Потребители: `_sane_interval` (`process_module`), `run_config_value` (`process_manager_module`), `_SyncWaitSchema` (`Services/documents`)
+- ⚠️ Переходные обёртки держат прежние сигнатуры; прочие потребители (разборщики истории, `PluginConfig`, `FieldMeta` и пр.) — серия T2–T5
+
 ---
 
 ## 🚀 Компоненты по статусу

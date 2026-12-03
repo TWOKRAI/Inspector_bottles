@@ -4,6 +4,13 @@
 
 ✅ **Production Ready** — модуль готов к использованию
 
+- **2026-12-02 (JIW v4, ADR-DS-012, дополнение к ADR-PM-069 п. 5):** суд ключа `purge_interval_sec` перенесён на общего
+  читателя `data_schema_module` (`read_field`/`check_field`/`read_config_key`): `_sane_interval` и
+  `_sane_interval_from_config` — тонкие обёртки над ним по полю `_PurgeIntervalSchema`, своего суда не держат.
+  Правила те же: не число, `bool`, `nan`/`inf`, `≤ 0`, `> 604 800` → 3600; внутренние вызовы уборки — с `mode="off"`.
+  Принятые дельты: numpy-числа и `np.True_` -> `1.0`; `by_name=True` действует и на вложенные модели (таких схем
+  в репозитории нет). Тесты: `tests/test_purge_interval_warning.py`, `data_schema_module/tests/test_read_field*.py`.
+  Матрица поломок JIW (17 патчей) прогнана, отчёт `docs/reports/jiw-delegation/04-matrix.md`.
 - **2026-12-02 (Task 1.5i, ADR-PM-069, ADR-PM-070; влито в ветку журнала 2026-12-02):** уборка плоскости документов ушла с такта
   heartbeat на свой поток `documents-sweep-<имя>` (`managers/observability_wiring.py`: `start_document_sweeper`,
   `_sweeper_loop`, `_stop_document_sweeper`; старт — `core/process_module.py:793`, остановка — в `unwire_document_sink`).
