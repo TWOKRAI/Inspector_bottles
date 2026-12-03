@@ -153,7 +153,7 @@ delegation_check: docs=32 names=391 readme_blocks=1 quotes=0 protected=15 red=28
 ```output
 RED frozen docs/handoffs/2026-12-03_camera-prep-delegation-prompt.md:0 изменён защищённый файл
 RED frozen scripts/delegation_check.py:0 изменён защищённый файл
-delegation_check: docs=11 names=0 readme_blocks=0 quotes=48 protected=2 red=2
+delegation_check: docs=12 names=0 readme_blocks=0 quotes=48 protected=2 red=2
 ```
 
 Обе строки ожидаемы: эти два файла изменил я после метки. Других находок нет.
