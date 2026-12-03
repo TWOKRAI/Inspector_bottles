@@ -1633,6 +1633,7 @@ def sweep_process_documents(svc: Any, now: Optional[float] = None) -> Optional[i
     deadline = getattr(svc, _PURGE_DEADLINE_ATTR, None)
     if deadline is not None and moment < float(deadline):
         return None
+    # mode="off": значение уже проверено и озвучено сшивкой (wire_document_sink); вторая строка — шум.
     interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None), mode="off")
     # Срок следующей уборки ставится ДО самой уборки: упади она — следующий проход
     # всё равно ждёт период, то есть отказ БД не станет ещё и источником нагрузки на неё же.
@@ -1693,6 +1694,7 @@ def _sweeper_loop(svc: Any, stop: threading.Event, done: threading.Event, pass_l
         while _take_pass(pass_lock, stop):
             interval = DEFAULT_PURGE_INTERVAL_SEC
             try:
+                # mode="off": то же проверенное сшивкой значение; говорит вход конфига, не каждый такт.
                 interval = _sane_interval(getattr(svc, _PURGE_INTERVAL_ATTR, None), mode="off")
                 sweep_process_documents(svc, now=due)
             except Exception as exc:  # noqa: BLE001 — поток живёт, отказ слышен
