@@ -1,0 +1,14 @@
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    ok
+E1 exit: 0
+E1 identity_serial: None
+E1 failures: []
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames      dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  нет данных  0        0       running  нет данных  нет данных    missing_metric:frames,frames_stalled
+E2 exit: 1
+E2 failures: ['frames_stalled', 'missing_metric:frames']
+E2 frames: None
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    ok
+E3 exit: 0
+E3 samples: 2 failures: []

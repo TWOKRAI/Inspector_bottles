@@ -1,0 +1,73 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 425 items
+
+multiprocess_prototype\recipes\tests\test_camera_run_locked_recipe.py .. [  0%]
+.                                                                        [  0%]
+multiprocess_prototype\recipes\tests\test_canonicalize_gui_positions.py . [  0%]
+...............................                                          [  8%]
+multiprocess_prototype\recipes\tests\test_demo_recipe.py sssss           [  9%]
+multiprocess_prototype\recipes\tests\test_devices_sync.py ...........    [ 12%]
+multiprocess_prototype\recipes\tests\test_format.py ....                 [ 12%]
+multiprocess_prototype\recipes\tests\test_gui_overload_synth_recipe.py . [ 13%]
+..............                                                           [ 16%]
+multiprocess_prototype\recipes\tests\test_hikvision_id3013_quad_hw_recipe.py . [ 16%]
+...............................                                          [ 24%]
+multiprocess_prototype\recipes\tests\test_hikvision_id3013_quad_recipe.py . [ 24%]
+................................                                         [ 31%]
+multiprocess_prototype\recipes\tests\test_hikvision_id3013_test_recipe.py . [ 32%]
+.........                                                                [ 34%]
+multiprocess_prototype\recipes\tests\test_hikvision_id3013_view_recipe.py . [ 34%]
+....................                                                     [ 39%]
+multiprocess_prototype\recipes\tests\test_hikvision_recipes.py ......... [ 41%]
+.................................................................        [ 56%]
+multiprocess_prototype\recipes\tests\test_letter_recipes_servo_key.py .  [ 56%]
+multiprocess_prototype\recipes\tests\test_letter_robot_camera_reconnect.py . [ 56%]
+                                                                         [ 56%]
+multiprocess_prototype\recipes\tests\test_letter_robot_noreconn_recipe.py . [ 57%]
+....                                                                     [ 58%]
+multiprocess_prototype\recipes\tests\test_letter_robot_sim_diff.py ..    [ 58%]
+multiprocess_prototype\recipes\tests\test_letter_robot_sim_reconnect_limit.py . [ 58%]
+                                                                         [ 58%]
+multiprocess_prototype\recipes\tests\test_letter_run_view.py ....        [ 59%]
+multiprocess_prototype\recipes\tests\test_qr_reader_demo.py ......       [ 61%]
+multiprocess_prototype\recipes\tests\test_qr_reader_sdk_demo.py ........ [ 63%]
+                                                                         [ 63%]
+multiprocess_prototype\recipes\tests\test_qr_reader_sdk_dual_demo.py ... [ 63%]
+.........                                                                [ 65%]
+multiprocess_prototype\recipes\tests\test_recipe_manager.py ............ [ 68%]
+............                                                             [ 71%]
+multiprocess_prototype\recipes\tests\test_recipes_integration.py ...     [ 72%]
+multiprocess_prototype\recipes\tests\test_save.py ....................   [ 76%]
+multiprocess_prototype\recipes\tests\test_save_display_refs_blind.py ... [ 77%]
+...                                                                      [ 78%]
+multiprocess_prototype\recipes\tests\test_save_display_refs_extra.py .   [ 78%]
+multiprocess_prototype\recipes\tests\test_save_empty_graph_guard.py .... [ 79%]
+..                                                                       [ 80%]
+multiprocess_prototype\recipes\tests\test_save_noise_save.py .......     [ 81%]
+multiprocess_prototype\recipes\tests\test_save_noise_store.py .......... [ 84%]
+..................................                                       [ 92%]
+multiprocess_prototype\recipes\tests\test_save_noise_topology.py .....   [ 93%]
+multiprocess_prototype\recipes\tests\test_save_protected_owner.py ...... [ 94%]
+....                                                                     [ 95%]
+multiprocess_prototype\recipes\tests\test_save_protected_owner_extra.py . [ 95%]
+..............                                                           [ 99%]
+multiprocess_prototype\recipes\tests\test_stand_camera_packet_size.py .. [ 99%]
+                                                                         [ 99%]
+multiprocess_prototype\recipes\tests\test_yaml_io.py ..                  [100%]
+
+============================== warnings summary ===============================
+multiprocess_prototype/recipes/tests/test_camera_run_locked_recipe.py::test_run_locked_commands_reach_plugin_config
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+================= 420 passed, 5 skipped, 1 warning in 34.91s ==================
