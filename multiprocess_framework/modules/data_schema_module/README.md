@@ -686,17 +686,45 @@ config_module/
 
 **Принцип:** Проверка ключа конфига — один судья на всех потребителей: вызов `model_validate` схемы. Границы и умолчание объявлены в поле схемы один раз; на браке читатель не бросает, а возвращает умолчание поля и причину, голос подключает вызывающий.
 
+Пример ниже самодостаточен: копируется в файл и выполняется из корня репозитория (`python example.py`).
+
 ```python
-from data_schema_module import SchemaBase, check_field, read_config_key, read_field
+"""Пример «Решение 6» README data_schema_module: скопируй в файл и запусти из корня репозитория."""
+
+from typing import Annotated
+
+from pydantic import Field
+
+from multiprocess_framework.modules.data_schema_module import (
+    SchemaBase,
+    check_field,
+    read_config_key,
+    read_field,
+)
+
+
+class MySchema(SchemaBase):
+    """Границы и умолчание ключа объявлены в поле схемы один раз."""
+
+    purge_interval_sec: Annotated[float, Field(gt=0, le=604800.0, strict=True, allow_inf_nan=False)] = 3600.0
+
+
+warnings: list[str] = []
 
 # Уровень значения: (годное значение или умолчание поля, причина | None)
-read_field(MySchema, "purge_interval_sec", raw)
+print(read_field(MySchema, "purge_interval_sec", 120))
+print(read_field(MySchema, "purge_interval_sec", "60"))
 
 # Сборка «прочитать + одна строка в warn» (копий этой сборки в потребителях нет)
-check_field(MySchema, "purge_interval_sec", raw, scope="documents", warn=log.warning)
+print(check_field(MySchema, "purge_interval_sec", "60", scope="documents", warn=warnings.append))
 
 # Словарный уровень: ключ из dict-конфига; режим — из ключа config_check того же словаря
-read_config_key(MySchema, cfg, "purge_interval_sec", scope="documents", warn=log.warning)
+cfg = {"purge_interval_sec": "60"}
+print(read_config_key(MySchema, cfg, "purge_interval_sec", scope="documents", warn=warnings.append))
+cfg_off = {"purge_interval_sec": "60", "config_check": "off"}
+print(read_config_key(MySchema, cfg_off, "purge_interval_sec", scope="documents", warn=warnings.append))
+
+print(warnings)
 ```
 
 Переходные обёртки с прежними сигнатурами (`_sane_interval` в `process_module`, `run_config_value` в `process_manager_module`) ходят в этот читатель, своего суда не держат. Потребители вне читателя (разборщики истории журнала, `PluginConfig`, `FieldMeta` и пр.) — серия задач T2–T5, см. ADR-DS-012.
