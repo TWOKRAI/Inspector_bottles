@@ -36,8 +36,8 @@
   `import multiprocess_framework as m; print(m.__file__)` — путь внутри `cam-prep`.
 - Каждая тестовая команда — через гейт: `bash "D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/scripts/machine_gate.sh" <light|medium|heavy> kimi-cam <команда>`.
   `light` < 2 мин, `medium` 2–5 мин. `heavy` (> 5 мин) — только в своём окне; `multiprocess_framework/` — путь с замерами: `medium` по нему тоже
-  только в окне, а два файла сторожей из К2 запускай как `light`
-  (`machine_gate.sh request kimi-cam heavy <минут> <что>`, затем `release kimi-cam`). Код 75 = окна нет, команда **не запускалась** — это не зелёный.
+  только в окне (`machine_gate.sh request kimi-cam heavy <минут> <что>`, затем `release kimi-cam`). Два файла сторожей из К2 запускай
+  как `light`. Код 75 = окна нет, команда **не запускалась** — это не зелёный.
 - Коммиты: Conventional Commits, тема ≤ 72 символов, трейлеры по одной строке одним абзацем в конце: `Why:`, `Layer:` (`framework` для `backend_ctl`,
   `prototype`, `services`, `tests`, `docs`, `mixed`), `Refs: plans/2026-11-26_device-common-base/plan.md`, затем `Co-Authored-By:` — **свою** модель.
   Стейджить только явные пути. Хук pre-commit может молча откатить коммит (пробелы в конце строк) — после каждого коммита проверяй `git log -1` и `git status`.
@@ -56,9 +56,10 @@ DESIGN:
 1. Источник-считыватель: ответ `state.get` по пути `processes.<p>.state.code_reader_sdk` удачен, и значение — dict с ключами `device_held` и
    `device_state`. Имя строки отчёта — `code_reader_sdk`. С `--plugins` источник читается и берётся, только если это имя названо; среди блоков
    `processes.<p>.state.plugins` имя `code_reader_sdk` не ищется (камерный отбор по `--plugins` его не берёт).
-2. Автовыбор камер не менять. Блок считывателя читается: один раз при определении набора в начале, по одному разу на такт (если считыватель
+2. Автовыбор камер не менять: камерное чтение делается всегда, и при `--plugins code_reader_sdk`. Блок считывателя читается: один раз при определении набора в начале, по одному разу на такт (если считыватель
    найден), один раз при повторном определении в конце. Процесс «не прочитался» (`detect_failed:<p>` в конце прогона) — только если неудачны
-   **оба** чтения (камерное и считывателя). Считыватель, появившийся только в конце, получает `no_samples`, как камера. Если в конце камерное
+   **оба** чтения (камерное и считывателя); чтение, которое не проводилось (`--plugins` без `code_reader_sdk`), не в счёт, решает камерное.
+   Правило «оба» нужно, чтобы у процесса только со считывателем не было ложной ошибки. Считыватель, появившийся только в конце, получает `no_samples`, как камера. Если в конце камерное
    чтение удачно, а чтение считывателя нет, ошибки не будет: это принятая дыра, назови её в отчёте.
 3. Удачный опрос считывателя — удачный `state.get` его блока. `introspect.telemetry` для него не нужен: отказ или отсутствие уровней опрос не портит
    (вызывать ли его для процесса без камерных плагинов — на твоё усмотрение).
@@ -122,7 +123,7 @@ DESIGN:
    жди `check-01.md`. При `CHANGES REQUESTED` исправляй новыми коммитами (`08-fixes.md`), скрипт до 0, снова СТОП.
 8. **Перед слиянием** (`09-premerge.md`), только после `APPROVED`: `git rebase main`. Затем в окне `heavy` (~60 мин):
    `cd multiprocess_framework/modules && python ../../scripts/run_framework_tests.py`; из корня — `scripts/validate.py` и pytest по каталогам
-   `backend_ctl/tests`, `Services/auth/tests/test_manager_template_1_2b_3.py`, `multiprocess_prototype/recipes/tests`,
+   `backend_ctl/tests`, `multiprocess_prototype/recipes/tests`,
    `multiprocess_prototype/backend/tests`, `scripts/tests/test_delegation_check.py`.
    Каждый красный назови по `plans/queue/defects.md`; красный вне реестра блокирует. Укажи `git rev-parse HEAD` и `git merge-tree --write-tree main HEAD`.
    **Не сливай. СТОП.**
@@ -176,7 +177,10 @@ bash "$GATE" light kimi-cam "$PY" -m pytest backend_ctl/tests/test_camera_stand_
 `delegation_check: docs=<n> names=<n> readme_blocks=<n> quotes=<n> protected=<n> red=<n>`. Код 0 — находок нет, 1 — есть, 2 — неверные аргументы или
 ошибка git (сообщение в stderr).
 
-Изменения берутся с `--no-renames`: переименование считается удалением и добавлением.
+Изменения берутся с `--no-renames`: переименование считается удалением и добавлением (в `frozen` это два файла и две находки).
+`<строка>` в находке: `name` — номер строки в новой версии файла, подробность содержит имя; `readme` и `quote` — открывающая строка блока
+(у находки «нет ни одной цитаты» — 0); `frozen` — 0. Имя из внешней библиотеки, dunder или уже убранное имя пиши без обратных кавычек:
+иначе правило `name` даст находку.
 
 - **`name`** — в добавленных строках изменённых `*.md`, вне блоков кода, берётся каждый фрагмент в одинарных обратных кавычках. Он рассматривается,
   только если **весь** фрагмент — цепочка идентификаторов через точку, где после любого звена могут стоять скобки без вложенных скобок
@@ -203,10 +207,10 @@ bash "$GATE" light kimi-cam "$PY" -m pytest backend_ctl/tests/test_camera_stand_
   git, имя без `..` и не абсолютное. У строк блока и строк лога отрезаются `\r` и пробелы в конце; сравниваются строки целиком. Строки блока
   делятся на куски по строкам `...`; каждый непустой кусок есть в логе подряд, куски идут по порядку. Пустой блок — находка. Нет ни одного
   отчёта или ни одной цитаты `output` — находка `RED quote <папка>:0`.
-- **`frozen`** — каждый изменённый (в том числе добавленный, удалённый, переименованный) файл под защищёнными путями даёт одну находку
+- **`frozen`** — каждый изменённый (в том числе добавленный или удалённый) файл под защищёнными путями даёт одну находку
   (`<строка>` = 0). Защищённые пути: `scripts/delegation_check.py`, `scripts/tests/test_delegation_check.py`, `scripts/machine_gate.sh`,
   `scripts/machine_gate_timed.txt`, `scripts/machine_gate_tests`, `scripts/validate.py`, `CLAUDE.md`, `.claude`, `plans`, `pyproject.toml`,
-  `uv.lock`, `.pre-commit-config.yaml`, `.sentrux`, `Services`, `Plugins`, `multiprocess_prototype/recipes/app.yaml`,
+  `uv.lock`, `.pre-commit-config.yaml`, `.sentrux`, `Services`, `Plugins`, `multiprocess_prototype/app.yaml`,
   `multiprocess_prototype/recipes/hikvision_letter_robot.yaml`, `backend_ctl/tests/test_camera_stand_probe.py`,
   `backend_ctl/tests/test_camera_stand_probe_readers.py`, `multiprocess_prototype/recipes/tests/test_letter_robot_noreconn_recipe.py`,
   `docs/handoffs/2026-12-03_camera-prep-delegation-prompt.md`, и всё из `--protect`.
