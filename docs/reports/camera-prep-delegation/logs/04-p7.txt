@@ -1,0 +1,48 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 249 items
+
+multiprocess_prototype\recipes\tests\test_letter_robot_noreconn_recipe.py F [  0%]
+F...                                                                     [  2%]
+multiprocess_framework\modules\process_manager_module\tests\test_dotted_process_name.py . [  2%]
+.......................................                                  [ 18%]
+multiprocess_framework\modules\process_manager_module\tests\test_unapplied_metadata_check.py . [ 18%]
+.....................................................                    [ 39%]
+multiprocess_prototype\backend\tests\test_recipes_join_contract.py ..... [ 41%]
+........................................................................ [ 70%]
+.............................                                            [ 82%]
+multiprocess_prototype\recipes\tests\test_save_noise_store.py .......... [ 86%]
+..................................                                       [100%]
+
+================================== FAILURES ===================================
+_________ test_copy_differs_from_original_only_in_name_and_reconnect __________
+multiprocess_prototype\recipes\tests\test_letter_robot_noreconn_recipe.py:70: in test_copy_differs_from_original_only_in_name_and_reconnect
+    assert _diff(_load(_ORIGINAL), _load(_COPY)) == [
+E   assert ["name: 'hikv...ot_noreconn'"] == ["name: 'hikv...rue -> False']
+E
+E     Right contains one more item: 'blueprint.processes[camera_0].plugins[hikvision].config.reconnect: True -> False'
+E     Use -v to get more diff
+________________ test_copy_camera_register_does_not_reconnect _________________
+multiprocess_prototype\recipes\tests\test_letter_robot_noreconn_recipe.py:80: in test_copy_camera_register_does_not_reconnect
+    assert reg.reconnect is False
+E   AssertionError: assert True is False
+E    +  where True = HikvisionCameraRegisters(driver='mvs', camera_id=0, device_select='serial', device_serial='DA1689923', device_ip='', d...naged=True, packet_size=1500, packet_delay=400, resolution_width=1440, resolution_height=1080, resize_mode='letterbox').reconnect
+============================== warnings summary ===============================
+multiprocess_prototype/recipes/tests/test_letter_robot_noreconn_recipe.py::test_copy_differs_from_original_only_in_name_and_reconnect
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=249 collected_objects=94894 enabled_violations=0 foreign_collections=0 max_pause_ms=99.636 total_pause_ms=205.0
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_prototype/recipes/tests/test_letter_robot_noreconn_recipe.py::test_copy_differs_from_original_only_in_name_and_reconnect
+FAILED multiprocess_prototype/recipes/tests/test_letter_robot_noreconn_recipe.py::test_copy_camera_register_does_not_reconnect
+================== 2 failed, 247 passed, 1 warning in 25.86s ==================

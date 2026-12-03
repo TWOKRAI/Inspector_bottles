@@ -1,0 +1,555 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 119 items
+
+backend_ctl\tests\test_camera_stand_probe_readers.py FF...........FFFFFF [ 15%]
+FFFFFFFF...F..FFFFFF.FFFFFFFFFFFFFFFFFF..F..FF.FF..                      [ 58%]
+backend_ctl\tests\test_camera_stand_probe.py ........................... [ 81%]
+......................                                                   [100%]
+
+================================== FAILURES ===================================
+__________________ test_quad_four_sources_all_growing_exit_0 __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:276: in test_quad_four_sources_all_growing_exit_0
+    assert [row["failures"] for p in report["processes"] for row in plugins(report, p).values()] == [[], [], [], []]
+E   AssertionError: assert [[], [], ['st...ot_grabbing']] == [[], [], [], []]
+E
+E     At index 2 diff: ['state_not_grabbing'] != []
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        220     0        0       grabbing  up          0             ok
+camera_1  hikvision        2        0             25.0        25.0        220     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running   нет данных  нет данных    state_not_grabbing
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  340     0        0       running   нет данных  нет данных    state_not_grabbing
+___________________________ test_reader_row_literal ___________________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:286: in test_reader_row_literal
+    assert reader_row(report, "reader_2") == {
+E   AssertionError: assert {'dropped': 0...abbing'], ...} == {'dropped': 0...res': [], ...}
+E
+E     Omitting 17 identical items, use -vv to show
+E     Differing items:
+E     {'failures': ['state_not_grabbing']} != {'failures': []}
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        220     0        0       grabbing  up          0             ok
+camera_1  hikvision        2        0             25.0        25.0        220     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running   нет данных  нет данных    state_not_grabbing
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  340     0        0       running   нет данных  нет данных    state_not_grabbing
+_________________________ test_reader_zero_stays_zero _________________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:342: in test_reader_zero_stays_zero
+    assert code == 0
+E   assert 1 == 0
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+__________________ test_reader_device_none_gives_null_serial __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:352: in test_reader_device_none_gives_null_serial
+    assert reader_row(report)["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+________________ test_reader_param_errors_text_is_not_carried _________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:367: in test_reader_param_errors_text_is_not_carried
+    assert row["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+__________ test_reader_poll_does_not_need_telemetry_levels[refused] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:384: in test_reader_poll_does_not_need_telemetry_levels
+    assert (row["samples"], row["failed_polls"], row["failures"]) == (2, 0, [])
+E   AssertionError: assert (2, 0, ['state_not_grabbing']) == (2, 0, [])
+E
+E     At index 2 diff: ['state_not_grabbing'] != []
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+________ test_reader_poll_does_not_need_telemetry_levels[levels_none] _________
+backend_ctl\tests\test_camera_stand_probe_readers.py:384: in test_reader_poll_does_not_need_telemetry_levels
+    assert (row["samples"], row["failed_polls"], row["failures"]) == (2, 0, [])
+E   AssertionError: assert (2, 0, ['state_not_grabbing']) == (2, 0, [])
+E
+E     At index 2 diff: ['state_not_grabbing'] != []
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+___________ test_reader_poll_does_not_need_telemetry_levels[raises] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:384: in test_reader_poll_does_not_need_telemetry_levels
+    assert (row["samples"], row["failed_polls"], row["failures"]) == (2, 0, [])
+E   AssertionError: assert (2, 0, ['state_not_grabbing']) == (2, 0, [])
+E
+E     At index 2 diff: ['state_not_grabbing'] != []
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+______ test_reader_poll_does_not_need_telemetry_levels[no_plugin_levels] ______
+backend_ctl\tests\test_camera_stand_probe_readers.py:384: in test_reader_poll_does_not_need_telemetry_levels
+    assert (row["samples"], row["failed_polls"], row["failures"]) == (2, 0, [])
+E   AssertionError: assert (2, 0, ['state_not_grabbing']) == (2, 0, [])
+E
+E     At index 2 diff: ['state_not_grabbing'] != []
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+_____________ test_mixed_process_levels_failure_hits_camera_only ______________
+backend_ctl\tests\test_camera_stand_probe_readers.py:399: in test_mixed_process_levels_failure_hits_camera_only
+    assert (row["samples"], row["failed_polls"], row["failures"]) == (2, 0, [])
+E   AssertionError: assert (2, 0, ['state_not_grabbing']) == (2, 0, [])
+E
+E     At index 2 diff: ['state_not_grabbing'] != []
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process  plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+combo    hikvision        1        1             25.0        25.0        100     0        0       grabbing  up          0             too_few_samples,failed_poll
+combo    code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running   нет данных  нет данных    state_not_grabbing
+_______ test_reader_source_needs_a_dict_with_both_keys[no_device_held] ________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR no_camera_plugin:reader_1
+_______ test_reader_source_needs_a_dict_with_both_keys[no_device_state] _______
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR no_camera_plugin:reader_1
+___________ test_reader_source_needs_a_dict_with_both_keys[string] ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR no_camera_plugin:reader_1
+____________ test_reader_source_needs_a_dict_with_both_keys[list] _____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR no_camera_plugin:reader_1
+____________ test_reader_source_needs_a_dict_with_both_keys[none] _____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR no_camera_plugin:reader_1
+_________ test_reader_source_needs_a_dict_with_both_keys[state_error] _________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR no_camera_plugin:reader_1
+___________ test_reader_not_running_is_state_not_grabbing[grabbing] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:469: in test_reader_not_running_is_state_not_grabbing
+    assert row["failures"] == ["state_not_grabbing"]
+E   AssertionError: assert [] == ['state_not_grabbing']
+E
+E     Right contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       grabbing  нет данных  нет данных    ok
+__________________ test_reader_state_is_taken_from_last_poll __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:480: in test_reader_state_is_taken_from_last_poll
+    assert reader_row(report)["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+_____________________ test_reader_failure_codes[dropped] ______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['dropped', '...not_grabbing'] == ['dropped']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     1        0       running   нет данных  нет данных    state_not_grabbing,dropped
+___________________ test_reader_failure_codes[errors_grew] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['errors_grew...not_grabbing'] == ['errors_grew']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        2       running   нет данных  нет данных    state_not_grabbing,errors_grew
+__________________ test_reader_failure_codes[frames_stalled] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['frames_stal...not_grabbing'] == ['frames_stalled']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  100     0        0       running   нет данных  нет данных    state_not_grabbing,frames_stalled
+___________________ test_reader_failure_codes[frames_reset] ___________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['frames_rese...not_grabbing'] == ['frames_reset']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        4        0             25.0        25.0        400     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  4        0             нет данных  нет данных  80      0        0       running   нет данных  нет данных    state_not_grabbing,frames_reset
+_________________ test_reader_failure_codes[too_few_samples] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['state_not_g..._few_samples'] == ['too_few_samples']
+E
+E     At index 0 diff: 'state_not_grabbing' != 'too_few_samples'
+E     Left contains one more item: 'too_few_samples'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        1        0             25.0        25.0        100     0        0       grabbing  up          0             too_few_samples
+reader_1  code_reader_sdk  1        0             нет данных  нет данных  100     0        0       running   нет данных  нет данных    too_few_samples,state_not_grabbing
+___________________ test_reader_failure_codes[poll_timeout] ___________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['failed_poll...not_grabbing'] == ['failed_poll']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        3        0             25.0        25.0        300     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        1             нет данных  нет данных  220     0        0       running   нет данных  нет данных    failed_poll,state_not_grabbing
+_________________ test_reader_failure_codes[poll_state_error] _________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['failed_poll...not_grabbing'] == ['failed_poll']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        3        0             25.0        25.0        300     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        1             нет данных  нет данных  220     0        0       running   нет данных  нет данных    failed_poll,state_not_grabbing
+___________________ test_reader_failure_codes[poll_raises] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['failed_poll...not_grabbing'] == ['failed_poll']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        3        0             25.0        25.0        300     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        1             нет данных  нет данных  220     0        0       running   нет данных  нет данных    failed_poll,state_not_grabbing
+---------------------------- Captured stderr call -----------------------------
+[camera_stand] state.get processes.reader_1.state.code_reader_sdk: ConnectionError: reset
+_________________ test_reader_failure_codes[missing_dropped] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['missing_met...not_grabbing'] == ['missing_metric:dropped']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped     errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0           0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     нет данных  0       running   нет данных  нет данных    missing_metric:dropped,state_not_grabbing
+__________________ test_reader_failure_codes[missing_errors] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['missing_met...not_grabbing'] == ['missing_metric:errors']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors      state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0        0           grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        нет данных  running   нет данных  нет данных    missing_metric:errors,state_not_grabbing
+__________________ test_reader_failure_codes[missing_frames] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['frames_stal...not_grabbing'] == ['frames_stal...etric:frames']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames      dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200         0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  нет данных  0        0       running   нет данных  нет данных    missing_metric:frames,state_not_grabbing,frames_stalled
+___________________ test_reader_failure_codes[dropped_nan] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['missing_met...not_grabbing'] == ['missing_metric:dropped']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped     errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0           0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     нет данных  0       running   нет данных  нет данных    missing_metric:dropped,state_not_grabbing
+__________________ test_reader_failure_codes[dropped_string] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['missing_met...not_grabbing'] == ['missing_metric:dropped']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped     errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0           0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     нет данных  0       running   нет данных  нет данных    missing_metric:dropped,state_not_grabbing
+___________________ test_reader_failure_codes[errors_none] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['missing_met...not_grabbing'] == ['missing_metric:errors']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors      state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0        0           grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        нет данных  running   нет данных  нет данных    missing_metric:errors,state_not_grabbing
+___________________ test_reader_failure_codes[errors_bool] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:529: in test_reader_failure_codes
+    assert sorted(row["failures"]) == reasons
+E   AssertionError: assert ['missing_met...not_grabbing'] == ['missing_metric:errors']
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors      state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0        0           grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        нет данных  running   нет данных  нет данных    missing_metric:errors,state_not_grabbing
+________________ test_reader_constant_errors_are_not_a_failure ________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:543: in test_reader_constant_errors_are_not_a_failure
+    assert reader_row(report)["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        3       running  нет данных  нет данных    state_not_grabbing
+_______________________ test_state_get_count_per_run[2] _______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:560: in test_state_get_count_per_run
+    assert code == 0
+E   assert 1 == 0
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        200     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  200     0        0       running   нет данных  нет данных    state_not_grabbing
+_______________________ test_state_get_count_per_run[3] _______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:560: in test_state_get_count_per_run
+    assert code == 0
+E   assert 1 == 0
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        3        0             25.0        25.0        300     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  3        0             нет данных  нет данных  300     0        0       running   нет данных  нет данных    state_not_grabbing
+_______________________ test_state_get_count_per_run[5] _______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:560: in test_state_get_count_per_run
+    assert code == 0
+E   assert 1 == 0
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        5        0             25.0        25.0        500     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  5        0             нет данных  нет данных  500     0        0       running   нет данных  нет данных    state_not_grabbing
+____________ test_process_with_both_reads_failing_is_detect_failed ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:578: in test_process_with_both_reads_failing_is_detect_failed
+    assert reader_row(report)["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR detect_failed:nope
+ERROR no_camera_plugin:nope
+_______________ test_both_final_reads_failing_for_found_reader ________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:589: in test_both_final_reads_failing_for_found_reader
+    assert reader_row(report)["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR detect_failed:reader_1
+_______ test_final_reader_read_failing_with_camera_read_ok_is_accepted ________
+backend_ctl\tests\test_camera_stand_probe_readers.py:603: in test_final_reader_read_failing_with_camera_read_ok_is_accepted
+    assert reader_row(report)["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+___ test_final_camera_read_failing_with_reader_read_ok_is_not_detect_failed ___
+backend_ctl\tests\test_camera_stand_probe_readers.py:616: in test_final_camera_read_failing_with_reader_read_ok_is_not_detect_failed
+    assert reader_row(report, "combo")["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process  plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+combo    hikvision        2        0             25.0        25.0        220     0        0       grabbing  up          0             ok
+combo    code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running   нет данных  нет данных    state_not_grabbing
+__________________ test_plugins_both_names_give_four_sources __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:671: in test_plugins_both_names_give_four_sources
+    assert code == 0
+E   assert 1 == 0
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision        2        0             25.0        25.0        220     0        0       grabbing  up          0             ok
+camera_1  hikvision        2        0             25.0        25.0        220     0        0       grabbing  up          0             ok
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running   нет данных  нет данных    state_not_grabbing
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  340     0        0       running   нет данных  нет данных    state_not_grabbing
+_______ test_plugins_reader_only_keeps_camera_read_but_takes_no_camera ________
+backend_ctl\tests\test_camera_stand_probe_readers.py:702: in test_plugins_reader_only_keeps_camera_read_but_takes_no_camera
+    assert reader_row(report, "reader_1")["failures"] == []
+E   AssertionError: assert ['state_not_grabbing'] == []
+E
+E     Left contains one more item: 'state_not_grabbing'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  340     0        0       running  нет данных  нет данных    state_not_grabbing
+ERROR no_camera_plugin:camera_0
+ERROR no_camera_plugin:camera_1
+____________ test_plugins_reader_only_on_reader_processes_is_green ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:721: in test_plugins_reader_only_on_reader_processes_is_green
+    assert code == 0
+E   assert 1 == 0
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+reader_2  code_reader_sdk  2        0             нет данных  нет данных  340     0        0       running  нет данных  нет данных    state_not_grabbing
+___ test_plugins_reader_row_comes_from_reader_block_not_from_camera_blocks ____
+backend_ctl\tests\test_camera_stand_probe_readers.py:751: in test_plugins_reader_row_comes_from_reader_block_not_from_camera_blocks
+    assert (row["state"], row["frames"], row["samples"], row["failures"]) == ("running", 220, 2, [])
+E   AssertionError: assert ('running', 2...ot_grabbing']) == ('running', 220, 2, [])
+E
+E     At index 3 diff: ['state_not_grabbing'] != []
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean    fps_min     frames  dropped  errors  state    link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             нет данных  нет данных  220     0        0       running  нет данных  нет данных    state_not_grabbing
+_____________________ test_table_reader_row_says_no_data ______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:768: in test_table_reader_row_says_no_data
+    assert table_row(out, "reader_1", "code_reader_sdk") == [
+E   AssertionError: assert ['reader_1', ... данных', ...] == ['reader_1', ... данных', ...]
+E
+E     At index 12 diff: 'state_not_grabbing' != 'ok'
+E     Use -v to get more diff
+============================== warnings summary ===============================
+backend_ctl/tests/test_camera_stand_probe_readers.py::test_quad_four_sources_all_growing_exit_0
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_quad_four_sources_all_growing_exit_0
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_row_literal
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_zero_stays_zero
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_device_none_gives_null_serial
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_param_errors_text_is_not_carried
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_poll_does_not_need_telemetry_levels[refused]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_poll_does_not_need_telemetry_levels[levels_none]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_poll_does_not_need_telemetry_levels[raises]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_poll_does_not_need_telemetry_levels[no_plugin_levels]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_mixed_process_levels_failure_hits_camera_only
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[no_device_held]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[no_device_state]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[string]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[list]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[none]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[state_error]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_not_running_is_state_not_grabbing[grabbing]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_state_is_taken_from_last_poll
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[dropped]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[errors_grew]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[frames_stalled]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[frames_reset]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[too_few_samples]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[poll_timeout]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[poll_state_error]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[poll_raises]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[missing_dropped]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[missing_errors]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[missing_frames]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[dropped_nan]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[dropped_string]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[errors_none]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[errors_bool]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_constant_errors_are_not_a_failure
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_state_get_count_per_run[2]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_state_get_count_per_run[3]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_state_get_count_per_run[5]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_process_with_both_reads_failing_is_detect_failed
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_both_final_reads_failing_for_found_reader
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_final_reader_read_failing_with_camera_read_ok_is_accepted
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_final_camera_read_failing_with_reader_read_ok_is_not_detect_failed
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_both_names_give_four_sources
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_reader_only_keeps_camera_read_but_takes_no_camera
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_reader_only_on_reader_processes_is_green
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_reader_row_comes_from_reader_block_not_from_camera_blocks
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_table_reader_row_says_no_data
+================== 46 failed, 73 passed, 1 warning in 3.55s ===================
