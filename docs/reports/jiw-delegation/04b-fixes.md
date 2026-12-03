@@ -178,3 +178,56 @@ cd "$ROOT" && PYTHONIOENCODING=utf-8 "$PY" scripts/validate.py
 ## Вопросы проверяющему
 
 Новых нет.
+
+---
+
+## Поправка 2026-12-03 (ревью check-04b, В.1–В.3)
+
+**В.1. Выдуманный факт в ADR-DS-012 «Контекст».** Скобка про строку `"60"` убрана
+(коммит `c3014b845`). Проверка по main: `git show main:multiprocess_framework/modules/
+process_module/managers/observability_wiring.py | sed -n '1565,1595p'` — `_sane_interval`
+отвергает строку через `isinstance(raw, (int, float))` раньше любого `float(...)`; иное
+расхождение не вписано (предписание ведущего — «только после запуска», запуска не было).
+
+**В.2. Второй канал предупреждений.** В трёх тестах `test_purge_interval_wiring_hazards.py`
+добавлена проверка, что в `svc.warnings` нет строк с ключом `purge_interval_sec` (коммит
+`9a6e213d4`). Мутация — лишний `_process_warn(svc, "documents: purge_interval_sec …")`
+после `observability_wiring.py:1574`; прогноз ведущего на ней после правки — 3 красных.
+Прогоны (каталог `multiprocess_framework/modules`, интерпретатор — `.venv` репозитория):
+
+- чистое дерево: `python -m pytest process_module/tests/test_purge_interval_wiring_hazards.py -q`
+  → `3 passed, 1 warning in 1.16s` (`/tmp/jiw/04c_wiring_clean.log`);
+- мутант: та же команда → `3 failed, 1 warning in 0.95s` (`/tmp/jiw/04c_wiring_mutant.log`) —
+  прогноз совпал;
+- восстановление (`git checkout -- observability_wiring.py`): `3 passed, 1 warning in 0.74s`
+  (`/tmp/jiw/04c_wiring_restored.log`);
+- трио со слепыми: `python -m pytest process_module/tests/test_purge_interval_wiring_hazards.py
+  process_module/tests/test_purge_interval_warning.py process_module/tests/test_journal_seam.py -q`
+  → `54 passed, 1 warning in 1.27s` (`/tmp/jiw/04c_wiring_trio.log`).
+
+**В.3. Четыре уточнения к тексту выше:**
+
+1. Файл `test_sweeper_unwire_real_journal.py` в дереве ЕСТЬ: `Services/journal/tests/
+   test_sweeper_unwire_real_journal.py` (`ls Services/journal/tests/ | grep -i unwire`).
+   Выше я искал его только в `multiprocess_framework/modules/process_module/tests/` —
+   запись «в этом дереве отсутствует» неверна; верно: «в тестах process_module его нет».
+2. В `process_module/STATUS.md:22` стоит «на слитом дереве», а выше в разделе «Что
+   истолковал сам» я процитировал «слитое дерево» — нарушение правила 10, кавычки сняты
+   смыслом, дословная форма — «на слитом дереве».
+3. Плоский импорт из корня даёт `ModuleNotFoundError: No module named 'data_schema_module'`
+   (`python -c "from data_schema_module import read_field"` из корня). Названный выше
+   `ImportError: attempted relative import beyond top-level package` получается только с
+   `multiprocess_framework/modules` в `PYTHONPATH` (`PYTHONPATH=multiprocess_framework/modules
+   python -c "from data_schema_module import read_field"`). Оба вывода процитированы из
+   запуска в этом дереве.
+4. Команда к «69 passed»: `python -m pytest process_module/tests/test_purge_interval_warning.py
+   process_module/tests/test_purge_interval_wiring_hazards.py
+   process_module/tests/test_document_sweeper_hazards.py
+   process_module/tests/test_document_sweeper_thread.py -q` из каталога
+   `multiprocess_framework/modules`; повторный прогон после В.2 → `69 passed, 1 warning in
+   13.31s` (`/tmp/jiw/04c_four_files.log`).
+
+Вывод по кругу: обе правки приняты ревьюером как блокирующая (В.1) и усиливающая (В.2);
+тест теперь судит оба канала предупреждений сшивки, мутация второго канала ловится.
+Предписание check-04b: после В.1–В.3 сразу шаг 5 (`06-premerge.md`), без третьего круга
+ревью — исправления принимаются по диффу.
