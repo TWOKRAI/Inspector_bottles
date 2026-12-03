@@ -215,3 +215,13 @@ def test_name_in_indented_code_block_is_checked_as_text(repo):
     repo.write("docs/n.md", "текст", "", "    `ghost_indented()`")
 
     assert blind.check(repo).findings == [("name", "docs/n.md", 3)]
+
+
+@pytest.mark.parametrize("name", ["quote", "dash"])
+def test_fence_on_the_line_that_ends_a_container_is_opened(repo, name):
+    first, rest = CONTAINERS[name]
+
+    result = report_case(repo, f"{first}{F}output log=02.txt", f"{rest}line-1", f"{F}text", "x", F)
+
+    assert result.findings == [("quote", REPORT, 5)]
+    assert result.count("quotes") == 2
