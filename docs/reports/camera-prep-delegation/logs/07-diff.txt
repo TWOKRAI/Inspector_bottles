@@ -1,0 +1,15 @@
+0a1,3
+> # Копия рецепта hikvision_letter_robot БЕЗ переподключения камеры — стенд H6
+> # (plans/2026-11-26_device-common-base/tasks/H6.md, пункт 1): обрыв связи проверяют и с reconnect: true (оригинал), и с reconnect: false (этот файл).
+> # Отличия в значениях ровно два: name и config.reconnect у камеры camera_0.
+49c52
+< name: hikvision_letter_robot
+---
+> name: hikvision_letter_robot_noreconn
+140,141c143,145
+<             # Обрыв связи (решение владельца 2026-11-26): 3 с без кадров = камера потеряна, прибор открывается заново сам.
+<             reconnect: true
+---
+>             # Обрыв связи (H6): в этой копии переподключение ВЫКЛЮЧЕНО — 3 с без кадров = камера потеряна,
+>             # прибор заново не открывается (проверка поведения без reconnect; в оригинале reconnect: true).
+>             reconnect: false
