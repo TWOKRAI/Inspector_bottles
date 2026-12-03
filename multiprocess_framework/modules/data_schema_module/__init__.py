@@ -116,7 +116,7 @@ from .core.reference import (
 from .core.register_dispatch import RegisterDispatchMeta
 from .core.schema_base import RegisterBase, SchemaBase
 from .core.schema_mixin import RegisterMixin, SchemaMixin, refusal_text
-from .core.validators import DataValidator
+from .core.validators import DataValidator, check_field, check_mode, read_config_key, read_field, warn_rejected
 
 # =============================================================================
 # LAYER 2: APPLICATION — Registry, Discovery (registry/)
@@ -193,6 +193,11 @@ __all__ = [
     "FieldMeta",
     "WidgetType",
     "FieldRouting",
+    "check_mode",
+    "read_field",
+    "check_field",
+    "read_config_key",
+    "warn_rejected",
     "RegisterDispatchMeta",
     "DataValidator",
     # Declarative API (Django-style descriptors)

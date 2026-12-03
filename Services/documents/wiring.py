@@ -17,12 +17,14 @@
 
 from __future__ import annotations
 
-import math
 import os
 import time
-from typing import Any, Dict, Optional
+from typing import Annotated, Any, Dict, Optional
+
+from pydantic import Field
 
 from multiprocess_framework.modules._fallback import FallbackLogger
+from multiprocess_framework.modules.data_schema_module import SchemaBase, read_config_key
 from Services.sql.core.adapter_factory import create_sync_adapter
 
 from .store import DEFAULT_SYNC_BUSY_TIMEOUT_SEC, DocumentStore, _is_locked
@@ -52,10 +54,25 @@ SCHEMA_VERSION = 1
 _WAL_RETRY_PAUSE_SEC = 0.05
 
 #: Ключи конфига хранилища журнала; прочие ``make_journal_storage`` не читает (поправка 48).
-_JOURNAL_KEYS = ("db_path", "url", "dialect", "busy_timeout_sec", "sync_busy_timeout_sec")
+#: ``config_check`` — режим проверки числовых ключей (``warn``/``off``, JIW): без него в списке режим ``off``
+#: до ``_sync_wait`` не доходит.
+_JOURNAL_KEYS = ("db_path", "url", "dialect", "busy_timeout_sec", "sync_busy_timeout_sec", "config_check")
 
 #: Потолок ``sync_busy_timeout_sec``, с (1.5i): больше — брак ключа, а не долгий срок.
 _SYNC_WAIT_MAX_SEC = 60.0
+
+
+class _SyncWaitSchema(SchemaBase):
+    """Поле ключа ``sync_busy_timeout_sec`` (JIW v4): границы и умолчание объявлены здесь один раз.
+
+    ``0 < v <= _SYNC_WAIT_MAX_SEC``, иначе умолчание и строка WARNING. Приватное имя: схема —
+    деталь этого модуля. Класс ниже ``_SYNC_WAIT_MAX_SEC`` и после импорта
+    ``DEFAULT_SYNC_BUSY_TIMEOUT_SEC``: умолчание и граница читаются в теле класса.
+    """
+
+    sync_busy_timeout_sec: Annotated[float, Field(gt=0, le=_SYNC_WAIT_MAX_SEC, strict=True, allow_inf_nan=False)] = (
+        DEFAULT_SYNC_BUSY_TIMEOUT_SEC
+    )
 
 
 def make_document_sink(config: Optional[Dict[str, Any]] = None) -> DocumentStore:
@@ -103,8 +120,9 @@ def make_journal_storage(config: Optional[Dict[str, Any]] = None) -> DocumentSto
 
     Строка фабрики: ``Services.documents.wiring:make_journal_storage``. Ключи ``config``:
     ``db_path`` (дефолт :data:`DEFAULT_DB_PATH`), ``url``, ``dialect`` (дефолт ``sqlite``),
-    ``busy_timeout_sec`` (дефолт :data:`DEFAULT_BUSY_TIMEOUT_SEC`); прочие ключи (``retention_sec``
-    и др.) не читаются: срок журнала — политика порта, не конфиг стора.
+    ``busy_timeout_sec`` (дефолт :data:`DEFAULT_BUSY_TIMEOUT_SEC`), ``sync_busy_timeout_sec`` и
+    ``config_check`` (режим проверки числовых ключей: ``warn`` по умолчанию, ``off`` — без строки лога);
+    прочие ключи (``retention_sec`` и др.) не читаются: срок журнала — политика порта, не конфиг стора.
 
     Открытие — тот же помощник, что у :func:`make_document_sink`: у файла одна дисциплина
     (WAL, ``busy_timeout``, ``auto_vacuum``, миграция таблицы журнала).
@@ -193,23 +211,13 @@ def _open_store(cfg: Dict[str, Any], retention: Dict[str, float]) -> DocumentSto
 
 
 def _sync_wait(cfg: Dict[str, Any]) -> float:
-    """``sync_busy_timeout_sec`` конфига (1.5i): ключа нет — умолчание молча; брак — умолчание и строка.
+    """``sync_busy_timeout_sec`` конфига (1.5i): ключа нет — умолчание молча; брак — умолчание и строка с причиной.
 
-    Брак: не число, ``bool``, не конечное, ``≤ 0``, ``> 60``, ``None``. Потолок ``busy_timeout_sec`` ставит
-    вызывающий.
+    Проверка — ``read_config_key`` по полю :class:`_SyncWaitSchema` (``data_schema_module``). Брак: не число,
+    ``bool``, не конечное, ``≤ 0``, ``> 60``, ``None``. Режим — ключ ``config_check`` того же словаря. Писатель
+    ``_logger.warning`` читается в момент вызова. Потолок ``busy_timeout_sec`` ставит вызывающий (молча).
     """
-    if "sync_busy_timeout_sec" not in cfg:
-        return DEFAULT_SYNC_BUSY_TIMEOUT_SEC
-    raw = cfg["sync_busy_timeout_sec"]
-    if (
-        isinstance(raw, (int, float))
-        and not isinstance(raw, bool)
-        and math.isfinite(raw)
-        and 0 < raw <= _SYNC_WAIT_MAX_SEC
-    ):
-        return float(raw)
-    _logger.warning("documents: sync_busy_timeout_sec негоден — взято %s", DEFAULT_SYNC_BUSY_TIMEOUT_SEC)
-    return DEFAULT_SYNC_BUSY_TIMEOUT_SEC
+    return read_config_key(_SyncWaitSchema, cfg, "sync_busy_timeout_sec", scope="documents", warn=_logger.warning)
 
 
 def _enable_wal(adapter: Any, busy_timeout: float) -> str:
