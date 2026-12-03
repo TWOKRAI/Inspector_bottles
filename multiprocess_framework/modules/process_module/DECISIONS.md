@@ -4756,7 +4756,7 @@ ADR-PM-057, -061, -062; ADR-PMM-047, -048, -053.
    в тестах и конфигах нет (`git grep`, отчёт части C).
    **Дополнение 2026-12-02 (JIW v4, ADR-DS-012):** суд перенесён на общего читателя `data_schema_module` —
    `_sane_interval` стал тонкой обёрткой над `check_field` по полю `_PurgeIntervalSchema` (границы и умолчание
-   объявлены в схеме один раз), `_sane_interval_from_config` — над `read_config_key` (режим из `config_check`
+   объявлены в схеме один раз), `_purge_interval` — над `read_config_key` (режим из `config_check`
    словаря). Своего суда в обёртках нет. Дельты приняты ведущим: numpy-числа и `np.True_` -> `1.0`;
    `by_name=True` действует и на вложенные модели (таких схем в репозитории нет). Внутренние вызовы
    (`sweep_process_documents`, `_sweeper_loop`) по-прежнему зовут обёртку с `mode="off"`: уборка молчит,

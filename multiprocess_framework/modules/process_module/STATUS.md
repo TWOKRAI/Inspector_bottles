@@ -6,7 +6,7 @@
 
 - **2026-12-02 (JIW v4, ADR-DS-012, дополнение к ADR-PM-069 п. 5):** суд ключа `purge_interval_sec` перенесён на общего
   читателя `data_schema_module` (`read_field`/`check_field`/`read_config_key`): `_sane_interval` и
-  `_sane_interval_from_config` — тонкие обёртки над ним по полю `_PurgeIntervalSchema`, своего суда не держат.
+  `_purge_interval` — тонкие обёртки над ним по полю `_PurgeIntervalSchema`, своего суда не держат.
   Правила те же: не число, `bool`, `nan`/`inf`, `≤ 0`, `> 604 800` → 3600; внутренние вызовы уборки — с `mode="off"`.
   Принятые дельты: numpy-числа и `np.True_` -> `1.0`; `by_name=True` действует и на вложенные модели (таких схем
   в репозитории нет). Тесты: `tests/test_purge_interval_warning.py`, `data_schema_module/tests/test_read_field*.py`.

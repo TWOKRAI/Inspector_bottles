@@ -64,3 +64,12 @@ cd "$ROOT" && PYTHONIOENCODING=utf-8 "$PY" scripts/validate.py
 ## Вопросы проверяющему
 
 Новых нет.
+
+## Поправка 2026-12-03 (check-04, блок Б, п. 1)
+
+В разделе «Что правлено» и в документах `process_module` функция чтения словаря фабрики была названа
+`_sane_interval_from_config` — такого имени в коде нет (`git grep -n "_sane_interval_from_config" -- "*.py"`
+даёт 0 вхождений). Настоящее имя — `_purge_interval`
+(`multiprocess_framework/modules/process_module/managers/observability_wiring.py:1602`). Строки с неверным
+именем исправлены в `process_module/DECISIONS.md` (дополнение к ADR-PM-069 п. 5) и
+`process_module/STATUS.md` (запись от 2026-12-02); текст выше оставлен как протокол ошибки.
