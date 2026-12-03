@@ -430,9 +430,7 @@
 - Статус: принято (JIW v4, спека `docs/reports/2026-12-02_journal-interval-warn-spec.md`, v4.2)
 - Контекст: Проверка ключа конфига «судить значение, на браке взять умолчание поля и
   предупредить одной строкой» жила копиями: `_sane_interval` в `process_module`,
-  `run_config_value` в `process_manager_module`. Копии расходились в деталях (строка
-  `"60"` у `_sane_interval` принималась через `float("60")`, у `run_config_value` —
-  нет). `check_number`/`NumberRule` — разбор v3 этой же ветки: в журнале и на `main`
+  `run_config_value` в `process_manager_module`. `check_number`/`NumberRule` — разбор v3 этой же ветки: в журнале и на `main`
   их не было, удалены до слияния новыми коммитами (спека v4, «В `main` не идут»).
   Спека v4 назначает судьёй один вызов `model_validate` схемы — тот же, что у
   строгой двери.
