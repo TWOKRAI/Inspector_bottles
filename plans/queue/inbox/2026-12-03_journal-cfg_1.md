@@ -1,0 +1,2 @@
+registry: backlog.md
+| P-N | JIW, хвост на T2: предупреждение `sync_busy_timeout_sec` не называет хранилище (`main` / `hot`); `config_check: off` задаётся отдельно в каждом словаре (`documents.config` глушит только `purge_interval_sec`) — описать оператору | A | поломку конфига разбирают по одной строке лога | ревью check-04, [../../docs/reports/jiw-delegation/check-04.md](../../docs/reports/jiw-delegation/check-04.md) |
