@@ -24,6 +24,21 @@
 
 Старое не удаляется, а замораживается. `dev/w2-b` не сливать.
 
+## Поправка 2026-12-03: фундамент камер взят вперёд
+
+Владелец 2026-12-03: заложить общий фундамент камер сразу, а не латать старые пути («давай как лучше и правильно»).
+
+- Из 2.0 взяты вперёд: 1.1, 1.2, 1.3, 2.1, 2.2, C4.5, C4.6a–C4.6d, C5.3. Статус — [PENDING].
+- 1.4a, 1.4b, 1.5 остаются отложенными до прохождения окна четырёх приборов (H7, H8): 1.4a меняет рецепты, на которых
+  идёт H7. Поэтому 1.1–1.3 сливаются своей веткой, 1.4a–1.5 идут отдельной.
+- H8 (ответ SDK ID3013 на вынутый кабель) ещё не снят: фейки 1.1–1.3 до него — гипотеза, это пишется в отчёт.
+- C-111 (старый драйвер камеры в хабе) не латается: закрывается задачей C4.6b.
+- Общий словарь связи LK1 (план `2026-11-30_device-signal-foundation`) берётся раньше волны 4, после слияния ветки
+  `fix/journal-purge-interval-warn` и согласия координатора на `process_module/DECISIONS.md`.
+- C4.6c и C4.6d — после F1a (общий `Plugins/hub/device_hub/plugin.py`) и договорённости с полосой «Журнал».
+- Задачи 1.0 (день с железом, окно приборов) идут первыми; писателей на машине не больше трёх.
+- Порядок полос и стартовые промты: `docs/handoffs/2026-12-03_camera-foundation-prompts.md`.
+
 ## Что где лежит
 
 - `mapping.md` — старый id -> новый id, «сделано `sha`» или «заморожено — почему».
@@ -59,24 +74,24 @@
 - Task C1.7: `shutdown()` детей до `kill_tree` [PENDING]
 
 ### Фаза 4: 2.0 — считыватель и веб-камера на ядре (решение 29)
-- Task 1.1: **[VERTICAL SLICE]** порт `mvcr` + `CodeReaderDevicePlugin` [DEFERRED]
-- Task 1.2: триггер и покой считывателя через `run/rest` [DEFERRED] (после 1.1)
-- Task 1.3: связь считывателя: тишина, проба, переподключение [DEFERRED] (после 1.2)
+- Task 1.1: **[VERTICAL SLICE]** порт `mvcr` + `CodeReaderDevicePlugin` [PENDING]
+- Task 1.2: триггер и покой считывателя через `run/rest` [PENDING] (после 1.1)
+- Task 1.3: связь считывателя: тишина, проба, переподключение [PENDING] (после 1.2)
 - Task 1.4a: рецепты `hikvision_id3013_*` на новый плагин [DEFERRED] (после 1.3)
 - Task 1.4b: рецепты `qr_reader_sdk_*`, ADR-CR-011 [DEFERRED] (после 1.4a)
 - Task 1.5: стенд: два ID3013 на ядре [DEFERRED] (после 1.4a)
-- Task 2.1: драйвер `opencv` [DEFERRED]
-- Task 2.2: рецепт `dualcam_webcam` на ядре [DEFERRED] (после 2.1)
+- Task 2.1: драйвер `opencv` [PENDING]
+- Task 2.2: рецепт `dualcam_webcam` на ядре [PENDING] (после 2.1)
 
 ### Фаза 5: 2.0 — хвосты ядра, наблюдаемость, рецепт
 - Task C1.2: фабрика форм: `enabled_if`, `apply` [DEFERRED]
 - Task C3.4: копии кадра, замер `get_frame_ms` [DEFERRED] (после 1.1)
-- Task C4.5: бэкенд `camera_service` `hikvision` на ядре [DEFERRED]
-- Task C4.6a: контракт зеркала хаба [DEFERRED]
-- Task C4.6b: `CameraMirrorDriver` [DEFERRED] (после C4.6a)
-- Task C4.6c: хаб: подписка, `camera_owner` [DEFERRED] (после C4.6b)
-- Task C4.6d: хаб: `camera_list_devices` [DEFERRED] (после C4.6c)
-- Task C5.3: контрактный тест по драйверам [DEFERRED] (после 1.1, 2.1)
+- Task C4.5: бэкенд `camera_service` `hikvision` на ядре [PENDING]
+- Task C4.6a: контракт зеркала хаба [PENDING]
+- Task C4.6b: `CameraMirrorDriver` [PENDING] (после C4.6a)
+- Task C4.6c: хаб: подписка, `camera_owner` [PENDING] (после C4.6b)
+- Task C4.6d: хаб: `camera_list_devices` [PENDING] (после C4.6c)
+- Task C5.3: контрактный тест по драйверам [PENDING] (после 1.1, 2.1)
 - Task C5.4: README ядра: как добавить вендора [DEFERRED] (после C5.3)
 - Task C6.5: приёмка наблюдаемости камер [DEFERRED] (после C1.3, C1.4)
 - Task C6.6: документы и статусы по камерам [DEFERRED] (последней)
