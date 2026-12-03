@@ -2,6 +2,9 @@
 
 # Карта конфигов (investigator aeeec2a4fe9a6c4ff, дерево main, 2026-12-02)
 
+> **История, 2026-12-03:** вопрос о `NumberRule` (п. 4 и открытый вопрос в конце) закрыт. `NumberRule` в `main` не попал; JIW свёл
+> проверку ключа к общему читателю `read_field` поверх схемы (ADR-DS-012), `run_config_value` стал обёрткой над ним.
+
 Только чтение; одна проба в scratchpad/probe_fieldmeta.py.
 
 ## Главный вывод
