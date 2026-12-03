@@ -9,6 +9,9 @@
 
 Внимание: правило ``readme`` ЗАПУСКАЕТ python-блоки из изменённых ``README.md``.
 
+Блоки кода для всех правил — только блоки с забором, в том числе за ``>`` и на строке пункта списка. Дыра: блок
+отступом в 4 пробела без забора не распознаётся — вывод, вставленный так, правило ``quote`` не увидит.
+
 Это не вердикт: неверный номер строки, ложь в пересказе и поддельный лог скрипт не ловит.
 """
 
@@ -58,6 +61,9 @@ REVIEWER_FILES = ("draft-review*.md", "check-*.md")
 
 # У забора из обратных кавычек в строке языка обратных кавычек быть не может (иначе это код внутри строки).
 _FENCE = re.compile(r"^(\s*)(`{3,}(?=[^`]*$)|~{3,})(.*)$")
+# Контейнеры markdown перед забором: маркер цитаты и маркер пункта списка (после 5+ пробелов — уже код отступом).
+_QUOTE = re.compile(r"[ \t]*>[ \t]?")
+_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}(?![ \t])")
 _BACKTICKS = re.compile(r"`+")
 _LINK = r"[^\W\d]\w*(?:\([^()]*\))?"
 _CHAIN = re.compile(rf"{_LINK}(?:\.{_LINK})*")
@@ -158,26 +164,63 @@ def added_lines(root: Path, merge_base: str, path: str, untracked: bool) -> set[
 # --- разбор markdown ---------------------------------------------------------
 
 
+def open_containers(line: str) -> tuple[list[int], str]:
+    """Снять маркеры цитаты и пунктов списка в начале строки.
+
+    Возвращает контейнеры снаружи внутрь (0 — цитата, иное число — отступ содержимого пункта) и остаток строки.
+    """
+    containers: list[int] = []
+    while match := _QUOTE.match(line) or _ITEM.match(line):
+        containers.append(0 if match.re is _QUOTE else match.end())
+        line = line[match.end() :]
+    return containers, line
+
+
+def inside_containers(line: str, containers: list[int]) -> str | None:
+    """Строка без префикса контейнеров блока, или None, если контейнер на ней кончился."""
+    for width in containers:
+        if width == 0:
+            match = _QUOTE.match(line)
+            if match is None:
+                return None
+            line = line[match.end() :]
+        elif not line.strip():
+            line = ""  # пустая строка пункт списка не закрывает
+        elif len(line) - len(line.lstrip()) >= width:
+            line = line[width:]
+        else:
+            return None
+    return line
+
+
 def code_blocks(lines: list[str]) -> list[Block]:
+    """Блоки с забором, в том числе за ``>`` и на строке пункта списка. Блоки отступом без забора не ищутся."""
     blocks: list[Block] = []
-    opened: tuple[int, int, str, str] | None = None  # строка, отступ, забор, язык
+    opened: tuple[int, list[int], int, str, str] | None = None  # строка, контейнеры, отступ, забор, язык
     body: list[str] = []
     for number, raw in enumerate(lines, 1):
         line = raw.rstrip("\r")
-        match = _FENCE.match(line)
-        if opened is None:
-            if match:
-                opened = (number, len(match[1]), match[2], match[3].strip())
-                body = []
-            continue
-        start, indent, fence, info = opened
-        if match and match[2].startswith(fence) and not match[3].strip():
-            blocks.append(Block(start, number, info, body))
+        if opened is not None:
+            start, containers, indent, fence, info = opened
+            inner = inside_containers(line, containers)
+            if inner is not None:
+                match = _FENCE.match(inner)
+                if match and match[2].startswith(fence) and not match[3].strip():
+                    blocks.append(Block(start, number, info, body))
+                    opened = None
+                else:
+                    body.append(inner[min(indent, len(inner) - len(inner.lstrip(" "))) :])
+                continue
+            # Контейнер кончился без закрывающего забора; эта строка разбирается заново.
+            blocks.append(Block(start, number - 1, info, body))
             opened = None
-        else:
-            body.append(line[min(indent, len(line) - len(line.lstrip(" "))) :])
-    if opened is not None:  # незакрытый забор тянется до конца файла
-        blocks.append(Block(opened[0], len(lines), opened[3], body))
+        containers, rest = open_containers(line)
+        match = _FENCE.match(rest)
+        if match:
+            opened = (number, containers, len(match[1]), match[2], match[3].strip())
+            body = []
+    if opened is not None:  # незакрытый забор вне контейнера тянется до конца файла
+        blocks.append(Block(opened[0], len(lines), opened[4], body))
     return blocks
 
 
