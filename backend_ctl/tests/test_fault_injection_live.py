@@ -31,7 +31,7 @@ import yaml
 
 from backend_ctl.harness import BackendHarness
 
-_SOURCE = "camera_0"  # source-плагин capture; non-protected → авто-рестарт применим
+_SOURCE = "camera_0"  # source-процесс (synthetic_frame_source); non-protected → авто-рестарт применим
 _PORT = 8783
 
 

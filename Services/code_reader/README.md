@@ -45,7 +45,10 @@ code_reader/
 │   ├── sink.py          ResultSink — TCP-сервер приёма
 │   ├── sdk_frame.py     SdkFrame / CodeRead / CodeQuality, frame_from_raw, decode_image
 │   └── sdk_reader.py    SdkCodeReader — сессия прибора: поток захвата, stop, busy
+├── driver.py            порт mvcr для общего ядра camera_device
 ├── plugin/              source-плагин для прототипа (discovery видит Services/)
+│   ├── device_plugin.py CodeReaderDevicePlugin — ID3013 на общем ядре
+│   ├── device_registers.py поля ядра + reader_id, labels и статусы кодов
 │   ├── plugin.py        CodeReaderPlugin — приём → produce() → порт code
 │   ├── registers.py     параметры приёма + телеметрия для GUI
 │   ├── config.py        identity + register_bindings
@@ -111,6 +114,15 @@ python Services/code_reader/tools/reader_sim.py --port 5000 --interval 1.0
 редакторе Pipeline. Команды ноды: `start_sink`, `stop_sink`, `get_status`,
 `reset_stats`. Команды `trigger` нет: боевой триггер аппаратный (DI_0) и через ПК
 не проходит.
+
+### Плагин на общем ядре `code_reader_device`
+
+`CodeReaderDevicePlugin` (`plugin/device_plugin.py`) работает через `Services/camera_device`: порт `driver.py`
+выбирает прибор по IP/серийнику, а общий сеанс владеет открытием, потоком, `link`, reconnect, run/rest и чтением
+параметров назад. Дерево и метрики совпадают по форме с MVS: `identity`, `stream`, `link`, `params_status`,
+`frames`, `fps`, `overwritten`, `incomplete`, `lost_frames`. Поля `code`, `codes`, `status`, `overlay` и
+счётчики `ok/no_code/bad_code` остаются доменом считывателя. Рецепты `hikvision_id3013_quad*` используют этот
+путь; `CodeReaderSdkPlugin` ниже остаётся для старых рецептов, новых механизмов в него не добавляем.
 
 ### SDK-плагин `code_reader_sdk` (рецепт `qr_reader_sdk_demo`)
 

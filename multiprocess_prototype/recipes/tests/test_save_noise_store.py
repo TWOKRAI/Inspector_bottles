@@ -435,7 +435,7 @@ def test_store_list_matches_sorted_glob_on_all_recipes(tmp_path: Path) -> None:
 
     assert isinstance(result, tuple)
     assert result == tuple(sorted(p.stem for p in tmp_path.glob("*.yaml")))
-    assert len(result) == 30
+    assert len(result) == 31
 
 
 # ---------------------------------------------------------------------------

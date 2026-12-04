@@ -64,7 +64,7 @@
 - Task H6: обрыв кабеля одной камеры: 10 и 80 с, `reconnect` вкл и выкл, `busy` после рестарта [PENDING] (после C6.1, H4)
 
 ### Фаза 3: окно 4 приборов (по слову владельца, пока приборы здесь)
-- Task H7: прогон 20 мин `hikvision_id3013_quad`, соседи при потере одного, A/B [PENDING] (после C6.1)
+- Task H7: прогон 20 мин `hikvision_id3013_quad`, соседи при потере одного, A/B [PARTIAL] (20 мин и A/B — `docs/reports/2026-12-04_camera-h7-window.md`; физический обрыв и L0 не закрыты)
 - Task C6.3-m3: две MVS по serial (М3, `hikvision_dual.yaml`) [PENDING] (после C6.3)
 - Task H8: ответ SDK ID3013 на вынутый кабель — факт для фейков 1.1-1.3 [PENDING] (после H5)
 

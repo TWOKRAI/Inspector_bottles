@@ -1,0 +1,2 @@
+registry: defects.md
+| C-NN | **Гейт машины считает `pytest scripts/plans_progress/tests` классом `medium`, а прогон идёт 7 мин 18 с (это `heavy`)** — такой прогон идёт без окна нагрузки | сессия `inspector-bottles-49`, 2026-12-03, один прогон без окна; причина класса — общее правило «каталог тестов одного модуля = medium» (`scripts/machine_gate.sh`, `classify`). Предложение: внести путь в `scripts/machine_gate_timed.txt` или поднять класс | открыт |

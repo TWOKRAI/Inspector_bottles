@@ -399,6 +399,8 @@ register'а (проба и запись `apply_params`) для значения 
 
 `device_held` не читается: пара `closed` + `device_held=True` даёт тот же ответ, что `closed` (docstring `readiness`).
 Таблица сверена с `Services/camera_device/tests/test_readiness.py` (`_TABLE`; настоящий сеанс — тесты `test_real_*`).
+Вендорский плагин может заменить тексты через атрибут класса `READINESS_TEXT`, не меняя состояния и severity:
+например, `CodeReaderDevicePlugin` пишет «считыватель» вместо «камера».
 
 **Политика (рецепт узла).** Степень причин и удержание потери задаёт не плагин, а рецепт узла: ключ `readiness: {hold_s, severity: {<из>: <в>}}`
 в `config` плагина (ADR-PM-061, применяется в `PluginOrchestrator._plugin_reasons`); без ключа причины идут как есть. Ключа `readiness`

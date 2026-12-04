@@ -1,20 +1,23 @@
-# Рецепт region_pipeline — демо камера→split→negative/grayscale/flip→stitch→display,
+# Рецепт region_pipeline — демо синтетический источник→split→negative/grayscale/flip→stitch→display,
 # собранное как ЗАПУСКАЕМЫЙ рецепт (модель владельца: GUI формирует топологию-файл,
 # бэкенд запускает его — и без GUI). Топология живёт во вложенном blueprint:.
 #
 # Запуск headless: python multiprocess_prototype/run.py recipes/region_pipeline.yaml
 # (загрузчик launch.py разворачивает blueprint: → топология → оркестратор собирает).
 #
-# Контент blueprint идентичен backend/topology/region_pipeline.yaml — это и есть
-# «демо, сохранённое как рецепт». Параметры плагинов (геометрия регионов, camera_id,
-# expected_regions) лежат в config каждого плагина (PluginInstance.config).
+# Железа рецепт не требует: источник кадров — SyntheticFrameSourcePlugin (как в
+# gui_overload_synth.yaml), а не CapturePlugin. Раньше здесь стоял CapturePlugin с
+# auto_start: true, и любой запуск «синтетического» демо молча открывал камеру 0
+# этого компьютера — дефект из очереди, исправлен переводом на синтетический источник.
+# Параметры плагинов (геометрия регионов, camera_id, expected_regions) лежат в config
+# каждого плагина (PluginInstance.config).
 name: region_pipeline
 version: 3
-description: "Camera → Resize → Split → Negative/Grayscale/Flip → Stitch → GUI (рецепт)"
+description: "Синтетический источник → Resize → Split → Negative/Grayscale/Flip → Stitch → GUI (рецепт)"
 
 blueprint:
   name: region_pipeline
-  description: "Camera → Resize → Split → Negative/Grayscale/Flip → Stitch → GUI"
+  description: "Синтетический источник → Resize → Split → Negative/Grayscale/Flip → Stitch → GUI"
 
   processes:
     - process_name: gui
@@ -28,7 +31,7 @@ blueprint:
       protected: true
       category:
       metadata: {}
-    # --- Камера: захват кадров ---
+    # --- Источник кадров: синтетический генератор (без камеры) ---
     - process_name: camera_0
       process_class: multiprocess_prototype.generic_process_app.GenericProcessApp
       priority: high
@@ -36,15 +39,12 @@ blueprint:
         - preprocessor
       source_target_fps: 25
       plugins:
-        - plugin_class: Plugins.sources.capture.plugin.CapturePlugin
-          plugin_name: capture
+        - plugin_class: Plugins.sources.synthetic_frame_source.plugin.SyntheticFrameSourcePlugin
+          plugin_name: synthetic_frame_source
           category: source
           camera_id: 0
-          device_id: 0
           resolution_width: 640
           resolution_height: 480
-          fps: 25
-          auto_start: true
 
     # --- Препроцессор: масштабирование ---
     - process_name: preprocessor
@@ -135,7 +135,7 @@ blueprint:
             - region_default
 
   wires:
-    - source: camera_0.capture.frame
+    - source: camera_0.synthetic_frame_source.frame
       target: preprocessor.resize.frame
     - source: preprocessor.resize.frame
       target: region_splitter.region_split.frame

@@ -68,7 +68,7 @@ import time
 import traceback
 from collections import deque
 from collections.abc import Callable
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 from pydantic import ValidationError
@@ -222,6 +222,18 @@ class CameraDevicePlugin(ProcessModulePlugin):
 
     name = "camera_device"
     category = "source"
+
+    READINESS_TEXT: ClassVar[dict[str, str]] = {
+        "opening": "камера открывается",
+        "stopping": "камера останавливается",
+        "lost": "связь с камерой потеряна, переподключение",
+        "busy": "камера занята",
+        "not_found": "камера не найдена",
+        "error": "ошибка камеры",
+        "not_started": "камера не запущена",
+        "unknown": "состояние камеры неизвестно",
+        "retry": ", переподключение",
+    }
 
     register_class = CameraDeviceRegisters
 
@@ -480,26 +492,27 @@ class CameraDevicePlugin(ProcessModulePlugin):
         """
         session = getattr(self, "_session", None)
         st = "idle" if session is None else session.state
+        text = type(self).READINESS_TEXT
         if st == "grabbing":
             return []
         if st == "opening":
-            return [{"severity": "check_function", "reason": "камера открывается"}]
+            return [{"severity": "check_function", "reason": text["opening"]}]
         if st == "stopping":
-            return [{"severity": "out_of_spec", "reason": "камера останавливается"}]
+            return [{"severity": "out_of_spec", "reason": text["stopping"]}]
         if st == "lost":
-            return [{"severity": "failure", "reason": "связь с камерой потеряна, переподключение"}]
-        retry = ", переподключение" if getattr(session, "reconnecting", False) else ""
+            return [{"severity": "failure", "reason": text["lost"]}]
+        retry = text["retry"] if getattr(session, "reconnecting", False) else ""
         if st == "busy":
-            return [{"severity": "failure", "reason": "камера занята" + retry}]
+            return [{"severity": "failure", "reason": text["busy"] + retry}]
         if st == "not_found":
-            return [{"severity": "failure", "reason": "камера не найдена" + retry}]
+            return [{"severity": "failure", "reason": text["not_found"] + retry}]
         if st == "error":
-            return [{"severity": "failure", "reason": "ошибка камеры" + retry}]
+            return [{"severity": "failure", "reason": text["error"] + retry}]
         if st in ("idle", "closed"):
             if self._reg.auto_start:
-                return [{"severity": "check_function", "reason": "камера не запущена"}]
+                return [{"severity": "check_function", "reason": text["not_started"]}]
             return []
-        return [{"severity": "failure", "reason": "состояние камеры неизвестно"}]
+        return [{"severity": "failure", "reason": text["unknown"]}]
 
     # ------------------------------------------------------------------ #
     # Поток данных

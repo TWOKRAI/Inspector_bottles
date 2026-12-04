@@ -1,0 +1,118 @@
+# Рецепт hikvision_capture — запись набора кадров дисков с буквами (день №1, C0.5).
+#
+# Цепочка:
+#   camera_0 [HikvisionCameraPlugin] → gui (display "main")
+#   camera_0 → saver [FrameSaverPlugin] (trigger + accumulate: кадры копятся в буфере,
+#   команда save_now сбрасывает последние buffer_size кадров на диск)
+#
+# Запуск headless: multiprocess_prototype/run.py hikvision_capture
+# Схема имён: оператор на ходу ставит регистры saver.frame_saver
+#   output_dir = data/mvs_stand/day1_raw/<БУКВА>, filename_prefix = a000
+# Перед остановкой стенда: output_dir = data/mvs_stand/_stop (буфер при shutdown
+#   сбрасывается, иначе кадры лягут в папку последней буквы).
+name: hikvision_capture
+version: 3
+description: "Hikvision камера → дисплей + frame_saver (trigger) для набора day1"
+
+blueprint:
+  name: hikvision_capture
+  description: "Камера Hikvision → дисплей + запись кадров по триггеру"
+
+  metadata:
+    gui_positions:
+      camera_0.hikvision:
+        - 60.0
+        - 205.54638364779876
+      saver.frame_saver:
+        - 340.0
+        - 205.54638364779876
+      main:
+        - 620.0
+        - 120.0
+    locked_nodes: []
+
+  processes:
+    - process_name: gui
+      plugins: []
+      workers: []
+      process_class: multiprocess_prototype.frontend.headless_process.HeadlessGuiProcess
+      priority:
+      target_process:
+      chain_targets: []
+      description:
+      protected: true
+      category:
+      metadata: {}
+    # --- Камера 0 (один процесс на одну камеру) ---
+    - process_name: camera_0
+      process_class: multiprocess_prototype.generic_process_app.GenericProcessApp
+      priority: high
+      chain_targets:
+        - gui
+        - saver
+      source_target_fps: 25
+      plugins:
+        - plugin_class: Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin
+          plugin_name: hikvision
+          category: source
+          camera_id: 0
+          # Камера выбирается по серийнику (факт 0.5: MV-CS020-10GC), не по индексу enum_devices.
+          device_select: serial
+          device_serial: DA1689923
+          # Снимается весь кадр камеры 1440×1080 (инструкция дня №1).
+          resolution_width: 1440
+          resolution_height: 1080
+          frame_rate_enable: true
+          frame_rate: 25.0
+          # 40000 мкс — экспозиция сцены со стенда 0.5 (умолчание register'а 10000 мкс в 4 раза темнее).
+          exposure_time: 40000.0
+          # Пакет GigE задан явно: после подачи питания камера бывает с 8164, и битые кадры приходят чёрными.
+          packet_managed: true
+          packet_size: 1500
+          packet_delay: 400
+          auto_start: true
+          trigger_managed: true
+          trigger_mode: "Off"
+          run_locked_commands: [release_device, take_device]
+
+    # --- Saver: буфер 3 кадра, сброс командой save_now ---
+    - process_name: saver
+      process_class: multiprocess_prototype.generic_process_app.GenericProcessApp
+      priority: low
+      chain_targets: []
+      plugins:
+        - plugin_class: Plugins.io.frame_saver.plugin.FrameSaverPlugin
+          plugin_name: frame_saver
+          category: output
+          output_dir: data/mvs_stand/_start
+          filename_prefix: a000
+          index_source: counter
+          image_format: png
+          subfolder_by_date: false
+          save_mode: trigger
+          buffer_mode: accumulate
+          buffer_size: 3
+
+  wires:
+    - source: camera_0.hikvision.frame
+      target: saver.frame_saver.frame
+
+  displays:
+    - node_id: camera_0.hikvision.frame
+      display_id: main
+
+displays:
+  - id: main
+    name: Камера 0
+    width: 1280
+    height: 720
+    format: BGR
+    fps_limit: 30.0
+    ring_buffer_blocks: 3
+    position:
+      x: 0
+      y: 0
+    fit: contain
+    scale: 100
+    rotate: 0
+    flip: none

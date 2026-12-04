@@ -7,6 +7,25 @@ metadata:
   type: feedback
 ---
 
+## 2026-11-29: NEVER run an incremental qex reindex on this repo
+
+Trap: incremental `index_codebase` (also `/mcp-qex:qex-reindex`) ignores the `.ignore` whitelist.
+Measured, Windows, no code change since a clean full build: `47 added, 204 removed, 5 modified`,
+392 s, one file indexed — `graphify-out/GRAPH_REPORT.md` — as 3002 chunks; tantivy 208 MB → 2.1 GB;
+that file then dominates search. `graphify update` rewrites it on every commit.
+
+- Update qex only by full build: `reindex_progress.py --clear --force` (4940 files, 81140 chunks,
+  ~47 min on RTX 3050, GPU). Needs a `heavy` gate window.
+- Before any experiment copy `~/.qex/projects/<slug>/` aside; the index was restored from such a copy.
+- The `.git/hooks/post-commit` qex part never worked (1899 runs, 1899 `ExpectedInitializeRequest`)
+  and was removed on 2026-11-29; do not "fix" it back. Mac has its own hook — check it there.
+- The machine may sleep mid-run: the run paused 2 h 56 min and then finished. Prevent sleep first.
+- Starting Ollama with a hidden `Start-Process` was denied by the harness (auto mode); `ollama serve`
+  as a background Bash task with an explicit `timeout` worked.
+- Not verified: whether a `.qexignore` or other exclude makes incremental safe.
+
+## Older notes
+
 **Владелец (2026-10-01): «без таймаутов», и каждый реиндекс «с какими-то проблемами с запуском».
 Любой таймаут при реиндексе — мой дефект запуска, а не свойство среды.** Ниже порядок, который
 отработал; идти по нему, а не вспоминать по частям.

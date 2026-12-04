@@ -3,8 +3,8 @@
 # Назначение: поднять одновременно все четыре источника кадра стенда и увидеть их на четырёх дисплеях.
 #   camera_0 [HikvisionCameraPlugin]  -> gui (дисплей "camera_0")        — кадр камеры MVS DA1689923
 #   camera_1 [HikvisionCameraPlugin]  -> gui (дисплей "camera_1")        — кадр камеры MVS DA1689977
-#   reader_1 [CodeReaderSdkPlugin] -> draw_1 -> gui (дисплей "reader_1") — кадр прибора .10 с рамкой и кодом
-#   reader_2 [CodeReaderSdkPlugin] -> draw_2 -> gui (дисплей "reader_2") — кадр прибора .11 с рамкой и кодом
+#   reader_1 [CodeReaderDevicePlugin] -> draw_1 -> gui (дисплей "reader_1") — кадр прибора .10 с рамкой и кодом
+#   reader_2 [CodeReaderDevicePlugin] -> draw_2 -> gui (дисплей "reader_2") — кадр прибора .11 с рамкой и кодом
 # Камеры и считыватели не связаны между собой; у каждого считывателя своя цепочка reader_N -> draw_N.
 # Блоки camera_0, reader_N / draw_N — дословно из hikvision_id3013_view.yaml; camera_1 — копия camera_0
 # (серийник, camera_id, gain 23.0); у reader_2 добавлен режим самотриггера (см. ниже).
@@ -23,16 +23,14 @@
 #   .10 — MV-ID3013PM-06M-WBPF-5M-OD, серийный 00DB2156580
 #   .11 — MV-ID3013PM-06M-SENSOTEC,   серийный 02DA9718224
 #
-# Режимы съёмки считывателей:
-#   .10 — свободный режим: кадры идут сами (замер стенда ≈ 51 кадр/с; рецепт берёт 20 Гц), режим в прибор НЕ пишется;
-#   .11 — САМОТРИГГЕР 40 мс (около 25 кадров/с): рецепт ПИШЕТ режим в прибор (trigger_mode "On",
-#         trigger_source "SelfTrigger", trigger_period_ms 40; кавычки обязательны: голое On в YAML 1.1 — bool).
-#         Исходные значения узлов пишутся в INFO-лог при старте (строки вида «TriggerMode: <исходное> -> On»).
-#
-# ЗАПУСКАТЬ ВРУЧНУЮ, не из app.yaml (решение владельца 2026-10-17): возврат прежнего режима при остановке
-# не гарантирован (2026-10-16 все 6 записей возврата отказали NETER, 2026-10-19 при штатном system.shutdown
-# прошли). После остановки проверить, что .11 вернулся на аппаратный триггер (кадры идут по триггеру),
-# иначе сбросить питание прибора.
+# Режимы съёмки считывателей (оба на ядре camera_device):
+#   .10 — свободный режим: кадры идут сами (прямой замер 2026-12-04 — 56,5 кадр/с). Рецепт явно пишет
+#         и читает назад TriggerMode=Off: иначе тишина классифицируется как silent и reconnect не сработает;
+#   .11 — САМОТРИГГЕР 40 мс (25 кадров/с): рецепт пишет режим и читает его назад (trigger_managed: true).
+#   Оба процесса опрашиваются с потолком 60 Гц; фактический fps публикует ядро по принятым кадрам.
+#   При остановке ОБА считывателя переводятся в On/Line0 (без свободного режима, самотриггера и подсветки),
+#   а не в неизвестный исходный режим. Отказ записи или чтения виден в param_errors; после остановки проверить
+#   режимы зондом mvcr_probe. run.stop не заменяет полную остановку системы: источники могут продолжать захват.
 #
 # Перед запуском:
 #   - закрыть IDMVS: он держит приборы эксклюзивно, ноды получат busy;
@@ -49,8 +47,8 @@
 # Известные ограничения (стенд 2026-11-24); рецепт «реальное время» НЕ обещает, только поднимает четыре потока:
 #   - канал: четыре потока пойдут через одну карту 1 Гбит/с — ожидается нехватка, НЕ измерено; на стенде
 #     2026-11-23 (рецепт qr_reader_sdk_dual_demo, без камер) draw_1 не успевал (ERROR «исполнитель не успевает»);
-#   - вторая камера DA1689977 даёт 13,1 кадра/с при любой экспозиции (первая 24,8), причина не разобрана:
-#     frame_rate 25 у camera_1 не достигается;
+#   - исторический замер DA1689977 давал 13,1 кадра/с; позже явный packet_size 1500 вернул обе MVS к 25 к/с,
+#     текущий прогон обязан подтвердить это по метрикам ядра;
 #   - camera_0 остаётся без усиления (0 дБ): на 40 мс кадр тёмный (яркость около 34/255), усиление 23 дБ
 #     задано только у camera_1 (выбор владельца по замеру DA1689977);
 #   - fps_limit дисплеев главной панелью не применяется (recipe_displays.py:37-74 берёт только
@@ -76,13 +74,13 @@ blueprint:
       camera_1.hikvision:
         - 40.0
         - 120.0
-      reader_1.code_reader_sdk:
+      reader_1.code_reader_device:
         - 40.0
         - 200.0
       draw_1.overlay_draw:
         - 360.0
         - 200.0
-      reader_2.code_reader_sdk:
+      reader_2.code_reader_device:
         - 40.0
         - 360.0
       draw_2.overlay_draw:
@@ -109,6 +107,7 @@ blueprint:
       chain_targets:
         - gui
       source_target_fps: 25
+      restart_policy: {enabled: true, max_retries: 3, window_sec: 60, backoff_sec: 10.0}
       plugins:
         - plugin_class: Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin
           plugin_name: hikvision
@@ -129,8 +128,11 @@ blueprint:
           # Пакет GigE задан явно: после подачи питания камера бывает с 8164, и битые кадры приходят чёрными.
           packet_managed: true
           packet_size: 1500
-          packet_delay: 400
+          packet_delay: 0  # A/B 2026-12-04: при ~851 Мбит/с резко снижает потери; 400 давал тысячи за минуты
           auto_start: true
+          reconnect: true
+          link_silence_s: 3.0
+          reconnect_interval_s: 2.0
           # Старый HikvisionCamera.open писал TriggerMode=Off при каждом open; новый путь по умолчанию не пишет.
           # Кавычки обязательны: голое Off в YAML 1.1 — это bool False.
           trigger_managed: true
@@ -144,6 +146,7 @@ blueprint:
       chain_targets:
         - gui
       source_target_fps: 25
+      restart_policy: {enabled: true, max_retries: 3, window_sec: 60, backoff_sec: 10.0}
       plugins:
         - plugin_class: Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin
           plugin_name: hikvision
@@ -166,8 +169,11 @@ blueprint:
           gain: 23.0
           packet_managed: true
           packet_size: 1500
-          packet_delay: 400
+          packet_delay: 0  # A/B 2026-12-04: при ~851 Мбит/с резко снижает потери; 400 давал тысячи за минуты
           auto_start: true
+          reconnect: true
+          link_silence_s: 3.0
+          reconnect_interval_s: 2.0
           # Старый HikvisionCamera.open писал TriggerMode=Off при каждом open; новый путь по умолчанию не пишет.
           # Кавычки обязательны: голое Off в YAML 1.1 — это bool False.
           trigger_managed: true
@@ -178,18 +184,28 @@ blueprint:
     - process_name: reader_1
       process_class: multiprocess_prototype.generic_process_app.GenericProcessApp
       priority: normal
-      # 20 Гц: produce() не ждёт кадра (захват в своём потоке), только сливает очередь.
-      source_target_fps: 20
+      # 60 Гц: потолок опроса ядра, чтобы не резать свободный поток .10 (~56 к/с); фактический fps — по кадрам.
+      source_target_fps: 60
+      restart_policy: {enabled: true, max_retries: 3, window_sec: 60, backoff_sec: 10.0}
       chain_targets:
         - draw_1
       plugins:
-        - plugin_class: Services.code_reader.plugin.sdk_plugin.CodeReaderSdkPlugin
-          plugin_name: code_reader_sdk
+        - plugin_class: Services.code_reader.plugin.device_plugin.CodeReaderDevicePlugin
+          plugin_name: code_reader_device
           category: source
           # IP прибора 1 — НЕ пустой и не равен IP прибора 2.
+          device_select: ip
           device_ip: "192.168.1.10"
           reader_id: id3013-sdk-1
+          trigger_managed: true
+          trigger_mode: "Off"
+          rest_managed: true
+          rest_trigger_mode: "On"
+          rest_trigger_source: "Line0"
           auto_start: true
+          reconnect: true
+          link_silence_s: 3.0
+          reconnect_interval_s: 2.0
           timeout_ms: 500
           # Надписи — как в qr_reader_sdk_demo; префикс cam1 отличает кадр на дисплее.
           labels:
@@ -229,23 +245,32 @@ blueprint:
     - process_name: reader_2
       process_class: multiprocess_prototype.generic_process_app.GenericProcessApp
       priority: normal
-      source_target_fps: 20
+      source_target_fps: 60
+      restart_policy: {enabled: true, max_retries: 3, window_sec: 60, backoff_sec: 10.0}
       chain_targets:
         - draw_2
       plugins:
-        - plugin_class: Services.code_reader.plugin.sdk_plugin.CodeReaderSdkPlugin
-          plugin_name: code_reader_sdk
+        - plugin_class: Services.code_reader.plugin.device_plugin.CodeReaderDevicePlugin
+          plugin_name: code_reader_device
           category: source
           # IP прибора 2 — НЕ пустой и не равен IP прибора 1.
+          device_select: ip
           device_ip: "192.168.1.11"
           reader_id: id3013-sdk-2
           auto_start: true
+          reconnect: true
+          link_silence_s: 3.0
+          reconnect_interval_s: 2.0
           timeout_ms: 500
           # Режим пишется В ПРИБОР при старте (самотриггер 40 мс, около 25 кадров/с); trigger_* читается один раз
           # при конфигурировании плагина. Кавычки обязательны: голое On в YAML 1.1 — это bool True.
+          trigger_managed: true
           trigger_mode: "On"
           trigger_source: "SelfTrigger"
           trigger_period_ms: 40
+          rest_managed: true
+          rest_trigger_mode: "On"
+          rest_trigger_source: "Line0"
           labels:
             - per: frame
               template: "cam2 {status} | ok {ok} / no {no} / bad {bad}"
@@ -278,9 +303,9 @@ blueprint:
             - {group: code_text_bad, color: [0, 0, 255], scale: 1.8}
 
   wires:
-    - source: reader_1.code_reader_sdk.frame
+    - source: reader_1.code_reader_device.frame
       target: draw_1.overlay_draw.frame
-    - source: reader_2.code_reader_sdk.frame
+    - source: reader_2.code_reader_device.frame
       target: draw_2.overlay_draw.frame
 
   # Привязка узла к дисплею (node_id = process.plugin.port): два кадра камер и два кадра считывателей (BGR, после draw).
@@ -332,7 +357,7 @@ displays:
     width: 1280
     height: 1024
     format: BGR
-    fps_limit: 20.0
+    fps_limit: 60.0
     ring_buffer_blocks: 3
     position:
       x: 2580
@@ -342,13 +367,13 @@ displays:
     rotate: 0
     flip: none
     plate_mode: silence
-    plate_source: reader_1.code_reader_sdk
+    plate_source: reader_1.code_reader_device
   - id: reader_2
     name: Считыватель 2 (.11, самотриггер)
     width: 1280
     height: 1024
     format: BGR
-    fps_limit: 20.0
+    fps_limit: 60.0
     ring_buffer_blocks: 3
     position:
       x: 3870
@@ -358,4 +383,4 @@ displays:
     rotate: 0
     flip: none
     plate_mode: silence
-    plate_source: reader_2.code_reader_sdk
+    plate_source: reader_2.code_reader_device

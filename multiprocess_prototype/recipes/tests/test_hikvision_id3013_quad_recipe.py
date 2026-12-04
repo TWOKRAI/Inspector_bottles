@@ -29,7 +29,6 @@ _RECIPE = "hikvision_id3013_quad"
 
 # Группы стиля, которые обязан знать overlay_draw (литерал, не читается из образца dual).
 _COLOR_GROUPS = ["code_ok", "code_bad", "status_ok", "status_bad", "code_text_ok", "code_text_bad"]
-_TRIGGER_KEYS = ("trigger_mode", "trigger_source", "trigger_period_ms")
 
 
 @pytest.fixture
@@ -88,7 +87,7 @@ def test_process_names_and_order(raw: dict[str, Any]) -> None:
         (
             "reader_1",
             "multiprocess_prototype.generic_process_app.GenericProcessApp",
-            "Services.code_reader.plugin.sdk_plugin.CodeReaderSdkPlugin",
+            "Services.code_reader.plugin.device_plugin.CodeReaderDevicePlugin",
         ),
         (
             "draw_1",
@@ -98,7 +97,7 @@ def test_process_names_and_order(raw: dict[str, Any]) -> None:
         (
             "reader_2",
             "multiprocess_prototype.generic_process_app.GenericProcessApp",
-            "Services.code_reader.plugin.sdk_plugin.CodeReaderSdkPlugin",
+            "Services.code_reader.plugin.device_plugin.CodeReaderDevicePlugin",
         ),
         (
             "draw_2",
@@ -130,6 +129,8 @@ def test_camera_block(raw: dict[str, Any], camera: str, camera_id: int, serial: 
     assert plugin["device_select"] == "serial"
     assert plugin["device_serial"] == serial
     assert plugin["camera_id"] == camera_id
+    assert plugin["packet_size"] == 1500
+    assert plugin["packet_delay"] == 0
     assert plugin["trigger_mode"] == "Off"  # строка, не bool False
     assert isinstance(plugin["trigger_mode"], str)
     assert "gain_auto" not in plugin  # при Continuous усиление молча не пишется
@@ -176,30 +177,41 @@ def test_camera_config_builds_into_register_without_validation_error(raw: dict[s
 def test_reader_block(raw: dict[str, Any], reader: str, draw: str, device_ip: str, reader_id: str, prefix: str) -> None:
     proc = _process(raw, reader)
     plugin = _plugin(raw, reader)
-    assert plugin["plugin_name"] == "code_reader_sdk"
+    assert plugin["plugin_name"] == "code_reader_device"
+    assert plugin["device_select"] == "ip"
     assert plugin["device_ip"] == device_ip
     assert plugin["reader_id"] == reader_id
     assert plugin["auto_start"] is True
     assert plugin["timeout_ms"] == 500
     assert proc["chain_targets"] == [draw]
-    assert proc["source_target_fps"] == 20
+    assert proc["source_target_fps"] == 60
     assert [label["per"] for label in plugin["labels"]] == ["frame", "code"]
     assert [label["group"] for label in plugin["labels"]] == ["status_{state}", "code_text_{state}"]
     assert plugin["labels"][0]["template"] == prefix + " {status} | ok {ok} / no {no} / bad {bad}"
     assert plugin["labels"][1]["template"] == "{code}"
 
 
-def test_reader_1_writes_no_trigger_mode(raw: dict[str, Any]) -> None:
+def test_reader_1_declares_free_run_for_link_watch(raw: dict[str, Any]) -> None:
     plugin = _plugin(raw, "reader_1")
-    assert [key for key in _TRIGGER_KEYS if key in plugin] == []
+    assert plugin["trigger_managed"] is True
+    assert plugin["trigger_mode"] == "Off"
+    assert plugin["rest_managed"] is True
+    assert plugin["rest_trigger_mode"] == "On"
+    assert plugin["rest_trigger_source"] == "Line0"
+    assert "trigger_source" not in plugin
+    assert "trigger_period_ms" not in plugin
 
 
 def test_reader_2_self_trigger_mode(raw: dict[str, Any]) -> None:
     plugin = _plugin(raw, "reader_2")
+    assert plugin["trigger_managed"] is True
     assert plugin["trigger_mode"] == "On"  # строка, не bool True
     assert isinstance(plugin["trigger_mode"], str)
     assert plugin["trigger_source"] == "SelfTrigger"
     assert plugin["trigger_period_ms"] == 40
+    assert plugin["rest_managed"] is True
+    assert plugin["rest_trigger_mode"] == "On"
+    assert plugin["rest_trigger_source"] == "Line0"
 
 
 def test_readers_have_distinct_nonempty_device_ips(raw: dict[str, Any]) -> None:
@@ -223,8 +235,8 @@ def test_draw_block(raw: dict[str, Any], draw: str) -> None:
 
 def test_wires_are_exactly_two_reader_to_draw(raw: dict[str, Any]) -> None:
     assert raw["blueprint"]["wires"] == [
-        {"source": "reader_1.code_reader_sdk.frame", "target": "draw_1.overlay_draw.frame"},
-        {"source": "reader_2.code_reader_sdk.frame", "target": "draw_2.overlay_draw.frame"},
+        {"source": "reader_1.code_reader_device.frame", "target": "draw_1.overlay_draw.frame"},
+        {"source": "reader_2.code_reader_device.frame", "target": "draw_2.overlay_draw.frame"},
     ]
 
 
@@ -250,8 +262,8 @@ def test_display_format_geometry_and_positions(raw: dict[str, Any]) -> None:
     assert [(d["width"], d["height"], d["fps_limit"], d["position"]["x"], d["position"]["y"]) for d in displays] == [
         (1280, 720, 30.0, 0, 0),
         (1280, 720, 30.0, 1290, 0),
-        (1280, 1024, 20.0, 2580, 0),
-        (1280, 1024, 20.0, 3870, 0),
+        (1280, 1024, 60.0, 2580, 0),
+        (1280, 1024, 60.0, 3870, 0),
     ]
 
 
@@ -278,9 +290,9 @@ def test_gui_positions_and_locked_nodes(raw: dict[str, Any]) -> None:
     assert metadata["gui_positions"] == {
         "camera_0.hikvision": [40.0, 40.0],
         "camera_1.hikvision": [40.0, 120.0],
-        "reader_1.code_reader_sdk": [40.0, 200.0],
+        "reader_1.code_reader_device": [40.0, 200.0],
         "draw_1.overlay_draw": [360.0, 200.0],
-        "reader_2.code_reader_sdk": [40.0, 360.0],
+        "reader_2.code_reader_device": [40.0, 360.0],
         "draw_2.overlay_draw": [360.0, 360.0],
     }
     assert metadata["locked_nodes"] == []
@@ -318,6 +330,6 @@ def test_reader_plates_name_the_reader_not_the_drawer(raw: dict[str, Any]) -> No
         (d, sources[d]["source"], sources[d]["process"], sources[d]["number"], sources[d]["address"])
         for d in ("reader_1", "reader_2")
     ] == [
-        ("reader_1", "reader_1.code_reader_sdk", "reader_1", "id3013-sdk-1", "192.168.1.10"),
-        ("reader_2", "reader_2.code_reader_sdk", "reader_2", "id3013-sdk-2", "192.168.1.11"),
+        ("reader_1", "reader_1.code_reader_device", "reader_1", "id3013-sdk-1", "192.168.1.10"),
+        ("reader_2", "reader_2.code_reader_device", "reader_2", "id3013-sdk-2", "192.168.1.11"),
     ]

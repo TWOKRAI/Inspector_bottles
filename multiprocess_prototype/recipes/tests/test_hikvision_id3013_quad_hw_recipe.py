@@ -87,7 +87,7 @@ def test_process_names_and_order(raw: dict[str, Any]) -> None:
         (
             "reader_1",
             "multiprocess_prototype.generic_process_app.GenericProcessApp",
-            "Services.code_reader.plugin.sdk_plugin.CodeReaderSdkPlugin",
+            "Services.code_reader.plugin.device_plugin.CodeReaderDevicePlugin",
         ),
         (
             "draw_1",
@@ -97,7 +97,7 @@ def test_process_names_and_order(raw: dict[str, Any]) -> None:
         (
             "reader_2",
             "multiprocess_prototype.generic_process_app.GenericProcessApp",
-            "Services.code_reader.plugin.sdk_plugin.CodeReaderSdkPlugin",
+            "Services.code_reader.plugin.device_plugin.CodeReaderDevicePlugin",
         ),
         (
             "draw_2",
@@ -129,6 +129,8 @@ def test_camera_block(raw: dict[str, Any], camera: str, camera_id: int, serial: 
     assert plugin["device_select"] == "serial"
     assert plugin["device_serial"] == serial
     assert plugin["camera_id"] == camera_id
+    assert plugin["packet_size"] == 1500
+    assert plugin["packet_delay"] == 0
     assert plugin["trigger_mode"] == "Off"  # строка, не bool False
     assert isinstance(plugin["trigger_mode"], str)
     assert "gain_auto" not in plugin  # при Continuous усиление молча не пишется
@@ -175,13 +177,14 @@ def test_camera_config_builds_into_register_without_validation_error(raw: dict[s
 def test_reader_block(raw: dict[str, Any], reader: str, draw: str, device_ip: str, reader_id: str, prefix: str) -> None:
     proc = _process(raw, reader)
     plugin = _plugin(raw, reader)
-    assert plugin["plugin_name"] == "code_reader_sdk"
+    assert plugin["plugin_name"] == "code_reader_device"
+    assert plugin["device_select"] == "ip"
     assert plugin["device_ip"] == device_ip
     assert plugin["reader_id"] == reader_id
     assert plugin["auto_start"] is True
     assert plugin["timeout_ms"] == 500
     assert proc["chain_targets"] == [draw]
-    assert proc["source_target_fps"] == 20
+    assert proc["source_target_fps"] == 60
     assert [label["per"] for label in plugin["labels"]] == ["frame", "code"]
     assert [label["group"] for label in plugin["labels"]] == ["status_{state}", "code_text_{state}"]
     assert plugin["labels"][0]["template"] == prefix + " {status} | ok {ok} / no {no} / bad {bad}"
@@ -191,21 +194,25 @@ def test_reader_block(raw: dict[str, Any], reader: str, draw: str, device_ip: st
 @pytest.mark.parametrize("reader", ["reader_1", "reader_2"])
 def test_reader_hardware_trigger_mode(raw: dict[str, Any], reader: str) -> None:
     plugin = _plugin(raw, reader)
+    assert plugin["trigger_managed"] is True
     assert plugin["trigger_mode"] == "On"  # строка, не bool True
     assert isinstance(plugin["trigger_mode"], str)
     assert plugin["trigger_source"] == "Line0"
     assert isinstance(plugin["trigger_source"], str)
+    assert plugin["rest_managed"] is True
+    assert plugin["rest_trigger_mode"] == "On"
+    assert plugin["rest_trigger_source"] == "Line0"
     assert "trigger_period_ms" not in plugin  # период нужен только самотриггеру
 
 
 @pytest.mark.parametrize("reader", ["reader_1", "reader_2"])
 def test_reader_config_builds_into_register_without_validation_error(raw: dict[str, Any], reader: str) -> None:
     from multiprocess_framework.modules.process_module.generic.plugin_orchestrator import PluginOrchestrator
-    from Services.code_reader.plugin.sdk_registers import CodeReaderSdkRegisters
+    from Services.code_reader.plugin.device_registers import CodeReaderDeviceRegisters
 
     cfg = PluginOrchestrator._extract_plugin_config(_plugin(raw, reader))
-    register = CodeReaderSdkRegisters()
-    fields = set(CodeReaderSdkRegisters.model_fields)
+    register = CodeReaderDeviceRegisters()
+    fields = set(CodeReaderDeviceRegisters.model_fields)
     for key, value in cfg.items():
         if key in fields:
             setattr(register, key, value)  # validate_assignment: ValidationError при значении вне диапазона
@@ -235,8 +242,8 @@ def test_draw_block(raw: dict[str, Any], draw: str) -> None:
 
 def test_wires_are_exactly_two_reader_to_draw(raw: dict[str, Any]) -> None:
     assert raw["blueprint"]["wires"] == [
-        {"source": "reader_1.code_reader_sdk.frame", "target": "draw_1.overlay_draw.frame"},
-        {"source": "reader_2.code_reader_sdk.frame", "target": "draw_2.overlay_draw.frame"},
+        {"source": "reader_1.code_reader_device.frame", "target": "draw_1.overlay_draw.frame"},
+        {"source": "reader_2.code_reader_device.frame", "target": "draw_2.overlay_draw.frame"},
     ]
 
 
@@ -262,8 +269,8 @@ def test_display_format_geometry_and_positions(raw: dict[str, Any]) -> None:
     assert [(d["width"], d["height"], d["fps_limit"], d["position"]["x"], d["position"]["y"]) for d in displays] == [
         (1280, 720, 30.0, 0, 0),
         (1280, 720, 30.0, 1290, 0),
-        (1280, 1024, 20.0, 2580, 0),
-        (1280, 1024, 20.0, 3870, 0),
+        (1280, 1024, 60.0, 2580, 0),
+        (1280, 1024, 60.0, 3870, 0),
     ]
 
 
@@ -290,9 +297,9 @@ def test_gui_positions_and_locked_nodes(raw: dict[str, Any]) -> None:
     assert metadata["gui_positions"] == {
         "camera_0.hikvision": [40.0, 40.0],
         "camera_1.hikvision": [40.0, 120.0],
-        "reader_1.code_reader_sdk": [40.0, 200.0],
+        "reader_1.code_reader_device": [40.0, 200.0],
         "draw_1.overlay_draw": [360.0, 200.0],
-        "reader_2.code_reader_sdk": [40.0, 360.0],
+        "reader_2.code_reader_device": [40.0, 360.0],
         "draw_2.overlay_draw": [360.0, 360.0],
     }
     assert metadata["locked_nodes"] == []

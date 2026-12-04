@@ -6,15 +6,12 @@
     python -m backend_ctl.probes.camera_stand_probe --port 8765 --processes p1,p2 \
         [--plugins n1,n2] --seconds 60 --interval 5 --out stand.json
 
-Источники двух видов. Камерный плагин: каждые ``--interval`` секунд блок
+Источники на ядре ``camera_device`` (MVS и ``code_reader_device``): каждые ``--interval`` секунд блок
 ``processes.<p>.state.plugins.<n>`` командой ``state.get`` и уровни ``introspect.telemetry``
 (опрос, публикацию телеметрии скрипт не включает); опрос удачен, только если пришли оба ответа.
-Считыватель кодов ID3013 (на ядре камер не построен, блока ``link`` и уровня ``fps`` у него нет):
-блок ``processes.<p>.state.code_reader_sdk``; источник — удачный ``state.get``, чьё значение —
-dict с ключами ``device_held`` и ``device_state``, удачный опрос — удачный ``state.get`` того же
-блока, уровни ему не нужны. Имя строки отчёта — ``code_reader_sdk``; с ``--plugins`` источник
-читается, только если это имя названо, а среди блоков ``processes.<p>.state.plugins`` оно не
-ищется. Камерное чтение делается всегда, и при ``--plugins code_reader_sdk``.
+Старый ``CodeReaderSdkPlugin`` читается для совместимости из блока ``processes.<p>.state.code_reader_sdk``:
+достаточно ``state.get`` с dict, содержащим ``device_held`` и ``device_state``; уровни ему не нужны.
+С ``--plugins code_reader_sdk`` этот legacy-источник читается явно, а камерное чтение продолжается всегда.
 
 Прошлые числа вместо неудачного опроса не подставляются. Процесс «не прочитался»
 (``detect_failed`` в конце прогона) — только если неудачны оба чтения, камерное и считывателя;
@@ -25,7 +22,7 @@ dict с ключами ``device_held`` и ``device_state``, удачный оп�
 отчёта. Код 2 — неверные аргументы. Набор источников определяется дважды, в начале и в конце:
 источник, появившийся только в конце, получает ``no_samples``.
 
-Числа, которых считыватель не отдаёт (``fps_mean``, ``fps_min``, ``param_errors_count``,
+Числа, которых legacy-считыватель не отдаёт (``fps_mean``, ``fps_min``, ``param_errors_count``,
 ``lost_frames``, ``incomplete``, ``lost_packets``, ``trigger_missed``, ``link_state``,
 ``link_outages``, ``link_attempts``), в JSON — ``null``, не 0; ``fps`` из разности кадров не
 вычисляется: проба показывает только то, что отдал прибор, а вычисленное число выглядело бы
