@@ -1,0 +1,80 @@
+FFFF.........                                                            [100%]
+================================== FAILURES ===================================
+________________ test_no_bare_stdlib_logger_outside_whitelist _________________
+
+    def test_no_bare_stdlib_logger_outside_whitelist() -> None:
+        """Ноль голых stdlib-логгеров в четырёх деревьях. Литерал, не вывод из кода."""
+        hits = _scan()
+>       assert hits == [], "голый stdlib-логгер вернулся:\n" + "\n".join(
+            f"  {h.path}:{h.lineno}  getLogger({h.arg}) — "
+            f"заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной"
+            for h in hits
+        )
+E       AssertionError: голый stdlib-логгер вернулся:
+E           Services/camera_device/plugin_base.py:969  getLogger('camera_device.session') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/camera_device/plugin_base.py:481  getLogger('camera_device.session') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/camera_device/session.py:51  getLogger('camera_device.session') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/code_reader/driver.py:23  getLogger('code_reader.driver') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/hikvision_camera/driver.py:63  getLogger('hikvision_camera.driver') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/hikvision_camera/service.py:13  getLogger(__name__) — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           multiprocess_prototype/frontend/widgets/chrome/run_control.py:32  getLogger(__name__) — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E       assert [Hit(path='Se...name__'), ...] == []
+E
+E         Left contains 7 more items, first extra item: Hit(path='Services/camera_device/plugin_base.py', lineno=969, arg="'camera_device.session'")
+E         Use -v to get more diff
+
+logger_module\tests\test_std_logger_guard.py:173: AssertionError
+___________ test_a5_recipe_set_has_the_literal_count_and_robot_demo ___________
+
+    def test_a5_recipe_set_has_the_literal_count_and_robot_demo() -> None:
+        """Страж «ноль наблюдений»: параметризация видит ровно 30 рецептов, robot_demo включён."""
+>       assert len(ALL_RECIPES) == RECIPE_COUNT, ALL_RECIPES
+E       AssertionError: ['bridge_synth', 'camera_device_demo', 'camera_robot_calibration', 'color_inspect', 'dataset_circle_capture', 'dualcam_synth', ...]
+E       assert 31 == 30
+E        +  where 31 = len(['bridge_synth', 'camera_device_demo', 'camera_robot_calibration', 'color_inspect', 'dataset_circle_capture', 'dualcam_synth', ...])
+
+process_manager_module\tests\test_dotted_process_name.py:164: AssertionError
+_____________________ test_m10_recipe_set_is_the_known_23 _____________________
+
+    def test_m10_recipe_set_is_the_known_23() -> None:
+        """Страж «ноль наблюдений»: рецептов ровно 30 и в них есть процессы."""
+>       assert len(ALL_RECIPES) == _RECIPE_COUNT, ALL_RECIPES
+E       AssertionError: ['bridge_synth', 'camera_device_demo', 'camera_robot_calibration', 'color_inspect', 'dataset_circle_capture', 'dualcam_synth', ...]
+E       assert 31 == 30
+E        +  where 31 = len(['bridge_synth', 'camera_device_demo', 'camera_robot_calibration', 'color_inspect', 'dataset_circle_capture', 'dualcam_synth', ...])
+
+process_manager_module\tests\test_unapplied_metadata_check.py:368: AssertionError
+____________________ test_qt_tests_collect_through_policy _____________________
+
+    def test_qt_tests_collect_through_policy():
+        """R3: GUI тест-файл собирает через ``gui_memory_policy().collect_now()``, не ``gc.collect()``."""
+        scan = _scan_repo()
+        _assert_scan_is_not_vacuous(scan)
+        violations = r3_violations(scan.calls)
+>       assert not violations, "R3: " + _describe(violations)
+E       AssertionError: R3: 6 вызовов в 3 файлах:
+E           multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py:174 gc.collect()  [multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py::shm]
+E           multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py:196 gc.collect()  [multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py::make_wiring]
+E           multiprocess_prototype/frontend/tests/test_deferred_shm_copy.py:181 gc.collect()  [multiprocess_prototype/frontend/tests/test_deferred_shm_copy.py::shm]
+E           multiprocess_prototype/frontend/tests/test_deferred_shm_copy.py:276 gc.collect()  [multiprocess_prototype/frontend/tests/test_deferred_shm_copy.py::make_wiring]
+E           multiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py:263 gc.collect()  [multiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py::make_wiring]
+E           multiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py:356 gc.collect()  [multiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py::run]
+E       assert not [GcCall(path='multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py', attr='collect', key='multiprocess_...ultiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py::run', lineno=356, is_gui=True, is_test=True)]
+
+tests\test_gc_policy_guard.py:381: AssertionError
+============================== warnings summary ===============================
+logger_module/tests/test_std_logger_guard.py::test_no_bare_stdlib_logger_outside_whitelist
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-start-clean\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=13 collected_objects=24 enabled_violations=0 foreign_collections=0 max_pause_ms=29.198 total_pause_ms=30.0
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED logger_module/tests/test_std_logger_guard.py::test_no_bare_stdlib_logger_outside_whitelist
+FAILED process_manager_module/tests/test_dotted_process_name.py::test_a5_recipe_set_has_the_literal_count_and_robot_demo
+FAILED process_manager_module/tests/test_unapplied_metadata_check.py::test_m10_recipe_set_is_the_known_23
+FAILED tests/test_gc_policy_guard.py::test_qt_tests_collect_through_policy - ...
+4 failed, 9 passed, 1 warning in 48.45s

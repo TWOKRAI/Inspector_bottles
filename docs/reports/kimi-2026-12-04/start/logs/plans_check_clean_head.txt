@@ -1,0 +1,173 @@
+UNKNOWN_STATUS 2026-11-26_device-common-base:H7 blocking — пункт Task H7 без слова набора статуса
+TASK_ID_UNPARSED robot-protocol-v2 info — строк Task с неразобранным id: 11 (первая: «C-29»)
+NO_DATE_IN_NAME robot-protocol-v2 info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME letters-retrain info — в имени нет даты: close план не примет
+DEP_UNKNOWN 2026-11-30_device-signal-foundation:F7a blocking — нет задачи 2.15d (известна, в базе)
+DEP_UNKNOWN 2026-11-30_device-signal-foundation:5.1 blocking — нет задачи 2.15b (известна, в базе)
+DEP_UNKNOWN 2026-11-30_device-signal-foundation:5.1 blocking — нет задачи 2.15d (известна, в базе)
+TASK_ID_UNPARSED 2026-10-27_system-run-state info — строк Task с неразобранным id: 1 (первая: «2.2a2»)
+DEP_UNKNOWN 2026-10-27_system-run-state:3.4 blocking — нет задачи 1.0 (известна, в базе)
+DEP_UNKNOWN 2026-10-27_system-run-state:3.5 blocking — нет задачи 1.0 (известна, в базе)
+DEP_UNKNOWN 2026-10-27_system-run-state:3.6 blocking — нет задачи 1.0 (известна, в базе)
+DEP_UNKNOWN 2026-10-27_system-run-state:3.7 blocking — нет задачи 1.0 (известна, в базе)
+DEP_UNKNOWN 2026-11-27_journal-unified-service:4.1 blocking — нет задачи F1 (известна, в базе)
+DEP_UNKNOWN 2026-11-27_journal-unified-service:4.1 blocking — нет задачи F3 (известна, в базе)
+DEP_UNKNOWN 2026-11-27_journal-unified-service:4.4 blocking — нет задачи W2 (известна, в базе)
+NO_DATE_IN_NAME camera-robot-calibration info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME word-layout info — в имени нет даты: close план не примет
+TASK_ID_UNPARSED word-layout info — строк Task с неразобранным id: 2 (первая: «C-32»)
+NO_DATE_IN_NAME word-layout info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME lifecycle-stop-ownership info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME lifecycle-stop-ownership info — в имени нет даты: close план не примет
+NO_STATUS_MARK lifecycle-stop-ownership info — 5 из 17 задач без отметки статуса, считаются PENDING
+NO_DATE_IN_NAME release-1.0 info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED 2026-10-03_lifecycle-owner-scope info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME line-sim-layer-editor info — в имени нет даты: close план не примет
+DUP_HEADING line-sim:3.1a info — заголовок Task 3.1a встречается повторно
+NO_DATE_IN_NAME line-sim info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME gui-constructor info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME frontend-constructor info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME transport-single-policy info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME pipeline-node-timing info — в имени нет даты: close план не примет
+DUP_HEADING observability-closure:6.1 info — заголовок Task 6.1 встречается повторно
+NO_DATE_IN_NAME observability-closure info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED observability-closure info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME backend-ctl-review-remediation info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED backend-ctl-review-remediation info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME otel-export info — в имени нет даты: close план не примет
+TASK_ID_UNPARSED framework-architecture-rework info — строк Task с неразобранным id: 5 (первая: «2б.1»)
+NO_DATE_IN_NAME framework-architecture-rework info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME dataset-annotation info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME code-reader-sdk info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED code-reader-sdk info — все задачи закрыты, план не в архиве
+DUP_HEADING layer-render:2.1 info — заголовок Task 2.1 встречается повторно
+DUP_HEADING layer-render:2.2 info — заголовок Task 2.2 встречается повторно
+DUP_HEADING layer-render:2.3 info — заголовок Task 2.3 встречается повторно
+DUP_HEADING layer-render:5.3 info — заголовок Task 5.3 встречается повторно
+NO_DATE_IN_NAME layer-render info — в имени нет даты: close план не примет
+NO_STATUS_MARK layer-render info — 3 из 23 задач без отметки статуса, считаются PENDING
+NO_DATE_IN_NAME qr-code-reader info — в имени нет даты: close план не примет
+UNKNOWN_STATUS 2026-10-20_gui-graceful-close:2.1a info — пункт Task 2.1a без слова набора статуса
+UNKNOWN_STATUS 2026-10-20_gui-graceful-close:2.1b info — пункт Task 2.1b без слова набора статуса
+UNKNOWN_STATUS 2026-10-20_gui-graceful-close:2.2 info — пункт Task 2.2 без слова набора статуса
+UNKNOWN_STATUS 2026-10-20_gui-graceful-close:2.4 info — пункт Task 2.4 без слова набора статуса
+UNKNOWN_STATUS 2026-10-20_gui-graceful-close:2.3 info — пункт Task 2.3 без слова набора статуса
+UNKNOWN_STATUS 2026-10-20_gui-graceful-close:3.1 info — пункт Task 3.1 без слова набора статуса
+NO_TASKS pult-control-panel-phase6 info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME pult-control-panel-phase6 info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED 2026-11-28_memory-tidy info — все задачи закрыты, план не в архиве
+TASK_ID_UNPARSED 2026-11-06_atlas-passport info — строк Task с неразобранным id: 2 (первая: «4.5a–d»)
+NO_DATE_IN_NAME topology-port-join info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME code-reader-gui info — в имени нет даты: close план не примет
+TASK_ID_UNPARSED code-reader-gui info — строк Task с неразобранным id: 5 (первая: «R.1»)
+NO_DATE_IN_NAME code-reader-gui info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME devices-tab-recipe-errors info — в имени нет даты: close план не примет
+NO_STATUS_MARK devices-tab-recipe-errors info — 1 из 1 задач без отметки статуса, считаются PENDING
+NO_DATE_IN_NAME framework-heartbeat-import-race info — в имени нет даты: close план не примет
+NO_STATUS_MARK framework-heartbeat-import-race info — 1 из 1 задач без отметки статуса, считаются PENDING
+NO_DATE_IN_NAME r2-env-isolation-defects info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME worker-start-honest info — в имени нет даты: close план не примет
+NO_STATUS_MARK worker-start-honest info — 1 из 1 задач без отметки статуса, считаются PENDING
+NO_STATUS_MARK 2026-10-27_tooling-gate-self-service info — 1 из 1 задач без отметки статуса, считаются PENDING
+NO_TASKS 2026-10-07_tooling-py-modernization info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME robot-place-pose info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED robot-place-pose info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME robot-calibration info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME device-tree-recipe info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME storage-stack-embedded-first info — в имени нет даты: close план не примет
+UNKNOWN_STATUS 2026-10-18_camera-device-service:0.5 info — пункт Task 0.5 без слова набора статуса
+DEP_UNKNOWN 2026-10-18_camera-device-service:2.3c info — нет задачи 2.4a
+DEP_UNKNOWN 2026-10-18_camera-device-service:2.3d info — нет задачи 2.4a
+DEP_UNKNOWN 2026-10-18_camera-device-service:2.3d info — нет задачи 2.4b
+ALL_DONE_NOT_ARCHIVED 2026-10-26_recipe-save-noise info — все задачи закрыты, план не в архиве
+ALL_DONE_NOT_ARCHIVED 2026-10-07_k0-framework-quality info — все задачи закрыты, план не в архиве
+NO_TASKS 2026-10-13_tooling-machine-gate-hook info — в плане не найдено ни одной задачи
+DUP_HEADING 2026-10-13_tooling-machine-gate-hook:1.1 info — заголовок Task 1.1 встречается повторно
+ALL_DONE_NOT_ARCHIVED 2026-10-13_tooling-machine-gate-hook info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME app-active-recipe-state info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED app-active-recipe-state info — все задачи закрыты, план не в архиве
+HEADER_STATUS_CONFLICT lifecycle-graceful-stop info — шапка: done, задачи 1 из 2
+NO_DATE_IN_NAME lifecycle-graceful-stop info — в имени нет даты: close план не примет
+NO_TASKS observability-roadmap info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME observability-roadmap info — в имени нет даты: close план не примет
+TASK_ID_UNPARSED observability-unified-routing info — строк Task с неразобранным id: 1 (первая: «5.10.g»)
+NO_DATE_IN_NAME observability-unified-routing info — в имени нет даты: close план не примет
+NO_STATUS_MARK observability-unified-routing info — 9 из 32 задач без отметки статуса, считаются PENDING
+NO_DATE_IN_NAME observability-review-remediation info — в имени нет даты: close план не примет
+NO_STATUS_MARK observability-review-remediation info — 12 из 20 задач без отметки статуса, считаются PENDING
+NO_DATE_IN_NAME observability-f1-hardening info — в имени нет даты: close план не примет
+NO_STATUS_MARK observability-f1-hardening info — 7 из 16 задач без отметки статуса, считаются PENDING
+TASK_ID_UNPARSED observation-port info — строк Task с неразобранным id: 4 (первая: «Т.1»)
+NO_DATE_IN_NAME observation-port info — в имени нет даты: close план не примет
+NO_TASKS observability-dx info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME observability-dx info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME telemetry-stage6 info — в имени нет даты: close план не примет
+NO_STATUS_MARK telemetry-stage6 info — 2 из 13 задач без отметки статуса, считаются PENDING
+HEADER_STATUS_CONFLICT telemetry-coherence-remediation info — шапка: done, задачи 11 из 12
+NO_DATE_IN_NAME telemetry-coherence-remediation info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME telemetry-dashboard info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED telemetry-dashboard info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME telemetry-publish-control info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED telemetry-publish-control info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME telemetry-delivery-simplification info — в имени нет даты: close план не примет
+NO_TASKS telemetry-pull-on-demand info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME telemetry-pull-on-demand info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME gui-telemetry-read-model info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED gui-telemetry-read-model info — все задачи закрыты, план не в архиве
+UNCLOSED_FENCE truth-holes-closure info — нечётное число ограждений кода, остаток файла не разобран: truth-holes-closure.md
+NO_DATE_IN_NAME truth-holes-closure info — в имени нет даты: close план не примет
+NO_STATUS_MARK truth-holes-closure info — 1 из 15 задач без отметки статуса, считаются PENDING
+NO_DATE_IN_NAME backend-ctl-proof-discipline info — в имени нет даты: close план не примет
+NO_TASKS supervisor-alerting info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME supervisor-alerting info — в имени нет даты: close план не примет
+NO_TASKS supervisor-backoff-jitter info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME supervisor-backoff-jitter info — в имени нет даты: close план не примет
+NO_TASKS supervisor-strategies info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME supervisor-strategies info — в имени нет даты: close план не примет
+NO_TASKS depends-on-readiness info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME depends-on-readiness info — в имени нет даты: close план не примет
+NO_TASKS framework-layer-grouping info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME framework-layer-grouping info — в имени нет даты: close план не примет
+NO_TASKS current-path info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME current-path info — в имени нет даты: close план не примет
+NO_TASKS pipeline-color-inspection info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME pipeline-color-inspection info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME proto-frontend-carve info — в имени нет даты: close план не примет
+NO_TASKS pult-control-panel info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME pult-control-panel info — в имени нет даты: close план не примет
+NO_DATE_IN_NAME line-sim-belt-look info — в имени нет даты: close план не примет
+NO_STATUS_MARK line-sim-belt-look info — 1 из 3 задач без отметки статуса, считаются PENDING
+NO_DATE_IN_NAME sim-lateral-offset info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED sim-lateral-offset info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME undo-restores-selection info — в имени нет даты: close план не примет
+ALL_DONE_NOT_ARCHIVED undo-restores-selection info — все задачи закрыты, план не в архиве
+NO_DATE_IN_NAME letter-robot-cycle info — в имени нет даты: close план не примет
+NO_TASKS draw-mode-rework info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME draw-mode-rework info — в имени нет даты: close план не примет
+NO_TASKS dataset-circle-capture info — в плане не найдено ни одной задачи
+NO_DATE_IN_NAME dataset-circle-capture info — в имени нет даты: close план не примет
+OWNER_QUEUE_CLOSED ORDER.md info — пункт 7 очереди владельца: задача 1.8 плана 2026-11-27_journal-unified-service закрыта — уберите пункт из очереди
+OWNER_QUEUE_CLOSED ORDER.md info — пункт 8 очереди владельца: задача F3 плана 2026-11-30_device-signal-foundation закрыта — уберите пункт из очереди
+OWNER_QUEUE_CLOSED ORDER.md info — пункт 9 очереди владельца: задача N6 плана 2026-11-30_device-signal-foundation закрыта — уберите пункт из очереди
+OWNER_QUEUE_CLOSED ORDER.md info — пункт 30 очереди владельца: задача 2.1 плана release-1.0 закрыта — уберите пункт из очереди
+BRANCH_MISSING 2026-10-27_system-run-state info — ветки feat/system-run-state нет среди локальных
+BRANCH_MISSING 2026-11-21_observability-signal-contracts info — ветки refactor/observability-signal-contracts нет среди локальных
+BRANCH_MISSING word-layout info — ветки feat/word-layout нет среди локальных
+BRANCH_MISSING release-1.0 info — ветки docs/release-1.0-plan нет среди локальных
+BRANCH_MISSING 2026-11-11_draw-universal info — ветки feat/draw-universal нет среди локальных
+BRANCH_MISSING line-sim-layer-editor info — ветки feat/line-sim-layer-editor нет среди локальных
+BRANCH_MISSING line-sim info — ветки feat/line-sim нет среди локальных
+BRANCH_MISSING 2026-09-22_gui-service info — ветки feat/gui-service нет среди локальных
+BRANCH_MISSING otel-export info — ветки feat/otel-export нет среди локальных
+BRANCH_MISSING framework-architecture-rework info — ветки refactor/framework-architecture-rework нет среди локальных
+BRANCH_MISSING 2026-10-03_commit-mechanism info — ветки feat/commit-mechanism нет среди локальных
+BRANCH_MISSING 2026-10-04_atlas info — ветки feat/atlas нет среди локальных
+BRANCH_MISSING 2026-10-11_memory-rules-delivery info — ветки docs/memory-rules-delivery нет среди локальных
+BRANCH_MISSING pult-control-panel-phase6 info — ветки docs/pult-operator-phase6 нет среди локальных
+BRANCH_MISSING 2026-11-06_atlas-passport info — ветки feat/atlas-passport нет среди локальных
+BRANCH_MISSING 2026-11-11_dataset-sidecar-truth info — ветки docs/ds-1-sidecar-truth нет среди локальных
+BRANCH_MISSING devices-tab-recipe-errors info — ветки fix/devices-tab-recipe-errors нет среди локальных
+BRANCH_MISSING framework-heartbeat-import-race info — ветки fix/framework-heartbeat-import-race нет среди локальных
+BRANCH_MISSING worker-start-honest info — ветки fix/worker-start-honest нет среди локальных
+BRANCH_MISSING storage-stack-embedded-first info — ветки feat/storage-stack-embedded-first нет среди локальных
+Итог: проверено планов 96; блокирующих 11, из них новых 1; информационных 161; устаревших строк базы 0

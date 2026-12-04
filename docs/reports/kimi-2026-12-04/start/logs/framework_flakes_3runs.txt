@@ -1,0 +1,12 @@
+=== RUN 1 ===
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+9 passed, 1 warning in 26.09s
+=== RUN 2 ===
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+9 passed, 1 warning in 24.90s
+=== RUN 3 ===
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+9 passed, 1 warning in 25.19s

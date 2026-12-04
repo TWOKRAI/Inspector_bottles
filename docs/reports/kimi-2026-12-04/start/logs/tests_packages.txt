@@ -1,0 +1,580 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 2741 items
+
+Services\camera_device\tests\test_apply_params_bindings_refused.py ....  [  0%]
+Services\camera_device\tests\test_fake_port_hazards.py ................. [  0%]
+.                                                                        [  0%]
+Services\camera_device\tests\test_fake_port_modes.py ............        [  1%]
+Services\camera_device\tests\test_fake_port_options.py ................. [  1%]
+...                                                                      [  1%]
+Services\camera_device\tests\test_frame_watch.py .............           [  2%]
+Services\camera_device\tests\test_frame_watch_blind.py ................. [  3%]
+.....................                                                    [  3%]
+Services\camera_device\tests\test_frame_watch_plugin.py ..............   [  4%]
+Services\camera_device\tests\test_frame_watch_plugin_blind.py .......... [  4%]
+....................                                                     [  5%]
+Services\camera_device\tests\test_identity_stream_contract.py .......... [  5%]
+                                                                         [  5%]
+Services\camera_device\tests\test_link_default_off.py ..                 [  5%]
+Services\camera_device\tests\test_link_plugin_hazards.py ..............  [  6%]
+Services\camera_device\tests\test_link_reconnect_contract.py ........... [  6%]
+....                                                                     [  6%]
+Services\camera_device\tests\test_link_reconnect_hazards.py ............ [  7%]
+.                                                                        [  7%]
+Services\camera_device\tests\test_live_apply_hazards.py ................ [  7%]
+..............                                                           [  8%]
+Services\camera_device\tests\test_live_apply_plugin.py ......            [  8%]
+Services\camera_device\tests\test_live_apply_session.py ........         [  9%]
+Services\camera_device\tests\test_live_apply_wiring.py ...............   [  9%]
+Services\camera_device\tests\test_lost_frames_after_reconnect.py .....   [  9%]
+Services\camera_device\tests\test_params.py .........                    [ 10%]
+Services\camera_device\tests\test_params_hazards.py ........             [ 10%]
+Services\camera_device\tests\test_plugin_base.py ....................... [ 11%]
+.....                                                                    [ 11%]
+Services\camera_device\tests\test_plugin_base_hazards.py ............... [ 11%]
+......................                                                   [ 12%]
+Services\camera_device\tests\test_plugin_commands.py ................... [ 13%]
+.......................                                                  [ 14%]
+Services\camera_device\tests\test_plugin_commands_hazards.py ........... [ 14%]
+..........                                                               [ 15%]
+Services\camera_device\tests\test_plugin_device_commands.py ............ [ 15%]
+..................                                                       [ 16%]
+Services\camera_device\tests\test_plugin_device_commands_hazards.py .... [ 16%]
+...........                                                              [ 16%]
+Services\camera_device\tests\test_plugin_observability.py .............. [ 17%]
+....                                                                     [ 17%]
+Services\camera_device\tests\test_port_contract.py ........s...........s [ 18%]
+ssssssss                                                                 [ 18%]
+Services\camera_device\tests\test_readiness.py ......................... [ 19%]
+...............................................                          [ 21%]
+Services\camera_device\tests\test_run_locked_commands_camera.py ........ [ 21%]
+.....                                                                    [ 21%]
+Services\camera_device\tests\test_run_locked_commands_camera_hazards.py . [ 21%]
+.                                                                        [ 21%]
+Services\camera_device\tests\test_session_lifecycle.py ..........        [ 21%]
+Services\camera_device\tests\test_session_lifecycle_hazards.py ......... [ 22%]
+.............                                                            [ 22%]
+Services\camera_device\tests\test_session_profiles.py ..........         [ 23%]
+Services\camera_device\tests\test_session_profiles_hazards.py .......... [ 23%]
+.....                                                                    [ 23%]
+Services\camera_device\tests\test_slice_plugin.py ......                 [ 23%]
+Services\camera_device\tests\test_source_queue_frames.py .........       [ 24%]
+Services\camera_device\tests\test_stream_health_hazards.py ...........   [ 24%]
+Services\code_reader\tests\test_cam_cfg.py ............................. [ 25%]
+.......................                                                  [ 26%]
+Services\code_reader\tests\test_cam_cfg_hazards.py ..................... [ 27%]
+......................................                                   [ 28%]
+Services\code_reader\tests\test_mvcr_port_contract.py .............      [ 29%]
+Services\code_reader\tests\test_mvcr_probe_hazards.py .................. [ 29%]
+...............                                                          [ 30%]
+Services\code_reader\tests\test_mvcr_probe_no_frame.py ..........        [ 30%]
+Services\code_reader\tests\test_plugin.py .............................. [ 31%]
+...........                                                              [ 32%]
+Services\code_reader\tests\test_reader_device_slice.py .......           [ 32%]
+Services\code_reader\tests\test_result.py ................               [ 33%]
+Services\code_reader\tests\test_sdk_labels_check.py .................... [ 33%]
+.............................                                            [ 34%]
+Services\code_reader\tests\test_sdk_labels_robust.py ................... [ 35%]
+..                                                                       [ 35%]
+Services\code_reader\tests\test_sdk_layer.py ........................... [ 36%]
+........................................................................ [ 39%]
+................................                                         [ 40%]
+Services\code_reader\tests\test_sdk_overlay.py ...........               [ 40%]
+Services\code_reader\tests\test_sdk_overlay_labels.py ..........         [ 41%]
+Services\code_reader\tests\test_sdk_params.py .......................... [ 42%]
+........................................................................ [ 44%]
+..............................................................           [ 46%]
+Services\code_reader\tests\test_sdk_plugin.py ..........                 [ 47%]
+Services\code_reader\tests\test_sdk_plugin_hazards.py ........           [ 47%]
+Services\code_reader\tests\test_sdk_reader.py .......................... [ 48%]
+......................................                                   [ 49%]
+Services\code_reader\tests\test_sdk_reader_hazards.py .......            [ 50%]
+Services\code_reader\tests\test_sdk_review_fixes.py ........             [ 50%]
+Services\code_reader\tests\test_sdk_trigger.py ......................... [ 51%]
+...                                                                      [ 51%]
+Services\code_reader\tests\test_sdk_trigger_hazards.py ................. [ 52%]
+..                                                                       [ 52%]
+Services\code_reader\tests\test_sdk_trigger_live_contract.py .........   [ 52%]
+Services\code_reader\tests\test_sdk_trigger_live_hazards.py ............ [ 52%]
+..........                                                               [ 53%]
+Services\code_reader\tests\test_thread_split_probe_scope.py ...........  [ 53%]
+Services\hikvision_camera\tests\test_4_2d_acceptance.py ................ [ 54%]
+.                                                                        [ 54%]
+Services\hikvision_camera\tests\test_bindings_getters.py ............... [ 54%]
+...................................................                      [ 56%]
+Services\hikvision_camera\tests\test_camera.py .................         [ 57%]
+Services\hikvision_camera\tests\test_capture_stamps.py ...               [ 57%]
+Services\hikvision_camera\tests\test_constants.py ..........             [ 57%]
+Services\hikvision_camera\tests\test_converter.py ....................   [ 58%]
+Services\hikvision_camera\tests\test_discovery.py ....                   [ 58%]
+Services\hikvision_camera\tests\test_driver_identity_stream.py ......... [ 59%]
+.....                                                                    [ 59%]
+Services\hikvision_camera\tests\test_driver_mvs.py ..................... [ 60%]
+...................s.........s........s........s                         [ 61%]
+Services\hikvision_camera\tests\test_errors.py ........                  [ 62%]
+Services\hikvision_camera\tests\test_gain_range.py .....                 [ 62%]
+Services\hikvision_camera\tests\test_live_path_fixes.py .......          [ 62%]
+Services\hikvision_camera\tests\test_mvs_probe.py ...................... [ 63%]
+................                                                         [ 63%]
+Services\hikvision_camera\tests\test_parameters.py ..........            [ 64%]
+Services\hikvision_camera\tests\test_plugin.py .............             [ 64%]
+Services\hikvision_camera\tests\test_plugin_on_core.py ................. [ 65%]
+                                                                         [ 65%]
+Services\hikvision_camera\tests\test_plugin_on_core_contract.py ........ [ 65%]
+...............................                                          [ 66%]
+Services\hikvision_camera\tests\test_plugin_on_core_hazards.py ..        [ 66%]
+Services\hikvision_camera\tests\test_plugin_on_core_session.py ......... [ 67%]
+                                                                         [ 67%]
+Services\hikvision_camera\tests\test_registers_driver_name.py ..         [ 67%]
+multiprocess_prototype\recipes\tests\test_camera_run_locked_recipe.py .. [ 67%]
+.                                                                        [ 67%]
+multiprocess_prototype\recipes\tests\test_canonicalize_gui_positions.py . [ 67%]
+...............................                                          [ 68%]
+multiprocess_prototype\recipes\tests\test_demo_recipe.py sssss           [ 68%]
+multiprocess_prototype\recipes\tests\test_devices_sync.py ...........    [ 69%]
+multiprocess_prototype\recipes\tests\test_format.py ....                 [ 69%]
+multiprocess_prototype\recipes\tests\test_gui_overload_synth_recipe.py . [ 69%]
+..............                                                           [ 69%]
+multiprocess_prototype\recipes\tests\test_hikvision_id3013_quad_hw_recipe.py . [ 69%]
+...............................                                          [ 70%]
+multiprocess_prototype\recipes\tests\test_hikvision_id3013_quad_recipe.py . [ 70%]
+................................                                         [ 72%]
+multiprocess_prototype\recipes\tests\test_hikvision_id3013_test_recipe.py . [ 72%]
+.........                                                                [ 72%]
+multiprocess_prototype\recipes\tests\test_hikvision_id3013_view_recipe.py . [ 72%]
+....................                                                     [ 73%]
+multiprocess_prototype\recipes\tests\test_hikvision_recipes.py ......... [ 73%]
+.................................................................        [ 75%]
+multiprocess_prototype\recipes\tests\test_letter_recipes_servo_key.py .  [ 76%]
+multiprocess_prototype\recipes\tests\test_letter_robot_camera_reconnect.py . [ 76%]
+                                                                         [ 76%]
+multiprocess_prototype\recipes\tests\test_letter_robot_noreconn_recipe.py . [ 76%]
+....                                                                     [ 76%]
+multiprocess_prototype\recipes\tests\test_letter_robot_sim_diff.py ..    [ 76%]
+multiprocess_prototype\recipes\tests\test_letter_robot_sim_reconnect_limit.py . [ 76%]
+                                                                         [ 76%]
+multiprocess_prototype\recipes\tests\test_letter_run_view.py ....        [ 76%]
+multiprocess_prototype\recipes\tests\test_qr_reader_demo.py ......       [ 76%]
+multiprocess_prototype\recipes\tests\test_qr_reader_sdk_demo.py ........ [ 77%]
+                                                                         [ 77%]
+multiprocess_prototype\recipes\tests\test_qr_reader_sdk_dual_demo.py ... [ 77%]
+.........                                                                [ 77%]
+multiprocess_prototype\recipes\tests\test_recipe_manager.py ............ [ 77%]
+............                                                             [ 78%]
+multiprocess_prototype\recipes\tests\test_recipes_integration.py ...     [ 78%]
+multiprocess_prototype\recipes\tests\test_save.py ....................   [ 79%]
+multiprocess_prototype\recipes\tests\test_save_display_refs_blind.py ... [ 79%]
+...                                                                      [ 79%]
+multiprocess_prototype\recipes\tests\test_save_display_refs_extra.py .   [ 79%]
+multiprocess_prototype\recipes\tests\test_save_empty_graph_guard.py .... [ 79%]
+..                                                                       [ 79%]
+multiprocess_prototype\recipes\tests\test_save_noise_save.py .......     [ 79%]
+multiprocess_prototype\recipes\tests\test_save_noise_store.py .......... [ 80%]
+...................................                                      [ 81%]
+multiprocess_prototype\recipes\tests\test_save_noise_topology.py .....   [ 81%]
+multiprocess_prototype\recipes\tests\test_save_protected_owner.py ...... [ 81%]
+....                                                                     [ 82%]
+multiprocess_prototype\recipes\tests\test_save_protected_owner_extra.py . [ 82%]
+..............                                                           [ 82%]
+multiprocess_prototype\recipes\tests\test_stand_camera_packet_size.py FF [ 82%]
+                                                                         [ 82%]
+multiprocess_prototype\recipes\tests\test_yaml_io.py ..                  [ 82%]
+multiprocess_prototype\backend\tests\test_activate_while_running.py .    [ 82%]
+multiprocess_prototype\backend\tests\test_boot_companion_base.py ....    [ 82%]
+multiprocess_prototype\backend\tests\test_bootstrap_run_gate.py ........ [ 83%]
+.....                                                                    [ 83%]
+multiprocess_prototype\backend\tests\test_build_characterization.py .... [ 83%]
+                                                                         [ 83%]
+multiprocess_prototype\backend\tests\test_devices_executors.py .....     [ 83%]
+multiprocess_prototype\backend\tests\test_env_alias_isolation.py .....   [ 83%]
+multiprocess_prototype\backend\tests\test_env_leak_acceptance.py ....... [ 84%]
+                                                                         [ 84%]
+multiprocess_prototype\backend\tests\test_hot_rebuild_parity_acceptance.py . [ 84%]
+...........                                                              [ 84%]
+multiprocess_prototype\backend\tests\test_hot_rebuild_parity_hazards.py . [ 84%]
+......                                                                   [ 84%]
+multiprocess_prototype\backend\tests\test_hot_rebuild_provenance_acceptance.py . [ 84%]
+....                                                                     [ 85%]
+multiprocess_prototype\backend\tests\test_hot_rebuild_provenance_hazards.py . [ 85%]
+....                                                                     [ 85%]
+multiprocess_prototype\backend\tests\test_journal_launch_config.py ..... [ 85%]
+.......................                                                  [ 86%]
+multiprocess_prototype\backend\tests\test_journal_launch_config_hazards.py . [ 86%]
+.....................                                                    [ 87%]
+multiprocess_prototype\backend\tests\test_launch_log_dir.py ..........   [ 87%]
+multiprocess_prototype\backend\tests\test_launch_pre_stop.py ...         [ 87%]
+multiprocess_prototype\backend\tests\test_manager_template_1_2b_3.py ... [ 87%]
+...........                                                              [ 88%]
+multiprocess_prototype\backend\tests\test_manifest_base_composition.py . [ 88%]
+............                                                             [ 88%]
+multiprocess_prototype\backend\tests\test_orchestrator_hooks.py ........ [ 88%]
+                                                                         [ 88%]
+multiprocess_prototype\backend\tests\test_presentation_overlay_on_hot_swap.py . [ 88%]
+.....                                                                    [ 89%]
+multiprocess_prototype\backend\tests\test_presentation_voice.py ........ [ 89%]
+....                                                                     [ 89%]
+multiprocess_prototype\backend\tests\test_presentation_window_expected.py . [ 89%]
+                                                                         [ 89%]
+multiprocess_prototype\backend\tests\test_recipe_format_hook.py ........ [ 89%]
+.........................                                                [ 90%]
+multiprocess_prototype\backend\tests\test_recipe_service_real_hook_save.py . [ 90%]
+.                                                                        [ 90%]
+multiprocess_prototype\backend\tests\test_recipes_join_contract.py ..... [ 90%]
+........................................................................ [ 93%]
+................................                                         [ 94%]
+multiprocess_prototype\backend\tests\test_retention_app_layer.py ...     [ 94%]
+multiprocess_prototype\backend\tests\test_rt2_config_flip_acceptance.py . [ 94%]
+......                                                                   [ 95%]
+multiprocess_prototype\backend\tests\test_run_app_prototype.py ...       [ 95%]
+multiprocess_prototype\backend\tests\test_run_autostart_flag.py ........ [ 95%]
+..                                                                       [ 95%]
+multiprocess_prototype\backend\tests\test_run_gate_manifest.py ......... [ 95%]
+...................................                                      [ 97%]
+multiprocess_prototype\backend\tests\test_run_job_c76.py .....           [ 97%]
+multiprocess_prototype\backend\tests\test_run_job_c76_hazards.py ....... [ 97%]
+..                                                                       [ 97%]
+multiprocess_prototype\backend\tests\test_run_launcher_c55.py .......... [ 98%]
+                                                                         [ 98%]
+multiprocess_prototype\backend\tests\test_run_launcher_c55_hazards.py .. [ 98%]
+.........                                                                [ 98%]
+multiprocess_prototype\backend\tests\test_run_relaunch_c70.py ........   [ 98%]
+multiprocess_prototype\backend\tests\test_run_relaunch_c70_hazards.py .. [ 98%]
+.........                                                                [ 99%]
+multiprocess_prototype\backend\tests\test_topology_recipes_check.py .... [ 99%]
+..................                                                       [100%]
+
+================================== FAILURES ===================================
+______________ test_stand_cameras_set_packet_settings_explicitly ______________
+multiprocess_prototype\recipes\tests\test_stand_camera_packet_size.py:45: in test_stand_cameras_set_packet_settings_explicitly
+    assert not wrong, "\n".join(wrong)
+E   AssertionError: hikvision_dual.yaml:camera_0 -> (True, 1500, 0)
+E     hikvision_dual.yaml:camera_1 -> (True, 1500, 0)
+E     hikvision_id3013_quad.yaml:camera_0 -> (True, 1500, 0)
+E     hikvision_id3013_quad.yaml:camera_1 -> (True, 1500, 0)
+E     hikvision_id3013_quad_hw.yaml:camera_0 -> (True, 1500, 0)
+E     hikvision_id3013_quad_hw.yaml:camera_1 -> (True, 1500, 0)
+E   assert not ['hikvision_dual.yaml:camera_0 -> (True, 1500, 0)', 'hikvision_dual.yaml:camera_1 -> (True, 1500, 0)', 'hikvision_id30...ikvision_id3013_quad_hw.yaml:camera_0 -> (True, 1500, 0)', 'hikvision_id3013_quad_hw.yaml:camera_1 -> (True, 1500, 0)']
+_____________________ test_packet_settings_reach_register _____________________
+multiprocess_prototype\recipes\tests\test_stand_camera_packet_size.py:55: in test_packet_settings_reach_register
+    assert reg.packet_delay == 400
+E   AssertionError: assert 0 == 400
+E    +  where 0 = HikvisionCameraRegisters(driver='mvs', camera_id=0, device_select='serial', device_serial='DA1689923', device_ip='', d...managed=True, packet_size=1500, packet_delay=0, resolution_width=1440, resolution_height=1080, resize_mode='letterbox').packet_delay
+============================== warnings summary ===============================
+.venv\Lib\site-packages\_hypothesis_pytestplugin.py:487
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.venv\Lib\site-packages\_hypothesis_pytestplugin.py:487: UserWarning: Skipping collection of '.hypothesis' directory - this usually means you've explicitly set the `norecursedirs` pytest config option, replacing rather than extending the default ignores.
+    warnings.warn(
+
+Services\camera_device\tests\test_apply_params_bindings_refused.py:25
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_apply_params_bindings_refused.py:25: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_live_apply_plugin.py:32
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_live_apply_plugin.py:32: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_live_apply_wiring.py:31
+  d:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_live_apply_wiring.py:31: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_plugin_commands.py:43
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_plugin_commands.py:43: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_plugin_commands_hazards.py:28
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_plugin_commands_hazards.py:28: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_plugin_device_commands.py:29
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_plugin_device_commands.py:29: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_plugin_device_commands_hazards.py:26
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_plugin_device_commands_hazards.py:26: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_readiness.py:447
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:447: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_readiness.py:457
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:457: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_readiness.py:469
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:469: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_readiness.py:479
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:479: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_readiness.py:493
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:493: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_readiness.py:502
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:502: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_readiness.py:511
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:511: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_readiness.py:528
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:528: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_readiness.py:542
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_readiness.py:542: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_run_locked_commands_camera.py:29
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_run_locked_commands_camera.py:29: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_run_locked_commands_camera_hazards.py:17
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_run_locked_commands_camera_hazards.py:17: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_session_lifecycle.py:158
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:158: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle.py:174
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:174: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle.py:192
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:192: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle.py:207
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:207: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle.py:232
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:232: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle.py:261
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:261: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle.py:273
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:273: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle.py:299
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:299: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_session_lifecycle.py:335
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:335: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle.py:347
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle.py:347: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(30)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:103
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:103: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:127
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:127: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:142
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:142: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:163
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:163: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:186
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:186: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:200
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:200: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:212
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:212: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:224
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:224: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:241
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:241: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:256
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:256: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:280
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:280: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:301
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:301: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:310
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:310: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:332
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:332: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:360
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:360: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:376
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:376: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:390
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:390: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:403
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:403: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:416
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:416: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:429
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:429: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:442
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:442: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Services\camera_device\tests\test_session_lifecycle_hazards.py:454
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\camera_device\tests\test_session_lifecycle_hazards.py:454: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(20)
+
+Services\hikvision_camera\tests\test_4_2d_acceptance.py:42
+  d:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\hikvision_camera\tests\test_4_2d_acceptance.py:42: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\hikvision_camera\tests\test_plugin_on_core.py:36
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\hikvision_camera\tests\test_plugin_on_core.py:36: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\hikvision_camera\tests\test_plugin_on_core_contract.py:22
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\hikvision_camera\tests\test_plugin_on_core_contract.py:22: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\hikvision_camera\tests\test_plugin_on_core_hazards.py:18
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\hikvision_camera\tests\test_plugin_on_core_hazards.py:18: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Services\hikvision_camera\tests\test_plugin_on_core_session.py:19
+  d:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\Services\hikvision_camera\tests\test_plugin_on_core_session.py:19: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:88
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:88: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:155
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:155: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:185
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:185: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:234
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:234: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:313
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:313: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:365
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:365: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:505
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:505: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:530
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:530: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:551
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:551: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:138
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:138: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:146
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:146: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:155
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:155: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:164
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:164: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:178
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:178: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:207
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:207: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:242
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:242: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_prototype\backend\tests\test_activate_while_running.py:56
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_prototype\backend\tests\test_activate_while_running.py:56: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_prototype\backend\tests\test_env_leak_acceptance.py:236
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_prototype\backend\tests\test_env_leak_acceptance.py:236: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(150)
+
+multiprocess_prototype\backend\tests\test_env_leak_acceptance.py:249
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_prototype\backend\tests\test_env_leak_acceptance.py:249: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(150)
+
+Services/camera_device/tests/test_apply_params_bindings_refused.py::test_apply_params_does_not_raise_when_bindings_fails
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_prototype/recipes/tests/test_stand_camera_packet_size.py::test_stand_cameras_set_packet_settings_explicitly
+FAILED multiprocess_prototype/recipes/tests/test_stand_camera_packet_size.py::test_packet_settings_reach_register
+===== 2 failed, 2720 passed, 19 skipped, 76 warnings in 452.37s (0:07:32) =====

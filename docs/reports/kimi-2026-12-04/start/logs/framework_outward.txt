@@ -1,0 +1,1022 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules
+configfile: pytest.ini
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 1457 items
+
+app_module\tests\test_builder.py ......                                  [  0%]
+app_module\tests\test_contract.py ......                                 [  0%]
+app_module\tests\test_f1_task10_acceptance.py .....                      [  1%]
+app_module\tests\test_log_dir_not_materialized.py .....                  [  1%]
+app_module\tests\test_minimal_app_smoke.py ..                            [  1%]
+app_module\tests\test_state_bootstrap_hazards.py ....                    [  1%]
+base_manager\tests\test_shutdown_final_1_2b_3_acceptance.py ............ [  2%]
+.                                                                        [  2%]
+config_module\tests\test_t47b_flags_removed.py .....                     [  3%]
+console_module\tests\test_windows_console_detach_acceptance.py ....      [  3%]
+data_schema_module\tests\test_logger_seam_no_direct_logger_import.py ... [  3%]
+..                                                                       [  3%]
+data_schema_module\tests\test_read_field.py ............................ [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 15%]
+..........................                                               [ 17%]
+event_module\tests\test_subscribers_acceptance.py ................       [ 18%]
+frontend_module\tests\test_gc_policy_boundary_hazard.py ..               [ 18%]
+frontend_module\tests\test_qt_gc_policy.py ..........                    [ 19%]
+frontend_module\tests\test_qt_lifetime.py ..........................     [ 21%]
+frontend_module\tests\test_qt_lifetime_acceptance.py ..........          [ 21%]
+frontend_module\tests\test_remote_frame_source.py ..s..........          [ 22%]
+logger_module\tests\test_after_shutdown_outcome.py ..................... [ 24%]
+                                                                         [ 24%]
+logger_module\tests\test_error_floor.py ....................             [ 25%]
+logger_module\tests\test_f2_task27_manual_window_shape_scan.py .......   [ 25%]
+logger_module\tests\test_fallback_handle.py .................            [ 27%]
+logger_module\tests\test_log_dir_never_in_cwd.py .......                 [ 27%]
+logger_module\tests\test_scope_vs_instrumentation_scope.py ...           [ 27%]
+logger_module\tests\test_std_logger_guard.py F.......................... [ 29%]
+......................................ss.                                [ 32%]
+logger_module\tests\test_windowed_voice_injection_guards.py .........    [ 33%]
+process_manager_module\tests\test_dotted_process_name.py ......F........ [ 34%]
+..........................                                               [ 35%]
+process_manager_module\tests\test_inbox_stall_plumbing.py ...            [ 36%]
+process_manager_module\tests\test_lifecycle_command_classes.py ......... [ 36%]
+..............                                                           [ 37%]
+process_manager_module\tests\test_no_orphans_acceptance.py ssssss        [ 38%]
+process_manager_module\tests\test_parent_death_acceptance.py sssssss     [ 38%]
+process_manager_module\tests\test_parent_death_hazards.py ssssssss       [ 39%]
+process_manager_module\tests\test_start_method_spawn_acceptance.py ....s [ 39%]
+..                                                                       [ 39%]
+process_manager_module\tests\test_stop_wave_last.py ...........          [ 40%]
+process_manager_module\tests\test_unapplied_metadata_check.py .......... [ 41%]
+..F..........................................                            [ 44%]
+process_module\tests\test_command_contract_oracle.py ................... [ 45%]
+...............................                                          [ 47%]
+process_module\tests\test_error_plane_one_connector_capture_acceptance.py . [ 47%]
+.                                                                        [ 47%]
+process_module\tests\test_f4_task411_voice_at_apply_stage.py ........... [ 48%]
+..                                                                       [ 48%]
+process_module\tests\test_flight_recorder_real_wiring.py ..............  [ 49%]
+process_module\tests\test_g9_per_frame_no_pydantic.py .                  [ 49%]
+process_module\tests\test_gc_mechanism_own_interpreter.py ..             [ 49%]
+process_module\tests\test_heartbeat_import_race.py ..................... [ 51%]
+..                                                                       [ 51%]
+process_module\tests\test_latest_mailbox.py ...........................  [ 53%]
+process_module\tests\test_lazy_exports_c53.py .......................... [ 54%]
+..................                                                       [ 56%]
+process_module\tests\test_log_dir_last_resort.py .....                   [ 56%]
+process_module\tests\test_metric_catalog_order_gate.py ....              [ 56%]
+process_module\tests\test_metric_catalog_producer_hazards.py ........    [ 57%]
+process_module\tests\test_no_blocking_in_plugin_process.py ............  [ 58%]
+process_module\tests\test_observation_namespace_acceptance.py .......... [ 58%]
+.                                                                        [ 58%]
+process_module\tests\test_observation_policy_task25_legacy_adapter.py .. [ 59%]
+............                                                             [ 59%]
+process_module\tests\test_plugin_levels_acceptance.py ...........        [ 60%]
+process_module\tests\test_process_root_hazards.py ..........             [ 61%]
+process_module\tests\test_telemetry_gate.py ............................ [ 63%]
+.                                                                        [ 63%]
+process_module\tests\test_writer_subtree_acceptance.py .......           [ 63%]
+process_module\tests\test_writer_subtree_hazards.py .................... [ 65%]
+                                                                         [ 65%]
+recipe\tests\test_file_lock.py ................ss                        [ 66%]
+recipe\tests\test_recipe_manager_write_api.py .......................... [ 68%]
+........                                                                 [ 68%]
+recipe\tests\test_single_writer_guard.py ............................... [ 70%]
+.........................................................                [ 74%]
+registers_module\tests\test_field_info_codec_acceptance.py .....         [ 75%]
+registers_module\tests\test_field_info_codec_hazards.py ................ [ 76%]
+............                                                             [ 77%]
+shared_resources_module\tests\test_exit_loss_line_acceptance.py .....    [ 77%]
+shared_resources_module\tests\test_reader_gone_hazards.py ...........    [ 78%]
+statistics_module\tests\test_f2_numbers_policy_hazards.py .............. [ 79%]
+......                                                                   [ 79%]
+tests\test_declarations_leak_bare_forget_raises_typeerror.py ..          [ 79%]
+tests\test_declarations_leak_order_independence.py .....                 [ 80%]
+tests\test_declarations_leak_session_catalogue_guard.py .                [ 80%]
+tests\test_declarations_leak_snapshot_restore_roundtrip.py ..            [ 80%]
+tests\test_declarations_registry_hazards.py ..................           [ 81%]
+tests\test_gc_policy_guard.py ..F.......                                 [ 82%]
+tests\test_gc_policy_guard_r4_acceptance.py .......................s     [ 83%]
+tests\test_import_cycles_ratchet.py ........                             [ 84%]
+tests\test_manager_shutdown_1_2b_2_acceptance.py ....................... [ 85%]
+........................................................................ [ 90%]
+..................                                                       [ 92%]
+tests\test_manager_shutdown_1_2b_2_hazards.py .........                  [ 92%]
+tests\test_module_tiers.py ............................................. [ 95%]
+...................                                                      [ 97%]
+tests\test_one_connector_per_point.py ...................                [ 98%]
+tests\test_relative_imports_c53.py ..........                            [ 99%]
+tests\test_road_cost_contract.py ........                                [ 99%]
+tests\test_road_cost_hazards.py ..                                       [ 99%]
+tests\test_thread_deadlines.py ...                                       [100%]
+
+================================== FAILURES ===================================
+________________ test_no_bare_stdlib_logger_outside_whitelist _________________
+
+    def test_no_bare_stdlib_logger_outside_whitelist() -> None:
+        """Ноль голых stdlib-логгеров в четырёх деревьях. Литерал, не вывод из кода."""
+        hits = _scan()
+>       assert hits == [], "голый stdlib-логгер вернулся:\n" + "\n".join(
+            f"  {h.path}:{h.lineno}  getLogger({h.arg}) — "
+            f"заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной"
+            for h in hits
+        )
+E       AssertionError: голый stdlib-логгер вернулся:
+E           Services/camera_device/plugin_base.py:969  getLogger('camera_device.session') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/camera_device/plugin_base.py:481  getLogger('camera_device.session') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/camera_device/session.py:51  getLogger('camera_device.session') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/code_reader/driver.py:23  getLogger('code_reader.driver') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/hikvision_camera/driver.py:63  getLogger('hikvision_camera.driver') — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           Services/hikvision_camera/service.py:13  getLogger(__name__) — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E           multiprocess_prototype/frontend/widgets/chrome/run_control.py:32  getLogger(__name__) — заменить на get_std_logger(__name__) либо внести в WHITELIST с причиной
+E       assert [Hit(path='Se...name__'), ...] == []
+E
+E         Left contains 7 more items, first extra item: Hit(path='Services/camera_device/plugin_base.py', lineno=969, arg="'camera_device.session'")
+E         Use -v to get more diff
+
+logger_module\tests\test_std_logger_guard.py:173: AssertionError
+___________ test_a5_recipe_set_has_the_literal_count_and_robot_demo ___________
+
+    def test_a5_recipe_set_has_the_literal_count_and_robot_demo() -> None:
+        """Страж «ноль наблюдений»: параметризация видит ровно 30 рецептов, robot_demo включён."""
+>       assert len(ALL_RECIPES) == RECIPE_COUNT, ALL_RECIPES
+E       AssertionError: ['bridge_synth', 'camera_device_demo', 'camera_robot_calibration', 'color_inspect', 'dataset_circle_capture', 'dualcam_synth', ...]
+E       assert 31 == 30
+E        +  where 31 = len(['bridge_synth', 'camera_device_demo', 'camera_robot_calibration', 'color_inspect', 'dataset_circle_capture', 'dualcam_synth', ...])
+
+process_manager_module\tests\test_dotted_process_name.py:164: AssertionError
+_____________________ test_m10_recipe_set_is_the_known_23 _____________________
+
+    def test_m10_recipe_set_is_the_known_23() -> None:
+        """Страж «ноль наблюдений»: рецептов ровно 30 и в них есть процессы."""
+>       assert len(ALL_RECIPES) == _RECIPE_COUNT, ALL_RECIPES
+E       AssertionError: ['bridge_synth', 'camera_device_demo', 'camera_robot_calibration', 'color_inspect', 'dataset_circle_capture', 'dualcam_synth', ...]
+E       assert 31 == 30
+E        +  where 31 = len(['bridge_synth', 'camera_device_demo', 'camera_robot_calibration', 'color_inspect', 'dataset_circle_capture', 'dualcam_synth', ...])
+
+process_manager_module\tests\test_unapplied_metadata_check.py:368: AssertionError
+____________________ test_qt_tests_collect_through_policy _____________________
+
+    def test_qt_tests_collect_through_policy():
+        """R3: GUI тест-файл собирает через ``gui_memory_policy().collect_now()``, не ``gc.collect()``."""
+        scan = _scan_repo()
+        _assert_scan_is_not_vacuous(scan)
+        violations = r3_violations(scan.calls)
+>       assert not violations, "R3: " + _describe(violations)
+E       AssertionError: R3: 6 вызовов в 3 файлах:
+E           multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py:174 gc.collect()  [multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py::shm]
+E           multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py:196 gc.collect()  [multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py::make_wiring]
+E           multiprocess_prototype/frontend/tests/test_deferred_shm_copy.py:181 gc.collect()  [multiprocess_prototype/frontend/tests/test_deferred_shm_copy.py::shm]
+E           multiprocess_prototype/frontend/tests/test_deferred_shm_copy.py:276 gc.collect()  [multiprocess_prototype/frontend/tests/test_deferred_shm_copy.py::make_wiring]
+E           multiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py:263 gc.collect()  [multiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py::make_wiring]
+E           multiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py:356 gc.collect()  [multiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py::run]
+E       assert not [GcCall(path='multiprocess_prototype/frontend/tests/test_deferred_copy_hazards.py', attr='collect', key='multiprocess_...ultiprocess_prototype/frontend/tests/test_frame_overload_real_objects.py::run', lineno=356, is_gui=True, is_test=True)]
+
+tests\test_gc_policy_guard.py:381: AssertionError
+============================== warnings summary ===============================
+app_module\tests\test_f1_task10_acceptance.py:206
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\app_module\tests\test_f1_task10_acceptance.py:206: PytestUnknownMarkWarning: Unknown pytest.mark.harness_smoke - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.harness_smoke
+
+app_module\tests\test_f1_task10_acceptance.py:234
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\app_module\tests\test_f1_task10_acceptance.py:234: PytestUnknownMarkWarning: Unknown pytest.mark.harness_smoke - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.harness_smoke
+
+app_module\tests\test_f1_task10_acceptance.py:257
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\app_module\tests\test_f1_task10_acceptance.py:257: PytestUnknownMarkWarning: Unknown pytest.mark.harness_smoke - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.harness_smoke
+
+data_schema_module\tests\test_read_field.py:847
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\data_schema_module\tests\test_read_field.py:847: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+data_schema_module\tests\test_read_field.py:856
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\data_schema_module\tests\test_read_field.py:856: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+frontend_module\components\common\__init__.py:13
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:416
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:416: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:462
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:462: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:472
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:472: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:482
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:482: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:500
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:500: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:531
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:531: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:554
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:554: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:582
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:582: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_stop_wave_last.py:200
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:200: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+process_manager_module\tests\test_stop_wave_last.py:234
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:234: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+process_manager_module\tests\test_stop_wave_last.py:482
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:482: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+process_manager_module\tests\test_stop_wave_last.py:507
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:507: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+process_manager_module\tests\test_stop_wave_last.py:562
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:562: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=1460 collected_objects=97833 enabled_violations=0 foreign_collections=1 max_pause_ms=82.016 total_pause_ms=382.1
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 1
+  o (abandoned)
+G4 threads without scope path: 13
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: router-sender-router_ProcessManager
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: aggregation-window-timer
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: ProcessManager_readiness_snapshot
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: ProcessManager_message_processor
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: ProcessManager_keyed-pm-lifecycle-0
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: ProcessManager_state_monitor
+  process_manager_module/tests/test_stop_wave_last.py::test_main_child_4s_then_last_child_2s_both_exited_through_pm_area :: QueueFeederThread
+  process_manager_module/tests/test_stop_wave_last.py::test_phase_last_wave_visible_between_last_signal_and_done :: QueueFeederThread
+  process_manager_module/tests/test_stop_wave_last.py::test_last_child_stop_deadline_null_until_signalled_then_from_own_signal :: QueueFeederThread
+  shared_resources_module/tests/test_exit_loss_line_acceptance.py::test_a2_buffered_n_reported_literal :: QueueFeederThread
+  shared_resources_module/tests/test_exit_loss_line_acceptance.py::test_a3_in_flight_with_empty_buffer_still_released :: QueueFeederThread
+  shared_resources_module/tests/test_reader_gone_hazards.py::TestH5H6HookIdempotentAndPlainQueueUntouched::test_second_call_is_noop :: QueueFeederThread
+  shared_resources_module/tests/test_reader_gone_hazards.py::TestH7BufferedCountIsExact::test_n_buffered_items_give_n :: QueueFeederThread
+=========================== short test summary info ===========================
+FAILED logger_module/tests/test_std_logger_guard.py::test_no_bare_stdlib_logger_outside_whitelist
+FAILED process_manager_module/tests/test_dotted_process_name.py::test_a5_recipe_set_has_the_literal_count_and_robot_demo
+FAILED process_manager_module/tests/test_unapplied_metadata_check.py::test_m10_recipe_set_is_the_known_23
+FAILED tests/test_gc_policy_guard.py::test_qt_tests_collect_through_policy - ...
+==== 4 failed, 1425 passed, 28 skipped, 19 warnings in 1094.85s (0:18:14) =====
+text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+>               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', 'Services/', 'Plugins/', 'apps/', 'backend_ctl/', 'examples/']' returned non-zero exit status 3221225794.
+
+C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\subprocess.py:571: CalledProcessError
+________________________ test_tests_do_not_reenable_gc ________________________
+
+    def test_tests_do_not_reenable_gc():
+        """R2: тест-файл не включает автосборку; исключения — allowlist (путь::функция + причина)."""
+>       scan = _scan_repo()
+               ^^^^^^^^^^^^
+
+tests\test_gc_policy_guard.py:370:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_gc_policy_guard.py:312: in _scan_repo
+    out = subprocess.run(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+input = None, capture_output = True, timeout = None, check = True
+popenargs = (['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', ...],)
+kwargs = {'cwd': WindowsPath('D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles'), 'stderr': -1, 'stdout': -1}
+process = <Popen: returncode: 3221225794 args: ['git', 'ls-files', '-z', '--', 'multip...>
+stdout = b'', stderr = b'', retcode = 3221225794
+
+    def run(*popenargs,
+            input=None, capture_output=False, timeout=None, check=False, **kwargs):
+        """Run command with arguments and return a CompletedProcess instance.
+
+        The returned instance will have attributes args, returncode, stdout and
+        stderr. By default, stdout and stderr are not captured, and those attributes
+        will be None. Pass stdout=PIPE and/or stderr=PIPE in order to capture them,
+        or pass capture_output=True to capture both.
+
+        If check is True and the exit code was non-zero, it raises a
+        CalledProcessError. The CalledProcessError object will have the return code
+        in the returncode attribute, and output & stderr attributes if those streams
+        were captured.
+
+        If timeout (seconds) is given and the process takes too long,
+         a TimeoutExpired exception will be raised.
+
+        There is an optional argument "input", allowing you to
+        pass bytes or a string to the subprocess's stdin.  If you use this argument
+        you may not also use the Popen constructor's "stdin" argument, as
+        it will be used internally.
+
+        By default, all communication is in bytes, and therefore any "input" should
+        be bytes, and the stdout and stderr will be bytes. If in text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+>               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', 'Services/', 'Plugins/', 'apps/', 'backend_ctl/', 'examples/']' returned non-zero exit status 3221225794.
+
+C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\subprocess.py:571: CalledProcessError
+____________________ test_qt_tests_collect_through_policy _____________________
+
+    def test_qt_tests_collect_through_policy():
+        """R3: GUI тест-файл собирает через ``gui_memory_policy().collect_now()``, не ``gc.collect()``."""
+>       scan = _scan_repo()
+               ^^^^^^^^^^^^
+
+tests\test_gc_policy_guard.py:378:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_gc_policy_guard.py:312: in _scan_repo
+    out = subprocess.run(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+input = None, capture_output = True, timeout = None, check = True
+popenargs = (['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', ...],)
+kwargs = {'cwd': WindowsPath('D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles'), 'stderr': -1, 'stdout': -1}
+process = <Popen: returncode: 3221225794 args: ['git', 'ls-files', '-z', '--', 'multip...>
+stdout = b'', stderr = b'', retcode = 3221225794
+
+    def run(*popenargs,
+            input=None, capture_output=False, timeout=None, check=False, **kwargs):
+        """Run command with arguments and return a CompletedProcess instance.
+
+        The returned instance will have attributes args, returncode, stdout and
+        stderr. By default, stdout and stderr are not captured, and those attributes
+        will be None. Pass stdout=PIPE and/or stderr=PIPE in order to capture them,
+        or pass capture_output=True to capture both.
+
+        If check is True and the exit code was non-zero, it raises a
+        CalledProcessError. The CalledProcessError object will have the return code
+        in the returncode attribute, and output & stderr attributes if those streams
+        were captured.
+
+        If timeout (seconds) is given and the process takes too long,
+         a TimeoutExpired exception will be raised.
+
+        There is an optional argument "input", allowing you to
+        pass bytes or a string to the subprocess's stdin.  If you use this argument
+        you may not also use the Popen constructor's "stdin" argument, as
+        it will be used internally.
+
+        By default, all communication is in bytes, and therefore any "input" should
+        be bytes, and the stdout and stderr will be bytes. If in text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+>               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', 'Services/', 'Plugins/', 'apps/', 'backend_ctl/', 'examples/']' returned non-zero exit status 3221225794.
+
+C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\subprocess.py:571: CalledProcessError
+_____________________ test_allowlist_has_no_dead_entries ______________________
+
+    def test_allowlist_has_no_dead_entries():
+        """Каждая запись allowlist — с причиной и с живым ``gc.enable()`` под своим ключом."""
+>       scan = _scan_repo()
+               ^^^^^^^^^^^^
+
+tests\test_gc_policy_guard.py:423:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_gc_policy_guard.py:312: in _scan_repo
+    out = subprocess.run(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+input = None, capture_output = True, timeout = None, check = True
+popenargs = (['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', ...],)
+kwargs = {'cwd': WindowsPath('D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles'), 'stderr': -1, 'stdout': -1}
+process = <Popen: returncode: 3221225794 args: ['git', 'ls-files', '-z', '--', 'multip...>
+stdout = b'', stderr = b'', retcode = 3221225794
+
+    def run(*popenargs,
+            input=None, capture_output=False, timeout=None, check=False, **kwargs):
+        """Run command with arguments and return a CompletedProcess instance.
+
+        The returned instance will have attributes args, returncode, stdout and
+        stderr. By default, stdout and stderr are not captured, and those attributes
+        will be None. Pass stdout=PIPE and/or stderr=PIPE in order to capture them,
+        or pass capture_output=True to capture both.
+
+        If check is True and the exit code was non-zero, it raises a
+        CalledProcessError. The CalledProcessError object will have the return code
+        in the returncode attribute, and output & stderr attributes if those streams
+        were captured.
+
+        If timeout (seconds) is given and the process takes too long,
+         a TimeoutExpired exception will be raised.
+
+        There is an optional argument "input", allowing you to
+        pass bytes or a string to the subprocess's stdin.  If you use this argument
+        you may not also use the Popen constructor's "stdin" argument, as
+        it will be used internally.
+
+        By default, all communication is in bytes, and therefore any "input" should
+        be bytes, and the stdout and stderr will be bytes. If in text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+>               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', 'Services/', 'Plugins/', 'apps/', 'backend_ctl/', 'examples/']' returned non-zero exit status 3221225794.
+
+C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\subprocess.py:571: CalledProcessError
+___________ test_tests_do_not_touch_freeze_outside_own_interpreter ____________
+
+    def test_tests_do_not_touch_freeze_outside_own_interpreter():
+        """R4: файл под ``tests/`` не трогает заморозку gc и слот владельца, если он не в ``collect_ignore``."""
+>       _assert_scan_is_not_vacuous(_scan_repo())
+                                    ^^^^^^^^^^^^
+
+tests\test_gc_policy_guard.py:438:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_gc_policy_guard.py:312: in _scan_repo
+    out = subprocess.run(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+input = None, capture_output = True, timeout = None, check = True
+popenargs = (['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', ...],)
+kwargs = {'cwd': WindowsPath('D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles'), 'stderr': -1, 'stdout': -1}
+process = <Popen: returncode: 3221225794 args: ['git', 'ls-files', '-z', '--', 'multip...>
+stdout = b'', stderr = b'', retcode = 3221225794
+
+    def run(*popenargs,
+            input=None, capture_output=False, timeout=None, check=False, **kwargs):
+        """Run command with arguments and return a CompletedProcess instance.
+
+        The returned instance will have attributes args, returncode, stdout and
+        stderr. By default, stdout and stderr are not captured, and those attributes
+        will be None. Pass stdout=PIPE and/or stderr=PIPE in order to capture them,
+        or pass capture_output=True to capture both.
+
+        If check is True and the exit code was non-zero, it raises a
+        CalledProcessError. The CalledProcessError object will have the return code
+        in the returncode attribute, and output & stderr attributes if those streams
+        were captured.
+
+        If timeout (seconds) is given and the process takes too long,
+         a TimeoutExpired exception will be raised.
+
+        There is an optional argument "input", allowing you to
+        pass bytes or a string to the subprocess's stdin.  If you use this argument
+        you may not also use the Popen constructor's "stdin" argument, as
+        it will be used internally.
+
+        By default, all communication is in bytes, and therefore any "input" should
+        be bytes, and the stdout and stderr will be bytes. If in text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+>               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['git', 'ls-files', '-z', '--', 'multiprocess_framework/', 'multiprocess_prototype/', 'Services/', 'Plugins/', 'apps/', 'backend_ctl/', 'examples/']' returned non-zero exit status 3221225794.
+
+C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\subprocess.py:571: CalledProcessError
+_________________ test_static_own_shutdown_count[framework-0] _________________
+
+scope_name = 'framework', expected = 0
+
+    @pytest.mark.parametrize(("scope_name", "expected"), [("framework", 0), ("repo", 0)])
+    def test_static_own_shutdown_count(scope_name: str, expected: int) -> None:
+        """G-9: производственных потомков BaseManager со своим ``shutdown`` — 0 по шести корням (1.2b-3)."""
+>       found = _classes_with_own_shutdown()
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_manager_shutdown_1_2b_2_acceptance.py:269:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_manager_shutdown_1_2b_2_acceptance.py:227: in _classes_with_own_shutdown
+    out = subprocess.run(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+input = None, capture_output = True, timeout = None, check = True
+popenargs = (['git', 'ls-files', 'multiprocess_framework', 'Services', 'Plugins', 'multiprocess_prototype', ...],)
+kwargs = {'cwd': WindowsPath('D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles'), 'encoding': 'utf-8', 'stderr': -1, 'stdout': -1, ...}
+process = <Popen: returncode: 3221225794 args: ['git', 'ls-files', 'multiprocess_frame...>
+stdout = '', stderr = '', retcode = 3221225794
+
+    def run(*popenargs,
+            input=None, capture_output=False, timeout=None, check=False, **kwargs):
+        """Run command with arguments and return a CompletedProcess instance.
+
+        The returned instance will have attributes args, returncode, stdout and
+        stderr. By default, stdout and stderr are not captured, and those attributes
+        will be None. Pass stdout=PIPE and/or stderr=PIPE in order to capture them,
+        or pass capture_output=True to capture both.
+
+        If check is True and the exit code was non-zero, it raises a
+        CalledProcessError. The CalledProcessError object will have the return code
+        in the returncode attribute, and output & stderr attributes if those streams
+        were captured.
+
+        If timeout (seconds) is given and the process takes too long,
+         a TimeoutExpired exception will be raised.
+
+        There is an optional argument "input", allowing you to
+        pass bytes or a string to the subprocess's stdin.  If you use this argument
+        you may not also use the Popen constructor's "stdin" argument, as
+        it will be used internally.
+
+        By default, all communication is in bytes, and therefore any "input" should
+        be bytes, and the stdout and stderr will be bytes. If in text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+>               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['git', 'ls-files', 'multiprocess_framework', 'Services', 'Plugins', 'multiprocess_prototype', 'apps', 'backend_ctl']' returned non-zero exit status 3221225794.
+
+C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\subprocess.py:571: CalledProcessError
+___________________ test_static_own_shutdown_count[repo-0] ____________________
+
+scope_name = 'repo', expected = 0
+
+    @pytest.mark.parametrize(("scope_name", "expected"), [("framework", 0), ("repo", 0)])
+    def test_static_own_shutdown_count(scope_name: str, expected: int) -> None:
+        """G-9: производственных потомков BaseManager со своим ``shutdown`` — 0 по шести корням (1.2b-3)."""
+>       found = _classes_with_own_shutdown()
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_manager_shutdown_1_2b_2_acceptance.py:269:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+tests\test_manager_shutdown_1_2b_2_acceptance.py:227: in _classes_with_own_shutdown
+    out = subprocess.run(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+input = None, capture_output = True, timeout = None, check = True
+popenargs = (['git', 'ls-files', 'multiprocess_framework', 'Services', 'Plugins', 'multiprocess_prototype', ...],)
+kwargs = {'cwd': WindowsPath('D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles'), 'encoding': 'utf-8', 'stderr': -1, 'stdout': -1, ...}
+process = <Popen: returncode: 3221225794 args: ['git', 'ls-files', 'multiprocess_frame...>
+stdout = '', stderr = '', retcode = 3221225794
+
+    def run(*popenargs,
+            input=None, capture_output=False, timeout=None, check=False, **kwargs):
+        """Run command with arguments and return a CompletedProcess instance.
+
+        The returned instance will have attributes args, returncode, stdout and
+        stderr. By default, stdout and stderr are not captured, and those attributes
+        will be None. Pass stdout=PIPE and/or stderr=PIPE in order to capture them,
+        or pass capture_output=True to capture both.
+
+        If check is True and the exit code was non-zero, it raises a
+        CalledProcessError. The CalledProcessError object will have the return code
+        in the returncode attribute, and output & stderr attributes if those streams
+        were captured.
+
+        If timeout (seconds) is given and the process takes too long,
+         a TimeoutExpired exception will be raised.
+
+        There is an optional argument "input", allowing you to
+        pass bytes or a string to the subprocess's stdin.  If you use this argument
+        you may not also use the Popen constructor's "stdin" argument, as
+        it will be used internally.
+
+        By default, all communication is in bytes, and therefore any "input" should
+        be bytes, and the stdout and stderr will be bytes. If in text mode, any
+        "input" should be a string, and stdout and stderr will be strings decoded
+        according to locale encoding, or by "encoding" if set. Text mode is
+        triggered by setting any of text, encoding, errors or universal_newlines.
+
+        The other arguments are the same as for the Popen constructor.
+        """
+        if input is not None:
+            if kwargs.get('stdin') is not None:
+                raise ValueError('stdin and input arguments may not both be used.')
+            kwargs['stdin'] = PIPE
+
+        if capture_output:
+            if kwargs.get('stdout') is not None or kwargs.get('stderr') is not None:
+                raise ValueError('stdout and stderr arguments may not be used '
+                                 'with capture_output.')
+            kwargs['stdout'] = PIPE
+            kwargs['stderr'] = PIPE
+
+        with Popen(*popenargs, **kwargs) as process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=timeout)
+            except TimeoutExpired as exc:
+                process.kill()
+                if _mswindows:
+                    # Windows accumulates the output in a single blocking
+                    # read() call run on child threads, with the timeout
+                    # being done in a join() on those threads.  communicate()
+                    # _after_ kill() is required to collect that and add it
+                    # to the exception.
+                    exc.stdout, exc.stderr = process.communicate()
+                else:
+                    # POSIX _communicate already populated the output so
+                    # far into the TimeoutExpired exception.
+                    process.wait()
+                raise
+            except:  # Including KeyboardInterrupt, communicate handled that.
+                process.kill()
+                # We don't call process.wait() as .__exit__ does that for us.
+                raise
+            retcode = process.poll()
+            if check and retcode:
+>               raise CalledProcessError(retcode, process.args,
+                                         output=stdout, stderr=stderr)
+E               subprocess.CalledProcessError: Command '['git', 'ls-files', 'multiprocess_framework', 'Services', 'Plugins', 'multiprocess_prototype', 'apps', 'backend_ctl']' returned non-zero exit status 3221225794.
+
+C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\subprocess.py:571: CalledProcessError
+________________ test_no_test_dir_is_invisible_to_every_runner ________________
+
+    def test_no_test_dir_is_invisible_to_every_runner() -> None:
+        """Ни один каталог тестов не остаётся вне обоих прогонщиков без названной причины.
+
+        ДЕВЯТЬ случаев класса «тесты-невидимки» чинились поимённо — H.1, ревью 5.13, Ф6.х,
+        Ф3.4, Ф8.5, 2026-08-10 (фронт), задача 4.0. Каждый раз ставился страж на СВОЮ зону:
+        `modules/`, `Services`+`Plugins`, фронт прототипа. Класс от этого не закрывался —
+        следующий каталог заводили в зоне, которую ни один страж не сторожит, и он снова
+        был невидим. Замер 4.0: 114 файлов в 19 каталогах вне обоих прогонщиков, среди них
+        четыре красных теста, прожившие красными после ренейма D4 никем не замеченные.
+
+        Этот страж судит РЕПОЗИТОРИЙ целиком: каталог с `test_*.py` обязан быть покрыт
+        корневым `testpaths`, либо `modules/pytest.ini`, либо назван в
+        `_RUNNERLESS_BY_DECISION` с причиной. Третьего исхода нет — «невидимый» перестаёт
+        быть состоянием по умолчанию и становится решением, которое кто-то подписал.
+        """
+        repo_root = _MODULES_ROOT.parents[1]
+        root_entries = _root_testpaths()
+        fw_entries = _testpaths_from_ini()
+        modules_prefix = _MODULES_ROOT.relative_to(repo_root).as_posix()
+
+        def covered(rel: str) -> bool:
+            if any(rel == e or rel.startswith(e.rstrip("/") + "/") for e in root_entries):
+                return True
+            if not rel.startswith(modules_prefix + "/"):
+                return False
+            inner = rel[len(modules_prefix) + 1 :]
+            return any(inner == e or inner.startswith(e.rstrip("/") + "/") for e in fw_entries)
+
+        invisible = sorted(
+            rel for rel in _dirs_with_test_files(repo_root) if not covered(rel) and rel not in _RUNNERLESS_BY_DECISION
+        )
+>       assert not invisible, (
+            f"каталоги с тестами вне ОБОИХ прогонщиков: {invisible}. "
+            "Эти тесты не гоняются нигде — добавьте путь в корневой testpaths "
+            "(pyproject.toml) или в modules/pytest.ini, либо впишите каталог в "
+            "_RUNNERLESS_BY_DECISION с причиной, за которую кто-то отвечает."
+        )
+E       AssertionError: каталоги с тестами вне ОБОИХ прогонщиков: ['data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/_shared/fanin/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/calibration/camera_robot/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/control/robot_control/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/filter/line_filter/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/hub/device_hub/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/database/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/drawing_io/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/frame_buffer/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/frame_saver/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/otel_export/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/robot_draw/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/robot_io/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/telemetry_sink/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/blob_detector/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/blob_filter/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/blur/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/center_crop/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/circle_detector/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/color_mask/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/contour_draw/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/contour_finder/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/crop/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/edge_detection/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/hsv_mask/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/image_adjust/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/mask_to_frame/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/morphology/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/pixel_to_robot/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/points_render/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/presence_watch/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/resize/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/robot_scale/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/roi_crop/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/segmentation/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/strokes_to_points/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/text_vector/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/processing/word_layout/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/render/circle_draw/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/render/overlay_draw/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/render/render_overlay/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/render/renderer_compositor/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/runtime/chain_executor/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/runtime/worker_pool/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sim/layer_preview/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sim/mjpeg_sink/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sim/pult_web/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sim/robot_host/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sim/scene_source/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sinks/modbus_sink/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sources/camera_service/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sources/capture/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/sources/synthetic_frame_source/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/auth/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/camera_device/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/code_reader/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/control_panel/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/dataset_gen/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/device_hub/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/documents/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/frame_buffer/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/hikvision_camera/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/journal/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/layer_render/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/line_sim/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/ml_inference/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/ml_train/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/modbus/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/otel_export/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/phone_gateway/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/robot_comm/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/sql/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Services/vfd_comm/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Utils/fps_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/apps/line_sim/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/backend_ctl/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/examples/minimal_app/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/actions_module/handlers/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/actions_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/app_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/base_manager/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/chain_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/channel_routing_module/observability/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/channel_routing_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/command_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/config_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/config_module/tools/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/console_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/data_schema_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/data_schema_module/tests/extensions', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/dispatch_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/display_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/error_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/event_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/frontend_module/graph/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/frontend_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/frontend_module/tests/integration', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/frontend_module/tests/state', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/logger_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/message_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/process_manager_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/process_module/plugins/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/process_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/recipe/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/registers_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/router_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/service_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/shared_resources_module/buffers/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/shared_resources_module/memory/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/shared_resources_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/state_store_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/statistics_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/telemetry_readmodel_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_framework/modules/worker_module/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/adapters/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/backend/assembly/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/backend/config/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/backend/displays/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/backend/state/adapters/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/backend/state/recipes/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/backend/state/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/backend/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/backend/topology/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/domain/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/actions/middleware/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/actions/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/bridge/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/forms/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/prefs/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/state/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/access/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/chrome/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/dialogs/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/displays/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/image_panel/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/primitives/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/displays/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/journals/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/observability/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/pipeline/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/plugins/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/processes/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/recipes/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/camera/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/control_panel/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/devices_common/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/hikvision/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/neural/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/phone/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/robot/calibration/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/robot/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/vfd/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/administration/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/appearance/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/history/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/system/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/recipes/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/registers/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/multiprocess_prototype/splash/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/robot/pc_platform_probe', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/alpha_sim/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/atlas/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/capacity_bench/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/code_stats/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/commit_audit/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/docs_verify/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/graph_slice/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/lifecycle_guards/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/machine_gate_tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/memory/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/nav_bench/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/observability_seal/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/plans_progress/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/stand_gate/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/sync/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/test_ratio', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/scripts/validate_commit/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/_shared/fanin/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/calibration/camera_robot/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/control/robot_control/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/filter/line_filter/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/hub/device_hub/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/io/database/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/io/drawing_io/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/io/frame_buffer/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/io/frame_saver/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/io/otel_export/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/io/robot_draw/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/io/robot_io/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/io/telemetry_sink/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/blob_detector/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/blob_filter/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/blur/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/center_crop/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/circle_detector/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/color_mask/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/contour_draw/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/contour_finder/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/crop/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/edge_detection/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/hsv_mask/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/image_adjust/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/mask_to_frame/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/morphology/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/pixel_to_robot/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/points_render/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/presence_watch/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/resize/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/robot_scale/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/roi_crop/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/segmentation/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/strokes_to_points/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/text_vector/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/processing/word_layout/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/render/circle_draw/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/render/overlay_draw/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/render/render_overlay/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/render/renderer_compositor/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/runtime/chain_executor/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/runtime/worker_pool/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sim/layer_preview/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sim/mjpeg_sink/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sim/pult_web/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sim/robot_host/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sim/scene_source/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sinks/modbus_sink/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sources/camera_service/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sources/capture/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/sources/synthetic_frame_source/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Plugins/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/auth/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/camera_device/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/code_reader/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/control_panel/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/dataset_gen/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/device_hub/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/documents/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/frame_buffer/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/hikvision_camera/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/layer_render/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/line_sim/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/ml_inference/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/ml_train/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/modbus/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/otel_export/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/phone_gateway/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/robot_comm/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/sql/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Services/vfd_comm/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/Utils/fps_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/apps/line_sim/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/backend_ctl/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/examples/minimal_app/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/actions_module/handlers/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/actions_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/app_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/base_manager/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/chain_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/channel_routing_module/observability/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/channel_routing_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/command_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/config_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/config_module/tools/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/console_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/data_schema_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/data_schema_module/tests/extensions', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/dispatch_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/display_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/error_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/event_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/frontend_module/graph/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/frontend_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/frontend_module/tests/integration', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/frontend_module/tests/state', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/logger_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/message_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/process_manager_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/process_module/plugins/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/process_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/recipe/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/registers_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/router_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/service_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/shared_resources_module/buffers/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/shared_resources_module/memory/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/shared_resources_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/state_store_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/statistics_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/telemetry_readmodel_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_framework/modules/worker_module/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/adapters/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/backend/assembly/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/backend/config/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/backend/displays/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/backend/state/adapters/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/backend/state/recipes/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/backend/state/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/backend/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/backend/topology/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/domain/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/actions/middleware/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/actions/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/bridge/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/forms/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/prefs/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/state/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/access/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/chrome/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/dialogs/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/displays/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/image_panel/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/primitives/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/displays/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/observability/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/pipeline/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/plugins/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/processes/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/recipes/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/camera/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/control_panel/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/devices_common/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/hikvision/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/neural/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/phone/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/robot/calibration/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/robot/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/vfd/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/administration/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/appearance/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/history/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/system/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/recipes/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/registers/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/multiprocess_prototype/splash/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/robot/pc_platform_probe', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/alpha_sim/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/atlas/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/capacity_bench/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/code_stats/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/commit_audit/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/docs_verify/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/graph_slice/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/lifecycle_guards/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/machine_gate_tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/memory/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/nav_bench/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/observability_seal/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/plans_progress/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/stand_gate/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/sync/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/test_ratio', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/tests', 'data/atlas/checkout/55c1bf164406-448eb19b/scripts/validate_commit/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/_shared/fanin/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/calibration/camera_robot/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/control/robot_control/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/filter/line_filter/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/hub/device_hub/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/io/database/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/io/drawing_io/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/io/frame_buffer/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/io/frame_saver/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/io/otel_export/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/io/robot_draw/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/io/robot_io/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/io/telemetry_sink/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/blob_detector/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/blob_filter/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/blur/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/center_crop/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/circle_detector/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/color_mask/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/contour_draw/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/contour_finder/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/crop/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/edge_detection/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/hsv_mask/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/image_adjust/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/mask_to_frame/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/morphology/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/pixel_to_robot/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/points_render/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/presence_watch/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/resize/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/robot_scale/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/roi_crop/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/segmentation/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/strokes_to_points/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/text_vector/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/processing/word_layout/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/render/circle_draw/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/render/overlay_draw/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/render/render_overlay/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/render/renderer_compositor/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/runtime/chain_executor/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/runtime/worker_pool/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sim/layer_preview/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sim/mjpeg_sink/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sim/pult_web/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sim/robot_host/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sim/scene_source/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sinks/modbus_sink/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sources/camera_service/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sources/capture/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/sources/synthetic_frame_source/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Plugins/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/auth/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/camera_device/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/code_reader/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/control_panel/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/dataset_gen/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/device_hub/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/documents/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/frame_buffer/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/hikvision_camera/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/journal/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/layer_render/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/line_sim/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/ml_inference/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/ml_train/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/modbus/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/otel_export/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/phone_gateway/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/robot_comm/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/sql/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Services/vfd_comm/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/Utils/fps_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/apps/line_sim/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/backend_ctl/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/examples/minimal_app/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/actions_module/handlers/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/actions_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/app_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/base_manager/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/chain_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/channel_routing_module/observability/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/channel_routing_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/command_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/config_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/config_module/tools/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/console_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/data_schema_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/data_schema_module/tests/extensions', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/dispatch_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/display_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/error_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/event_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/frontend_module/graph/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/frontend_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/frontend_module/tests/integration', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/frontend_module/tests/state', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/logger_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/message_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/process_manager_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/process_module/plugins/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/process_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/recipe/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/registers_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/router_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/service_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/shared_resources_module/buffers/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/shared_resources_module/memory/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/shared_resources_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/state_store_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/statistics_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/telemetry_readmodel_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_framework/modules/worker_module/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/adapters/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/backend/assembly/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/backend/config/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/backend/displays/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/backend/state/adapters/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/backend/state/recipes/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/backend/state/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/backend/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/backend/topology/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/domain/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/actions/middleware/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/actions/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/bridge/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/forms/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/prefs/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/state/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/access/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/chrome/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/dialogs/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/displays/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/image_panel/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/primitives/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/displays/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/journals/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/observability/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/pipeline/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/plugins/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/processes/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/recipes/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/camera/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/control_panel/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/devices_common/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/hikvision/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/neural/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/phone/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/robot/calibration/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/robot/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/services/vfd/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/administration/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/appearance/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/history/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/system/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/frontend/widgets/tabs/settings/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/recipes/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/registers/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/multiprocess_prototype/splash/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/robot/pc_platform_probe', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/alpha_sim/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/atlas/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/capacity_bench/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/code_stats/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/commit_audit/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/docs_verify/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/graph_slice/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/lifecycle_guards/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/machine_gate_tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/memory/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/nav_bench/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/observability_seal/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/plans_progress/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/stand_gate/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/sync/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/test_ratio', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/tests', 'data/atlas/checkout/fdd9c7f05d20-448eb19b/scripts/validate_commit/tests']. Эти тесты не гоняются нигде — добавьте путь в корневой testpaths (pyproject.toml) или в modules/pytest.ini, либо впишите каталог в _RUNNERLESS_BY_DECISION с причиной, за которую кто-то отвечает.
+E       assert not ['data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/_shared/fanin/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/P...d01-448eb19b/Plugins/hub/device_hub/tests', 'data/atlas/checkout/0584ddc32d01-448eb19b/Plugins/io/database/tests', ...]
+
+tests\test_module_tiers.py:454: AssertionError
+============================== warnings summary ===============================
+app_module\tests\test_f1_task10_acceptance.py:206
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\app_module\tests\test_f1_task10_acceptance.py:206: PytestUnknownMarkWarning: Unknown pytest.mark.harness_smoke - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.harness_smoke
+
+app_module\tests\test_f1_task10_acceptance.py:234
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\app_module\tests\test_f1_task10_acceptance.py:234: PytestUnknownMarkWarning: Unknown pytest.mark.harness_smoke - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.harness_smoke
+
+app_module\tests\test_f1_task10_acceptance.py:257
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\app_module\tests\test_f1_task10_acceptance.py:257: PytestUnknownMarkWarning: Unknown pytest.mark.harness_smoke - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.harness_smoke
+
+data_schema_module\tests\test_read_field.py:847
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\data_schema_module\tests\test_read_field.py:847: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+data_schema_module\tests\test_read_field.py:856
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\data_schema_module\tests\test_read_field.py:856: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+frontend_module\components\common\__init__.py:13
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:416
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:416: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:462
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:462: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:472
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:472: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:482
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:482: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:500
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:500: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:531
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:531: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:554
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:554: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_pm_responsive_during_children_stop.py:582
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_pm_responsive_during_children_stop.py:582: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(90)
+
+process_manager_module\tests\test_stop_wave_last.py:200
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:200: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+process_manager_module\tests\test_stop_wave_last.py:234
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:234: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+process_manager_module\tests\test_stop_wave_last.py:482
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:482: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+process_manager_module\tests\test_stop_wave_last.py:507
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:507: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+process_manager_module\tests\test_stop_wave_last.py:562
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\multiprocess_framework\modules\process_manager_module\tests\test_stop_wave_last.py:562: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=1466 collected_objects=103156 enabled_violations=0 foreign_collections=1 max_pause_ms=148.701 total_pause_ms=613.6
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 1
+  o (abandoned)
+G4 threads without scope path: 13
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: router-sender-router_ProcessManager
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: aggregation-window-timer
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: ProcessManager_readiness_snapshot
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: ProcessManager_message_processor
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: ProcessManager_keyed-pm-lifecycle-0
+  process_manager_module/tests/test_lifecycle_command_classes.py::test_lt_command_registration_matches_class_table[process.create] :: ProcessManager_state_monitor
+  process_manager_module/tests/test_stop_wave_last.py::test_main_child_4s_then_last_child_2s_both_exited_through_pm_area :: QueueFeederThread
+  process_manager_module/tests/test_stop_wave_last.py::test_phase_last_wave_visible_between_last_signal_and_done :: QueueFeederThread
+  process_manager_module/tests/test_stop_wave_last.py::test_last_child_stop_deadline_null_until_signalled_then_from_own_signal :: QueueFeederThread
+  shared_resources_module/tests/test_exit_loss_line_acceptance.py::test_a2_buffered_n_reported_literal :: QueueFeederThread
+  shared_resources_module/tests/test_exit_loss_line_acceptance.py::test_a3_in_flight_with_empty_buffer_still_released :: QueueFeederThread
+  shared_resources_module/tests/test_reader_gone_hazards.py::TestH5H6HookIdempotentAndPlainQueueUntouched::test_second_call_is_noop :: QueueFeederThread
+  shared_resources_module/tests/test_reader_gone_hazards.py::TestH7BufferedCountIsExact::test_n_buffered_items_give_n :: QueueFeederThread
+=========================== short test summary info ===========================
+FAILED logger_module/tests/test_after_shutdown_outcome.py::test_warning_race_no_true_after_shutdown_returns
+FAILED logger_module/tests/test_std_logger_guard.py::test_no_bare_stdlib_logger_outside_whitelist
+FAILED process_manager_module/tests/test_dotted_process_name.py::test_a5_recipe_set_has_the_literal_count_and_robot_demo
+FAILED process_manager_module/tests/test_unapplied_metadata_check.py::test_m10_recipe_set_is_the_known_23
+FAILED shared_resources_module/tests/test_reader_gone_hazards.py::TestH3MarkAfterWriterLooked::test_writer_exits_soon_after_late_mark
+FAILED tests/test_declarations_leak_order_independence.py::test_statistics_then_process_module_order_matches_the_reverse_order
+FAILED tests/test_gc_policy_guard.py::test_gui_code_has_no_gc_calls - subproc...
+FAILED tests/test_gc_policy_guard.py::test_tests_do_not_reenable_gc - subproc...
+FAILED tests/test_gc_policy_guard.py::test_qt_tests_collect_through_policy - ...
+FAILED tests/test_gc_policy_guard.py::test_allowlist_has_no_dead_entries - su...
+FAILED tests/test_gc_policy_guard.py::test_tests_do_not_touch_freeze_outside_own_interpreter
+FAILED tests/test_manager_shutdown_1_2b_2_acceptance.py::test_static_own_shutdown_count[framework-0]
+FAILED tests/test_manager_shutdown_1_2b_2_acceptance.py::test_static_own_shutdown_count[repo-0]
+FAILED tests/test_module_tiers.py::test_no_test_dir_is_invisible_to_every_runner
+==== 14 failed, 1415 passed, 28 skipped, 19 warnings in 1078.03s (0:17:58) ====
