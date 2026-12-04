@@ -35,6 +35,7 @@ reply-поля для request-response. Плюс MCP-сервер (официа�
 | `harness.py` | ✓ готово | `BackendHarness` — headless-спавн прототипа + env-restore + kill-tree |
 | `dump_capabilities.py` | ✓ готово | CLI drift-gate `docs/contracts/CAPABILITIES.md` (`python -m backend_ctl.dump_capabilities`) |
 | `probes/` | ✓ готово | Ручные live-пробники (g1/g7/telemetry/smoke) — вынесены из корня (C.2) |
+| `probes/camera_stand_probe.py` | ✓ готово | Приёмка стенда камер: камерные плагины и считыватели ID3013 (блок code_reader_sdk в state процесса), JSON + таблица («нет данных» у пустых значений), код выхода; detect_failed — только при отказе обоих чтений; проверена на дублёрах, на приборах не запускалась (К1, 2026-12-03) |
 | Тесты (unit) | ✓ зелёные | driver / wrappers / telemetry / mcp / session / interfaces — на fake-транспорте |
 | Тесты (live) | ✓ зелёные | 11+ suites на реальном spawn через harness; C.0 reconnect-якорь |
 

@@ -1,0 +1,12 @@
+.....................................................                    [100%]
+============================== warnings summary ===============================
+process_manager_module/tests/test_unapplied_metadata_check.py::test_m1_one_join_source_metadata_inspector_is_one_error
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=53 collected_objects=15217 enabled_violations=0 foreign_collections=0 max_pause_ms=122.190 total_pause_ms=176.7
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+53 passed, 1 warning in 7.82s

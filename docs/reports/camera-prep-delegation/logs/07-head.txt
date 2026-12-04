@@ -1,0 +1,4 @@
+# Копия рецепта hikvision_letter_robot БЕЗ переподключения камеры — стенд H6
+# (plans/2026-11-26_device-common-base/tasks/H6.md, пункт 1): обрыв связи проверяют и с reconnect: true (оригинал), и с reconnect: false (этот файл).
+# Отличия в значениях ровно два: name и config.reconnect у камеры camera_0.
+# Рецепт hikvision_letter_robot — БОЕВОЙ тракт робота-укладчика на ПРОМ-камере.

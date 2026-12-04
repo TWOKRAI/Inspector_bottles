@@ -1,19 +1,36 @@
 # -*- coding: utf-8 -*-
-"""Приёмка стенда камер через backend_ctl: опрос камерных плагинов, таблица, JSON, код выхода.
+"""Приёмка стенда камер через backend_ctl: опрос камерных плагинов и считывателей, таблица, JSON, код выхода.
 
 Бэкенд поднимается отдельно (``BACKEND_CTL=1 ... --headless --autostart``), скрипт только читает::
 
     python -m backend_ctl.probes.camera_stand_probe --port 8765 --processes p1,p2 \
         [--plugins n1,n2] --seconds 60 --interval 5 --out stand.json
 
-Каждые ``--interval`` секунд на каждый плагин: блок ``processes.<p>.state.plugins.<n>`` командой
-``state.get`` и уровни ``introspect.telemetry`` (опрос, публикацию телеметрии скрипт не включает).
-Опрос удачен, только если пришли оба ответа; прошлые числа вместо неудачного не подставляются.
+Источники двух видов. Камерный плагин: каждые ``--interval`` секунд блок
+``processes.<p>.state.plugins.<n>`` командой ``state.get`` и уровни ``introspect.telemetry``
+(опрос, публикацию телеметрии скрипт не включает); опрос удачен, только если пришли оба ответа.
+Считыватель кодов ID3013 (на ядре камер не построен, блока ``link`` и уровня ``fps`` у него нет):
+блок ``processes.<p>.state.code_reader_sdk``; источник — удачный ``state.get``, чьё значение —
+dict с ключами ``device_held`` и ``device_state``, удачный опрос — удачный ``state.get`` того же
+блока, уровни ему не нужны. Имя строки отчёта — ``code_reader_sdk``; с ``--plugins`` источник
+читается, только если это имя названо, а среди блоков ``processes.<p>.state.plugins`` оно не
+ищется. Камерное чтение делается всегда, и при ``--plugins code_reader_sdk``.
 
-Код 0 означает «каждый процесс из ``--processes`` дал хотя бы один камерный плагин, каждый плагин
-наблюдался и его ``frames`` росли». Код 1 — причины лежат в ``failures`` плагина и в ``errors``
-отчёта. Код 2 — неверные аргументы. Набор плагинов определяется дважды, в начале и в конце:
-плагин, появившийся только в конце, получает ``no_samples``.
+Прошлые числа вместо неудачного опроса не подставляются. Процесс «не прочитался»
+(``detect_failed`` в конце прогона) — только если неудачны оба чтения, камерное и считывателя;
+чтение, которое не проводилось (``--plugins`` без ``code_reader_sdk``), не в счёт, решает камерное.
+
+Код 0 означает «каждый процесс из ``--processes`` дал хотя бы один источник, каждый источник
+наблюдался и его ``frames`` росли». Код 1 — причины лежат в ``failures`` источника и в ``errors``
+отчёта. Код 2 — неверные аргументы. Набор источников определяется дважды, в начале и в конце:
+источник, появившийся только в конце, получает ``no_samples``.
+
+Числа, которых считыватель не отдаёт (``fps_mean``, ``fps_min``, ``param_errors_count``,
+``lost_frames``, ``incomplete``, ``lost_packets``, ``trigger_missed``, ``link_state``,
+``link_outages``, ``link_attempts``), в JSON — ``null``, не 0; ``fps`` из разности кадров не
+вычисляется: проба показывает только то, что отдал прибор, а вычисленное число выглядело бы
+измеренным (рост кадров уже проверяет ``frames_stalled``). В таблице на stdout пустое значение
+(``None``) печатается словами ``нет данных`` — во всех строках одинаково.
 """
 
 from __future__ import annotations
@@ -32,6 +49,10 @@ from backend_ctl import BackendDriver
 from backend_ctl.protocol import unwrap
 
 _TIMEOUT_S = 5.0
+# Имя источника-считывателя: ключ его блока в state процесса и имя строки отчёта.
+_READER = "code_reader_sdk"
+# Пустая ячейка таблицы (значение None): одна пометка для всех строк, и камерных тоже.
+_NO_DATA = "нет данных"
 # Метрики, без которых вердикт не выносится.
 _REQUIRED = ("frames", "dropped", "errors")
 # Метрики, которые уходят в JSON значением последнего удачного опроса.
@@ -99,14 +120,30 @@ def _plugin_levels(drv: Any, process: str) -> dict:
     return _dig(leaf, "levels", "state", "plugins") or {}
 
 
-def _detect(drv: Any, process: str, wanted: list[str] | None) -> list[str] | None:
-    """Камерные плагины процесса (или запрошенные из ``wanted``); ``None`` — дерево не прочиталось."""
+def _camera_read(drv: Any, process: str, wanted: list[str] | None) -> tuple[list[str] | None, bool]:
+    """Камерное чтение процесса: (имена камерных плагинов, чтение удачно). Имена ``None`` — не прочиталось."""
     blocks = _state_value(drv, f"processes.{process}.state.plugins")
     if blocks is None:
-        return None
+        return None, False
     if wanted is not None:
-        return [n for n in wanted if isinstance(blocks.get(n), dict)]
-    return [n for n, b in blocks.items() if isinstance(b, dict) and "device_held" in b and "link" in b]
+        # Имя считывателя среди камерных блоков не ищется: его источник — отдельный блок state.
+        return [n for n in wanted if n != _READER and isinstance(blocks.get(n), dict)], True
+    return [n for n, b in blocks.items() if isinstance(b, dict) and "device_held" in b and "link" in b], True
+
+
+def _reader_read(drv: Any, process: str) -> tuple[dict | None, bool]:
+    """Чтение считывателя: (блок-источник, чтение удачно). Источник — dict с обоими ключами-признаками."""
+    path = f"processes.{process}.state.{_READER}"
+    leaf = _ask(
+        lambda: drv.send_command("ProcessManager", "state.get", {"path": path}, timeout=_TIMEOUT_S),
+        f"state.get {path}",
+    )
+    if leaf.get("status") != "ok":
+        return None, False
+    block = leaf.get("value")
+    if isinstance(block, dict) and "device_held" in block and "device_state" in block:
+        return block, True
+    return None, True
 
 
 def _summarize(samples: list[Sample], failed_polls: int) -> dict:
@@ -158,11 +195,70 @@ def _summarize(samples: list[Sample], failed_polls: int) -> dict:
     }
 
 
+def _summarize_reader(blocks: list[dict], failed_polls: int) -> dict:
+    """Строка отчёта считывателя с теми же кодами причин; числа — из блока, неотдаваемое — ``None``."""
+    block = blocks[-1] if blocks else {}
+    frames = [_num(b.get("frames")) for b in blocks]
+    errors = [v for b in blocks if (v := _num(b.get("errors"))) is not None]
+    last = {name: _num(block.get(name)) for name in _REQUIRED}
+
+    failures: list[str] = []
+    if not blocks:
+        failures.append("no_samples")
+    elif len(blocks) == 1:
+        failures.append("too_few_samples")
+    if failed_polls:
+        failures.append("failed_poll")
+    if blocks:
+        failures += [f"missing_metric:{name}" for name in _REQUIRED if last[name] is None]
+        if block.get("device_state") != "running":
+            failures.append("state_not_grabbing")
+        if last["dropped"] is not None and last["dropped"] > 0:
+            failures.append("dropped")
+        if last["errors"] is not None and last["errors"] > errors[0]:
+            failures.append("errors_grew")
+    if len(blocks) > 1:
+        # Положительное доказательство: оба числа есть и последнее больше предпоследнего.
+        prev, cur = frames[-2], frames[-1]
+        if prev is None or cur is None or not cur > prev:
+            failures.append("frames_stalled")
+        if any(b < a for a, b in pairwise(f for f in frames if f is not None)):
+            failures.append("frames_reset")
+
+    device = block.get("device")
+    return {
+        "failures": failures,
+        "failed_polls": failed_polls,
+        "samples": len(blocks),
+        "fps_mean": None,
+        "fps_min": None,
+        **last,
+        "param_errors_count": None,
+        "lost_frames": None,
+        "incomplete": None,
+        "lost_packets": None,
+        "trigger_missed": None,
+        "state": block.get("device_state"),
+        "link_state": None,
+        "link_outages": None,
+        "link_attempts": None,
+        "identity_serial": device.get("serial") if isinstance(device, dict) else None,
+    }
+
+
 def _observe(drv: Any, args: argparse.Namespace, report: dict) -> None:
     """Опросить стенд и заполнить ``report``."""
     processes: list[str] = args.processes
-    names = {p: _detect(drv, p, args.plugins) or [] for p in processes}
-    samples: dict[tuple[str, str], list[Sample]] = {(p, n): [] for p in processes for n in names[p]}
+    want_reader = args.plugins is None or _READER in args.plugins
+    cameras: dict[str, list[str]] = {}
+    readers: dict[str, bool] = {}
+    for p in processes:
+        found, _ = _camera_read(drv, p, args.plugins)
+        cameras[p] = found or []
+        readers[p] = want_reader and _reader_read(drv, p)[0] is not None
+
+    samples: dict[tuple[str, str], list] = {(p, n): [] for p in processes for n in cameras[p]}
+    samples.update({(p, _READER): [] for p in processes if readers[p]})
     failed = dict.fromkeys(samples, 0)
 
     ticks = int(args.seconds / args.interval + 1e-9) + 1
@@ -170,34 +266,48 @@ def _observe(drv: Any, args: argparse.Namespace, report: dict) -> None:
     for tick in range(ticks if samples else 0):
         time.sleep(max(0.0, start + tick * args.interval - time.monotonic()))
         for p in processes:
-            if not names[p]:
-                continue
-            blocks = {n: _state_value(drv, f"processes.{p}.state.plugins.{n}") for n in names[p]}
-            levels = _plugin_levels(drv, p)
-            for n, block in blocks.items():
-                metrics = _dig(levels, n)
-                if block is None or metrics is None:
-                    failed[(p, n)] += 1
+            if cameras[p]:
+                blocks = {n: _state_value(drv, f"processes.{p}.state.plugins.{n}") for n in cameras[p]}
+                levels = _plugin_levels(drv, p)
+                for n, block in blocks.items():
+                    metrics = _dig(levels, n)
+                    if block is None or metrics is None:
+                        failed[(p, n)] += 1
+                    else:
+                        samples[(p, n)].append((block, metrics))
+            if readers[p]:
+                block, _ = _reader_read(drv, p)
+                if block is None:
+                    failed[(p, _READER)] += 1
                 else:
-                    samples[(p, n)].append((block, metrics))
+                    samples[(p, _READER)].append(block)
 
-    # Повторное определение набора: плагин, которого не было в начале, не наблюдался — это не зелёный.
+    # Повторное определение набора: источник, которого не было в начале, не наблюдался — это не зелёный.
     for p in processes:
-        late = _detect(drv, p, args.plugins)
-        if late is None:
+        late, camera_ok = _camera_read(drv, p, args.plugins)
+        reader_ok: bool | None = None  # чтение не проводилось — в вердикте не участвует
+        if want_reader:
+            block, reader_ok = _reader_read(drv, p)
+            if block is not None and not readers[p]:
+                readers[p] = True
+                samples[(p, _READER)], failed[(p, _READER)] = [], 0
+        # «Не прочитался» — только когда неудачны оба чтения (камерное и считывателя).
+        if not camera_ok and reader_ok is not True:
             report["errors"].append(f"detect_failed:{p}")
-            late = []
-        for n in late:
-            if n not in names[p]:
-                names[p].append(n)
+        for n in late or []:
+            if n not in cameras[p]:
+                cameras[p].append(n)
                 samples[(p, n)], failed[(p, n)] = [], 0
 
     for p in processes:
-        if not names[p]:
+        if not cameras[p] and not readers[p]:
             report["errors"].append(f"no_camera_plugin:{p}")
-        report["processes"][p] = {"plugins": {n: _summarize(samples[(p, n)], failed[(p, n)]) for n in names[p]}}
+        rows = {n: _summarize(samples[(p, n)], failed[(p, n)]) for n in cameras[p]}
+        if readers[p]:
+            rows[_READER] = _summarize_reader(samples[(p, _READER)], failed[(p, _READER)])
+        report["processes"][p] = {"plugins": rows}
     for n in args.plugins or []:
-        if not any(n in names[p] for p in processes):
+        if not any(n in cameras[p] or (n == _READER and readers[p]) for p in processes):
             report["errors"].append(f"plugin_not_found:{n}")
 
 
@@ -217,7 +327,8 @@ def _print_table(report: dict) -> None:
     for p, entry in report["processes"].items():
         for n, row in entry["plugins"].items():
             cells = [
-                f"{v:.1f}" if isinstance(v, float) else "-" if v is None else str(v) for v in map(row.get, _COLUMNS)
+                f"{v:.1f}" if isinstance(v, float) else _NO_DATA if v is None else str(v)
+                for v in map(row.get, _COLUMNS)
             ]
             rows.append((p, n, *cells, ",".join(row["failures"]) or "ok"))
     widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]

@@ -1,0 +1,1 @@
+delegation_check: docs=6 names=0 readme_blocks=0 quotes=42 protected=0 red=0

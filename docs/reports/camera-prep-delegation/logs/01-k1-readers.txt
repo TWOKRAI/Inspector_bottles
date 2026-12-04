@@ -1,0 +1,953 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 70 items
+
+backend_ctl\tests\test_camera_stand_probe_readers.py FFFFFFFFFFFFFFFFFFF [ 27%]
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF..FFFFFFF                      [100%]
+
+================================== FAILURES ===================================
+__________________ test_quad_four_sources_all_growing_exit_0 __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:269: in test_quad_four_sources_all_growing_exit_0
+    assert report["errors"] == []
+E   AssertionError: assert ['detect_fail...gin:reader_2'] == []
+E
+E     Left contains 4 more items, first extra item: 'detect_failed:reader_1'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+camera_1  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+___________________________ test_reader_row_literal ___________________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:286: in test_reader_row_literal
+    assert reader_row(report, "reader_2") == {
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_2: строки считывателя нет, errors=['detect_failed:reader_1', 'detect_failed:reader_2', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+camera_1  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+_________________ test_camera_rows_unchanged_next_to_readers __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:315: in test_camera_rows_unchanged_next_to_readers
+    reader_row(report)  # якорь: считыватель в этом же прогоне наблюдается
+    ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'detect_failed:reader_2', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+camera_1  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+____________ test_reader_missing_number_is_null_not_zero[fps_mean] ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+____________ test_reader_missing_number_is_null_not_zero[fps_min] _____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_______ test_reader_missing_number_is_null_not_zero[param_errors_count] _______
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________ test_reader_missing_number_is_null_not_zero[lost_frames] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________ test_reader_missing_number_is_null_not_zero[incomplete] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________ test_reader_missing_number_is_null_not_zero[lost_packets] __________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_________ test_reader_missing_number_is_null_not_zero[trigger_missed] _________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________ test_reader_missing_number_is_null_not_zero[link_state] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________ test_reader_missing_number_is_null_not_zero[link_outages] __________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_________ test_reader_missing_number_is_null_not_zero[link_attempts] __________
+backend_ctl\tests\test_camera_stand_probe_readers.py:328: in test_reader_missing_number_is_null_not_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_________________________ test_reader_zero_stays_zero _________________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:339: in test_reader_zero_stays_zero
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________________ test_reader_device_none_gives_null_serial __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:351: in test_reader_device_none_gives_null_serial
+    assert reader_row(report)["identity_serial"] is None
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+________________ test_reader_param_errors_text_is_not_carried _________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:362: in test_reader_param_errors_text_is_not_carried
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________ test_reader_poll_does_not_need_telemetry_levels[refused] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:383: in test_reader_poll_does_not_need_telemetry_levels
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+________ test_reader_poll_does_not_need_telemetry_levels[levels_none] _________
+backend_ctl\tests\test_camera_stand_probe_readers.py:383: in test_reader_poll_does_not_need_telemetry_levels
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________ test_reader_poll_does_not_need_telemetry_levels[raises] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:383: in test_reader_poll_does_not_need_telemetry_levels
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+______ test_reader_poll_does_not_need_telemetry_levels[no_plugin_levels] ______
+backend_ctl\tests\test_camera_stand_probe_readers.py:383: in test_reader_poll_does_not_need_telemetry_levels
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_____________ test_mixed_process_levels_failure_hits_camera_only ______________
+backend_ctl\tests\test_camera_stand_probe_readers.py:397: in test_mixed_process_levels_failure_hits_camera_only
+    assert sorted(plugins(report, "combo")) == ["code_reader_sdk", "hikvision"]
+E   AssertionError: assert ['hikvision'] == ['code_reader..., 'hikvision']
+E
+E     At index 0 diff: 'hikvision' != 'code_reader_sdk'
+E     Right contains one more item: 'hikvision'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process  plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+combo    hikvision  1        1             25.0      25.0     100     0        0       grabbing  up          0             too_few_samples,failed_poll
+_______ test_reader_source_needs_a_dict_with_both_keys[no_device_held] ________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_2: строки считывателя нет, errors=['detect_failed:reader_2', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+_______ test_reader_source_needs_a_dict_with_both_keys[no_device_state] _______
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_2: строки считывателя нет, errors=['detect_failed:reader_2', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+___________ test_reader_source_needs_a_dict_with_both_keys[string] ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_2: строки считывателя нет, errors=['detect_failed:reader_2', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+____________ test_reader_source_needs_a_dict_with_both_keys[list] _____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_2: строки считывателя нет, errors=['detect_failed:reader_2', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+____________ test_reader_source_needs_a_dict_with_both_keys[none] _____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_2: строки считывателя нет, errors=['detect_failed:reader_2', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+_________ test_reader_source_needs_a_dict_with_both_keys[state_error] _________
+backend_ctl\tests\test_camera_stand_probe_readers.py:438: in test_reader_source_needs_a_dict_with_both_keys
+    assert reader_row(report, "reader_2")["failures"] == []
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_2: строки считывателя нет, errors=['detect_failed:reader_2', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+______________ test_reader_source_is_chosen_by_keys_not_by_truth ______________
+backend_ctl\tests\test_camera_stand_probe_readers.py:451: in test_reader_source_is_chosen_by_keys_not_by_truth
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________ test_reader_not_running_is_state_not_grabbing[stopped] ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:467: in test_reader_not_running_is_state_not_grabbing
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+____________ test_reader_not_running_is_state_not_grabbing[error] _____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:467: in test_reader_not_running_is_state_not_grabbing
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________ test_reader_not_running_is_state_not_grabbing[grabbing] ___________
+backend_ctl\tests\test_camera_stand_probe_readers.py:467: in test_reader_not_running_is_state_not_grabbing
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________ test_reader_not_running_is_state_not_grabbing[Running] ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:467: in test_reader_not_running_is_state_not_grabbing
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_____________ test_reader_not_running_is_state_not_grabbing[None] _____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:467: in test_reader_not_running_is_state_not_grabbing
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________________ test_reader_state_is_taken_from_last_poll __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:479: in test_reader_state_is_taken_from_last_poll
+    assert reader_row(report)["state"] == "running"
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_____________________ test_reader_failure_codes[dropped] ______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________________ test_reader_failure_codes[errors_grew] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________________ test_reader_failure_codes[frames_stalled] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________________ test_reader_failure_codes[frames_reset] ___________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  4        0             25.0      25.0     400     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_________________ test_reader_failure_codes[too_few_samples] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  1        0             25.0      25.0     100     0        0       grabbing  up          0             too_few_samples
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+____________________ test_reader_failure_codes[no_samples] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________________ test_reader_failure_codes[poll_timeout] ___________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  3        0             25.0      25.0     300     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_________________ test_reader_failure_codes[poll_state_error] _________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  3        0             25.0      25.0     300     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________________ test_reader_failure_codes[poll_raises] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  3        0             25.0      25.0     300     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_________________ test_reader_failure_codes[missing_dropped] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________________ test_reader_failure_codes[missing_errors] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________________ test_reader_failure_codes[missing_frames] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________________ test_reader_failure_codes[dropped_nan] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________________ test_reader_failure_codes[dropped_string] __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________________ test_reader_failure_codes[errors_none] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+___________________ test_reader_failure_codes[errors_bool] ____________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:528: in test_reader_failure_codes
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+________________ test_reader_constant_errors_are_not_a_failure ________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:542: in test_reader_constant_errors_are_not_a_failure
+    assert reader_row(report)["errors"] == 3
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_______________________ test_state_get_count_per_run[2] _______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:559: in test_state_get_count_per_run
+    assert reader_row(report)["samples"] == ticks
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     200     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_______________________ test_state_get_count_per_run[3] _______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:559: in test_state_get_count_per_run
+    assert reader_row(report)["samples"] == ticks
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  3        0             25.0      25.0     300     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_______________________ test_state_get_count_per_run[5] _______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:559: in test_state_get_count_per_run
+    assert reader_row(report)["samples"] == ticks
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  5        0             25.0      25.0     500     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+____________ test_process_with_both_reads_failing_is_detect_failed ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:578: in test_process_with_both_reads_failing_is_detect_failed
+    assert reader_row(report)["failures"] == []
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'detect_failed:nope', 'no_camera_plugin:reader_1', 'no_camera_plugin:nope']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR detect_failed:nope
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:nope
+_______________ test_both_final_reads_failing_for_found_reader ________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:589: in test_both_final_reads_failing_for_found_reader
+    assert reader_row(report)["failures"] == []
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+_______ test_final_reader_read_failing_with_camera_read_ok_is_accepted ________
+backend_ctl\tests\test_camera_stand_probe_readers.py:603: in test_final_reader_read_failing_with_camera_read_ok_is_accepted
+    assert reader_row(report)["failures"] == []
+           ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR no_camera_plugin:reader_1
+___ test_final_camera_read_failing_with_reader_read_ok_is_not_detect_failed ___
+backend_ctl\tests\test_camera_stand_probe_readers.py:616: in test_final_camera_read_failing_with_reader_read_ok_is_not_detect_failed
+    assert reader_row(report, "combo")["failures"] == []
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: combo: строки считывателя нет, errors=['detect_failed:combo']
+E   assert 'code_reader_sdk' in {'hikvision': {'dropped': 0, 'errors': 0, 'failed_polls': 0, 'failures': [], ...}}
+---------------------------- Captured stdout call -----------------------------
+process  plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+combo    hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+ERROR detect_failed:combo
+_______ test_reader_that_appears_only_at_end_gets_no_samples[camera_ok] _______
+backend_ctl\tests\test_camera_stand_probe_readers.py:635: in test_reader_that_appears_only_at_end_gets_no_samples
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+ERROR no_camera_plugin:reader_1
+______ test_reader_that_appears_only_at_end_gets_no_samples[camera_fail] ______
+backend_ctl\tests\test_camera_stand_probe_readers.py:635: in test_reader_that_appears_only_at_end_gets_no_samples
+    row = reader_row(report)
+          ^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'no_camera_plugin:reader_1']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR no_camera_plugin:reader_1
+__________________ test_plugins_both_names_give_four_sources __________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:664: in test_plugins_both_names_give_four_sources
+    assert report["errors"] == []
+E   AssertionError: assert ['detect_fail...e_reader_sdk'] == []
+E
+E     Left contains 5 more items, first extra item: 'detect_failed:reader_1'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+camera_0  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+camera_1  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+ERROR detect_failed:reader_1
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+ERROR plugin_not_found:code_reader_sdk
+_______ test_plugins_reader_only_keeps_camera_read_but_takes_no_camera ________
+backend_ctl\tests\test_camera_stand_probe_readers.py:702: in test_plugins_reader_only_keeps_camera_read_but_takes_no_camera
+    assert reader_row(report, "reader_1")["failures"] == []
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:246: in reader_row
+    assert "code_reader_sdk" in found, f"{process}: строки считывателя нет, errors={report['errors']}"
+E   AssertionError: reader_1: строки считывателя нет, errors=['detect_failed:reader_1', 'detect_failed:reader_2', 'no_camera_plugin:camera_0', 'no_camera_plugin:camera_1', 'no_camera_plugin:reader_1', 'no_camera_plugin:reader_2', 'plugin_not_found:code_reader_sdk']
+E   assert 'code_reader_sdk' in {}
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:camera_0
+ERROR no_camera_plugin:camera_1
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+ERROR plugin_not_found:code_reader_sdk
+____________ test_plugins_reader_only_on_reader_processes_is_green ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:718: in test_plugins_reader_only_on_reader_processes_is_green
+    assert report["errors"] == []
+E   AssertionError: assert ['detect_fail...e_reader_sdk'] == []
+E
+E     Left contains 5 more items, first extra item: 'detect_failed:reader_1'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process  plugin  samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+ERROR detect_failed:reader_1
+ERROR detect_failed:reader_2
+ERROR no_camera_plugin:reader_1
+ERROR no_camera_plugin:reader_2
+ERROR plugin_not_found:code_reader_sdk
+________ test_plugins_reader_name_is_not_searched_among_camera_blocks _________
+backend_ctl\tests\test_camera_stand_probe_readers.py:736: in test_plugins_reader_name_is_not_searched_among_camera_blocks
+    assert plugins(report, "reader_1") == {}
+E   AssertionError: assert {'code_reader...alled'], ...}} == {}
+E
+E     Left contains 1 more item:
+E     {'code_reader_sdk': {'dropped': 0,
+E                          'errors': 0,
+E                          'failed_polls': 0,
+E                          'failures': ['frames_stalled'],
+E                          'fps_mean': 25.0,...
+E
+E     ...Full output truncated (14 lines hidden), use '-vv' to show
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+reader_1  code_reader_sdk  2        0             25.0      25.0     100     0        0       grabbing  up          0             frames_stalled
+___ test_plugins_reader_row_comes_from_reader_block_not_from_camera_blocks ____
+backend_ctl\tests\test_camera_stand_probe_readers.py:751: in test_plugins_reader_row_comes_from_reader_block_not_from_camera_blocks
+    assert (row["state"], row["frames"], row["samples"], row["failures"]) == ("running", 220, 2, [])
+E   AssertionError: assert (None, None, ...failed_poll']) == ('running', 220, 2, [])
+E
+E     At index 0 diff: None != 'running'
+E     Use -v to get more diff
+---------------------------- Captured stdout call -----------------------------
+process   plugin           samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state  link_state  link_outages  failures
+reader_1  code_reader_sdk  0        2             -         -        -       -        -       -      -           -             no_samples,failed_poll
+_____________________ test_table_reader_row_says_no_data ______________________
+backend_ctl\tests\test_camera_stand_probe_readers.py:768: in test_table_reader_row_says_no_data
+    assert table_row(out, "reader_1", "code_reader_sdk") == [
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend_ctl\tests\test_camera_stand_probe_readers.py:257: in table_row
+    assert len(rows) == 1, f"строк {process}/{plugin}: {len(rows)} в\n{out}"
+E   AssertionError: строк reader_1/code_reader_sdk: 0 в
+E     process   plugin     samples  failed_polls  fps_mean  fps_min  frames  dropped  errors  state     link_state  link_outages  failures
+E     camera_0  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+E     camera_1  hikvision  2        0             25.0      25.0     220     0        0       grabbing  up          0             ok
+E     ERROR detect_failed:reader_1
+E     ERROR detect_failed:reader_2
+E     ERROR no_camera_plugin:reader_1
+E     ERROR no_camera_plugin:reader_2
+E
+E   assert 0 == 1
+E    +  where 0 = len([])
+___________ test_table_camera_without_fps_and_outages_says_no_data ____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:818: in test_table_camera_without_fps_and_outages_says_no_data
+    assert table_row(capsys.readouterr().out, "camera_0", "hikvision") == [
+E   AssertionError: assert ['camera_0', ...'-', '-', ...] == ['camera_0', ... данных', ...]
+E
+E     At index 4 diff: '-' != 'нет данных'
+E     Use -v to get more diff
+_____________ test_table_camera_without_samples_has_no_dash_cells _____________
+backend_ctl\tests\test_camera_stand_probe_readers.py:848: in test_table_camera_without_samples_has_no_dash_cells
+    assert cells[:-1] == ["camera_0", "hikvision", "0", "2", *[NO_DATA] * 8]
+E   AssertionError: assert ['camera_0', ...'-', '-', ...] == ['camera_0', ... данных', ...]
+E
+E     At index 4 diff: '-' != 'нет данных'
+E     Use -v to get more diff
+============================== warnings summary ===============================
+backend_ctl/tests/test_camera_stand_probe_readers.py::test_quad_four_sources_all_growing_exit_0
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\cam-prep\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_quad_four_sources_all_growing_exit_0
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_row_literal
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_camera_rows_unchanged_next_to_readers
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[fps_mean]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[fps_min]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[param_errors_count]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[lost_frames]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[incomplete]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[lost_packets]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[trigger_missed]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[link_state]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[link_outages]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_missing_number_is_null_not_zero[link_attempts]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_zero_stays_zero
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_device_none_gives_null_serial
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_param_errors_text_is_not_carried
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_poll_does_not_need_telemetry_levels[refused]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_poll_does_not_need_telemetry_levels[levels_none]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_poll_does_not_need_telemetry_levels[raises]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_poll_does_not_need_telemetry_levels[no_plugin_levels]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_mixed_process_levels_failure_hits_camera_only
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[no_device_held]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[no_device_state]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[string]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[list]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[none]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_needs_a_dict_with_both_keys[state_error]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_source_is_chosen_by_keys_not_by_truth
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_not_running_is_state_not_grabbing[stopped]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_not_running_is_state_not_grabbing[error]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_not_running_is_state_not_grabbing[grabbing]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_not_running_is_state_not_grabbing[Running]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_not_running_is_state_not_grabbing[None]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_state_is_taken_from_last_poll
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[dropped]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[errors_grew]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[frames_stalled]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[frames_reset]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[too_few_samples]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[no_samples]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[poll_timeout]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[poll_state_error]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[poll_raises]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[missing_dropped]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[missing_errors]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[missing_frames]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[dropped_nan]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[dropped_string]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[errors_none]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_failure_codes[errors_bool]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_constant_errors_are_not_a_failure
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_state_get_count_per_run[2]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_state_get_count_per_run[3]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_state_get_count_per_run[5]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_process_with_both_reads_failing_is_detect_failed
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_both_final_reads_failing_for_found_reader
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_final_reader_read_failing_with_camera_read_ok_is_accepted
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_final_camera_read_failing_with_reader_read_ok_is_not_detect_failed
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_that_appears_only_at_end_gets_no_samples[camera_ok]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_reader_that_appears_only_at_end_gets_no_samples[camera_fail]
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_both_names_give_four_sources
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_reader_only_keeps_camera_read_but_takes_no_camera
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_reader_only_on_reader_processes_is_green
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_reader_name_is_not_searched_among_camera_blocks
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_plugins_reader_row_comes_from_reader_block_not_from_camera_blocks
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_table_reader_row_says_no_data
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_table_camera_without_fps_and_outages_says_no_data
+FAILED backend_ctl/tests/test_camera_stand_probe_readers.py::test_table_camera_without_samples_has_no_dash_cells
+=================== 68 failed, 2 passed, 1 warning in 3.05s ===================

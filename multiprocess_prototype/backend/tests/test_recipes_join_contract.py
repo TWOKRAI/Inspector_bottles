@@ -38,6 +38,7 @@ STITCHER = {"inputs": ["frame", "region"], "mode": "join", "primary": "frame"}
 COLLECTORS_BEFORE: dict[str, dict[str, dict]] = {
     "dataset_circle_capture": {"crop": J},
     "hikvision_letter_robot": {"recog": J},
+    "hikvision_letter_robot_noreconn": {"recog": J},
     "letter_angle_inspect": {"crop": J},
     "letter_robot_sim": {"recog": J},
     "line_filter_inspect": {"draw": J},
@@ -49,6 +50,7 @@ COLLECTORS_AFTER: dict[str, dict[str, dict]] = {
     **COLLECTORS_BEFORE,
     "dataset_circle_capture": {"crop": J, "draw": J},
     "hikvision_letter_robot": {"recog": J, "draw": J},
+    "hikvision_letter_robot_noreconn": {"recog": J, "draw": J},
     "letter_angle_inspect": {"crop": J, "draw": J},
     "letter_robot_sim": {"recog": J, "draw": J},
 }

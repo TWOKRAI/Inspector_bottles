@@ -1,0 +1,17 @@
+Scanning ....
+[scan] git ls-files: 11405 total, 11382 kept, 23 dropped (ext:23, meta:0, big:0)
+[build_project_map] 11382 files, 1315 unique dirs, 1252 cache misses, 348.5ms
+[resolve] 9754 resolved, 14304 unresolved (of 24058 total specs)
+[resolve_imports] project_map 350.3ms, suffix_idx 31.6ms, suffix_resolve 89.3ms, total 471.3ms
+[build_graphs] 11382 files | maps 16.0ms, imports 477.2ms, calls+inherit 103.8ms, total 597.0ms | 9751 import, 54898 call, 454 inherit edges
+sentrux check — 43 rules checked
+
+Quality: 6871
+
+✗ [Error] no_god_files: 4 god file(s) found (fan-out > 15)
+    Services/journal/tests/test_command_origin.py (fan-out=17)
+    Services/device_hub/tests/test_r2s1d_hazards.py (fan-out=17)
+    Services/device_hub/drivers/robot_driver_v2/ops.py (fan-out=17)
+    Services/device_hub/drivers/robot_driver_v2/driver.py (fan-out=16)
+
+✗ 1 violation(s) found
