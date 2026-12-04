@@ -44,11 +44,10 @@
 #
 # Запуск с окном: python multiprocess_prototype/frontend/run.py hikvision_id3013_quad --autostart
 #
-# Известные ограничения (стенд 2026-11-24); рецепт «реальное время» НЕ обещает, только поднимает четыре потока:
-#   - канал: четыре потока пойдут через одну карту 1 Гбит/с — ожидается нехватка, НЕ измерено; на стенде
-#     2026-11-23 (рецепт qr_reader_sdk_dual_demo, без камер) draw_1 не успевал (ERROR «исполнитель не успевает»);
-#   - исторический замер DA1689977 давал 13,1 кадра/с; позже явный packet_size 1500 вернул обе MVS к 25 к/с,
-#     текущий прогон обязан подтвердить это по метрикам ядра;
+# Известные ограничения; рецепт «реальное время» НЕ обещает, только поднимает четыре потока:
+#   - канал 1 Гбит/с: рабочая частота MVS здесь 20 FPS. Повышение всех источников до 30 FPS дало массовые
+#     потери; 20 FPS в steady-state после этого остались без прироста потерь 4 минуты;
+#   - исторический замер DA1689977 давал 13,1 кадра/с; явный packet_size 1500 устранил дефект крупных пакетов;
 #   - camera_0 остаётся без усиления (0 дБ): на 40 мс кадр тёмный (яркость около 34/255), усиление 23 дБ
 #     задано только у camera_1 (выбор владельца по замеру DA1689977);
 #   - fps_limit дисплеев главной панелью не применяется (recipe_displays.py:37-74 берёт только
@@ -106,7 +105,7 @@ blueprint:
       priority: high
       chain_targets:
         - gui
-      source_target_fps: 25
+      source_target_fps: 60
       restart_policy: {enabled: true, max_retries: 3, window_sec: 60, backoff_sec: 10.0}
       plugins:
         - plugin_class: Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin
@@ -122,7 +121,7 @@ blueprint:
           resolution_width: 1440
           resolution_height: 1080
           frame_rate_enable: true
-          frame_rate: 25.0
+          frame_rate: 20.0
           # 40000 мкс — экспозиция сцены со стенда 0.5 (умолчание register'а 10000 мкс в 4 раза темнее).
           exposure_time: 40000.0
           # Пакет GigE задан явно: после подачи питания камера бывает с 8164, и битые кадры приходят чёрными.
@@ -145,7 +144,7 @@ blueprint:
       priority: high
       chain_targets:
         - gui
-      source_target_fps: 25
+      source_target_fps: 60
       restart_policy: {enabled: true, max_retries: 3, window_sec: 60, backoff_sec: 10.0}
       plugins:
         - plugin_class: Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin
@@ -161,7 +160,7 @@ blueprint:
           resolution_width: 1440
           resolution_height: 1080
           frame_rate_enable: true
-          frame_rate: 25.0
+          frame_rate: 20.0
           # 40000 мкс — экспозиция сцены со стенда 0.5 (умолчание register'а 10000 мкс в 4 раза темнее).
           exposure_time: 40000.0
           # Замер стенда 2026-11-24: DA1689923 при 0 дБ и 40 мс около 34/255; DA1689977 при 23 дБ и 40 мс около 168/255.

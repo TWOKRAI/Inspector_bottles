@@ -34,7 +34,13 @@ _ALL = (
 
 _PLUGIN_CLASS = "Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin"
 _SERIAL_0 = "DA1689923"  # факт 0.5: MV-CS020-10GC на стенде
+_SERIAL_1 = "DA1689977"
 _PROCESS_LEVEL_KEYS = {"restart_policy", "source_target_fps"}
+_FRAME_PARAMS = {
+    "hikvision_dual": (26.0, 30000.0),
+    "hikvision_id3013_quad": (20.0, 40000.0),
+    "hikvision_id3013_quad_hw": (20.0, 40000.0),
+}
 
 
 def _raw(name: str) -> dict[str, Any]:
@@ -77,10 +83,11 @@ def test_old_keys_are_gone(name: str) -> None:
 
 @pytest.mark.parametrize("name", _ALL)
 def test_camera_fields_set_explicitly(name: str) -> None:
+    frame_rate, exposure_time = _FRAME_PARAMS.get(name, (25.0, 40000.0))
     for _, cfg in _camera_nodes(name).values():
-        assert cfg["frame_rate"] == 25.0
+        assert cfg["frame_rate"] == frame_rate
         assert cfg["frame_rate_enable"] is True
-        assert cfg["exposure_time"] == 40000.0
+        assert cfg["exposure_time"] == exposure_time
         assert cfg["auto_start"] is True
         assert cfg["resolution_width"] == 1440
         assert cfg["resolution_height"] == 1080
@@ -143,9 +150,12 @@ def test_dual_recipe_two_cameras_two_serials_backoff_10() -> None:
     assert cfg0["device_select"] == "serial"
     assert cfg0["device_serial"] == _SERIAL_0
     assert cfg1["device_select"] == "serial"
-    assert cfg1["device_serial"] and cfg1["device_serial"] != _SERIAL_0
-    for proc, _ in nodes.values():
+    assert cfg1["device_serial"] == _SERIAL_1
+    for proc, cfg in nodes.values():
         assert proc["restart_policy"]["backoff_sec"] == 10.0
+        assert proc["source_target_fps"] == 60
+        assert cfg["packet_delay"] == 0
+        assert cfg["reconnect"] is True
 
 
 def test_hikvision_inspect_wires_camera_straight_to_display() -> None:

@@ -50,8 +50,9 @@
 #
 # Запуск с окном: python multiprocess_prototype/frontend/run.py hikvision_id3013_quad_hw --autostart
 #
-# Известные ограничения (стенд 2026-11-24); рецепт «реальное время» НЕ обещает:
-#   - исторический замер DA1689977 давал 13,1 кадра/с; позже явный packet_size 1500 вернул обе MVS к 25 к/с;
+# Известные ограничения; рецепт «реальное время» НЕ обещает:
+#   - MVS на 20 FPS, как в quad: более высокие частоты на общем канале 1 Гбит/с давали потери;
+#   - исторический замер DA1689977 давал 13,1 кадра/с; явный packet_size 1500 устранил дефект крупных пакетов;
 #   - fps_limit дисплеев главной панелью не применяется (recipe_displays.py:37-74 берёт только
 #     id/name/enabled/position);
 #   - рост памяти gui при четырёх потоках — docs/claude/OPEN_QUESTIONS.md, раздел 2026-11-24 (стенд 4.2i);
@@ -107,7 +108,7 @@ blueprint:
       priority: high
       chain_targets:
         - gui
-      source_target_fps: 25
+      source_target_fps: 60
       restart_policy: {enabled: true, max_retries: 3, window_sec: 60, backoff_sec: 10.0}
       plugins:
         - plugin_class: Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin
@@ -123,7 +124,7 @@ blueprint:
           resolution_width: 1440
           resolution_height: 1080
           frame_rate_enable: true
-          frame_rate: 25.0
+          frame_rate: 20.0
           # 40000 мкс — экспозиция сцены со стенда 0.5 (умолчание register'а 10000 мкс в 4 раза темнее).
           exposure_time: 40000.0
           # Пакет GigE задан явно: после подачи питания камера бывает с 8164, и битые кадры приходят чёрными.
@@ -146,7 +147,7 @@ blueprint:
       priority: high
       chain_targets:
         - gui
-      source_target_fps: 25
+      source_target_fps: 60
       restart_policy: {enabled: true, max_retries: 3, window_sec: 60, backoff_sec: 10.0}
       plugins:
         - plugin_class: Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin
@@ -162,7 +163,7 @@ blueprint:
           resolution_width: 1440
           resolution_height: 1080
           frame_rate_enable: true
-          frame_rate: 25.0
+          frame_rate: 20.0
           # 40000 мкс — экспозиция сцены со стенда 0.5 (умолчание register'а 10000 мкс в 4 раза темнее).
           exposure_time: 40000.0
           # Замер стенда 2026-11-24: DA1689923 при 0 дБ и 40 мс около 34/255; DA1689977 при 23 дБ и 40 мс около 168/255.

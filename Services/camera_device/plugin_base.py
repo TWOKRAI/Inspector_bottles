@@ -492,7 +492,7 @@ class CameraDevicePlugin(ProcessModulePlugin):
         """
         session = getattr(self, "_session", None)
         st = "idle" if session is None else session.state
-        text = type(self).READINESS_TEXT
+        text = getattr(type(self), "READINESS_TEXT", CameraDevicePlugin.READINESS_TEXT)
         if st == "grabbing":
             return []
         if st == "opening":

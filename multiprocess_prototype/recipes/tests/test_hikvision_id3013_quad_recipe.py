@@ -131,11 +131,12 @@ def test_camera_block(raw: dict[str, Any], camera: str, camera_id: int, serial: 
     assert plugin["camera_id"] == camera_id
     assert plugin["packet_size"] == 1500
     assert plugin["packet_delay"] == 0
+    assert plugin["frame_rate"] == 20.0
     assert plugin["trigger_mode"] == "Off"  # строка, не bool False
     assert isinstance(plugin["trigger_mode"], str)
     assert "gain_auto" not in plugin  # при Continuous усиление молча не пишется
     assert proc["chain_targets"] == ["gui"]
-    assert proc["source_target_fps"] == 25
+    assert proc["source_target_fps"] == 60
     assert proc["priority"] == "high"
 
 
