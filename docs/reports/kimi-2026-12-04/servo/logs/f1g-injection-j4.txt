@@ -1,0 +1,24 @@
+......F                                                                  [100%]
+================================== FAILURES ===================================
+__________________ test_bad_or_spoofed_accept_token_is_loud ___________________
+command_module\tests\test_preempt_stop_all.py:198: in test_bad_or_spoofed_accept_token_is_loud
+    _skipped(common)
+command_module\tests\test_preempt_stop_all.py:95: in _skipped
+    assert reply.wait() == [{"success": True, "devices": {"D": {"status": "skipped", "reason": "stopped"}}}]
+E   AssertionError: assert [{'devices': ...ccess': True}] == [{'devices': ...ccess': True}]
+E
+E     At index 0 diff: {'success': True, 'devices': {'D': {'status': 'ok'}}} != {'success': True, 'devices': {'D': {'status': 'skipped', 'reason': 'stopped'}}}
+E     Use -v to get more diff
+============================== warnings summary ===============================
+command_module/tests/test_preempt_stop_all.py::test_t1_second_common_skips_stopped_device
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=7 collected_objects=6 enabled_violations=0 foreign_collections=0 max_pause_ms=37.040 total_pause_ms=37.4
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED command_module/tests/test_preempt_stop_all.py::test_bad_or_spoofed_accept_token_is_loud
+1 failed, 6 passed, 1 warning in 1.11s
