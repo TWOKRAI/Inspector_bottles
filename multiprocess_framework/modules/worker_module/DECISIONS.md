@@ -136,14 +136,30 @@ STATUS.md явно отмечал: «рантайм ThreadConfig не замен
   `sticky` не задают: служебная запись обходит потолки, и неограниченный набор имён снял бы защиту очереди.
 - Адаптеры PM (`_LifecycleSubmit`, `_TransitionGate`) `cancel_pending` не получают: F1c обязана отказывать
   регистрации `preempts` на исполнителе без него.
-- `ExecutorSpec`: `max_pending_per_key`, `preempt_on_pause: bool = False` (метка для F1p, ядро её не читает); оба —
-  в `describe()` созданного исполнителя.
+- `ExecutorSpec`: `max_pending_per_key`, `preempt_on_pause: bool = False` (метка прохода паузы; читается через
+  `ExecutorManager.preempt_on_pause()`, F1p-R); оба — в `describe()` созданного исполнителя.
 
 **Rejected (F1k):** отдельная очередь служебных записей (рвала бы порядок по ключу со стопом); снятие служебных по
 `cancel_pending(None)` (стоп пропал бы от чужого СТОП или паузы — вердикт `cto`, круг 3); ответ снятым под локом
 (взаимная блокировка с отправителем, который ждёт ответ под своим замком).
 **Refs (F1k):** `plans/2026-11-30_device-signal-foundation/tasks/F1k.md` (Д1–Д6), `design.md` §8, §8а,
 `tests/test_keyed_executor_preempt.py`, `tests/test_keyed_executor_preempt_hazards.py`.
+
+**Дополнение (F1p-R, 2026-12-06): «приём закрыт».** `hold() -> (снято, занято)` / `release()` / свойство `held` — в
+протоколе `OrderedExecutor` и у `KeyedExecutor`; `held` — ещё и в записи созданного исполнителя в `describe()`.
+- `hold()` под одним захватом лока ставит флаг и снимает ждущие обычные ровно как `cancel_pending(None)` (тело общее:
+  `_cancel_locked`); ответы `preempted` — вне лока, на вызывающем потоке, в порядке подачи. Идемпотентен.
+- Пока флаг стоит, `submit` обычной не вложенной записи → `preempted` на вызывающем потоке, `False`, без WARNING. Флаг
+  читается под локом **в том же захвате**, где запись встаёт в очередь или берёт ключ на месте (`inline_if_idle`):
+  после возврата `hold()` запись, не попавшая в очередь до него, не встаёт в очередь и не исполняется на месте (находка
+  N2 проверки задания; хазард-тест `test_keyed_executor_hold_hazards.py`). `system_stopping` (закрыт / `should_reject`)
+  проверяется раньше флага. Служебные (`sticky`) и вложенные операции флаг не видят.
+- `release()` снимает флаг, очередь не трогает. Проход паузы больше не ставит служебный барьер `sticky="pause"`: `sticky`
+  ставит только `CommandManager` (П-СТОП, F1c).
+- `ExecutorManager.preempt_on_pause()` (и в `IExecutorManager`): созданные исполнители с меткой в порядке появления; только
+  свой реестр. Оркестратор и хаб берут меченых отсюда, не из словаря `describe()`.
+**Rejected (F1p-R):** флаг вне лока (гонка N2); отдельный захват для чтения флага и постановки (та же гонка).
+**Refs (F1p-R):** `plans/2026-11-30_device-signal-foundation/tasks/F1p-R.md`, ADR-PM-071 (редакция 2).
 
 ## ADR-WRK-006: `ExecutorManager` — сотрудник процесса, который держит именованные исполнители (Task 1.9m)
 
