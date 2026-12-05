@@ -1,0 +1,85 @@
+{
+ "at": "2026-12-06 00:00:54",
+ "port": 8765,
+ "request": {
+  "target": "devices",
+  "command": "journal.read",
+  "args": {
+   "journal": "command_refusal",
+   "since": 1796504381,
+   "limit": 20,
+   "where": {
+    "process": "devices"
+   }
+  }
+ },
+ "response": {
+  "type": "response",
+  "command": "command.response",
+  "sender": "devices",
+  "targets": [
+   "ProcessManager"
+  ],
+  "queue_type": "system",
+  "request_id": "c369ba9c-4d1e-4885-91ad-9db184fa463d",
+  "success": true,
+  "result": {
+   "v": 1,
+   "records": [
+    {
+     "v": 1,
+     "journal": "command_refusal",
+     "ts": 1796504450.0322878,
+     "process": "devices",
+     "source": "devices",
+     "boot": "72f8068045a2479eacd402813176f5a5",
+     "seq": 1,
+     "event": "refuse",
+     "level": "",
+     "level_no": 0,
+     "repeats": 1,
+     "node": "",
+     "summary": "",
+     "origin": "backend_ctl",
+     "author": "backend_ctl",
+     "author_check": "",
+     "author_verified": false,
+     "subject": "",
+     "subject_kind": "",
+     "op": "robot_point_list",
+     "job_id": "",
+     "ref_seq": 0,
+     "outcome": "",
+     "reason_code": "key_missing",
+     "reason": "",
+     "dur_ms": 0.0,
+     "data": {
+      "refused_by": "key_missing"
+     },
+     "group": "devices",
+     "pos": 34,
+     "cursor": "{\"epoch\":\"975bcb5fb9414bafb7f98a90c503314f\",\"key\":[34],\"pos\":34}"
+    }
+   ],
+   "next": "{\"epoch\":\"975bcb5fb9414bafb7f98a90c503314f\",\"key\":[34],\"pos\":34}",
+   "has_more": false,
+   "lost": false,
+   "dropped": 0,
+   "error": null,
+   "status": "ok",
+   "process": "devices",
+   "boot": "72f8068045a2479eacd402813176f5a5",
+   "config_rev": "1a5d3ba3d066"
+  },
+  "_fence": {
+   "sender": "devices",
+   "inc": 0,
+   "epoch": 0
+  },
+  "_source_channel": "ProcessManager_system",
+  "_receive_info": {
+   "router_id": "router_ProcessManager",
+   "receive_time": 1796504454.4503603
+  }
+ }
+}

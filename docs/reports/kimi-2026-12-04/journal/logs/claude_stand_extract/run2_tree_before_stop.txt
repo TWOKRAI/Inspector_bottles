@@ -1,0 +1,15 @@
+== êÛê?ë?êÁê?ë? 7252
+7252 python.exe 23:59:42 ...D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.venv/Scripts/python.exe multiprocess_prototype/run.py letter_robot_sim --autostart
+  30404 python.exe 23:59:42 ...C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\python.exe" multiprocess_prototype/run.py letter_robot_sim --autostart
+    33620 python.exe 23:59:50 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=30404, pipe_handle=2644)" "--multiprocessing-fork"
+      22648 python.exe 23:59:52 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=5448)" "--multiprocessing-fork"
+      29712 python.exe 23:59:52 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=5888)" "--multiprocessing-fork"
+      35372 python.exe 23:59:53 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=6316)" "--multiprocessing-fork"
+      38140 python.exe 23:59:53 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=6748)" "--multiprocessing-fork"
+      36292 python.exe 23:59:53 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=7188)" "--multiprocessing-fork"
+      37116 python.exe 23:59:54 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=7648)" "--multiprocessing-fork"
+      21720 python.exe 23:59:54 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=6248)" "--multiprocessing-fork"
+      34808 python.exe 23:59:55 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=7840)" "--multiprocessing-fork"
+      30152 python.exe 23:59:55 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=6528)" "--multiprocessing-fork"
+      26388 python.exe 23:59:56 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=5488)" "--multiprocessing-fork"
+      25748 python.exe 23:59:56 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=33620, pipe_handle=7692)" "--multiprocessing-fork"

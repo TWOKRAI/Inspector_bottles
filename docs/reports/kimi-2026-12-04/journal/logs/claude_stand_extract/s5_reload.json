@@ -1,0 +1,29 @@
+{
+ "trimmed_from": "s5_reload.json",
+ "at": "2026-12-06 00:01:17",
+ "request": {
+  "target": "devices",
+  "command": "config.reload",
+  "args": {
+   "observability_recipe_reload": true
+  }
+ },
+ "result": {
+  "success": true,
+  "documents_rejected": [
+   {
+    "journal": "audit",
+    "field": "protected",
+    "layer": "companion",
+    "kind": "unprotect"
+   }
+  ],
+  "documents_overlay_dropped": null,
+  "process": "devices",
+  "source": "inline",
+  "recipe_layer": [
+   "documents.config.journals.audit.protected",
+   "documents.config.journals.command_refusal.protected"
+  ]
+ }
+}

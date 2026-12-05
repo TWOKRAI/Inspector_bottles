@@ -1,0 +1,18 @@
+{
+ "trimmed_from": "e1_journals_devices.json",
+ "at": "2026-12-06 00:07:38",
+ "protected": {
+  "verdict": true,
+  "audit": true,
+  "auth_audit": true,
+  "device_command": true,
+  "user_action": false,
+  "command_refusal": false,
+  "command_unknown": false
+ },
+ "commands": {
+  "default": "command_refusal",
+  "routes": {},
+  "unknown": "command_unknown"
+ }
+}

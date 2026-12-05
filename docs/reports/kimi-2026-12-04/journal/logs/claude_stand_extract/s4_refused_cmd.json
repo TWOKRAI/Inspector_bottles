@@ -1,0 +1,35 @@
+{
+ "at": "2026-12-06 00:00:50",
+ "port": 8765,
+ "request": {
+  "target": "devices",
+  "command": "robot_point_list",
+  "args": null
+ },
+ "response": {
+  "type": "response",
+  "command": "command.response",
+  "sender": "devices",
+  "targets": [
+   "ProcessManager"
+  ],
+  "queue_type": "system",
+  "request_id": "04d3c28e-ae1b-4a96-9d37-971e8a5497cb",
+  "success": false,
+  "result": {
+   "success": false,
+   "error": "key_missing",
+   "command": "robot_point_list"
+  },
+  "_fence": {
+   "sender": "devices",
+   "inc": 0,
+   "epoch": 0
+  },
+  "_source_channel": "ProcessManager_system",
+  "_receive_info": {
+   "router_id": "router_ProcessManager",
+   "receive_time": 1796504450.0343323
+  }
+ }
+}

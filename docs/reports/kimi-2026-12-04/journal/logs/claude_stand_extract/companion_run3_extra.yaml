@@ -1,0 +1,8 @@
+observability:
+  processes:
+    devices:
+      documents:
+        config:
+          journals:
+            audit:
+              protected: false

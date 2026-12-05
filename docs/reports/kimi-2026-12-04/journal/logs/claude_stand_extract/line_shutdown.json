@@ -1,0 +1,22 @@
+{
+ "at": "2026-12-06 00:08:14",
+ "port": 8766,
+ "request": {
+  "cmd": "system.shutdown"
+ },
+ "response": {
+  "accepted": true,
+  "mode": "graceful",
+  "elapsed_s": 0.954,
+  "pm_gone": true,
+  "outcomes": {
+   "camera": "exited",
+   "layers": "exited",
+   "mjpeg": "exited",
+   "pult": "exited",
+   "robot": "exited"
+  },
+  "unconfirmed": [],
+  "timed_out": false
+ }
+}

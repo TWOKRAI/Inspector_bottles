@@ -1,0 +1,39 @@
+{
+ "at": "2026-12-06 00:02:46",
+ "port": 8765,
+ "request": {
+  "target": "devices",
+  "command": "journal.flush",
+  "args": null
+ },
+ "response": {
+  "type": "response",
+  "command": "command.response",
+  "sender": "devices",
+  "targets": [
+   "ProcessManager"
+  ],
+  "queue_type": "system",
+  "request_id": "6922ef73-74e7-4747-ad04-a75114254a14",
+  "success": true,
+  "result": {
+   "status": "ok",
+   "written": 2,
+   "lost": 0,
+   "pending": 0,
+   "process": "devices",
+   "boot": "72f8068045a2479eacd402813176f5a5",
+   "config_rev": "1a5d3ba3d066"
+  },
+  "_fence": {
+   "sender": "devices",
+   "inc": 0,
+   "epoch": 0
+  },
+  "_source_channel": "ProcessManager_system",
+  "_receive_info": {
+   "router_id": "router_ProcessManager",
+   "receive_time": 1796504566.8336449
+  }
+ }
+}
