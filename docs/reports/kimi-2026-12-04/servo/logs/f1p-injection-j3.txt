@@ -1,0 +1,86 @@
+FFFF..FF.FFF                                                             [100%]
+================================== FAILURES ===================================
+_______________________ test_r1_running_run_repeat_stop _______________________
+process_module\tests\test_pause_preempt.py:265: in test_r1_running_run_repeat_stop
+    assert rig.plugin.state is PluginState.RUNNING
+E   AssertionError: assert <PluginState.PAUSED: 'paused'> is <PluginState.RUNNING: 'running'>
+E    +  where <PluginState.PAUSED: 'paused'> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x00000230EFEBD2B0>.state
+E    +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x00000230EFEBD2B0> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._Rig object at 0x00000230EDCB15E0>.plugin
+E    +  and   <PluginState.RUNNING: 'running'> = PluginState.RUNNING
+______________________ test_r2_run_after_park_preempted _______________________
+process_module\tests\test_pause_preempt.py:293: in test_r2_run_after_park_preempted
+    assert rig.driver.wire == ["stop", "get_status", "stop"]
+E   AssertionError: assert ['stop', 'get_status'] == ['stop', 'get_status', 'stop']
+E
+E     Right contains one more item: 'stop'
+E     Use -v to get more diff
+_____________________ test_r3_fault_waiting_run_preempted _____________________
+process_module\tests\test_pause_preempt.py:311: in test_r3_fault_waiting_run_preempted
+    assert rig.driver.wire == ["stop", "get_status", "stop"]
+E   AssertionError: assert ['stop', 'get_status'] == ['stop', 'get_status', 'stop']
+E
+E     Right contains one more item: 'stop'
+E     Use -v to get more diff
+____________________ test_r4_hung_not_confirmed_then_retry ____________________
+process_module\tests\test_pause_preempt.py:326: in test_r4_hung_not_confirmed_then_retry
+    assert rig.plugin.state is PluginState.RUNNING
+E   AssertionError: assert <PluginState.PAUSED: 'paused'> is <PluginState.RUNNING: 'running'>
+E    +  where <PluginState.PAUSED: 'paused'> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x00000230F003AE70>.state
+E    +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x00000230F003AE70> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._Rig object at 0x00000230F0039310>.plugin
+E    +  and   <PluginState.RUNNING: 'running'> = PluginState.RUNNING
+________________________ test_each_lock_hold_under_2s _________________________
+process_module\tests\test_pause_preempt.py:418: in test_each_lock_hold_under_2s
+    assert rig.driver.wire == ["stop", "get_status", "stop"], (delay, rig.driver.wire)
+E   AssertionError: (0.5, ['stop', 'get_status'])
+E   assert ['stop', 'get_status'] == ['stop', 'get_status', 'stop']
+E
+E     Right contains one more item: 'stop'
+E     Use -v to get more diff
+___________________ test_between_passes_cancelled_by_second ___________________
+process_module\tests\test_pause_preempt.py:436: in test_between_passes_cancelled_by_second
+    assert run.replies == [{"success": False, "error": "preempted"}]
+E   AssertionError: assert [{'status': 'ok'}] == [{'error': 'p...cess': False}]
+E
+E     At index 0 diff: {'status': 'ok'} != {'success': False, 'error': 'preempted'}
+E     Use -v to get more diff
+_________________ test_r6_gate_without_pause_action_confirmed _________________
+process_module\tests\test_pause_preempt.py:472: in test_r6_gate_without_pause_action_confirmed
+    assert rig.plugin.pause_calls == 2
+E   assert 1 == 2
+E    +  where 1 = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x00000230F0053620>.pause_calls
+E    +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x00000230F0053620> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._Rig object at 0x00000230F00508C0>.plugin
+_____________________ test_r7_existing_stop_repeat_order ______________________
+process_module\tests\test_pause_preempt.py:489: in test_r7_existing_stop_repeat_order
+    assert rig.driver.wire == ["stop", "stop", "run", "stop", "stop"]
+E   AssertionError: assert ['stop', 'sto...'run', 'stop'] == ['stop', 'sto...stop', 'stop']
+E
+E     Right contains one more item: 'stop'
+E     Use -v to get more diff
+__________________ test_barrier_refusal_is_not_confirmation ___________________
+process_module\tests\test_pause_preempt.py:514: in test_barrier_refusal_is_not_confirmation
+    assert rig.plugin.state is PluginState.RUNNING
+E   AssertionError: assert <PluginState.PAUSED: 'paused'> is <PluginState.RUNNING: 'running'>
+E    +  where <PluginState.PAUSED: 'paused'> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x00000230F00573B0>.state
+E    +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x00000230F00573B0> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._Rig object at 0x00000230F0055550>.plugin
+E    +  and   <PluginState.RUNNING: 'running'> = PluginState.RUNNING
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_repeat_stop
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=12 collected_objects=54 enabled_violations=0 foreign_collections=0 max_pause_ms=32.573 total_pause_ms=33.7
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED process_module/tests/test_pause_preempt.py::test_r1_running_run_repeat_stop
+FAILED process_module/tests/test_pause_preempt.py::test_r2_run_after_park_preempted
+FAILED process_module/tests/test_pause_preempt.py::test_r3_fault_waiting_run_preempted
+FAILED process_module/tests/test_pause_preempt.py::test_r4_hung_not_confirmed_then_retry
+FAILED process_module/tests/test_pause_preempt.py::test_each_lock_hold_under_2s
+FAILED process_module/tests/test_pause_preempt.py::test_between_passes_cancelled_by_second
+FAILED process_module/tests/test_pause_preempt.py::test_r6_gate_without_pause_action_confirmed
+FAILED process_module/tests/test_pause_preempt.py::test_r7_existing_stop_repeat_order
+FAILED process_module/tests/test_pause_preempt.py::test_barrier_refusal_is_not_confirmation
+9 failed, 3 passed, 1 warning in 11.34s

@@ -404,17 +404,13 @@ def test_each_lock_hold_under_2s(make_rig: Callable[..., _Rig]) -> None:
         if rig.plugin.state is not PluginState.PAUSED:
 
             def confirm() -> bool:
-                nonlocal durations
-                duration = rig.reconcile()
-                if rig.plugin.state is PluginState.RUNNING:
-                    durations = [duration]
+                durations.append(rig.reconcile())
                 return rig.plugin.state is PluginState.PAUSED
 
             _until(confirm, 4.0)
         else:
             durations.append(rig.reconcile())
-        assert durations[-1] < 2.0, (delay, durations)
-        assert durations[0] < 2.0, (delay, durations)
+        assert all(duration < 2.0 for duration in durations), (delay, durations)
         assert rig.driver.wire == ["stop", "get_status", "stop"], (delay, rig.driver.wire)
         assert rig.plugin.pause_calls == 2, (delay, rig.plugin.pause_calls)
 
