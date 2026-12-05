@@ -164,6 +164,9 @@ busy = failed
     `multiprocess_framework/modules/process_module/tests/test_pause_preempt_hazards.py`,
     `multiprocess_framework/modules/worker_module/tests/test_keyed_executor_hold_hazards.py`
 
+Приёмки тестера: коммит `cd337bc97` (ветка `tests/f1pr-blind`); взять оба файла оттуда без правок. Импорт
+`Services.device_hub` в `test_pause_preempt.py` остаётся (решение лида 2026-12-06).
+
 Файлы 4 и 8 — приёмочные литералы тестера. Правки `design.md` §8а и пометка в `tasks/F1p.md` — сделаны лидом.
 В ADR-PM-071 записать два остатка: ответы снятым идут на потоке сверки под замком (при `hold` это только первый
 такт); вечно падающий `pause()` держит приём закрытым до цели «работа».
