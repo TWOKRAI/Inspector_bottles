@@ -682,6 +682,11 @@ class PluginLevels:
                 self._departed[writer] = left - 1
 
 
+#: Замок первого построения :class:`PluginLevels` (1.5m-race). Реентерабельный; готовое хранилище читается без
+#: замка (сборка Python с GIL).
+_PLUGIN_LEVELS_LOCK = threading.RLock()
+
+
 def get_or_create_plugin_levels(services: Any) -> Optional[PluginLevels]:
     """Вернуть (создав при необходимости) единое хранилище уровней процесса.
 
@@ -695,6 +700,9 @@ def get_or_create_plugin_levels(services: Any) -> Optional[PluginLevels]:
     ``start``), и шаг сшивки пришлось бы ставить в порядок загрузки, где его
     забудут ровно один раз и молча.
 
+    Одно хранилище на процесс при одновременном первом обращении: построение идёт под
+    :data:`_PLUGIN_LEVELS_LOCK` с повторной проверкой.
+
     Returns:
         Хранилище — либо ``None``, если сервисы не принимают атрибут
         (иммутабельный дубль, ``__slots__``). ``None`` = названный no-op у
@@ -703,12 +711,20 @@ def get_or_create_plugin_levels(services: Any) -> Optional[PluginLevels]:
     existing = getattr(services, PLUGIN_LEVELS_ATTR, None)
     if isinstance(existing, PluginLevels):
         return existing
-    store = PluginLevels()
-    try:
-        setattr(services, PLUGIN_LEVELS_ATTR, store)
-    except Exception:  # noqa: BLE001 — иммутабельные services (дубль/слоты)
-        return None
-    return store
+    with _PLUGIN_LEVELS_LOCK:
+        existing = getattr(services, PLUGIN_LEVELS_ATTR, None)
+        if isinstance(existing, PluginLevels):
+            return existing
+        store = PluginLevels()
+        # Реентерабельный вызов из конструктора уже мог положить хранилище — оно и есть общее.
+        existing = getattr(services, PLUGIN_LEVELS_ATTR, None)
+        if isinstance(existing, PluginLevels):
+            return existing
+        try:
+            setattr(services, PLUGIN_LEVELS_ATTR, store)
+        except Exception:  # noqa: BLE001 — иммутабельные services (дубль/слоты)
+            return None
+        return store
 
 
 #: Ключ поддерева писателей внутри секции ``state`` merge-payload'а.
