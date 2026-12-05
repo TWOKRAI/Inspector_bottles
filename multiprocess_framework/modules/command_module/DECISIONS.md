@@ -151,7 +151,9 @@ keyword-only `reply`) — подделки CM и `BaseCommandManager` не тр�
 
 **Решение.**
 - `ICommandManager.add_observer(name, callback, /)` (то же имя заменяет и сохраняет место), `remove_observer(name, /) -> bool`,
-  `set_observers_enabled(enabled, /)` (умолчание `True`). `callback(phase, ctx)` — синхронно, без замка, в порядке
+  `set_observers_enabled(enabled, /)` (умолчание `True`). (С задачи 1.5m-fix, 2026-12-05: положение выключателя
+  читается свойством `observers_enabled` под тем же замком; своего маркера снаружи не заводят.)
+  `callback(phase, ctx)` — синхронно, без замка, в порядке
   подписки, на потоке события; каждому подписчику своя копия `ctx` из 9 ключей, `data` — по ссылке.
   (С задачи 1.3g, 2026-11-30: ключей 10, добавлен `origin` — вход команды; `sender` берётся из `message["author"]`,
   иначе из `message["sender"]`.)
