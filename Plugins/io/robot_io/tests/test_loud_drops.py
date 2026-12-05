@@ -29,7 +29,7 @@ def _job(char: str, slot: int) -> dict:
 
 
 def _health_lines(services: _Services) -> list[str]:
-    return [text for _level, text in services.logs.records if "[health]" in text]
+    return [text for _level, text in services.logs.records if "RobotIoPlugin: задание потеряно" in text]
 
 
 def test_evictions_are_loud_with_the_evicted_label() -> None:

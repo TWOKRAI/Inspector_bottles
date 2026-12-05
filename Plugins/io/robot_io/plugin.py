@@ -14,6 +14,7 @@ Refs: plans/device-hub.md Фаза 3, Р10
 
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 from typing import Any
@@ -87,6 +88,7 @@ class RobotIoPlugin(ProcessModulePlugin):
         self._ctx = ctx
         self._reg: RobotIoRegisters = self._init_register(ctx)
         self._deque: deque[dict[str, Any]] = deque(maxlen=self._reg.forward_deque_maxlen)
+        self._deque_lock = threading.Lock()
         self._client: DeviceHubClient | None = None
         # Флаг once-per-transition: True = последний запрос был ошибкой
         self._last_was_error = False
@@ -105,8 +107,9 @@ class RobotIoPlugin(ProcessModulePlugin):
 
     def shutdown(self, ctx: PluginContext) -> None:
         """* -> STOPPED: остановить воркер (worker_manager делает stop_worker)."""
-        remaining = len(self._deque)
-        self._deque.clear()
+        with self._deque_lock:
+            remaining = len(self._deque)
+            self._deque.clear()
         self._client = None
         ctx.log_info(
             f"RobotIoPlugin v2: shutdown "
@@ -148,12 +151,35 @@ class RobotIoPlugin(ProcessModulePlugin):
         return items
 
     def _enqueue(self, data: dict) -> None:
-        """Положить задание в forward-deque (deque(maxlen) дропает старые при переполнении)."""
-        was_full = len(self._deque) >= self._deque.maxlen
-        self._deque.append(data)
-        if was_full:
+        """Атомарно вставить задание и взять вытесненное; голос и state — вне замка."""
+        with self._deque_lock:
+            evicted = self._deque[0] if len(self._deque) >= self._deque.maxlen else None
+            self._deque.append(data)
+            if evicted is not None:
+                self._reg.jobs_dropped += 1
+            self._reg.queue_len = len(self._deque)
+        if evicted is not None:
+            self._report_dropped(evicted, "вытеснено из очереди", "robot_io.forward.evicted")
+
+    @staticmethod
+    def _job_label(job: dict) -> str:
+        return job.get("_label") or job.get("_command") or "robot_enqueue_job"
+
+    def _count_dropped(self) -> None:
+        with self._deque_lock:
             self._reg.jobs_dropped += 1
-        self._reg.queue_len = len(self._deque)
+
+    def _report_dropped(self, job: dict, reason: str, context: str) -> None:
+        """Одна health-запись на потерю; дополнительный ``log_warning`` не нужен."""
+        label = self._job_label(job)
+        self._note_job_dropped(label, reason)
+        self._ctx.health.report_error(
+            ResourceUnavailable(f"RobotIoPlugin: задание потеряно ({label}): {reason}"),
+            context=context,
+            throttle=0.0,
+            job=label,
+        )
+        self._publish_state()
 
     def _build_return_data(self, rj: dict) -> dict | None:
         """Поза возврата {x_mm,y_mm,z_mm} → payload robot_return_job. None при кривых данных."""
@@ -220,15 +246,19 @@ class RobotIoPlugin(ProcessModulePlugin):
                 time.sleep(0.1)
                 continue
 
-            if not self._deque:
+            with self._deque_lock:
+                if not self._deque:
+                    job = None
+                else:
+                    job = self._deque.popleft()
+                    self._reg.queue_len = len(self._deque)
+            if job is None:
                 time.sleep(_FORWARDER_POLL_S)
                 continue
 
-            job = self._deque.popleft()
-            self._reg.queue_len = len(self._deque)
-
             if self._client is None:
-                self._reg.jobs_dropped += 1
+                self._count_dropped()
+                self._report_dropped(job, "нет клиента хаба", "robot_io.forward.no_client")
                 continue
 
             # Команда: укладка (robot_enqueue_job, дефолт) или возврат (robot_return_job).
@@ -242,7 +272,7 @@ class RobotIoPlugin(ProcessModulePlugin):
                     timeout=_HUB_REQUEST_TIMEOUT,
                 )
             except Exception as exc:
-                self._reg.jobs_dropped += 1
+                self._count_dropped()
                 self._reg.hub_errors += 1
                 self._reg.last_error = str(exc)
                 self._note_job_dropped(label, str(exc))
@@ -262,7 +292,7 @@ class RobotIoPlugin(ProcessModulePlugin):
                     self._last_was_error = False
                 self._publish_state()
             else:
-                self._reg.jobs_dropped += 1
+                self._count_dropped()
                 self._reg.hub_errors += 1
                 error_msg = result.get("message", "неизвестная ошибка hub")
                 self._reg.last_error = error_msg
