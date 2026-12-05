@@ -1,0 +1,1 @@
+{'accepted': False, 'mode': 'graceful', 'elapsed_s': 0.0, 'pm_gone': False, 'outcomes': None, 'unconfirmed': None, 'timed_out': False}

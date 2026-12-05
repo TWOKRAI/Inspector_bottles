@@ -1323,3 +1323,112 @@
 2026-12-05 16:25:07,886 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
 2026-12-05 16:25:07,886 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
 2026-12-05 16:25:07,886 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:11,395 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6047) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6047. Подавлено с прошлой записи: 19.
+2026-12-05 16:25:16,413 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6068) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6068. Подавлено с прошлой записи: 20.
+2026-12-05 16:25:21,434 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6088) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6088. Подавлено с прошлой записи: 19.
+2026-12-05 16:25:26,457 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6109) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6109. Подавлено с прошлой записи: 20.
+2026-12-05 16:25:27,963 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'robot' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:27,963 [WARNING] [ProcessManager] ProcessManager: [supervisor] robot: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:27,963 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'camera' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:27,964 [WARNING] [ProcessManager] ProcessManager: [supervisor] camera: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:27,964 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'mjpeg' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:27,964 [WARNING] [ProcessManager] ProcessManager: [supervisor] mjpeg: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:27,964 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'pult' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:27,964 [WARNING] [ProcessManager] ProcessManager: [supervisor] pult: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:27,964 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'layers' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:27,964 [WARNING] [ProcessManager] ProcessManager: [supervisor] layers: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:29,980 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:29,980 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:29,981 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:29,981 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:29,981 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:31,478 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6129) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6129. Подавлено с прошлой записи: 19.
+2026-12-05 16:25:36,507 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6150) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6150. Подавлено с прошлой записи: 20.
+2026-12-05 16:25:41,523 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6170) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6170. Подавлено с прошлой записи: 19.
+2026-12-05 16:25:46,541 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6191) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6191. Подавлено с прошлой записи: 20.
+2026-12-05 16:25:50,052 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'robot' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:50,052 [WARNING] [ProcessManager] ProcessManager: [supervisor] robot: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:50,053 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'camera' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:50,053 [WARNING] [ProcessManager] ProcessManager: [supervisor] camera: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:50,053 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'mjpeg' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:50,053 [WARNING] [ProcessManager] ProcessManager: [supervisor] mjpeg: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:50,053 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'pult' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:50,053 [WARNING] [ProcessManager] ProcessManager: [supervisor] pult: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:50,053 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'layers' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:25:50,054 [WARNING] [ProcessManager] ProcessManager: [supervisor] layers: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:25:51,559 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6211) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6211. Подавлено с прошлой записи: 19.
+2026-12-05 16:25:52,062 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:52,063 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:52,063 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:52,063 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:52,063 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:25:56,575 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6232) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6232. Подавлено с прошлой записи: 20.
+2026-12-05 16:26:01,603 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6252) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6252. Подавлено с прошлой записи: 19.
+2026-12-05 16:26:06,621 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6273) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6273. Подавлено с прошлой записи: 20.
+2026-12-05 16:26:11,635 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6293) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6293. Подавлено с прошлой записи: 19.
+2026-12-05 16:26:12,137 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'robot' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:12,138 [WARNING] [ProcessManager] ProcessManager: [supervisor] robot: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:12,138 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'camera' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:12,138 [WARNING] [ProcessManager] ProcessManager: [supervisor] camera: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:12,138 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'mjpeg' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:12,138 [WARNING] [ProcessManager] ProcessManager: [supervisor] mjpeg: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:12,138 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'pult' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:12,138 [WARNING] [ProcessManager] ProcessManager: [supervisor] pult: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:12,138 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'layers' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:12,139 [WARNING] [ProcessManager] ProcessManager: [supervisor] layers: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:14,152 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:14,153 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:14,153 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:14,153 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:14,154 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:16,655 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6314) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6314. Подавлено с прошлой записи: 20.
+2026-12-05 16:26:21,670 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6334) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6334. Подавлено с прошлой записи: 19.
+2026-12-05 16:26:26,688 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6355) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6355. Подавлено с прошлой записи: 20.
+2026-12-05 16:26:31,713 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6375) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6375. Подавлено с прошлой записи: 19.
+2026-12-05 16:26:34,221 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'robot' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:34,222 [WARNING] [ProcessManager] ProcessManager: [supervisor] robot: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:34,222 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'camera' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:34,222 [WARNING] [ProcessManager] ProcessManager: [supervisor] camera: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:34,222 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'mjpeg' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:34,222 [WARNING] [ProcessManager] ProcessManager: [supervisor] mjpeg: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:34,223 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'pult' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:34,223 [WARNING] [ProcessManager] ProcessManager: [supervisor] pult: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:34,223 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'layers' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:34,223 [WARNING] [ProcessManager] ProcessManager: [supervisor] layers: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:36,235 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:36,235 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:36,235 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:36,235 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:36,236 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:36,731 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6396) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6396. Подавлено с прошлой записи: 20.
+2026-12-05 16:26:41,749 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6416) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6416. Подавлено с прошлой записи: 19.
+2026-12-05 16:26:46,770 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6437) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6437. Подавлено с прошлой записи: 20.
+2026-12-05 16:26:51,786 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6457) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6457. Подавлено с прошлой записи: 19.
+2026-12-05 16:26:56,312 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'robot' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:56,313 [WARNING] [ProcessManager] ProcessManager: [supervisor] robot: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:56,313 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'camera' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:56,313 [WARNING] [ProcessManager] ProcessManager: [supervisor] camera: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:56,313 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'mjpeg' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:56,313 [WARNING] [ProcessManager] ProcessManager: [supervisor] mjpeg: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:56,313 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'pult' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:56,313 [WARNING] [ProcessManager] ProcessManager: [supervisor] pult: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:56,313 [ERROR] [ProcessManager] ProcessManager: Monitor: рестарт 'layers' не подтвердился восстановлением к дедлайну — повторная попытка (тихий провал рестарта)
+2026-12-05 16:26:56,313 [WARNING] [ProcessManager] ProcessManager: [supervisor] layers: restarting (попытка 3/3) — причина: restart-not-confirmed, backoff 2.00с
+2026-12-05 16:26:56,814 [ERROR] [ProcessManager] m.m.s.q.core.manager: ПОТЕРЯ СООБЩЕНИЯ: очередь 'system' процесса-получателя 'robot' переполнена (размер 100), вытеснение запрещено QoS-профилем (never-drop, system_evict_blocked=6478) — сообщение отброшено БЕЗВОЗВРАТНО и не будет доставлено. всего: 6478. Подавлено с прошлой записи: 20.
+2026-12-05 16:26:58,326 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:58,326 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:58,327 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:58,327 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+2026-12-05 16:26:58,327 [WARNING] [ProcessManager] m.m.command_module: Command 'process.restart' failed: executor_busy
+[WARNING] [error_launcher] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_launcher] [system] приёмники не приняли ни одной записи за прогон: console, performance_file, system_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+======================================================
+ Line Sim
+======================================================
+ manifest : D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\apps\line_sim\app.yaml
+ system   : system.yaml
+ pipeline : pipeline.yaml
+ plugins  : 6
+ services : 0
+ processes: 5
+======================================================

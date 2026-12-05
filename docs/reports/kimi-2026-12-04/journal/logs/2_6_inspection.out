@@ -1,0 +1,52 @@
+[run] pipeline: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\docs\reports\kimi-2026-12-04\journal\logs\stand26\inspection_sim.yaml (источник: состояние D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\multiprocess_prototype\app.state.yaml)
+[splash] shown
+documents: миграция auto_vacuum на data/documents.db заняла 0.016 с (VACUUM унаследованной БД, писатели ждали столько же)
+documents: миграция auto_vacuum на data/journal_hot.db заняла 0.000 с (VACUUM унаследованной БД, писатели ждали столько же)
+2026-12-05 16:38:26,721 [WARNING] [-] S.documents.wiring: documents: миграция auto_vacuum на data/documents.db заняла 0.016 с (VACUUM унаследованной БД, писатели ждали столько же)
+2026-12-05 16:38:26,721 [WARNING] [-] S.documents.wiring: documents: миграция auto_vacuum на data/journal_hot.db заняла 0.000 с (VACUUM унаследованной БД, писатели ждали столько же)
+2026-12-05 16:38:31,320 [WARNING] [devices] heartbeat: Частота метрик ограничена телеметрийным тиком 5.0с: fps (interval_sec=1.0с), latency_ms (interval_sec=1.0с) — метрика публикуется не чаще тика (подними tick_sec или ослабь interval_sec)
+2026-12-05 16:38:32,102 [WARNING] [camera_0] heartbeat: Частота метрик ограничена телеметрийным тиком 5.0с: fps (interval_sec=1.0с), latency_ms (interval_sec=1.0с) — метрика публикуется не чаще тика (подними tick_sec или ослабь interval_sec)
+2026-12-05 16:38:32,434 [WARNING] [gui] heartbeat: Частота метрик ограничена телеметрийным тиком 5.0с: fps (interval_sec=1.0с), latency_ms (interval_sec=1.0с) — метрика публикуется не чаще тика (подними tick_sec или ослабь interval_sec)
+2026-12-05 16:38:32,466 [WARNING] [gui] startup: qt-mcp probe installed on localhost:9142 — ОТКРЫТАЯ ДВЕРЬ: без аутентификации, читает поля паролей, слушает только 127.0.0.1
+2026-12-05 16:38:32,482 [WARNING] [processor] heartbeat: Частота метрик ограничена телеметрийным тиком 5.0с: fps (interval_sec=1.0с), latency_ms (interval_sec=1.0с) — метрика публикуется не чаще тика (подними tick_sec или ослабь interval_sec)
+2026-12-05 16:38:32,551 [WARNING] [gui] StateProxy:gui: StateProxy 'gui': снимок после разрыва revision изменил 4 путей (потеря пакета, дельты в полёте или собственные записи — не различаются); пути: system.progress.gui.done, system.progress.gui.label, system.progress.gui.percent, system.progress.gui.updated_at; разрывов с прошлой строки: 1
+2026-12-05 16:38:32,854 [WARNING] [renderer] heartbeat: Частота метрик ограничена телеметрийным тиком 5.0с: fps (interval_sec=1.0с), latency_ms (interval_sec=1.0с) — метрика публикуется не чаще тика (подними tick_sec или ослабь interval_sec)
+2026-12-05 16:38:33,124 [WARNING] [inspector] heartbeat: Частота метрик ограничена телеметрийным тиком 5.0с: fps (interval_sec=1.0с), latency_ms (interval_sec=1.0с) — метрика публикуется не чаще тика (подними tick_sec или ослабь interval_sec)
+2026-12-05 16:38:33,602 [WARNING] [storage] heartbeat: Частота метрик ограничена телеметрийным тиком 5.0с: fps (interval_sec=1.0с), latency_ms (interval_sec=1.0с) — метрика публикуется не чаще тика (подними tick_sec или ослабь interval_sec)
+2026-12-05 16:38:34,378 [WARNING] [ProcessManager] ProcessManager: автостарт: system.run.start (run_autostart)
+2026-12-05 16:38:36,914 [WARNING] [gui] startup: recipe_manager: рецепт (state) не найден: 'inspection_sim'
+2026-12-05 16:38:37,002 [WARNING] [gui] gui: unattended.modal_closed: LoginDialog[Вход в систему] — модальное окно в прогоне без присмотра; закрыто сторожем. Это дефект сценария, а не штатный путь.
+2026-12-05 16:38:37,002 [WARNING] [gui] startup: auth.startup_login.cancelled: пользователь закрыл LoginDialog без входа — все табы будут скрыты
+[splash] closed reason=gui_done after 18.1 s percent=100
+2026-12-05 16:38:37,038 [WARNING] [gui] m.m.f.tabs.registry: TabRegistry: ВСЕ вкладки скрыты — у текущего пользователя нет ни одного tabs.*.view. role_name='', permissions=[]
+2026-12-05 16:38:38,190 [WARNING] [inspector] observability: [flight] дамп 'reject' НЕ сделан: flight recorder выключен, ручка observability.flight.enabled — дальше считаем молча, счётчик в introspect.observability -> flight.refused_disabled
+[WARNING] [error_camera_0] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_camera_0] [system] приёмники не приняли ни одной записи за прогон: gui_file, robot_exchange_file, trace_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [error_inspector] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_inspector] [system] приёмники не приняли ни одной записи за прогон: gui_file, robot_exchange_file, trace_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [error_renderer] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_renderer] [system] приёмники не приняли ни одной записи за прогон: gui_file, robot_exchange_file, trace_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [error_devices] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_devices] [system] приёмники не приняли ни одной записи за прогон: gui_file, robot_exchange_file, trace_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [error_processor] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_processor] [system] приёмники не приняли ни одной записи за прогон: gui_file, robot_exchange_file, trace_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [error_storage] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_storage] [system] приёмники не приняли ни одной записи за прогон: gui_file, robot_exchange_file, trace_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+2026-12-05 16:40:23,959 [WARNING] [ProcessManager] ProcessManager: Process 'gui' did not stop in 5.0s, terminating...
+2026-12-05 16:40:24,163 [WARNING] [ProcessManager] ProcessManager: stop summary: released=0, buffered_dropped=0, children=7, not reported/lost: ['gui']
+[WARNING] [error_ProcessManager] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_ProcessManager] [system] приёмники не приняли ни одной записи за прогон: gui_file, robot_exchange_file, trace_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [error_launcher] [system] приёмники не приняли ни одной записи за прогон: critical_file, errors_file, warnings_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[WARNING] [logger_launcher] [system] приёмники не приняли ни одной записи за прогон: performance_file — проверьте правила маршрутизации и пороги (список также в introspect.observability -> effective.*.idle_sinks)
+[run] активный рецепт записан в состояние: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\multiprocess_prototype\app.state.yaml (pipeline: D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.claude/worktrees/kimi-journal/docs/reports/kimi-2026-12-04/journal/logs/stand26/inspection_sim.yaml)
+======================================================
+ Inspector Bottles
+======================================================
+ manifest : D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\multiprocess_prototype\app.yaml
+ system   : system.yaml
+ pipeline : inspection_sim.yaml
+ theme    : neon_steel_theme
+ plugins  : 69
+ log_dir  : D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\docs\reports\kimi-2026-12-04\journal\logs\stand26\inspection\logs
+ processes: 7
+======================================================

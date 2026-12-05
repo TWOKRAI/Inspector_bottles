@@ -1,0 +1,1 @@
+docs\reports\kimi-2026-12-04\journal\logs\stand26\inspection_sim.yaml

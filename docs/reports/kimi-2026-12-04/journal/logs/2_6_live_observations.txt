@@ -58,3 +58,50 @@ reload.success=true; session_keys=["documents.config.purge_interval_sec"];
 system_shutdown graceful: accepted=true; elapsed_s=9.688; timed_out=false; unconfirmed=[].
 Все дети exited, gui=terminated. PM в момент ответа pm_gone=false.
 line_sim остановлен через BackendDriver(port=8766).system_shutdown; подробности в 2_6_line_sim_stop2.txt.
+
+
+[Финальный чистый запуск]
+Прототип запущен с cwd=stand26, disable_timeout=true; базы находятся в stand26/data.
+line_sim для повтора запущен из main только как симулятор/assets; проверяемый прототип остался worktree.
+Для вердикта отдельно запущен inspection_sim.yaml (временная копия inspection_full без
+observability/display_name), встроенная камера camera_type=simulator.
+
+[events_page plane=journal]
+Первый ответ: items=[], next_cursor=journal:0@84c7db, dropped=0.
+journal_admin record audit -> success=false, reason=protected (защита сработала).
+journal_admin record user_action event=stand_probe -> success=true, seq=1.
+Второй events_page: 3 события, включая user_action/stand_probe/summary="kimi-journal 2.6 events";
+next_cursor=journal:3@84c7db, dropped=0. Вызовы заняли 0.317 с и 0.039 с, порог 2 с соблюдён.
+
+[Группы GUI]
+После Обновить статусы command_unknown и command_refusal пусты (есть записи), device_command="записей нет".
+journal_group_command_refusal: currentIndex 0 -> 1, текст "Приборы", статус пуст.
+currentIndex 1 -> 2, текст "Система", статус "записей нет".
+Точный текст ячейки таблицы инструментом не прочитан. «Дальше» оставалось disabled, второй страницы не было.
+
+[Двухсекундный замок и повтор 10 с]
+Первый LOCKED/RELEASED завершился до MCP-вызовов и не засчитан.
+Повтор держал BEGIN IMMEDIATE 10 с. Во время замка:
+journal_admin record user_action/lock_probe -> success=true, seq=2, wall=0.281 с.
+send_command robot_point_list -> key_missing, wall=0.030 с.
+После снятия flush devices -> written=5, lost=0, pending=0.
+journal read user_action содержит lock_probe, lost=false, dropped=0.
+Stats: command_refusal accepted=2 written=2; command_unknown accepted=1 written=1 unclassified=1;
+last_error=null; storage_errors main/hot=null.
+
+[Audit]
+journal read devices audit содержит journal.record(audit, ok=false, error=protected),
+journal.record(user_action, ok=true), touch(keys=[log_level], ttl_sec=30, mechanism=command:config.reload),
+rebuild(keys=[log_level], log_level=DEBUG, ok=true, mechanism=command:config.reload).
+
+[Настоящий вердикт и after]
+journal read inspector verdict: seq=1, summary="отбраковка #1: дефектов 1",
+data.action=reject, defect_area_total=9737.0, pos=1, lost=false, dropped=0.
+get_stats inspector: total_inspected=1095, total_rejected=1095, verdicts_written=1, verdicts_unwritten=0.
+disable -> enabled=false; enable -> enabled=true.
+journal read verdict after cursor pos=1 -> ровно seq=2, summary="отбраковка #1345: дефектов 1",
+data.action=reject, defect_area_total=9801.0, pos=2, lost=false, dropped=0.
+
+[Финальный shutdown]
+inspection: accepted=true, pm_gone=true, elapsed_s=6.672, timed_out=false, unconfirmed=[].
+Все дети exited, gui=terminated. line_sim остановлен через порт 8766.
