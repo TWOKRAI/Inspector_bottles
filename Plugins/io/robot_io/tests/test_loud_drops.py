@@ -98,3 +98,51 @@ def test_two_writers_drop_count_equals_warning_count() -> None:
     assert len(services.errors.incidents) == 1998
     assert len(_health_lines(services)) == 1998
     assert plugin._reg.jobs_dropped == len(_health_lines(services))
+
+
+def test_interleaved_evictions_do_not_report_the_same_job_twice() -> None:
+    """Второй писатель не входит между чтением вытесняемого и append первого."""
+    plugin, _ctx, services, _client = _make_plugin(maxlen=2)
+    first_read = threading.Event()
+    second_read = threading.Event()
+    release_first = threading.Event()
+
+    class InterleavedDeque(type(plugin._deque)):
+        def __getitem__(self, index):
+            value = super().__getitem__(index)
+            if not first_read.is_set():
+                first_read.set()
+                if not release_first.wait(2.0):
+                    raise TimeoutError("первый писатель не отпущен")
+            else:
+                second_read.set()
+            return value
+
+    queue = InterleavedDeque(maxlen=2)
+    queue.append({"_label": "исходное 0"})
+    queue.append({"_label": "исходное 1"})
+    plugin._deque = queue
+    errors: list[BaseException] = []
+
+    def write(label: str) -> None:
+        try:
+            plugin._enqueue({"_label": label})
+        except BaseException as exc:
+            errors.append(exc)
+
+    first = threading.Thread(target=write, args=("новое А",), daemon=True)
+    second = threading.Thread(target=write, args=("новое Б",), daemon=True)
+    first.start()
+    assert first_read.wait(1.0), "первый писатель не дошёл до чтения"
+    second.start()
+    second_read.wait(0.2)
+    release_first.set()
+    for thread in (first, second):
+        thread.join(timeout=2.0)
+        assert not thread.is_alive(), "писатель не завершился за 2 с"
+
+    assert errors == []
+    assert [message for _etype, message, _ctx in services.errors.incidents] == [
+        "RobotIoPlugin: задание потеряно (исходное 0): вытеснено из очереди",
+        "RobotIoPlugin: задание потеряно (исходное 1): вытеснено из очереди",
+    ]
