@@ -329,6 +329,46 @@ def test_failed_observe_switch_does_not_claim_disabled(
 # -- hazard 1.5m-fix: то, что приёмка не ловит ----------------------------------
 
 
+def test_l1_rows_are_not_voiced_again_only_new_row_is(recipe: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Решение лида: голос и documents_rejected — только строки, которых нет в L1; stats() несёт все."""
+    app = {"documents": resolve_journal_config(_l1(), {"config": {"default_storage": "other"}})}
+    svc = _Svc(recipe, app=app, base={"documents": {"factory": ""}})
+    with caplog.at_level(logging.WARNING):
+        sink = _boot(svc)
+    try:
+        assert sink is not None, svc.warnings
+        lines = [text for text in svc.warnings if "отказ слоя recipe" in text]
+        assert len(lines) == 1, lines
+        assert "поле factory" in lines[0]
+        assert sink.stats()["rejected_overrides"] == [
+            _rejected("default_storage", layer="recipe"),
+            _rejected("factory", layer="recipe"),
+        ]
+        assert sink.passport("command_refusal")["protected"] is True
+    finally:
+        _close(svc)
+
+
+def test_reload_returns_only_rows_new_against_l1(recipe: Path) -> None:
+    app = {"documents": resolve_journal_config(_l1(), {"config": {"default_storage": "other"}})}
+    svc = _Svc(recipe, app=app, base={"documents": {"config": {"default_storage": "other"}}})
+    sink = _boot(svc)
+    BuiltinCommands(svc)._register_observability_commands()
+    try:
+        assert sink is not None, svc.warnings
+        assert [text for text in svc.warnings if "отказ слоя" in text] == []
+        _companion(recipe, {"factory": ""})
+
+        answer = svc.command_manager.handle_command(
+            {"command": "config.reload", "data": {"observability_recipe_reload": True}}
+        )
+
+        assert answer["success"] is True, answer
+        assert answer["documents_rejected"] == [_rejected("factory"), _rejected("default_storage")]
+    finally:
+        _close(svc)
+
+
 def test_resolve_layers_does_not_change_inputs() -> None:
     app = resolve_journal_config(_l1(), {"config": {"default_storage": "other"}})
     overlay = {"factory": "", "config": {"journals": {"command_refusal": {"protected": False}}}}

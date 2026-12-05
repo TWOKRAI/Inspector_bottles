@@ -128,11 +128,9 @@ medium по одному каталогу; два каталога в одной
 
 ## Что осталось открытым / ненадёжно
 
-1. **Повторный голос строк L1.** Строки, которые запускатель положил в L1 с `layer`, равным имени слоя сборки (`recipe`),
-   сборка озвучивает ещё раз и кладёт в `documents_rejected` перечитки — так сказано в п.4 («на каждую строку с этим
-   `layer`»). Если запускатель прототипа даёт L1 = `resolve_journal_config(L1, рецепт)`, каждый процесс повторит его
-   WARNING. На стенде не измерено; решение (оставить или звучать только новыми строками) — лиду.
-2. **Путь контракта** (Отклонения, п.1) — нужен ответ лида, правка плана в коммите.
+1. **Повторный голос строк L1** — закрыто вторым коммитом (раздел «Правка по решению лида»). Сравнение «новая строка» —
+   по полному равенству `dict`; строка L1, отличная от новой хоть одним полем, звучит как новая. На стенде не проверено.
+2. **Путь контракта** — лид оставил правку в `plans/…/contract/protection.md`; путь в FILES файла задачи поправлен.
 3. **Цена `is_journal_factory`.** Для строки, не равной `SINK_FACTORY`, каждый вызов делает `importlib.import_module`
    (кэш `sys.modules`); `resolve_journal_config` зовёт её до трёх раз. Не измерено; на горячем пути её нет.
 4. **`document_plane_report` с `observe=false`** теперь зовёт политику фабрики L1 на каждом `introspect`. Политика журнала
@@ -153,3 +151,29 @@ medium по одному каталогу; два каталога в одной
 Один коммит `fix(journal): политика слоёв documents — в точке сборки приёмника, у фабрики L1` поверх `11d64bb68`;
 отчёт входит в него. SHA — `git log -1 --format=%h -- docs/reports/kimi-2026-12-04/journal/claude_1.5m-fix_A.md`.
 Пути — 12 явных (`git show --stat HEAD`); `git add -A` не использовался; push нет.
+
+## Правка по решению лида (2026-12-05, второй коммит)
+
+Решения лида: (1) голос сборки и `documents_rejected` перечитки/switch — только НОВЫЕ строки этого `overlay_name`, то есть
+без полного двойника в `app["config"]["rejected_overrides"]` секции L1; `stats()["rejected_overrides"]` несёт все строки;
+(2) правка контракта в `plans/…/contract/protection.md` остаётся, путь в FILES исправлен; (3) трейлер с фактической
+моделью остаётся.
+
+Что изменено:
+- `observability_wiring.py`: `_overlay_rows` заменён на `_rejected_rows`; новый `_l1_rejected_rows(layers)` (строки секции
+  `documents` слоя L1 под `layers.lock`, не бросает); `documents_layer_refusals` отбрасывает строки, равные строке L1.
+- `Services/journal/tests/test_companion_protection.py`: hazard `test_l1_rows_are_not_voiced_again_only_new_row_is` — L1
+  несёт строку `recipe/default_storage`, база рецепта — `documents.factory: ""` → ровно один WARNING `отказ слоя recipe`
+  (про `factory`), в `stats()` обе строки; `test_reload_returns_only_rows_new_against_l1` — строка, равная строке L1, при
+  сборке не звучит, а `documents_rejected` перечитки несёт только две строки `companion`.
+- Файл задачи: п.4 и п.6 — «новую строку», путь контракта в FILES и в п.9. ADR-PM-071: п.4 решения и абзац «Открыто»
+  заменён абзацем «Строки L1 не звучат повторно».
+
+Кандидат инъекции: в `documents_layer_refusals` убрать `and row not in known` → красный
+`test_l1_rows_are_not_voiced_again_only_new_row_is` (два WARNING) и `test_reload_returns_only_rows_new_against_l1`
+(голос при сборке).
+
+Прогоны второго коммита (гейт `light`, сессия `claude-journal`, cwd = корень дерева):
+- два слепых файла части A + два своих файла: `78 passed` (37 слепых + 41 своих).
+- `ruff check -q` и `ruff format --check` по `observability_wiring.py`, `test_companion_protection.py` — exit 0, «2 files already formatted».
+- `python scripts/validate.py` — exit 0, «Ошибок нет! Предупреждений нет!»; `python -m scripts.sync` — exit 0, без изменений.

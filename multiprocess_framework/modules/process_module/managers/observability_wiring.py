@@ -1618,28 +1618,41 @@ def effective_documents(layers: Any, overlay_name: str = OVERLAY_RECIPE) -> Tupl
     return result, None
 
 
-def _overlay_rows(section: Any, overlay_name: str) -> List[Dict[str, Any]]:
-    """Строки ``config.rejected_overrides`` секции, подписанные слоем ``overlay_name`` (копии)."""
+def _rejected_rows(section: Any) -> List[Dict[str, Any]]:
+    """Строки-``dict`` из ``config.rejected_overrides`` секции (копии); нет или брак — пусто."""
     config = section.get("config") if isinstance(section, dict) else None
     rows = config.get("rejected_overrides") if isinstance(config, dict) else None
     if not isinstance(rows, list):
         return []
-    return [dict(row) for row in rows if isinstance(row, dict) and row.get("layer") == overlay_name]
+    return [dict(row) for row in rows if isinstance(row, dict)]
+
+
+def _l1_rejected_rows(layers: Any) -> List[Dict[str, Any]]:
+    """Строки отказа, которые уже лежат в секции ``documents`` слоя L1 (их озвучил запускатель). Не бросает."""
+    try:
+        with layers.lock:
+            app = layers.app if isinstance(layers.app, dict) else {}
+            return _rejected_rows(app.get(_DOCUMENTS_KEY))
+    except Exception:  # noqa: BLE001 — нет L1: новыми считаются все строки
+        return []
 
 
 def documents_layer_refusals(svc: Any, layers: Any) -> Tuple[Any, str, List[Dict[str, Any]], Optional[str]]:
     """Действующая секция ``documents`` и голос об отказах слоя выше L1 (1.5m-fix, п.3, п.4, п.6). Не бросает.
 
-    Имя слоя — :func:`documents_overlay_name`, секция — :func:`effective_documents`. На каждую строку отказа
-    этого слоя — один WARNING (слой, журнал, поле, вид; значения не печатаются). Отказ политики фабрики L1 —
-    один WARNING с именем класса, без значений секции и без текста исключения.
+    Имя слоя — :func:`documents_overlay_name`, секция — :func:`effective_documents`. Голос и возврат — только
+    НОВЫЕ строки этого слоя: с ``layer == имя`` и без полного двойника в ``config.rejected_overrides`` слоя L1
+    (строки L1 уже озвучил запускатель; каждый процесс повторял бы их). ``stats()`` приёмника несёт все строки.
+    На каждую новую строку — один WARNING (слой, журнал, поле, вид; значения не печатаются). Отказ политики
+    фабрики L1 — один WARNING с именем класса, без значений секции и без текста исключения.
 
     Returns:
-        ``(секция, имя слоя, строки отказа этого слоя, класс отказа политики или None)``.
+        ``(секция, имя слоя, новые строки отказа этого слоя, класс отказа политики или None)``.
     """
     overlay_name = documents_overlay_name(svc, layers)
     section, failure = effective_documents(layers, overlay_name)
-    rows = _overlay_rows(section, overlay_name)
+    known = _l1_rejected_rows(layers)
+    rows = [row for row in _rejected_rows(section) if row.get("layer") == overlay_name and row not in known]
     for row in rows:
         shown = [
             value[:_REFUSAL_SHOWN_MAX] if isinstance(value, str) else type(value).__name__
