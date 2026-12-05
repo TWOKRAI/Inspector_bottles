@@ -1,0 +1,333 @@
+"""Зонды cto: M3, п.5 П-ПАУЗА при 4 рабочих, M1, M2, потолок на ключ. Только чтение кода дерева, без правок."""
+from __future__ import annotations
+
+import sys
+import threading
+import time
+import uuid
+from typing import Any
+
+from multiprocess_framework.modules.base_manager import open_scope
+from multiprocess_framework.modules.command_module.core.command_manager import CommandManager
+from multiprocess_framework.modules.process_module.generic import plugin_orchestrator as po
+from multiprocess_framework.modules.process_module.generic.plugin_orchestrator import PluginOrchestrator
+from multiprocess_framework.modules.process_module.plugins.base import PluginContext, ProcessModulePlugin
+from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
+from multiprocess_framework.modules.worker_module import WorkerManager
+from multiprocess_framework.modules.worker_module.executor_manager import ExecutorManager
+from Services.device_hub.drivers.base import BaseDeviceDriver
+from Services.device_hub.manager import DeviceManager
+
+
+def bounded(fn, join_s=6.0):
+    box: dict[str, Any] = {}
+
+    def run():
+        try:
+            box["r"] = fn()
+        except BaseException as exc:  # noqa: BLE001
+            box["e"] = exc
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(join_s)
+    if t.is_alive():
+        raise AssertionError(f"вызов не вернулся за {join_s} с")
+    if "e" in box:
+        raise box["e"]
+    return box.get("r")
+
+
+class Call:
+    def __init__(self):
+        self.replies: list[Any] = []
+        self.done = threading.Event()
+        self.at: float | None = None
+
+    def reply(self, result):
+        self.replies.append(result)
+        self.at = time.monotonic()
+        self.done.set()
+
+
+class FakeDevice(BaseDeviceDriver):
+    pause_action = ("stop", {})
+
+    def __init__(self, entry, protocol=None):
+        super().__init__(entry, protocol)
+        self.wire: list[str] = []
+        self.delays: dict[str, float] = {}
+        self.entered: dict[str, threading.Event] = {}
+        self._lock = threading.Lock()
+        self._up = False
+
+    @property
+    def is_connected(self):
+        return self._up
+
+    def connect(self):
+        self._up = True
+        return True
+
+    def disconnect(self):
+        self._up = False
+
+    def tick(self, stop_event=None):
+        return None
+
+    def arm(self, op, delay):
+        self.delays[op] = delay
+        self.entered[op] = threading.Event()
+
+    def call(self, op, args):
+        ev = self.entered.get(op)
+        if ev is not None:
+            ev.set()
+        d = self.delays.get(op, 0.0)
+        if d:
+            time.sleep(d)
+        with self._lock:
+            self.wire.append(op)
+        return {"status": "ok"}
+
+
+class ProbePlugin(ProcessModulePlugin):
+    name = "device_hub"
+    category = "hub"
+
+    def __init__(self):
+        super().__init__()
+        self.manager = None
+        self.pause_calls = 0
+        self.resume_calls = 0
+
+    def configure(self, ctx: PluginContext) -> None:
+        self.manager = ctx.services.device_manager
+        cm = ctx.command_manager
+        for c in ("vfd_run", "vfd_get_status"):
+            cm.register_command(c, self._call, executor="device_io", key_from="device_id")
+        cm.register_command("vfd_stop", self._call, preempts="device_io", key_from="device_id")
+
+    def _call(self, data):
+        op = {"vfd_run": "run", "vfd_get_status": "get_status", "vfd_stop": "stop"}[data["op"]]
+        return self.manager.call(data["device_id"], op, {})
+
+    def pause(self, ctx):
+        self.pause_calls += 1
+        self.manager.pause_all(time.monotonic() + 1.5)
+
+    def resume(self, ctx):
+        self.resume_calls += 1
+
+
+class Rig:
+    def __init__(self, workers=4):
+        s = uuid.uuid4().hex[:10]
+        self.wm = WorkerManager(f"cto_{s}")
+        assert self.wm.initialize() is True
+        self.em = ExecutorManager(f"cto_{s}_ex", worker_manager=self.wm)
+        assert self.em.initialize() is True
+        self.em.create("device_io", {"max_workers": workers, "max_pending": 64, "max_pending_per_key": 8, "preempt_on_pause": True})
+        self.cm = CommandManager(f"cto_{s}_cm", executors=self.em)
+        assert self.cm.initialize() is True
+        self.scope = open_scope(f"cto_{s}_scope", budget_s=3.0)
+        self.manager = DeviceManager(None, spawn=self.scope.spawn)
+        self.manager.register_driver_factory("vfd", FakeDevice)
+        assert self.manager.initialize() is True
+        self.dev = {}
+        for dev_id in ("p1", "p2"):
+            self.manager.upsert({"id": dev_id, "name": dev_id, "kind": "vfd", "protocol": "",
+                                 "transport": {"type": "tcp", "host": "127.0.0.1", "port": 50999}})
+            assert self.manager.connect(dev_id) is True
+            self.dev[dev_id] = self.manager.get_driver(dev_id)
+        self.event = threading.Event()
+        self.event.set()
+        sv = MockProcessServices(name="devices")
+        sv._current_process_status = "running"
+        sv._run_event = self.event
+        sv._run_watch_enabled = lambda: True
+        sv.device_manager = self.manager
+        sv.executor_manager = self.em
+        sv.worker_manager = self.wm
+        sv.command_manager = self.cm
+        self.orch = PluginOrchestrator(sv)
+        self.orch.load_and_configure_managers([{"plugin_class": f"{__name__}.ProbePlugin", "plugin_name": "device_hub"}])
+        self.orch.boot()
+        self.plugin = self.orch.plugins[0]
+
+    def command(self, name, dev_id):
+        c = Call()
+        self.cm.handle_command({"command": name, "data": {"device_id": dev_id, "op": name}}, reply=c.reply)
+        return c
+
+    def reconcile(self):
+        t = time.monotonic()
+        bounded(self.orch.reconcile_run_event, 3.0)
+        return time.monotonic() - t
+
+    def close(self):
+        self.event.set()
+        for step in (self.orch.shutdown, self.manager.shutdown, self.em.shutdown, self.wm.shutdown, self.cm.shutdown, self.scope.close):
+            try:
+                bounded(step, 8.0)
+            except BaseException as exc:  # noqa: BLE001
+                print("   close:", type(exc).__name__, exc)
+
+
+def reasons(rig):
+    return [r["reason"] for r in rig.orch.readiness_snapshot()["reasons"]]
+
+
+def probe_a():
+    print("== PA (M3): барьер после неподтверждённой паузы и смены цели на «работа»; 4 рабочих")
+    rig = Rig()
+    try:
+        rig.dev["p1"].arm("get_status", 3.0)
+        rig.command("vfd_get_status", "p1")
+        assert rig.dev["p1"].entered["get_status"].wait(1.0)
+        rig.event.clear()
+        first = rig.reconcile()
+        print(f"   захват 1: {first:.3f} с, состояние {rig.plugin.state.name}, причины {reasons(rig)}")
+        rig.event.set()
+        rig.reconcile()
+        t0 = time.monotonic()
+        run = rig.command("vfd_run", "p2")
+        run.done.wait(5.0)
+        print(f"   vfd_run p2 после START: ответ через {(run.at or time.monotonic()) - t0:.3f} с, {run.replies}, провод p2 {rig.dev['p2'].wire}")
+    finally:
+        rig.close()
+    rig = Rig()
+    try:
+        rig.dev["p1"].arm("get_status", 3.0)
+        rig.command("vfd_get_status", "p1")
+        assert rig.dev["p1"].entered["get_status"].wait(1.0)
+        t0 = time.monotonic()
+        run = rig.command("vfd_run", "p2")
+        run.done.wait(5.0)
+        print(f"   контроль без паузы: ответ через {(run.at or time.monotonic()) - t0:.3f} с, {run.replies}")
+    finally:
+        rig.close()
+
+
+def probe_b(tick_sleep):
+    print(f"== PB (п.5): команда соседу принята во время ожидания захвата 1, пауза подтверждается; пауза между захватами {tick_sleep} с")
+    rig = Rig()
+    try:
+        rig.dev["p1"].arm("get_status", 0.6)
+        rig.command("vfd_get_status", "p1")
+        assert rig.dev["p1"].entered["get_status"].wait(1.0)
+        rig.event.clear()
+        box = {}
+        th = threading.Thread(target=lambda: box.setdefault("d", rig.reconcile()), daemon=True)
+        th.start()
+        time.sleep(0.2)
+        run = rig.command("vfd_run", "p2")
+        th.join(4.0)
+        held = not run.done.is_set()
+        if tick_sleep:
+            time.sleep(tick_sleep)
+        second = rig.reconcile()
+        run.done.wait(2.0)
+        print(f"   захват 1: {box.get('d', -1):.3f} с; run p2 ждал за барьером до конца захвата 1: {held}")
+        print(f"   захват 2: {second:.3f} с; ответ run p2: {run.replies}")
+        print(f"   провод p1 {rig.dev['p1'].wire}; провод p2 {rig.dev['p2'].wire}")
+        print(f"   состояние {rig.plugin.state.name}, pause() {rig.plugin.pause_calls} раз, причины {reasons(rig)}")
+    finally:
+        rig.close()
+
+
+def probe_c():
+    print("== PC (M1): цель сменилась на «работа» во время захвата 1")
+    rig = Rig()
+    try:
+        rig.dev["p1"].arm("get_status", 1.0)
+        rig.command("vfd_get_status", "p1")
+        assert rig.dev["p1"].entered["get_status"].wait(1.0)
+        rig.event.clear()
+        th = threading.Thread(target=rig.reconcile, daemon=True)
+        th.start()
+        time.sleep(0.2)
+        rig.event.set()
+        th.join(4.0)
+        for _ in range(5):
+            rig.reconcile()
+        print(f"   pause() {rig.plugin.pause_calls} раз, resume() {rig.plugin.resume_calls} раз, состояние {rig.plugin.state.name}")
+    finally:
+        rig.close()
+
+
+def probe_d():
+    print("== PD (M2): describe() менеджера исполнителей бросает")
+    rig = Rig()
+    try:
+        def boom():
+            raise RuntimeError("describe сломан")
+        rig.em.describe = boom  # type: ignore[method-assign]
+        rig.event.clear()
+        rig.reconcile()
+        time.sleep(1.1)
+        rig.reconcile()
+        print(f"   провод p1 {rig.dev['p1'].wire}, провод p2 {rig.dev['p2'].wire}, pause() {rig.plugin.pause_calls} раз, состояние {rig.plugin.state.name}, причины {reasons(rig)}")
+    finally:
+        rig.close()
+
+
+def probe_e():
+    print("== PE: потолок max_pending_per_key=8, один ключ, 13 подач при занятом ключе")
+    rig = Rig()
+    try:
+        ex = rig.em.get("device_io")
+        gate = threading.Event()
+        calls = [Call() for _ in range(13)]
+        ex.submit(lambda: gate.wait(5.0) and {"ok": 1}, frozenset({"r1"}), calls[0].reply)
+        time.sleep(0.1)
+        for c in calls[1:]:
+            ex.submit(lambda: {"ok": 1}, frozenset({"r1"}), c.reply)
+        busy = sum(1 for c in calls if c.replies == [{"success": False, "error": "executor_busy"}])
+        other = Call()
+        ex.submit(lambda: {"ok": 1}, frozenset({"r2"}), other.reply)
+        other.done.wait(1.0)
+        print(f"   отказ executor_busy: {busy} из 13; сосед r2 при этом: {other.replies}")
+        gate.set()
+        for c in calls:
+            c.done.wait(2.0)
+        print(f"   исполнено: {sum(1 for c in calls if c.replies == [{'ok': 1}])} из 13")
+    finally:
+        rig.close()
+
+
+def probe_f():
+    print("== PF: пауза не подтверждена (p1 висит 4 с), цель «пауза» держится; команда свободному p2")
+    rig = Rig()
+    try:
+        rig.dev["p1"].arm("get_status", 4.0)
+        rig.command("vfd_get_status", "p1")
+        assert rig.dev["p1"].entered["get_status"].wait(1.0)
+        rig.event.clear()
+        rig.reconcile()
+        t0 = time.monotonic()
+        run = rig.command("vfd_run", "p2")
+        while not run.done.is_set() and time.monotonic() - t0 < 4.0:
+            rig.reconcile()
+            time.sleep(0.05)
+        print(f"   vfd_run p2: ответ через {(run.at or time.monotonic()) - t0:.3f} с, {run.replies}, провод p2 {rig.dev['p2'].wire}")
+    finally:
+        rig.close()
+
+
+if __name__ == "__main__":
+    print("код оркестратора:", po.__file__)
+    which = sys.argv[1:] or ["a", "b", "c", "d", "e", "f"]
+    if "a" in which:
+        probe_a()
+    if "b" in which:
+        probe_b(0.05)
+        probe_b(0.0)
+    if "c" in which:
+        probe_c()
+    if "d" in which:
+        probe_d()
+    if "e" in which:
+        probe_e()
+    if "f" in which:
+        probe_f()
