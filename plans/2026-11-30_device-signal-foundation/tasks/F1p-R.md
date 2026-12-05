@@ -41,7 +41,8 @@ HANDOFF IN: код F1p (`feat/kimi-servo`); отчёт проверки зада
    зовётся ещё раз и плагин становится PAUSED. После подтверждения всех плагинов приём открывается.
 4. Не подтвердилось за 1,8 с — причина `failure` «пауза не подтверждена», `pause()` повторяется раз в 1,0 с.
 5. Цель сменилась на «работу» — приём открывается сразу, а каждому плагину, чей `pause()` уже отработал,
-   зовётся `resume()` (ровно один раз).
+   зовётся `resume()` (один успешный вызов; упавший повторяется раз в 1,0 с). Останавливающийся процесс приём не
+   открывает и `resume()` не зовёт.
 6. Сбой перечня исполнителей или самого `hold` стоп не отменяет: `pause()` зовётся, пауза не подтверждена,
    причина видна сразу.
 7. Исполнители без метки и другие процессы не затронуты.
@@ -64,6 +65,10 @@ F1a-доводка, п.7 (в эту задачу не входит, тестер
   `request_stop` не бросает.
 - Пока флаг стоит, `submit` обычной записи (`sticky is None`), если это не вложенная операция на месте:
   `reply({"success": False, "error": "preempted"})` на вызывающем потоке, возврат `False`, WARNING нет.
+  Флаг читается под замком исполнителя в том же захвате, в котором запись ставится в очередь или захватывает ключ
+  (`inline_if_idle`): после возврата `hold()` обычная не вложенная запись, не попавшая в очередь до него, в очередь не
+  встаёт и на месте не исполняется. Ответ `preempted` — вне замка. Литералы эту гонку не ловят: на неё нужен
+  хазард-тест исполнителя (FILES п. 12), и её проверяет ревью кода.
   `submit(..., sticky=...)` и вложенная операция работают как раньше. Отказ `system_stopping` (исполнитель закрыт или
   `should_reject()` истинно) проверяется **раньше** флага: остановленный исполнитель отвечает `system_stopping`, а не
   `preempted`.
@@ -114,18 +119,21 @@ busy = failed
     _pause_since = now; каждому due без идущего интервала повтора — хук с commit=False;
     если failed -> записать причину сразу;     выход
 если не failed и now - _pause_since < 1.8:     # ждём
-    каждому due с записью отказа самого хука и истёкшим интервалом — хук commit=False, при успехе запись стереть
+    каждому due с записью отказа самого pause() (направление «пауза», без своего текста причины) и истёкшим
+    интервалом — хук commit=False, при успехе запись стереть
     выход
 для каждого due без ждущего повтора:
     есть запись отказа паузы -> хук commit=False, при успехе записать причину заново (повтор через 1.0 с)
     нет записи -> только записать причину (первый раз после срока стоп не дублируется)
 ```
 
-«Без ждущего повтора» — `not _hook_retry_pending(plugin, True)`. Перед **каждым** хуком в любой ветке проверить
-`_stopping` и `event.is_set()`; истинно — прекратить такт. Плагинам вне `due` — `_clear_hook_failure`.
+«Без ждущего повтора» — `not _hook_retry_pending(plugin, True)`. Перед **каждым** хуком проверить `_stopping` и
+событие. `_stopping` истинно — прекратить такт в любой ветке. В ветках паузы такт прекращается, если событие взведено;
+в ветке «событие взведено» — если событие снова снято. Плагинам вне `due` — `_clear_hook_failure`.
 
 Причина при `failed` пишется только плагину, чей хук прошёл (у упавшего остаётся запись об отказе хука). Сбой перечня
-или `hold` — одна ERROR на серию, в тексте только тип исключения.
+или `hold` — одна ERROR на серию, в тексте только тип исключения; серия кончается тактом, в котором перечень и все
+`hold` прошли.
 
 Точки `release()` всем из `_pause_held` (и `_pause_since = None`): событие взведено; `due` пуст. **При `_stopping`
 приём не открывается**: такт ничего не делает, флаг умирает вместе с исполнителем (решение лида 7 внизу).
@@ -174,7 +182,7 @@ busy = failed
 |---|---|
 | Воркеры | `WorkerManager(name)`, `initialize()` — `multiprocess_framework.modules.worker_module` |
 | Исполнители | `ExecutorManager(name, worker_manager=wm)`, `initialize()`, `create("device_io", {"max_workers": 4, "preempt_on_pause": True})`, `get("device_io")`, `describe()` — `…worker_module.executor_manager` |
-| Исполнитель напрямую | `KeyedExecutor(name, worker_manager=wm, max_workers=…)`; `submit(action, key: frozenset[str] \| None, reply, *, inline_if_idle=False, sticky=None) -> bool`; `cancel_pending(key)` — `…worker_module.keyed_executor` |
+| Исполнитель напрямую | `KeyedExecutor(name, worker_manager=wm, max_workers=…, should_reject=…)`; `request_stop()`, `shutdown(deadline)`; `submit(action, key: frozenset[str] \| None, reply, *, inline_if_idle=False, sticky=None) -> bool`; `cancel_pending(key)` — `…worker_module.keyed_executor` |
 | Команды | `CommandManager(name, executors=em)`, `initialize()` — `…command_module.core.command_manager`; `register_command(name, handler, executor=…, key_from=…, targets=…, preempts=…)`; подача: `handle_command({"command": c, "data": d}, reply=fn)` |
 | Менеджер приборов | `DeviceManager(None, spawn=scope.spawn)`, `scope = open_scope(name, budget_s=3.0)` (`…modules.base_manager`); `register_driver_factory(kind, cls)`, `initialize()`, `upsert(entry)`, `connect(id)`, `get_driver(id)`, `call(id, op, args)`, `pause_all(deadline)` — `Services.device_hub.manager` |
 | Запись прибора | `{"id": "p1", "name": "p1", "kind": "vfd", "protocol": "", "transport": {"type": "tcp", "host": "127.0.0.1", "port": 50999}}` |
@@ -253,8 +261,7 @@ F1p упадут не так, как в зонде (`preempt_on_pause` там н
 
 ## Инъекции (14; предсказание записать до прогона)
 
-Наборы для инъекций 1–8 по R1–R14 и H1 измерены на прототипе проверкой задания. Всё, что касается R15–R19, H6 и
-инъекций 9–14, — предсказание по чтению.
+Все 14 наборов измерены на прототипе проверкой задания, круг 2 (`claude-review/f1pr-spec-review.md`): расхождений 0.
 
 | # | Поломка | Должны покраснеть |
 |---|---|---|
@@ -297,5 +304,5 @@ F1p упадут не так, как в зонде (`preempt_on_pause` там н
    порядке регистрации записей в `ProcessModule`. В настоящем процессе этот порядок сегодня безопасен: проба
    `claude-review/f1pr_stop_order_probe.py.txt` на `84f248c10` — в момент записи `plugins-stop` исполнитель уже закрыт,
    подача получает `system_stopping`. Литерал — R19, инъекция 13.
-8. Добавлены лидом после круга 1: R18 (повтор упавшего `pause()` в окне ожидания), R19, H6, инъекции 9–14. На
-   прототипе не прогонялись.
+8. Добавлены лидом после круга 1: R18 (повтор упавшего `pause()` в окне ожидания), R19, H6, инъекции 9–14. Измерены
+   проверкой задания, круг 2: R1–R19 и H1–H6 на прототипе зелёные.
