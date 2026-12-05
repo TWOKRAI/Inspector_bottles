@@ -295,8 +295,9 @@
 - [project_state_gate_vs_fence_confusion](project_state_gate_vs_fence_confusion.md)
 - [project_switch_routing_stale](project_switch_routing_stale.md)
 
-## lifecycle (15)
+## lifecycle (16)
 
+- [feedback_a_direct_shutdown_call_sets_an_order_the_process_never_has](feedback_a_direct_shutdown_call_sets_an_order_the_process_never_has.md)
 - [feedback_blocking_first_lifo_entry_steals_segment_budget](feedback_blocking_first_lifo_entry_steals_segment_budget.md)
 - [feedback_cleanup_must_survive_abnormal_disconnect](feedback_cleanup_must_survive_abnormal_disconnect.md)
 - [feedback_do_shutdown_on_unbooted_plugin_is_a_silent_noop](feedback_do_shutdown_on_unbooted_plugin_is_a_silent_noop.md)

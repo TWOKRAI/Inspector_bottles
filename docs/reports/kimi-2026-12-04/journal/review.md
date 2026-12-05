@@ -18,7 +18,7 @@
 export PYTHONUTF8=1 PYTHONPATH="$PWD" QT_QPA_PLATFORM=offscreen && bash "D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/scripts/machine_gate.sh" light kimi-journal "D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.venv/Scripts/python.exe" -c "from Plugins.io.robot_io.tests.test_loud_drops import _make_plugin, _job, _health_lines; p,c,s,_=_make_plugin(); p.process([_job('А',0), _job('Б',1)]); print('before:', len(p._deque), p._reg.jobs_dropped); p.shutdown(c); print('after:', len(p._deque), p._reg.jobs_dropped); print('last_dropped_job:', repr(p._reg.last_dropped_job)); print('incidents:', s.errors.incidents); print('health:', _health_lines(s)); print('logs:', [text for level,text in s.logs.records if 'remaining_in_deque' in text])" > docs/reports/kimi-2026-12-04/journal/logs/review_shutdown_drops.txt 2>&1
 ```
 
-```output log=logs/review_shutdown_drops.txt
+```output log=review_shutdown_drops.txt
 before: 2 0
 after: 0 0
 last_dropped_job: ''
