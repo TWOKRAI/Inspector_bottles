@@ -1,0 +1,23 @@
+F                                                                        [100%]
+================================== FAILURES ===================================
+_____________ test_failed_observe_switch_does_not_claim_disabled ______________
+process_module\tests\test_journal_companion_protection.py:309: in test_failed_observe_switch_does_not_claim_disabled
+    assert "commands" not in document_plane_report(svc)
+E   AssertionError: assert 'commands' not in {'commands': {'observe': False, 'protected_journals': ['command_refusal']}, 'documents': {'declared': True, 'dropped':...lues': 0, 'bad_records': 0, 'boot': 'e8b5e1d795a44ea984fcafda6bfce34b', 'classify_failed': 0, ...}, 'without_sink': 0}}
+E    +  where {'commands': {'observe': False, 'protected_journals': ['command_refusal']}, 'documents': {'declared': True, 'dropped':...lues': 0, 'bad_records': 0, 'boot': 'e8b5e1d795a44ea984fcafda6bfce34b', 'classify_failed': 0, ...}, 'without_sink': 0}} = document_plane_report(<multiprocess_framework.modules.process_module.tests.test_journal_companion_protection._Svc object at 0x000002264DD35CA0>)
+------------------------------ Captured log call ------------------------------
+WARNING  multiprocess_framework.modules.process_module.managers.observability_wiring:std_facade.py:450 [observability] commands.observe не применён (RuntimeError)
+WARNING  Services.journal.journal:std_facade.py:450 хранилище 'main': queued-журналы рядом с sync-журналами
+============================== warnings summary ===============================
+process_module/tests/test_journal_companion_protection.py::test_failed_observe_switch_does_not_claim_disabled
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=1 collected_objects=63 enabled_violations=0 foreign_collections=0 max_pause_ms=31.972 total_pause_ms=32.0
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED process_module/tests/test_journal_companion_protection.py::test_failed_observe_switch_does_not_claim_disabled
+1 failed, 1 warning in 0.98s

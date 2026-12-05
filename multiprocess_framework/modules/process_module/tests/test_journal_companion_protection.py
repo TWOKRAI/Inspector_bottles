@@ -291,3 +291,22 @@ def test_reload_observe_false_is_visible_and_logged_once(recipe: Path, caplog: p
         "observe": False,
         "protected_journals": ["command_refusal"],
     }
+
+
+def test_failed_observe_switch_does_not_claim_disabled(
+    recipe: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = _Svc(recipe, app={"documents": resolve_journal_config(_l1(), None), "commands": {"observe": False}})
+
+    def refuse(_enabled: bool) -> None:
+        raise RuntimeError("switch refused")
+
+    monkeypatch.setattr(svc.command_manager, "set_observers_enabled", refuse)
+    with caplog.at_level(logging.WARNING):
+        sink = _boot(svc)
+    try:
+        assert sink is not None
+        assert "commands" not in document_plane_report(svc)
+        assert len([record for record in caplog.records if "commands.observe не применён" in record.getMessage()]) == 1
+    finally:
+        _close(svc)
