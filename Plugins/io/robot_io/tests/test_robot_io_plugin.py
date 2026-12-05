@@ -104,12 +104,17 @@ def test_start_creates_forwarder_worker() -> None:
 
 
 def test_shutdown_clears_deque() -> None:
-    """shutdown() очищает deque и обнуляет клиент."""
+    """shutdown() очищает deque, обнуляет клиент, считает отменённое и называет его одним инцидентом."""
     plugin, ctx = make_plugin()
     plugin._deque.append({"device_id": "r", "x_mm": 1.0, "y_mm": 2.0})
     plugin.shutdown(ctx)
     assert len(plugin._deque) == 0
     assert plugin._client is None
+    assert plugin._reg.jobs_dropped == 1
+    assert ctx.health.report_error.call_count == 1
+    call = ctx.health.report_error.call_args
+    assert str(call.args[0]) == "RobotIoPlugin: отменено при останове заданий: 1: robot_enqueue_job"
+    assert call.kwargs["context"] == "robot_io.forward.cancelled"
 
 
 # ------------------------------------------------------------------ #

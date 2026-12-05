@@ -27,12 +27,32 @@ from .interfaces import (
     describe_failure,
     limit_rank,
 )
-from .wiring import _build_storage, _clean_journals, _from_old_form, config_revision
+from .wiring import _build_storage, _clean_journals, _from_old_form, _resolve_layers, config_revision
 
 _log = FallbackLogger(__name__)
 
 # Фабрика стока журнала: только её секцию разрешение переводит, а публикация читает.
 SINK_FACTORY = "Services.journal.wiring:make_journal_sink"
+
+
+def is_journal_factory(path: Any) -> bool:
+    """Строка фабрики называет фабрику стока журнала (1.5m-fix, п.8); не бросает.
+
+    ``True`` — путь равен ``SINK_FACTORY`` или фабрика по этому пути несёт тот самый ``_resolve_layers``
+    (другое имя того же объекта, обёртка через ``functools.wraps``). Не строка → ``False``; любое
+    ``Exception`` импорта → ``False``. Обёртка, не передавшая атрибут, журналом не считается.
+    """
+    if not isinstance(path, str):
+        return False
+    if path == SINK_FACTORY:
+        return True
+    try:
+        from multiprocess_framework.modules.process_module.managers.observability_wiring import resolve_factory
+
+        return getattr(resolve_factory(path), "resolve_layers", None) is _resolve_layers
+    except Exception:  # noqa: BLE001 — путь не импортируется: это не фабрика журнала
+        return False
+
 
 # Ключи «только L1» (1.5a, ``contract/protection.md``, «Только слой приложения (L1)»): из рецепта — строка
 # ``""/<ключ>/invalid``, значение — L1.
@@ -75,7 +95,7 @@ def resolve_journal_config(l1: dict | None, recipe_l2: dict | None) -> dict:
     base = _section(l1, "L1")
     over = _section(recipe_l2, "recipe")
     rows: list[dict] = []
-    l1_sink = base.get("factory") == SINK_FACTORY and isinstance(base.get("config"), dict)
+    l1_sink = is_journal_factory(base.get("factory")) and isinstance(base.get("config"), dict)
     app_view = _translated(base["config"]) if l1_sink else {}
     protected = _protected_names(app_view)
     if protected:
@@ -85,7 +105,7 @@ def resolve_journal_config(l1: dict | None, recipe_l2: dict | None) -> dict:
             rows.append(_row("", "factory"))
             del over["factory"]
     factory = over["factory"] if "factory" in over else base.get("factory")
-    if factory != SINK_FACTORY:
+    if not is_journal_factory(factory):
         return _merge(base, over)
     app = base.get("config")
     if isinstance(app, dict):
@@ -116,7 +136,7 @@ def resolve_journal_config(l1: dict | None, recipe_l2: dict | None) -> dict:
         config["rejected_overrides"] = rows
     if recipe_l2 is not None:
         alone = resolve_journal_config(l1, None)
-        if alone.get("factory") == SINK_FACTORY and isinstance(alone.get("config"), dict):
+        if is_journal_factory(alone.get("factory")) and isinstance(alone.get("config"), dict):
             config["l1_fallback"] = alone["config"]
     return merged
 
@@ -408,7 +428,11 @@ def widen_policy(previous: dict | None, new: dict) -> dict:
         самое узкое. Прежняя не своей фабрики или без ``config`` — журналов в ней нет. Файлов не открывает.
     """
     out = copy.deepcopy(new)
-    if not isinstance(out, dict) or out.get("factory") != SINK_FACTORY or not isinstance(out.get("config"), dict):
+    if (
+        not isinstance(out, dict)
+        or not is_journal_factory(out.get("factory"))
+        or not isinstance(out.get("config"), dict)
+    ):
         return out
     config = _from_old_form(out["config"])
     if config is out["config"]:
@@ -417,7 +441,7 @@ def widen_policy(previous: dict | None, new: dict) -> dict:
     before: dict[str, dict] = {}
     if (
         isinstance(previous, dict)
-        and previous.get("factory") == SINK_FACTORY
+        and is_journal_factory(previous.get("factory"))
         and isinstance(previous.get("config"), dict)
     ):
         before = {
@@ -464,7 +488,7 @@ def publish_policy(resolved: dict) -> dict:
     failed: dict[str, str] = {}
     bad_routes: list[str] = []
     try:
-        if not isinstance(resolved, dict) or resolved.get("factory") != SINK_FACTORY:
+        if not isinstance(resolved, dict) or not is_journal_factory(resolved.get("factory")):
             return {"published": [], "failed": {}, "bad_routes": []}
         raw_config = resolved.get("config")
         if not isinstance(raw_config, dict):

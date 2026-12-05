@@ -1,0 +1,29 @@
+Модуль services/journal — services, ярус —
+Назначение: Единый сервис журнала (``Services/journal``): конверт v1, запись, чтение, уборка.
+API (14): ClassifyRule, EnvelopeV1, IAgeClock, IAuthorVerifier, IJournal, IJournalStorage, ISweepStamp, ISyncWait, JournalGroup, JournalPassport, JournalSinkConfig, StorageFailure, describe_failure, limit_rank
+Открытые задачи (1 планов, 8 задач):
+  journal-unified-service — 8: 1.5a, 1.5i, 1.5j, 1.5m, 2.6, 4.1, … ещё 2
+Коммиты (25 всего, последние 5):
+  f4da4a4 2026-12-02 merge: журнал 1.5a, 1.5i, 1.5j — защищённые журналы, уборка по часам, потери и останов
+  b675b67 2026-12-02 merge: F1k+F1c — защита «Стопа»: preempts в CommandManager (спит)
+  12b2a56 2026-12-01 merge: журнал, ступень 2 — группы записей, неизвестные команды, выбор группы в окне
+  ca2846e 2026-11-30 merge: группы записей журнала — поле group, правила, колонка grp и отбор prefix (1.8 + 1.…
+  e759403 2026-11-30 merge: журнал — вход и отправитель команды, неизвестные команды, привод до записи вердикта
+Находки (3):
+  info INTERFACE_WITHOUT_TEST interface:services/journal:ClassifyRule -
+  info INTERFACE_WITHOUT_TEST interface:services/journal:JournalGroup -
+  info INTERFACE_WITHOUT_TEST interface:services/journal:limit_rank -
+Кто использует модуль (статика: импорты модуля целиком вне модуля; getattr, реестры, patch по строке и каналы роутера не видны): файлов 20, из них тестов 13
+  Services/documents/store.py:40
+  multiprocess_prototype/backend/orchestrator_hooks.py:49
+  multiprocess_prototype/frontend/widgets/tabs/journals/journal_panel.py:16
+  multiprocess_prototype/frontend/widgets/tabs/journals/journal_presenter.py:20
+  multiprocess_prototype/frontend/widgets/tabs/observability/observability_tabs.py:37
+  multiprocess_prototype/main.py:190
+  scripts/journal_bench/contention.py:34
+  тесты: 13 файлов, первые 3: Services/documents/tests/test_journal_group_column.py, Services/documents/tests/test_journal_storage_contract.py, Services/documents/tests/test_journal_storage_hazards.py
+Правила ADR-175 (рекомендация; находки не поднимаются):
+  П1 реализации с явным наследованием: 0 из 3
+  П2 docstring Google у публичного API: 45 из 45
+  П3 __all__ у interfaces.py и __init__.py: 1 из 2
+  П4 записи файла в функции с атомарным вызовом (форма записи, не назначение файла): 0 из 0

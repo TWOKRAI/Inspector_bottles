@@ -710,6 +710,11 @@ def _resolve_track(services: Any) -> Callable[..., None] | None:
     return None
 
 
+#: Замок первого построения HealthState (1.5m-race). Реентерабельный: путь конструктора вправе снова спросить
+#: состояние на том же потоке. Готовое состояние читается без замка (сборка Python с GIL).
+_HEALTH_STATE_LOCK = threading.RLock()
+
+
 def get_or_create_health_state(services: Any) -> HealthState:
     """Вернуть (создав при необходимости) единый HealthState процесса.
 
@@ -717,18 +722,30 @@ def get_or_create_health_state(services: Any) -> HealthState:
     — тем же приёмом, что и ``_state_proxy``. И PluginContext (через ctx.health), и
     ProcessHeartbeat (публикация) достают ОДИН И ТОТ ЖЕ инстанс через services.
 
+    Одно состояние на процесс, как бы ни пересеклись первые обращения: построение идёт
+    под :data:`_HEALTH_STATE_LOCK` с повторной проверкой, иначе проигравший поток уносил
+    свой экземпляр, и его отказы не попадали в счёт.
+
     Если services иммутабелен (мок/минимальный фейк) — setattr гасится, reporter
     всё равно работает, просто состояние не разделяется (для юнит-тестов ок).
     """
     existing = getattr(services, "_health_state", None)
     if isinstance(existing, HealthState):
         return existing
-    hs = HealthState(log=_resolve_log(services), track=_resolve_track(services))
-    try:
-        services._health_state = hs
-    except Exception:  # noqa: BLE001 — services может быть иммутабельным
-        pass
-    return hs
+    with _HEALTH_STATE_LOCK:
+        existing = getattr(services, "_health_state", None)
+        if isinstance(existing, HealthState):
+            return existing
+        hs = HealthState(log=_resolve_log(services), track=_resolve_track(services))
+        # Реентерабельный вызов из конструктора уже мог положить состояние — оно и есть общее.
+        existing = getattr(services, "_health_state", None)
+        if isinstance(existing, HealthState):
+            return existing
+        try:
+            services._health_state = hs
+        except Exception:  # noqa: BLE001 — services может быть иммутабельным
+            pass
+        return hs
 
 
 def publish_health(state: HealthState | None, proxy: Any, process_name: str) -> bool:

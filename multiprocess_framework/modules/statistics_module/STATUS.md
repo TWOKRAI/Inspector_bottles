@@ -103,6 +103,7 @@
 
 | Дата | Что сделано |
 |------|-------------|
+| 2026-12-06 | 1.5m-race: только комментарий `ObservationManager.levels` — гонку первого создания закрывает замок в `get_or_create_plugin_levels` |
 | 2026-03-31 | ADR-108: убран избыточный `build()` у `StatsManagerConfig` (наследует `SchemaMixin.build`) |
 | 2026-04-03 | Импорт `ChannelRoutingConfig` из публичного `channel_routing_module` (ADR-114) |
 | 2026-04-10 | DECISIONS.md (ADR-SM-001…006), ARCHITECTURE.md §6.15, тесты integration/adapter/thread-safety, README fix; этап 4→5 |

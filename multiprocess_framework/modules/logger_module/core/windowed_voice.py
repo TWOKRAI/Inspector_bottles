@@ -352,7 +352,10 @@ class WindowedVoices:
 
         Args:
             key: адрес события. Разные ключи независимы.
-            interval: окно, сек. ``None`` → политика процесса.
+            interval: окно, сек. ``None`` → политика процесса. Окно ``<= 0`` —
+                не подавлять никогда: каждый вызов голосит, в каком бы порядке ни
+                сошлись метки времени потоков; долг, накопленный прежними вызовами
+                с ненулевым окном, отдаётся и обнуляется.
 
         Returns:
             ``(голосить?, подавлено_с_прошлой_записи)``. Первый вызов с новым
@@ -372,7 +375,9 @@ class WindowedVoices:
         evicted = 0
         with self._lock:
             entry = self._state.get(key)
-            if entry is not None and (now - entry[0]) < window:
+            # ``window > 0`` — не лишнее: метка берётся до лока, и у потока со «старой» меткой разность
+            # отрицательна, то есть меньше нулевого окна.
+            if entry is not None and window > 0 and (now - entry[0]) < window:
                 entry[1] += 1
                 suppressed = int(entry[1])
                 voiced = False

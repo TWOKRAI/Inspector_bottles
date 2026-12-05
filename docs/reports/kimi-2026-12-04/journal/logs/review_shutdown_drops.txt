@@ -1,0 +1,6 @@
+before: 2 0
+after: 0 0
+last_dropped_job: ''
+incidents: []
+health: []
+logs: ['RobotIoPlugin v2: shutdown (forwarded=0, dropped=0, remaining_in_deque=2)']

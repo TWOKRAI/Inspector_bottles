@@ -1,0 +1,14 @@
+logs/run2/devices/system.log:#69 2026-12-06 00:01:15,379 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/devices/system.log:#76 2026-12-06 00:01:16,351 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/devices/system.log:#83 2026-12-06 00:01:17,262 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/devices/system.log:#93 2026-12-06 00:02:24,165 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/devices/system.log:#96 2026-12-06 00:02:24,187 [WARNING] [devices] m.m.p.m.observability_wiring: [observability] наблюдатели команд выключены (commands.observe=false)
+logs/run2/devices/system.log:#102 2026-12-06 00:02:25,256 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/devices/system.log:#105 2026-12-06 00:02:25,269 [WARNING] [devices] m.m.p.m.observability_wiring: [observability] наблюдатели команд выключены (commands.observe=false)
+logs/run2/devices/system.log:#111 2026-12-06 00:02:37,708 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/devices/system.log:#114 2026-12-06 00:02:37,732 [WARNING] [devices] m.m.p.m.observability_wiring: [observability] наблюдатели команд выключены (commands.observe=false)
+logs/run2/devices/system.log:#122 2026-12-06 00:02:49,202 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/devices/system.log:#129 2026-12-06 00:02:50,171 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/devices/system.log:#137 2026-12-06 00:02:59,200 [WARNING] [devices] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run3/devices/system.log:#12 2026-12-06 00:07:01,253 [WARNING] [-] observability: журнал: отказ слоя companion — журнал 'audit', поле protected, вид unprotect
+logs/run2/ProcessManager/system.log:#12 2026-12-05 23:59:52,036 [WARNING] [-] observability: журнал: отказ слоя companion — журнал '', поле factory, вид invalid

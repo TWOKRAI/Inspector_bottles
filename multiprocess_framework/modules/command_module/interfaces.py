@@ -257,6 +257,17 @@ class ICommandManager(IBaseManager, ABC):
         """
         pass
 
+    @property
+    @abstractmethod
+    def observers_enabled(self) -> bool:
+        """Положение выключателя наблюдателей (``set_observers_enabled``); только чтение.
+
+        Pre:  нет.
+        Post: ``True`` по умолчанию; после ``set_observers_enabled(x)`` — ``bool(x)``. ``False`` — со следующей
+              фазы наблюдатели не зовутся. О наличии подписчиков свойство не говорит.
+        """
+        pass
+
 
 # Публичный контракт модуля (Ф8 H.1 / NEW-10): перечислен явно, чтобы
 # случайный top-level импорт не становился частью API.

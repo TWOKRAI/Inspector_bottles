@@ -88,6 +88,44 @@ def make_journal_sink(config: dict[str, Any]) -> Journal:
 _ROLLBACK_ROW = {"journal": "", "field": "build", "layer": "recipe", "kind": "invalid"}
 
 
+def _resolve_layers(app_section: dict | None, overlay_section: Any, overlay_name: str) -> dict:
+    """Протокол ``resolve_layers`` фабрики приёмника (1.5m-fix, п.7): секция L1 плюс слои выше → секция сборки.
+
+    Pre: ``app_section`` — секция ``documents`` слоя L1, как её отдал запускатель (обычно уже
+        ``resolve_journal_config(L1, …)``); ``overlay_section`` — ``documents`` слоёв выше (L2, поверх L3);
+        ``overlay_name`` — ``"recipe"``, ``"companion"`` или ``"runtime"``.
+    Post: ``resolve_journal_config(app_section, overlay_section)``; строки отказа, уже лежащие в
+        ``app_section["config"]["rejected_overrides"]``, идут первыми и сохраняются (повторное разрешение их
+        снимает: ключ производный); новые получают ``layer = overlay_name`` и дописываются после них, полные
+        дубли не повторяются. Нет строк — нет ключа. Входы не меняются, общих объектов с ними нет.
+    """
+    from .policy import resolve_journal_config  # policy импортирует wiring: импорт здесь, иначе цикл
+
+    resolved = resolve_journal_config(app_section, overlay_section)
+    config = resolved.get("config") if isinstance(resolved, dict) else None
+    if not isinstance(config, dict):
+        return resolved
+    app_config = app_section.get("config") if isinstance(app_section, dict) else None
+    kept = app_config.get("rejected_overrides") if isinstance(app_config, dict) else None
+    rows = [dict(row) for row in kept if isinstance(row, dict)] if isinstance(kept, list) else []
+    fresh = config.get("rejected_overrides")
+    for row in fresh if isinstance(fresh, list) else ():
+        if not isinstance(row, dict):
+            continue
+        named = {**row, "layer": overlay_name}
+        if named not in rows:
+            rows.append(named)
+    if rows:
+        config["rejected_overrides"] = rows
+    else:
+        config.pop("rejected_overrides", None)
+    return resolved
+
+
+# Политика слоёв журнала — атрибут фабрики шва: фреймворк спрашивает его у фабрики L1 (1.5m-fix, п.1).
+make_journal_sink.resolve_layers = _resolve_layers  # type: ignore[attr-defined]
+
+
 def _build_sink(config: dict[str, Any], config_rev: str) -> Journal:
     """Одна попытка сборки: хранилища, проверяющий, ``Journal``; бросила — открытые хранилища закрыты."""
     config = _from_old_form(config)

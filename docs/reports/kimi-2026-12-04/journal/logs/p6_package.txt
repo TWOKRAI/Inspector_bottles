@@ -1,0 +1,26 @@
+machine_gate: reclassified light -> medium (pytest_module_dir)
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 30 items
+
+Plugins\io\robot_io\tests\test_c104_dropped_job_visible_acceptance.py .. [  6%]
+........                                                                 [ 33%]
+Plugins\io\robot_io\tests\test_c104_real_objects.py ..                   [ 40%]
+Plugins\io\robot_io\tests\test_loud_drops.py ...                         [ 50%]
+Plugins\io\robot_io\tests\test_robot_io_plugin.py ...............        [100%]
+
+============================== warnings summary ===============================
+Plugins/io/robot_io/tests/test_c104_dropped_job_visible_acceptance.py::test_refused_job_reports_label_and_reason_and_not_log_error
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+======================== 30 passed, 1 warning in 2.73s ========================

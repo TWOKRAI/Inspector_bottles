@@ -1,0 +1,24 @@
+Модуль prototype/frontend/widgets/tabs — prototype, ярус —
+Назначение: Вкладки приложения: реестр фабрик вкладок из единого списка TABS; сюда — менять состав вкладок
+API (0): —
+Открытые задачи (8 планов, 63 задач):
+  observation-port — 2: 0.2, 2.4
+  telemetry-stage6 — 2: 1.2, 3.5
+  constructor-master — 39: AU6, F8-3, F8-4, F8-5, F8-6, F9-0, … ещё 33
+  telemetry-self-publish-redesign — 2: 2, 3
+  pipeline-live-control — 5: 2.1, 2.2, 3.1, 3.2, 3.3
+  … ещё 3 планов
+Коммиты (113 всего, последние 5):
+  12b2a56 2026-12-01 merge: журнал, ступень 2 — группы записей, неизвестные команды, выбор группы в окне
+  95d6d74 2026-12-01 merge: задачи 1.5k и 2.1a в ветку журнала
+  e759403 2026-11-30 merge: журнал — вход и отправитель команды, неизвестные команды, привод до записи вердикта
+  9052c76 2026-11-30 merge: журнал, ступень 1 — единый сервис записи, окно «Журналы», уборка по сроку
+  1274d42 2026-11-29 merge: feat/journal-window (2.1, окно «Журналы») в основную ветку журнала
+Находки (0):
+Кто использует модуль (статика: импорты модуля целиком вне модуля; getattr, реестры, patch по строке и каналы роутера не видны): файлов 16, из них тестов 12
+  backend_ctl/probes/probe_16_tab_search_live.py:205
+  multiprocess_prototype/frontend/app.py:564
+  multiprocess_prototype/frontend/tab_factory.py:32
+  multiprocess_prototype/frontend/tabs_registry.py:46
+  тесты: 12 файлов, первые 3: multiprocess_prototype/backend/config/tests/test_telemetry_section.py, multiprocess_prototype/backend/tests/test_rt2_config_flip_acceptance.py, multiprocess_prototype/domain/tests/test_display_plate_fields_blind.py
+Правила ADR-175: вне охвата (слой prototype)

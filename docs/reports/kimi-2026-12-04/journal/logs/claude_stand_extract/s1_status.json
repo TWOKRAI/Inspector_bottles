@@ -1,0 +1,37 @@
+{
+ "at": "2026-12-05 23:58:19",
+ "port": 8765,
+ "request": {
+  "target": "ProcessManager",
+  "command": "system.run.status",
+  "args": null
+ },
+ "response": {
+  "type": "response",
+  "command": "command.response",
+  "sender": "ProcessManager",
+  "targets": [
+   "ProcessManager"
+  ],
+  "queue_type": "system",
+  "request_id": "8fa0c3bc-11a6-42b2-b8d2-6fcfe21c4d7f",
+  "success": true,
+  "result": {
+   "state": "not_ready",
+   "since": 1796504276.0685189,
+   "run_gate": true,
+   "start_allowed": false,
+   "stop_allowed": false,
+   "ack_allowed": false,
+   "reasons": [
+    {
+     "node": "devices.device_hub",
+     "severity": "failure",
+     "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+     "source": "readiness"
+    }
+   ],
+   "last_fault": null
+  }
+ }
+}

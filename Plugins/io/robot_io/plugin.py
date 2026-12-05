@@ -14,6 +14,7 @@ Refs: plans/device-hub.md Фаза 3, Р10
 
 from __future__ import annotations
 
+import threading
 import time
 from collections import deque
 from typing import Any
@@ -36,6 +37,8 @@ from .registers import RobotIoRegisters
 _FORWARDER_POLL_S = 0.02
 # Таймаут IPC-запроса к hub, сек.
 _HUB_REQUEST_TIMEOUT = 1.0
+# Сколько подписей отменённых при останове заданий называется поимённо.
+_CANCELLED_NAMED = 5
 
 
 @register_plugin(
@@ -87,6 +90,12 @@ class RobotIoPlugin(ProcessModulePlugin):
         self._ctx = ctx
         self._reg: RobotIoRegisters = self._init_register(ctx)
         self._deque: deque[dict[str, Any]] = deque(maxlen=self._reg.forward_deque_maxlen)
+        self._deque_lock = threading.Lock()
+        # Только порядок публикаций state: снимок регистров и merge. Берётся без _deque_lock и не под ним.
+        self._publish_lock = threading.Lock()
+        # Под _deque_lock: приём закрыт (shutdown) и подпись задания, взятого форвардером и ещё не учтённого.
+        self._closed = False
+        self._in_flight: str | None = None
         self._client: DeviceHubClient | None = None
         # Флаг once-per-transition: True = последний запрос был ошибкой
         self._last_was_error = False
@@ -99,20 +108,51 @@ class RobotIoPlugin(ProcessModulePlugin):
     def start(self, ctx: PluginContext) -> None:
         """READY -> RUNNING: создать DeviceHubClient, запустить job_forwarder."""
         self._client = DeviceHubClient(ctx)
+        with self._deque_lock:
+            self._closed = False
         cfg = ThreadConfig(execution_mode=ExecutionMode.LOOP)
         ctx.worker_manager.create_worker("job_forwarder", self._forwarder_loop, cfg, auto_start=True)
         ctx.log_info("RobotIoPlugin v2: started (job_forwarder запущен)")
 
     def shutdown(self, ctx: PluginContext) -> None:
-        """* -> STOPPED: остановить воркер (worker_manager делает stop_worker)."""
-        remaining = len(self._deque)
-        self._deque.clear()
+        """* -> STOPPED: закрыть приём и громко отменить ждущие задания; воркер останавливает worker_manager.
+
+        Хаб не зовётся и форвардер не ждётся. Задание в отправке только называется инцидентом: его считает
+        форвардер, если ``request`` вернётся. Health и state — вне ``_deque_lock``.
+        """
+        with self._deque_lock:
+            self._closed = True
+            pending = list(self._deque)
+            self._deque.clear()
+            self._reg.jobs_dropped += len(pending)
+            self._reg.queue_len = 0
+            # Подпись забирается: повторный shutdown то же задание второй раз не называет.
+            in_flight, self._in_flight = self._in_flight, None
         self._client = None
+        if pending:
+            self._report_cancelled(pending)
+        if in_flight is not None:
+            unknown = f"RobotIoPlugin: останов во время отправки задания ({in_flight}): исход неизвестен"
+            self._ctx.health.report_error(
+                ResourceUnavailable(unknown),
+                context="robot_io.forward.in_flight_at_stop",
+                throttle=0.0,
+            )
         ctx.log_info(
             f"RobotIoPlugin v2: shutdown "
             f"(forwarded={self._reg.jobs_forwarded}, dropped={self._reg.jobs_dropped}, "
-            f"remaining_in_deque={remaining})"
+            f"remaining_in_deque={len(pending)})"
         )
+
+    def _report_cancelled(self, pending: list[dict]) -> None:
+        """Одна запись на всю отменённую очередь (старейшее первым) и одна публикация state."""
+        labels = [self._job_label(job) for job in pending]
+        text = f"RobotIoPlugin: отменено при останове заданий: {len(labels)}: {'; '.join(labels[:_CANCELLED_NAMED])}"
+        if len(labels) > _CANCELLED_NAMED:
+            text += f" и ещё {len(labels) - _CANCELLED_NAMED}"
+        self._note_job_dropped(labels[-1], "отменено при останове")
+        self._ctx.health.report_error(ResourceUnavailable(text), context="robot_io.forward.cancelled", throttle=0.0)
+        self._publish_state()
 
     # ------------------------------------------------------------------ #
     # PROCESS — приём заданий из pipeline (pass-through, НЕ блокируется)
@@ -148,12 +188,51 @@ class RobotIoPlugin(ProcessModulePlugin):
         return items
 
     def _enqueue(self, data: dict) -> None:
-        """Положить задание в forward-deque (deque(maxlen) дропает старые при переполнении)."""
-        was_full = len(self._deque) >= self._deque.maxlen
-        self._deque.append(data)
-        if was_full:
+        """Атомарно вставить задание и взять вытесненное; после останова — не класть. Голос и state — вне замка."""
+        evicted = None
+        # Проверка _closed, вставка и счёт — одна секция: иначе задание легло бы в уже отменённую очередь.
+        with self._deque_lock:
+            closed = self._closed
+            if closed:
+                self._reg.jobs_dropped += 1
+            else:
+                evicted = self._deque[0] if len(self._deque) >= self._deque.maxlen else None
+                self._deque.append(data)
+                if evicted is not None:
+                    self._reg.jobs_dropped += 1
+                self._reg.queue_len = len(self._deque)
+        if closed:
+            self._report_dropped(data, "после останова", "robot_io.forward.after_stop")
+        elif evicted is not None:
+            self._report_dropped(evicted, "вытеснено из очереди", "robot_io.forward.evicted")
+
+    @staticmethod
+    def _job_label(job: dict) -> str:
+        return job.get("_label") or job.get("_command") or "robot_enqueue_job"
+
+    def _count_dropped(self) -> None:
+        """Учесть потерю взятого форвардером задания и снять пометку «в отправке» одной секцией."""
+        with self._deque_lock:
             self._reg.jobs_dropped += 1
-        self._reg.queue_len = len(self._deque)
+            self._in_flight = None
+
+    def _count_forwarded(self) -> None:
+        """То же для отправленного: ``shutdown`` видит либо пометку, либо счёт, но не оба и не ни одного."""
+        with self._deque_lock:
+            self._reg.jobs_forwarded += 1
+            self._in_flight = None
+
+    def _report_dropped(self, job: dict, reason: str, context: str) -> None:
+        """Одна health-запись на потерю; дополнительный ``log_warning`` не нужен."""
+        label = self._job_label(job)
+        self._note_job_dropped(label, reason)
+        self._ctx.health.report_error(
+            ResourceUnavailable(f"RobotIoPlugin: задание потеряно ({label}): {reason}"),
+            context=context,
+            throttle=0.0,
+            job=label,
+        )
+        self._publish_state()
 
     def _build_return_data(self, rj: dict) -> dict | None:
         """Поза возврата {x_mm,y_mm,z_mm} → payload robot_return_job. None при кривых данных."""
@@ -220,66 +299,82 @@ class RobotIoPlugin(ProcessModulePlugin):
                 time.sleep(0.1)
                 continue
 
-            if not self._deque:
+            with self._deque_lock:
+                if not self._deque:
+                    job = None
+                else:
+                    job = self._deque.popleft()
+                    self._reg.queue_len = len(self._deque)
+                    self._in_flight = self._job_label(job)
+            if job is None:
                 time.sleep(_FORWARDER_POLL_S)
                 continue
 
-            job = self._deque.popleft()
-            self._reg.queue_len = len(self._deque)
-
-            if self._client is None:
-                self._reg.jobs_dropped += 1
-                continue
-
-            # Команда: укладка (robot_enqueue_job, дефолт) или возврат (robot_return_job).
-            command = job.pop("_command", "robot_enqueue_job")
-            # Подпись задания (для голоса отказа) — до запроса: в хаб ключ не уходит.
-            label = job.pop("_label", None) or command
             try:
-                result = self._client.request(
-                    command,
-                    job,
-                    timeout=_HUB_REQUEST_TIMEOUT,
-                )
-            except Exception as exc:
-                self._reg.jobs_dropped += 1
-                self._reg.hub_errors += 1
-                self._reg.last_error = str(exc)
-                self._note_job_dropped(label, str(exc))
-                # Один разъём на точку (ADR-PM-030 Р-9/Р-10): голос только через health,
-                # throttle=0.0 — на каждое отброшенное задание, с подписью.
-                self._ctx.health.report_error(exc, context="robot_io.forward", throttle=0.0, job=label)
-                self._last_was_error = True
-                self._publish_state()
-                continue
+                self._forward_job(job)
+            finally:
+                # Страховка на непредвиденное исключение до учёта: пометка не переживает задание.
+                with self._deque_lock:
+                    self._in_flight = None
 
-            if result.get("status") == "ok":
-                self._reg.jobs_forwarded += 1
-                self._reg.forward_ok = True
-                # once-per-transition: при восстановлении — лог
-                if self._last_was_error:
-                    self._ctx.log_info("RobotIoPlugin: hub восстановлен")
-                    self._last_was_error = False
-                self._publish_state()
-            else:
-                self._reg.jobs_dropped += 1
-                self._reg.hub_errors += 1
-                error_msg = result.get("message", "неизвестная ошибка hub")
-                self._reg.last_error = error_msg
-                self._note_job_dropped(label, error_msg)
-                # Отказ ВОЗВРАТОМ статуса (не исключением): hub ответил, но не "ok".
-                # Своё имя класса и свой context — не схлопнуться в один ключ окна
-                # с веткой транспортного исключения выше.
-                self._ctx.health.report_error(
-                    ResourceUnavailable(f"hub отказ ({label}): {error_msg}"),
-                    context="robot_io.forward.refused",
-                    throttle=0.0,
-                    device_id=self._reg.device_id,
-                    hub_message=error_msg,
-                    job=label,
-                )
-                self._last_was_error = True
-                self._publish_state()
+    def _forward_job(self, job: dict) -> None:
+        """Отправить одно взятое из очереди задание и учесть исход."""
+        # Клиент читается один раз на задание: shutdown обнуляет атрибут из другого потока.
+        client = self._client
+        if client is None:
+            self._count_dropped()
+            self._report_dropped(job, "нет клиента хаба", "robot_io.forward.no_client")
+            return
+
+        # Команда: укладка (robot_enqueue_job, дефолт) или возврат (robot_return_job).
+        command = job.pop("_command", "robot_enqueue_job")
+        # Подпись задания (для голоса отказа) — до запроса: в хаб ключ не уходит.
+        label = job.pop("_label", None) or command
+        try:
+            result = client.request(
+                command,
+                job,
+                timeout=_HUB_REQUEST_TIMEOUT,
+            )
+        except Exception as exc:
+            self._count_dropped()
+            self._reg.hub_errors += 1
+            self._reg.last_error = str(exc)
+            self._note_job_dropped(label, str(exc))
+            # Один разъём на точку (ADR-PM-030 Р-9/Р-10): голос только через health,
+            # throttle=0.0 — на каждое отброшенное задание, с подписью.
+            self._ctx.health.report_error(exc, context="robot_io.forward", throttle=0.0, job=label)
+            self._last_was_error = True
+            self._publish_state()
+            return
+
+        if result.get("status") == "ok":
+            self._count_forwarded()
+            self._reg.forward_ok = True
+            # once-per-transition: при восстановлении — лог
+            if self._last_was_error:
+                self._ctx.log_info("RobotIoPlugin: hub восстановлен")
+                self._last_was_error = False
+            self._publish_state()
+        else:
+            self._count_dropped()
+            self._reg.hub_errors += 1
+            error_msg = result.get("message", "неизвестная ошибка hub")
+            self._reg.last_error = error_msg
+            self._note_job_dropped(label, error_msg)
+            # Отказ ВОЗВРАТОМ статуса (не исключением): hub ответил, но не "ok".
+            # Своё имя класса и свой context — не схлопнуться в один ключ окна
+            # с веткой транспортного исключения выше.
+            self._ctx.health.report_error(
+                ResourceUnavailable(f"hub отказ ({label}): {error_msg}"),
+                context="robot_io.forward.refused",
+                throttle=0.0,
+                device_id=self._reg.device_id,
+                hub_message=error_msg,
+                job=label,
+            )
+            self._last_was_error = True
+            self._publish_state()
 
     def _note_job_dropped(self, label: str, reason: str) -> None:
         """Запомнить отброшенное задание в регистрах (без логирования)."""
@@ -287,26 +382,34 @@ class RobotIoPlugin(ProcessModulePlugin):
         self._reg.forward_ok = False
 
     def _publish_state(self) -> None:
-        """Выложить статус форвардера в state процесса; сбой state форвардер не останавливает."""
+        """Выложить статус форвардера в state процесса; сбой state форвардер не останавливает.
+
+        Публикуют два потока: ``process()`` (вытеснение) и forwarder. Снимок регистров и ``merge`` идут под
+        ``_publish_lock``, иначе старый снимок лёг бы поверх нового. Лог о сбое — уже без замка.
+        """
         proxy = getattr(self._ctx, "state_proxy", None)
         if proxy is None:
             return
-        try:
-            proxy.merge(
-                f"processes.{self._ctx.process_name}.state.robot_io",
-                {
-                    "forward_ok": self._reg.forward_ok,
-                    "jobs_forwarded": self._reg.jobs_forwarded,
-                    "jobs_dropped": self._reg.jobs_dropped,
-                    "hub_errors": self._reg.hub_errors,
-                    "last_error": self._reg.last_error,
-                    "last_dropped_job": self._reg.last_dropped_job,
-                },
-            )
-            self._publish_failed = False
-        except Exception as exc:  # noqa: BLE001 - state не должен ронять форвардер
-            # Один разъём (log_warning), раз на переход: повторные сбои подряд молчат,
-            # успешная публикация снимает флаг. health.report_error не зовём — кормит breaker.
-            if not self._publish_failed:
-                self._publish_failed = True
-                self._ctx.log_warning(f"RobotIoPlugin: сбой публикации state robot_io: {type(exc).__name__}: {exc}")
+        warning = None
+        with self._publish_lock:
+            try:
+                proxy.merge(
+                    f"processes.{self._ctx.process_name}.state.robot_io",
+                    {
+                        "forward_ok": self._reg.forward_ok,
+                        "jobs_forwarded": self._reg.jobs_forwarded,
+                        "jobs_dropped": self._reg.jobs_dropped,
+                        "hub_errors": self._reg.hub_errors,
+                        "last_error": self._reg.last_error,
+                        "last_dropped_job": self._reg.last_dropped_job,
+                    },
+                )
+                self._publish_failed = False
+            except Exception as exc:  # noqa: BLE001 - state не должен ронять форвардер
+                # Один разъём (log_warning), раз на переход: повторные сбои подряд молчат,
+                # успешная публикация снимает флаг. health.report_error не зовём — кормит breaker.
+                if not self._publish_failed:
+                    self._publish_failed = True
+                    warning = f"RobotIoPlugin: сбой публикации state robot_io: {type(exc).__name__}: {exc}"
+        if warning is not None:
+            self._ctx.log_warning(warning)

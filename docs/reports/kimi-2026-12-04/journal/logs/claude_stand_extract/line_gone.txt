@@ -1,0 +1,2 @@
+checked: 8 pids
+alive: 0

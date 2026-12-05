@@ -1,0 +1,13 @@
+observability:
+  processes:
+    devices:
+      documents:
+        config:
+          journals:
+            command_refusal:
+              protected: false
+            audit:
+              protected: false
+    ProcessManager:
+      documents:
+        factory: ""

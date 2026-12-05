@@ -798,3 +798,8 @@ fps 21.2–21.4 — дельта счётчика делится на время
 
 Гейт трёх модулей (`statistics_module`, `process_module`, `logger_module`): **3806 passed**,
 2 skipped, 1 xfailed, 0 failed.
+
+## Задача 1.5m-race (2026-12-06) — одно состояние health и одно хранилище уровней
+
+`get_or_create_health_state` и `get_or_create_plugin_levels` строят объект под своим `RLock` с повторной проверкой:
+одновременные первые обращения получают один экземпляр. Готовый объект читается без замка.

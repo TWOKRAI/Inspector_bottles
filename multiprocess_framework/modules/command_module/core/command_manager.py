@@ -943,6 +943,16 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             self._observers_enabled = bool(enabled)
             self._publish_observers(self._observers)
 
+    @property
+    def observers_enabled(self) -> bool:
+        """Положение выключателя наблюдателей (``ICommandManager.observers_enabled``).
+
+        Читается под ``_observers_lock``: идущее переключение дописывается целиком, и ``False`` не приходит
+        раньше пустого снимка пути команды.
+        """
+        with self._observers_lock:
+            return self._observers_enabled
+
     def _publish_observers(self, entries: tuple[tuple[str, Callable[[str, dict], None]], ...]) -> None:
         """Записать новый набор и снимок для пути команды. Зовётся только под ``_observers_lock``."""
         self._observers = entries

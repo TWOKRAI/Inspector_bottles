@@ -1,0 +1,9 @@
+== êÛê?ë?êÁê?ë? 34168
+34168 python.exe 23:57:19 ...D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.venv/Scripts/python.exe apps/line_sim/run.py
+  40924 python.exe 23:57:19 ..."C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\python.exe" apps/line_sim/run.py
+    40876 python.exe 23:57:21 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=40924, pipe_handle=1884)" "--multiprocessing-fork"
+      15568 python.exe 23:57:22 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=40876, pipe_handle=3588)" "--multiprocessing-fork"
+      36492 python.exe 23:57:24 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=40876, pipe_handle=1948)" "--multiprocessing-fork"
+      33760 python.exe 23:57:25 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=40876, pipe_handle=4004)" "--multiprocessing-fork"
+      30256 python.exe 23:57:26 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=40876, pipe_handle=3648)" "--multiprocessing-fork"
+      26480 python.exe 23:57:27 ...s-x86_64-none\python.exe" "-c" "from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=40876, pipe_handle=3780)" "--multiprocessing-fork"

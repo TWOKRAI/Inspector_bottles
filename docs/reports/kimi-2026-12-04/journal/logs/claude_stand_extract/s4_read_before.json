@@ -1,0 +1,50 @@
+{
+ "at": "2026-12-06 00:00:48",
+ "port": 8765,
+ "request": {
+  "target": "devices",
+  "command": "journal.read",
+  "args": {
+   "journal": "command_refusal",
+   "since": 1796504381,
+   "limit": 20,
+   "where": {
+    "process": "devices"
+   }
+  }
+ },
+ "response": {
+  "type": "response",
+  "command": "command.response",
+  "sender": "devices",
+  "targets": [
+   "ProcessManager"
+  ],
+  "queue_type": "system",
+  "request_id": "7fe83953-2fd8-4345-90b2-4ee3a56c232f",
+  "success": true,
+  "result": {
+   "v": 1,
+   "records": [],
+   "next": "",
+   "has_more": false,
+   "lost": false,
+   "dropped": 0,
+   "error": null,
+   "status": "ok",
+   "process": "devices",
+   "boot": "72f8068045a2479eacd402813176f5a5",
+   "config_rev": "1a5d3ba3d066"
+  },
+  "_fence": {
+   "sender": "devices",
+   "inc": 0,
+   "epoch": 0
+  },
+  "_source_channel": "ProcessManager_system",
+  "_receive_info": {
+   "router_id": "router_ProcessManager",
+   "receive_time": 1796504448.5294437
+  }
+ }
+}

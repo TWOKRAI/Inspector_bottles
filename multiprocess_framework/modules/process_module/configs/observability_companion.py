@@ -247,6 +247,9 @@ def compose_recipe_layer(svc: Any) -> Tuple[Dict[str, Any], str, Dict[str, list]
         read_process_config(svc, RECIPE_PATH_CONFIG_KEY) or "",
         getattr(svc, "name", ""),
     )
+    # 1.5m-fix: секция `documents` идёт в слой как есть — L2 показывает то, что сказали файлы. Политику
+    # слоёв применяет сборка приёмника (`wire_document_sink` → `effective_documents`); отказы перечитки
+    # видны в её ответе (`documents_rejected`).
     # Проверяется СОБРАННОЕ тело, а не спутник отдельно: в слой въезжает именно
     # оно, и опечатка в рецепте ничем не лучше опечатки в спутнике. Источник в
     # строке называет файл, который вероятнее правит человек.

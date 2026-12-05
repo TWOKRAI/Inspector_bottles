@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import queue
+import threading
 import time
 from typing import Any
 
@@ -90,6 +91,9 @@ class RobotDrawPlugin(ProcessModulePlugin):
         self._reg: RobotDrawRegisters = self._init_register(ctx)
         self._queue: queue.Queue[dict] = queue.Queue(maxsize=_QUEUE_MAXSIZE)
         self._client: DeviceHubClient | None = None
+        # Все приращения jobs_dropped/jobs_sent/points_total/hub_errors (process() и форвардер).
+        # Health, лог и IPC под ним не держатся.
+        self._counters_lock = threading.Lock()
         self._last_was_error = False
         # Отправка роботу — ТОЛЬКО по команде (кнопка «Отправить роботу»).
         # strokes_to_points считают точки непрерывно (для карты), но робот
@@ -165,7 +169,8 @@ class RobotDrawPlugin(ProcessModulePlugin):
                 self._queue.put_nowait(task)
                 self._reg.queue_len = self._queue.qsize()
             except queue.Full as exc:
-                self._reg.jobs_dropped += 1
+                with self._counters_lock:
+                    self._reg.jobs_dropped += 1
                 self._ctx.health.report_error(exc, context="robot_draw.enqueue")
             # Одноразово: разоружаемся после первой валидной пачки.
             self._armed = False
@@ -259,35 +264,41 @@ class RobotDrawPlugin(ProcessModulePlugin):
                 continue
 
             self._reg.queue_len = self._queue.qsize()
-            if self._client is None:
-                self._reg.jobs_dropped += 1
+            # Клиент читается один раз на задание: shutdown обнуляет атрибут из другого потока.
+            client = self._client
+            if client is None:
+                with self._counters_lock:
+                    self._reg.jobs_dropped += 1
                 continue
 
             n = len(task["points"])
             try:
-                result = self._client.request(
+                result = client.request(
                     "robot_draw_polyline",
                     task,
                     timeout=float(self._reg.request_timeout_s),
                 )
             except Exception as exc:
-                self._reg.jobs_dropped += 1
-                self._reg.hub_errors += 1
+                with self._counters_lock:
+                    self._reg.jobs_dropped += 1
+                    self._reg.hub_errors += 1
                 self._reg.last_error = str(exc)
                 self._ctx.health.report_error(exc, context="robot_draw.forward", throttle=30.0)
                 self._last_was_error = True
                 continue
 
             if result.get("status") == "ok":
-                self._reg.jobs_sent += 1
-                self._reg.points_total += n
+                with self._counters_lock:
+                    self._reg.jobs_sent += 1
+                    self._reg.points_total += n
                 if self._last_was_error:
                     self._ctx.log_info("RobotDrawPlugin: hub восстановлен")
                     self._last_was_error = False
                 self._ctx.log_info(f"RobotDrawPlugin: задание отправлено ({n} точек) → {result}")
             else:
-                self._reg.jobs_dropped += 1
-                self._reg.hub_errors += 1
+                with self._counters_lock:
+                    self._reg.jobs_dropped += 1
+                    self._reg.hub_errors += 1
                 self._reg.last_error = result.get("message", "неизвестная ошибка hub")
                 # Отказ ВОЗВРАТОМ статуса (не исключением): hub ответил, но не "ok".
                 # Своё имя класса и свой context — чтобы не схлопнуться в один ключ

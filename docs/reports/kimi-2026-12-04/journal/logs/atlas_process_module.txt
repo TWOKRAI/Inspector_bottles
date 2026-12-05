@@ -1,0 +1,46 @@
+Модуль process_module — framework, ярус core
+Назначение: Базовый класс процесса: создание, инициализация, управление, мониторинг; сюда — менять жизнь процесса
+API (4): IProcessCommunication, IProcessModule, ISharedResources, ProcessStatsDict
+Открытые задачи (16 планов, 127 задач):
+  observation-port — 2: 0.2, 2.4
+  telemetry-stage6 — 2: 1.2, 3.5
+  constructor-master — 39: AU6, F8-3, F8-4, F8-5, F8-6, F9-0, … ещё 33
+  observability-review-remediation — 13: C1, D1, D2, D3, D4, D5, … ещё 7
+  journal-unified-service — 8: 1.5a, 1.5i, 1.5j, 1.5m, 2.6, 4.1, … ещё 2
+  … ещё 11 планов
+Коммиты (350 всего, последние 5):
+  dd14829 2026-12-05 fix(journal): сверять observe с фактом применения
+  6756b2f 2026-12-05 test(journal): покрыть отказ выключателя наблюдателей
+  12fc6fe 2026-12-05 fix(journal): не давать спутнику ослаблять журнал
+  c6a9b57 2026-12-05 test(journal): добавить RED на защиту от спутника
+  561fffb 2026-12-03 merge: JIW — брак двух ключей конфига журнала даёт значение по умолчанию и одну строку WA…
+Находки (16):
+  warning P2_DOCSTRING module:process_module IProcessModule.broadcast_message
+  warning P2_DOCSTRING module:process_module IProcessModule.get_config
+  warning P2_DOCSTRING module:process_module IProcessModule.get_stats
+  warning P2_DOCSTRING module:process_module IProcessModule.initialize
+  warning P2_DOCSTRING module:process_module IProcessModule.receive_message
+  warning P2_DOCSTRING module:process_module IProcessModule.run
+  warning P2_DOCSTRING module:process_module IProcessModule.send_message
+  warning P2_DOCSTRING module:process_module IProcessModule.should_stop
+  warning P2_DOCSTRING module:process_module IProcessModule.shutdown
+  warning P2_DOCSTRING module:process_module IProcessModule.stop
+  … ещё 6
+Кто использует модуль (статика: импорты модуля целиком вне модуля; getattr, реестры, patch по строке и каналы роутера не видны): файлов 518, из них тестов 292
+  Plugins/calibration/camera_robot/config.py:8
+  Plugins/calibration/camera_robot/plugin.py:31
+  Plugins/calibration/camera_robot/registers.py:8
+  Plugins/control/robot_control/config.py:11
+  Plugins/control/robot_control/plugin.py:47
+  Plugins/control/robot_control/registers.py:11
+  Plugins/filter/line_filter/config.py:11
+  Plugins/filter/line_filter/plugin.py:19
+  Plugins/filter/line_filter/registers.py:12
+  Plugins/hub/device_hub/config.py:8
+  … ещё 216
+  тесты: 292 файлов, первые 3: Plugins/control/robot_control/tests/test_actuate_before_verdict.py, Plugins/control/robot_control/tests/test_flight_dump_emitter.py, Plugins/control/robot_control/tests/test_t52_actuation_contract.py
+Правила ADR-175 (храповик; framework — находки, services/plugins — рекомендация):
+  П1 реализации с явным наследованием: 5 из 5
+  П2 docstring Google у публичного API: 127 из 141
+  П3 __all__ у interfaces.py и __init__.py: 16 из 17
+  П4 записи файла в функции с атомарным вызовом (форма записи, не назначение файла): 1 из 2

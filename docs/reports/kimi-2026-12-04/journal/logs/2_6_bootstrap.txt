@@ -1,0 +1,3 @@
+[OK] Создан пользователь 'dev' с ролью 'dev'
+[OK] Predefined роли: dev, admin, operator, viewer
+[OK] Хранилище: D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.claude/worktrees/kimi-journal/docs/reports/kimi-2026-12-04/journal/logs/stand26/users.yaml

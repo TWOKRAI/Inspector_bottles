@@ -1,0 +1,4 @@
+checked: 14 pids
+alive: 1
+37396 tee.exe 12/05/2026 23:59:31
+8765/9142 free

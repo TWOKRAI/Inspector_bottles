@@ -1,0 +1,28 @@
+{
+ "at": "2026-12-06 00:07:54",
+ "port": 8765,
+ "request": {
+  "cmd": "system.shutdown"
+ },
+ "response": {
+  "accepted": true,
+  "mode": "graceful",
+  "elapsed_s": 7.219,
+  "pm_gone": true,
+  "outcomes": {
+   "camera_0": "exited",
+   "devices": "exited",
+   "draw": "exited",
+   "gui": "terminated",
+   "layout": "exited",
+   "line": "exited",
+   "maskview": "exited",
+   "phone": "exited",
+   "pult": "exited",
+   "recog": "exited",
+   "vision": "exited"
+  },
+  "unconfirmed": [],
+  "timed_out": false
+ }
+}
