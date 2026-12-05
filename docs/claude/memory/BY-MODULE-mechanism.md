@@ -367,7 +367,7 @@
 - [project_stdlib_hybrid_experiment_2_2](project_stdlib_hybrid_experiment_2_2.md)
 - [project_telemetry_gate_off_is_not_zero_ipc](project_telemetry_gate_off_is_not_zero_ipc.md)
 
-## owner-decision (35)
+## owner-decision (36)
 
 - [feedback_always_latest_models](feedback_always_latest_models.md)
 - [feedback_build_from_framework_as_constructor](feedback_build_from_framework_as_constructor.md)
@@ -404,6 +404,7 @@
 - [project_owner_push_and_tools_decisions](project_owner_push_and_tools_decisions.md)
 - [project_priority_engine_first](project_priority_engine_first.md)
 - [project_universal_lifecycle_decision](project_universal_lifecycle_decision.md)
+- [project_universal_signals](project_universal_signals.md)
 
 ## performance (4)
 
