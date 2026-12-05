@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from typing import Any
 
@@ -64,21 +65,7 @@ class _HoldingProxy:
         self.written.append(dict(data))
 
 
-class _FailingProxy:
-    """``merge`` всегда бросает; первые два вызова встречаются у барьера, если их ничто не сериализует."""
-
-    def __init__(self) -> None:
-        self.barrier = threading.Barrier(2)
-
-    def merge(self, path: str, data: dict) -> None:
-        try:
-            self.barrier.wait(_BLOCKED_WINDOW_S)
-        except threading.BrokenBarrierError:
-            pass
-        raise RuntimeError("state недоступен")
-
-
-def _make(proxy: Any, maxlen: int = 1) -> tuple[RobotIoPlugin, _Services]:
+def _make(proxy: Any, maxlen: int = 1, cls: type[RobotIoPlugin] = RobotIoPlugin) -> tuple[Any, _Services]:
     services = _Services()
     services.state_proxy = proxy
     ctx = PluginContext(
@@ -87,7 +74,7 @@ def _make(proxy: Any, maxlen: int = 1) -> tuple[RobotIoPlugin, _Services]:
         plugin_name="robot_io",
     )
     ctx.state_proxy = proxy
-    plugin = RobotIoPlugin()
+    plugin = cls()
     plugin.configure(ctx)
     return plugin, services
 
@@ -140,14 +127,52 @@ def test_evicting_process_puts_job_first_then_waits_only_for_publish_order() -> 
     assert proxy.written[-1]["jobs_dropped"] == 2
 
 
-def test_concurrent_publish_failures_give_one_warning() -> None:
-    """Флаг «раз на переход» проверяется и ставится под тем же замком: два потока — одна строка."""
-    plugin, services = _make(_FailingProxy())
+class _SlowFlagPlugin(RobotIoPlugin):
+    """Чтение ``_publish_failed`` ждёт соперника на барьере: без сериализации оба увидят ``False``."""
 
+    flag_barrier: threading.Barrier | None = None
+    flag_value = False
+
+    @property
+    def _publish_failed(self) -> bool:
+        value = self.flag_value
+        if self.flag_barrier is not None:
+            try:
+                self.flag_barrier.wait(_BLOCKED_WINDOW_S)
+            except threading.BrokenBarrierError:
+                pass
+        return value
+
+    @_publish_failed.setter
+    def _publish_failed(self, value: bool) -> None:
+        self.flag_value = value
+
+
+class _FailingProxy:
+    def merge(self, path: str, data: dict) -> None:
+        raise RuntimeError("state недоступен")
+
+
+def _warnings_of_two_failing_publishes(publish_lock: Any = None) -> list[str]:
+    plugin, services = _make(_FailingProxy(), cls=_SlowFlagPlugin)
+    if publish_lock is not None:
+        plugin._publish_lock = publish_lock
+    plugin.flag_barrier = threading.Barrier(2)
     threads = [_start(plugin._publish_state), _start(plugin._publish_state)]
-
     assert all(_done(thread) for thread in threads)
-    assert services.warnings == ["RobotIoPlugin: сбой публикации state robot_io: RuntimeError: state недоступен"]
+    return services.warnings
+
+
+def test_concurrent_publish_failures_give_one_warning() -> None:
+    """P1. Флаг «раз на переход» проверяется и ставится под замком публикации: два потока — одна строка."""
+    assert _warnings_of_two_failing_publishes() == [
+        "RobotIoPlugin: сбой публикации state robot_io: RuntimeError: state недоступен"
+    ]
+
+
+def test_concurrent_publish_failures_control_without_publish_lock_gives_two() -> None:
+    """P1, контроль приёма: без замка тот же сценарий даёт две строки, значит тест выше замок держит."""
+    assert len(_warnings_of_two_failing_publishes(contextlib.nullcontext())) == 2
 
 
 def test_hanging_failure_log_does_not_hold_publish_lock() -> None:
