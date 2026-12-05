@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from Services.journal.policy import resolve_journal_config
 from multiprocess_framework.modules.command_module.core.command_manager import CommandManager
 from multiprocess_framework.modules.process_module.commands.builtin_commands import BuiltinCommands
 from multiprocess_framework.modules.process_module.configs.observability_companion import (
@@ -81,7 +82,7 @@ class _Svc:
         self._heartbeat = None
         self.warnings: list[str] = []
         self._data = {
-            "observability_app": app if app is not None else {"documents": _l1()},
+            "observability_app": app if app is not None else {"documents": resolve_journal_config(_l1(), None)},
             "observability_override": base or {},
             "observability_recipe_path": str(recipe),
         }
@@ -240,7 +241,7 @@ def test_new_storage_and_unprotected_journal_remain_allowed(recipe: Path) -> Non
 
 
 def test_observe_false_is_visible_and_names_protected_refusals(recipe: Path, caplog: pytest.LogCaptureFixture) -> None:
-    app = {"documents": _l1(), "commands": {"observe": False}}
+    app = {"documents": resolve_journal_config(_l1(), None), "commands": {"observe": False}}
     svc = _Svc(recipe, app=app)
     with caplog.at_level(logging.WARNING):
         sink = _boot(svc)
@@ -263,7 +264,7 @@ def test_observe_false_is_visible_and_names_protected_refusals(recipe: Path, cap
 def test_observe_true_and_missing_key_keep_report_and_log_unchanged(
     recipe: Path, caplog: pytest.LogCaptureFixture, commands: dict | None
 ) -> None:
-    app: dict[str, Any] = {"documents": _l1()}
+    app: dict[str, Any] = {"documents": resolve_journal_config(_l1(), None)}
     if commands is not None:
         app["commands"] = commands
     svc = _Svc(recipe, app=app)

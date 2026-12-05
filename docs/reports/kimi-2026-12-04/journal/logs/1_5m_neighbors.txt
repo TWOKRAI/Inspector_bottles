@@ -1,0 +1,12 @@
+....................................................................     [100%]
+============================== warnings summary ===============================
+process_module/tests/test_observability_companion.py::TestCompanionFileContract::test_path_sits_next_to_the_recipe
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=68 collected_objects=5789 enabled_violations=0 foreign_collections=0 max_pause_ms=35.855 total_pause_ms=39.7
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+68 passed, 1 warning in 2.44s

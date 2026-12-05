@@ -41,6 +41,7 @@ from .observability_ttl import AUDIT_ORIGIN as TTL_SWEEPER_ORIGIN
 from .observability_wiring import (
     EVENTS_SECTION_KEY,
     VOICES_SECTION_KEY,
+    apply_command_observe_switch,
     apply_event_selector,
     apply_voices_policy,
 )
@@ -1584,10 +1585,8 @@ def _rebuild_and_apply(
         set_log_success_fn = getattr(command, "set_log_success_enabled", None)
         if callable(set_log_success_fn):
             set_log_success_fn(bool(expanded["command"].get("log_success", False)))
-        # `observability.commands.observe` — тем же получателем и той же дорогой.
-        set_observers_fn = getattr(command, "set_observers_enabled", None)
-        if callable(set_observers_fn):
-            set_observers_fn(bool(expanded["command"].get("observe", True)))
+        # `observability.commands.observe` — тем же получателем и общим со стартом обработчиком.
+        apply_command_observe_switch(command, resolved.get("commands"), resolved.get("documents"))
 
     # Ф4 (4.1), третья точка дороги ручки: живой селектор перенастраивается ИЗ
     # ТЕХ ЖЕ разрешённых слоёв, что прочитала сшивка на старте. Без этой ветки

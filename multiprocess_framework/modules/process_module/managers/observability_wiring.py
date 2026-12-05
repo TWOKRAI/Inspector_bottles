@@ -1346,6 +1346,9 @@ def document_plane_report(svc: Any) -> Dict[str, Any]:
 
     Слить два первых числа в одно нельзя: диагнозы разные, и общий счётчик
     отправил бы искать поломку не туда.
+
+    При ``commands.observe=false`` добавляется верхний уровень ``commands`` с признаком
+    выключения и защищёнными журналами отказов; во включённом состоянии отчёт не меняется.
     """
     sink = getattr(svc, DOCUMENT_SINK_ATTR, None)
     dropped = getattr(sink, "dropped", None) if sink is not None else 0
@@ -1373,6 +1376,18 @@ def document_plane_report(svc: Any) -> Dict[str, Any]:
                 report["documents"]["journal"] = {"error": f"stats вернул {type(st).__name__}"}
         except Exception as exc:  # noqa: BLE001 — отчёт плоскости обязан доехать целым
             report["documents"]["journal"] = {"error": repr(exc)}
+    try:
+        from ..configs.observability_layers import process_observability_layers
+
+        resolved = process_observability_layers(svc).resolve()
+        observe = ObservabilityCommandsConfig.model_validate(resolved.get("commands") or {}).observe
+    except Exception:  # noqa: BLE001 — негодная секция уже названа при применении
+        observe = True
+    if observe is False:
+        report["commands"] = {
+            "observe": False,
+            "protected_journals": _protected_command_journals(resolved.get("documents")),
+        }
     return report
 
 
@@ -1444,19 +1459,53 @@ def resolve_factory(path: str) -> Callable[..., Any]:
 _COMMAND_OBSERVER_NAME = "documents"
 
 
-def _apply_command_observe_switch(svc: Any, section: Any) -> None:
-    """``observability.commands.observe`` → выключатель наблюдателей ``CommandManager`` на старте.
+_command_observe_log = FallbackLogger(__name__)
 
-    Менеджер без ``set_observers_enabled`` — не сбой. Негодная секция — WARNING, умолчание менеджера
-    остаётся; значение в строку не идёт.
-    """
-    switch = getattr(getattr(svc, "command_manager", None), "set_observers_enabled", None)
+
+def _protected_command_journals(documents: Any) -> list[str]:
+    """Защищённые цели действующих маршрутов отказов, без чтения значений внешней секции."""
+    if not isinstance(documents, dict) or not isinstance(documents.get("config"), dict):
+        return []
+    config = documents["config"]
+    floor = config.get("protected_floor")
+    protected = {name for name in floor if isinstance(name, str)} if isinstance(floor, dict) else set()
+    if not protected:
+        return []
+    targets: list[Any] = []
+    commands = config.get("commands")
+    if isinstance(commands, dict):
+        default = commands.get("default")
+        targets.extend((default, commands.get("unknown") or default))
+        routes = commands.get("routes")
+        if isinstance(routes, dict):
+            targets.extend(routes.values())
+    floor_routes = config.get("commands_floor")
+    if isinstance(floor_routes, dict):
+        targets.extend(floor_routes.values())
+    return sorted({target for target in targets if isinstance(target, str) and target in protected})
+
+
+def apply_command_observe_switch(command: Any, section: Any, documents: Any = None) -> None:
+    """Применить ``commands.observe`` и назвать выключение защищённой записи отказов."""
+    switch = getattr(command, "set_observers_enabled", None)
     if not callable(switch):
         return
     try:
-        switch(ObservabilityCommandsConfig.model_validate(section or {}).observe)
+        enabled = ObservabilityCommandsConfig.model_validate(section or {}).observe
+        switch(enabled)
     except Exception as exc:  # noqa: BLE001 — выключатель не стоит процессу старта
-        _process_warn(svc, f"[observability] commands.observe не применён ({type(exc).__name__})")
+        _command_observe_log.warning("[observability] commands.observe не применён (%s)", type(exc).__name__)
+        return
+    if enabled:
+        return
+    protected = _protected_command_journals(documents)
+    suffix = f"; защищённые журналы отказов: {', '.join(protected)}" if protected else ""
+    _command_observe_log.warning("[observability] наблюдатели команд выключены (commands.observe=false)%s", suffix)
+
+
+def _apply_command_observe_switch(svc: Any, section: Any, documents: Any = None) -> None:
+    """Стартовый вызов общего выключателя наблюдателей ``CommandManager``."""
+    apply_command_observe_switch(getattr(svc, "command_manager", None), section, documents)
 
 
 def wire_document_sink(svc: Any) -> Optional[Any]:
@@ -1494,7 +1543,7 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
     _drop_unassembled_plane(svc, layers)
 
     # До всех ранних выходов: выключатель наблюдателей действует и без плоскости документов.
-    _apply_command_observe_switch(svc, resolved.get("commands"))
+    _apply_command_observe_switch(svc, resolved.get("commands"), resolved.get("documents"))
 
     if not isinstance(section, dict):
         _process_warn(
