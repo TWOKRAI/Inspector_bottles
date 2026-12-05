@@ -1,0 +1,90 @@
+# F1p-R — отчёт исполнителя (teamlead)
+
+Ветка `feat/f1pr-impl` (дерево `.claude/worktrees/f1pr-dev`), основа `84f248c10`. Задание:
+`plans/2026-11-30_device-signal-foundation/tasks/F1p-R.md` (дерево review-servo-f1).
+
+## Коммиты
+
+| SHA | Что |
+|---|---|
+| `0063f990b` | слепые приёмки `cd337bc97` без правок (R1–R19, H1–H6) |
+| `e63c01525` | реализация: `hold/release/held`, `preempt_on_pause()`, такт П-ПАУЗА ред. 2, `pause_uncommitted` |
+| `b322c81eb` | хазард-тесты автора (2 файла, FILES п.12) |
+| `c822c15b4` | ADR-PM-071 ред. 2 (с остатками (а), (б)), ADR-WRK-005 «Дополнение (F1p-R)» |
+| `2983d0944` | `Pre:`/`Post:` новых членов протоколов (atlas `PRE_POST_MISSING`) |
+
+## Импорт из дерева
+
+`python -c "import multiprocess_framework as m; print(m.__file__)"` (cwd = корень f1pr-dev, тот же `PYTHONPATH`) →
+`D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\__init__.py`.
+
+## Красное на старом коде (`0063f990b` = 84f248c10 + слепые файлы)
+
+Лог `docs/reports/kimi-2026-12-04/servo/logs/f1pr-red-old-code.txt`: **18 failed, 7 passed**. Набор совпал с брифом:
+красные R4, R5, R8–R12, R14, R15, R17–R19, H1–H6; зелёные R1–R3, R6, R7, R13, R16.
+Упавшие проверки: H1–H6 — `AttributeError: 'KeyedExecutor' object has no attribute 'hold'`; R5, R14 — `KeyError: 'held'`;
+R12 — `после 1-го такта причины нет: []` (сбой перечня на старом коде: `preempt_on_pause` нет, старый код идёт через
+`describe()` и подмену не видит); R15 — `aux.hold ни разу не вызван`; R8, R10 — ответ `{'status': 'ok'}` вместо
+`preempted`; R9 — `1.203 < 0.3` (сосед ждал барьер); R11 — `resume_calls == 0`; R17 — нет причины упавшего `resume()`;
+R18 — `pause()` 1 раз вместо 2; R4 — стенд: нет наблюдений у 1,6 с (старый проход держал такт до 1,8 с).
+
+## Зелёное
+
+- Слепые 25 литералов, два прогона подряд (`light`): `f1pr-green-blind-run1.txt` — **25 passed in 32.90s**,
+  `f1pr-green-blind-run2.txt` — **25 passed in 32.97s**. `git diff cd337bc97 HEAD -- <оба слепых файла> | wc -l` → `0`.
+- Регрессия раздела TESTS + хазард-файлы (`test_run_watcher.py`, `test_run_watcher_hazards.py`, `test_preempt_stop.py`,
+  `test_pause_preempt_hazards.py`, `test_keyed_executor_hold_hazards.py`; `classify` → `light`): `f1pr-tests-section-regress.txt`
+  — **92 passed in 9.11s**.
+- `worker_module/tests`, `command_module/tests`, `process_module/tests` целиком: **NO WINDOW** — `medium` на учётном пути,
+  попытка без окна → exit 75 (`NO WINDOW — skipped`). Окно `heavy` было в очереди (`QUEUED position 1`) за окном journal до ~04:13; запрос снят при сдаче (`release`), чтобы окно не осталось без хозяина.
+
+## Хазард-тесты (FILES п.12)
+
+- `worker_module/tests/test_keyed_executor_hold_hazards.py` (4): гонка N2 — подача в очередь и на месте против `hold()`;
+  окно гонки открыто детерминированно (флаг — свойство подкласса: первое чтение на потоке подачи запускает `hold()` в
+  другом потоке и ждёт 0,3 с; под замком `hold()` ждёт, вне замка — возвращается, и запись исполняется после него);
+  повторная подача из `reply` снятой при закрытом приёме; `hold/release` после `shutdown`.
+- `process_module/tests/test_pause_preempt_hazards.py` (4): одна ERROR на серию сбоев перечня и `hold` (только тип,
+  текст исключения в лог не попадает; новая серия — после такта без сбоя); `release()` всем до первого `resume()`,
+  сбой `release()` одного не держит соседа; при `_stopping` ни `release()`, ни `resume()`.
+
+## Инъекции
+
+Предсказания записаны до прогона: `docs/reports/kimi-2026-12-04/servo/logs/f1pr-injections-predicted.txt` (J1–J14 из
+задания, J15–J17 — свои на хазард-тесты). Прогонщик: `logs/f1pr-inject.py.txt` (якоря всех 17 проверены сухим ходом:
+каждый найден ровно нужное число раз). **Матрица НЕ прогнана: NO WINDOW** (матрица — `heavy`).
+Запуск, когда окно дано (из корня f1pr-dev):
+`PYTHONUTF8=1 PYTHONPATH=<f1pr-dev> <M>/.venv/Scripts/python.exe logs/f1pr-inject.py.txt J1,...,J17 <M>/scripts/machine_gate.sh claude-servo-f1pr <M>/.venv/Scripts/python.exe docs/reports/kimi-2026-12-04/servo/logs`
+(путь к файлу — полный; скрипт сам откатывает каждую правку `git checkout`).
+
+## Статика
+
+- ruff: pre-commit (`ruff`, `ruff format`) прошёл на всех 5 коммитах; `ruff check -q` по изменённым файлам — пусто.
+- `python -m scripts.atlas check --base 84f248c10`: **1 new blocking** — `REF_TO_MISSING commit:0063f990b
+  device-signal-foundation#F1p-R` (трейлер `Task:` моего первого коммита: в `plan.md` этой ветки задачи F1p-R нет).
+  Переписать историю не дали (классификатор запретил `filter-branch`). `PRE_POST_MISSING` ×5 закрыты коммитом `2983d0944`.
+- `sentrux check .` (`f1pr-sentrux-head.txt`): 1 нарушение `no_god_files` — 4 файла `Services/device_hub/...`,
+  `Services/journal/tests/...`; `git diff 84f248c10 HEAD -- Services/` пуст → нарушение есть и на основе, новых нет.
+- `python -m scripts.sync` — exit 0, перегенерировать нечего; `scripts/validate.py` — «Ошибок нет».
+
+## Что я истолковал, а не выполнил дословно
+
+1. Ветка «событие взведено» прекращает такт, если событие снова снято (`_resume_tick`), — и у процесса без меченых: там
+   прежде такой такт сразу паузил остальных `commit=True`; теперь — следующим тактом (+0,05 с). Записано в ADR-PM-071 п.6.
+2. `release()`, бросивший исключение: ERROR (только тип), исполнитель снимается со списка, повтора нет.
+3. Серию ERROR сбоя перечня/`hold` кончает только такт, где перечень и все `hold` прошли (в т.ч. перечень вернул `[]`);
+   смена цели на «работу» серию не кончает (буква задания).
+4. Такт без занятости, где не все `due` стали `PAUSED` (повтор хука ещё не наступил): `_pause_since` не сбрасывается
+   (буква псевдокода).
+5. TESTS задания помечен `medium`; `classify` даёт `light` (файлы) — запущен как `light`; каталоги — `medium`, без окна.
+6. pre-commit `trailing-whitespace` переписал пробелы в 38 строках `ARCHITECTURE.md` (только пробелы в концах строк).
+
+## Что осталось открытым / ненадёжным
+
+- Матрица 17 инъекций и три каталога тестов не прогнаны (NO WINDOW): совпадение предсказаний не доказано.
+- `REF_TO_MISSING` atlas из-за трейлера `Task: device-signal-foundation#F1p-R` — решает лид (план или переписывание).
+- Хазард-тест N2 опирается на имя атрибута `_held` (свойство подкласса): переименование атрибута сделает тест
+  «стенд: чтение флага не перехвачено» — красным, не ложнозелёным.
+- `release_paused()` (отказ воркера `run_watch`) не открывает приём и не зовёт `resume()` плагинам с `pause_uncommitted`:
+  вне псевдокода; при отказе воркера `hold` не вызывается, поэтому сегодня безопасно.
+- Литералы шли под нагрузкой соседних окон (journal `heavy`); оба прогона зелёные, перепроверка красных не понадобилась.

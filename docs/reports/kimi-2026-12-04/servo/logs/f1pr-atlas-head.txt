@@ -1,0 +1,11 @@
+info COMMIT_WITHOUT_DONE task:device-signal-foundation#F1a -
+info COMMIT_WITHOUT_DONE task:device-signal-foundation#F1g -
+info COMMIT_WITHOUT_DONE task:device-signal-foundation#F1p -
+blocking PRE_POST_MISSING interface:command_module:ICommandManager ICommandManager.stopped_after
+blocking PRE_POST_MISSING interface:worker_module:IExecutorManager IExecutorManager.describe
+blocking PRE_POST_MISSING interface:worker_module:IExecutorManager IExecutorManager.preempt_on_pause
+blocking PRE_POST_MISSING interface:worker_module:OrderedExecutor OrderedExecutor.held
+blocking PRE_POST_MISSING interface:worker_module:OrderedExecutor OrderedExecutor.hold
+blocking PRE_POST_MISSING interface:worker_module:OrderedExecutor OrderedExecutor.release
+blocking REF_TO_MISSING commit:0063f990bb9bb2985edba6578669d08c577d69fb device-signal-foundation#F1p-R
+atlas check: 7 new blocking, 0 new warning, 3 new info
