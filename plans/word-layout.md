@@ -226,7 +226,7 @@ R2-A1d). Стадия 0 нашла в ней неверные и неполны�
 
 #### Потери, смена слова, α через `backend_ctl` (P6–P9)
 
-- Task P6: потеря задания в `robot_io` — громко (А2) [PENDING] (стадия 0: раунд 2 CHANGES REQUESTED, Н-6 — исправлено точечно, повторно не проверено; после серво или по согласию чата серво)
+- Task P6: потеря задания в `robot_io` — громко (А2) [DONE] `69afd102b` (ревью ветки раунд 2 APPROVED, слепая приёмка; на железе не проверено; стадия 0 раунда 2 повторно не проверялась)
   - **Level:** Middle+ · **Assignee:** developer · **Module contract:** impl-only
   - **Files:** `Plugins/io/robot_io/plugin.py`, новый `Plugins/io/robot_io/tests/test_loud_drops.py`.
   - **Design:** метка — готовая `_label` («буква 'X', ячейка N», `robot_io/plugin.py:139`; у возврата — имя команды, `:237`). `was_full` и `append` идут в потоке
