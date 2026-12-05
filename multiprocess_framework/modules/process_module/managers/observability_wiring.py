@@ -1377,13 +1377,18 @@ def document_plane_report(svc: Any) -> Dict[str, Any]:
                 report["documents"]["journal"] = {"error": f"stats вернул {type(st).__name__}"}
         except Exception as exc:  # noqa: BLE001 — отчёт плоскости обязан доехать целым
             report["documents"]["journal"] = {"error": repr(exc)}
+    # 1.5m-fix: класс отказа политики слоёв при последней сборке приёмника; отказа не было — ключа нет.
+    overlay_dropped = getattr(svc, _DOCS_OVERLAY_DROPPED_ATTR, None)
+    if isinstance(overlay_dropped, str) and overlay_dropped:
+        report["documents"]["overlay_dropped"] = overlay_dropped
     observe_applied = getattr(getattr(svc, "command_manager", None), _COMMAND_OBSERVE_APPLIED_ATTR, None)
     if observe_applied is False:
         try:
             from ..configs.observability_layers import process_observability_layers
 
-            resolved = process_observability_layers(svc).resolve()
-            documents = resolved.get("documents")
+            layers = process_observability_layers(svc)
+            # Имена защищённых журналов — из той же секции, по которой собирается приёмник (1.5m-fix, п.5).
+            documents, _failure = effective_documents(layers, documents_overlay_name(svc, layers))
         except Exception:  # noqa: BLE001 — сам факт выключения остаётся доступен
             documents = None
         report["commands"] = {
@@ -1517,6 +1522,147 @@ def _apply_command_observe_switch(svc: Any, section: Any, documents: Any = None)
     )
 
 
+# ---------------------------------------------------------------------------
+# 1.5m-fix — политика слоёв секции ``documents`` в точке сборки приёмника
+# ---------------------------------------------------------------------------
+
+#: Ключ секции приёмника документов в разрешённых слоях ``observability``.
+_DOCUMENTS_KEY = "documents"
+#: Атрибут фабрики приёмника: ``resolve_layers(app_section, overlay_section, overlay_name) -> dict``.
+#: Фабрика МОЖЕТ его нести; фреймворк спрашивает его только у фабрики слоя L1.
+RESOLVE_LAYERS_ATTR = "resolve_layers"
+#: Имена слоя выше L1 в строках отказа: оператору нужно знать, какой файл править.
+OVERLAY_RECIPE = "recipe"
+OVERLAY_COMPANION = "companion"
+OVERLAY_RUNTIME = "runtime"
+#: Класс отказа политики фабрики L1 при последней сборке приёмника; ``None`` — отказа не было.
+_DOCS_OVERLAY_DROPPED_ATTR = "_documents_overlay_dropped"
+#: Обрезка полей строки отказа в голосе — как у прежнего голоса спутника.
+_REFUSAL_SHOWN_MAX = 128
+
+
+def documents_overlay_name(svc: Any, layers: Any) -> str:
+    """Имя слоя выше L1 для строк отказа секции ``documents`` (1.5m-fix, п.3 и п.6). Не бросает.
+
+    ``"runtime"`` — в L3 есть ключ ``documents``; иначе ``"companion"`` — ``documents`` слоя L2 отличается от
+    ``documents`` базы (долька рецепта в конфиге процесса, ``OVERRIDE_CONFIG_KEY``); иначе ``"recipe"``.
+    Нарушения и в базе, и в спутнике разом — ``"companion"``. Одна функция для сборки приёмника и для
+    ответа перечитки: два правила имени разошлись бы.
+    """
+    try:
+        from ..configs.observability_layers import OVERRIDE_CONFIG_KEY, read_process_config
+
+        with layers.lock:
+            session = layers.session
+            recipe = layers.recipe
+            if isinstance(session, dict) and _DOCUMENTS_KEY in session:
+                return OVERLAY_RUNTIME
+            recipe_documents = recipe.get(_DOCUMENTS_KEY) if isinstance(recipe, dict) else None
+        base = read_process_config(svc, OVERRIDE_CONFIG_KEY)
+        base_documents = base.get(_DOCUMENTS_KEY) if isinstance(base, dict) else None
+        if recipe_documents != base_documents:
+            return OVERLAY_COMPANION
+    except Exception:  # noqa: BLE001  # nosec B110 — имя слоя подписывает строки и не срывает сборку
+        pass
+    return OVERLAY_RECIPE
+
+
+def effective_documents(layers: Any, overlay_name: str = OVERLAY_RECIPE) -> Tuple[Any, Optional[str]]:
+    """Секция ``documents``, по которой собирается приёмник: L1 плюс то, что сказали слои выше (1.5m-fix, п.2).
+
+    Pre: ``layers`` — стек слоёв процесса (``app``, ``recipe``, ``session``, ``resolve()``, ``lock``).
+    Post: ``(секция, failure)``. Никогда не бросает и сама в журнал процесса не пишет — говорит вызывающий.
+
+    * Ни в L2, ни в L3 нет ключа ``documents`` → ``(layers.resolve().get("documents"), None)``.
+    * Политика берётся ТОЛЬКО у фабрики L1 (``layers.app["documents"]["factory"]``). L1 без секции или
+      фабрики, фабрика без ``resolve_layers`` → то же, что ``layers.resolve()``. Фабрика слоя выше не
+      спрашивается и не импортируется.
+    * Иначе ``overlay`` — ``documents`` L2, поверх — ``documents`` L3 тем же ``layer_merge``; результат —
+      ``resolve_layers(секция L1, overlay, overlay_name)``. Вызов получает глубокие копии.
+    * Фабрика L1 не импортируется, ``resolve_layers`` бросил или вернул не ``dict`` → fail closed:
+      ``(секция L1, "<ИмяКласса>")``. Снимается только ``documents`` слоёв выше; остальные ключи слоёв
+      действуют. Текст исключения наружу не идёт: он мог нести значение секции.
+    """
+    import copy
+
+    from ..configs.observability_layers import layer_merge
+
+    try:
+        with layers.lock:
+            app = layers.app if isinstance(layers.app, dict) else {}
+            upper: Dict[str, Any] = {}
+            for layer in (layers.recipe, layers.session):
+                if isinstance(layer, dict) and _DOCUMENTS_KEY in layer:
+                    upper = layer_merge(upper, {_DOCUMENTS_KEY: copy.deepcopy(layer[_DOCUMENTS_KEY])})
+            app_section = copy.deepcopy(app.get(_DOCUMENTS_KEY))
+            plain = layers.resolve().get(_DOCUMENTS_KEY)
+    except Exception as exc:  # noqa: BLE001 — слои не прочитаны: собирать не из чего
+        return None, type(exc).__name__
+    if _DOCUMENTS_KEY not in upper:
+        return plain, None
+    factory_path = app_section.get("factory") if isinstance(app_section, dict) else None
+    if not isinstance(factory_path, str) or not factory_path.strip():
+        return plain, None
+    try:
+        resolver = getattr(resolve_factory(factory_path), RESOLVE_LAYERS_ATTR, None)
+    except Exception as exc:  # noqa: BLE001 — фабрика L1 не импортируется: слои выше сняты
+        return app_section, type(exc).__name__
+    if not callable(resolver):
+        return plain, None
+    try:
+        result = resolver(copy.deepcopy(app_section), upper[_DOCUMENTS_KEY], overlay_name)
+    except Exception as exc:  # noqa: BLE001 — политика отказала: слои выше сняты, L1 действует
+        return app_section, type(exc).__name__
+    if not isinstance(result, dict):
+        return app_section, TypeError.__name__
+    return result, None
+
+
+def _overlay_rows(section: Any, overlay_name: str) -> List[Dict[str, Any]]:
+    """Строки ``config.rejected_overrides`` секции, подписанные слоем ``overlay_name`` (копии)."""
+    config = section.get("config") if isinstance(section, dict) else None
+    rows = config.get("rejected_overrides") if isinstance(config, dict) else None
+    if not isinstance(rows, list):
+        return []
+    return [dict(row) for row in rows if isinstance(row, dict) and row.get("layer") == overlay_name]
+
+
+def documents_layer_refusals(svc: Any, layers: Any) -> Tuple[Any, str, List[Dict[str, Any]], Optional[str]]:
+    """Действующая секция ``documents`` и голос об отказах слоя выше L1 (1.5m-fix, п.3, п.4, п.6). Не бросает.
+
+    Имя слоя — :func:`documents_overlay_name`, секция — :func:`effective_documents`. На каждую строку отказа
+    этого слоя — один WARNING (слой, журнал, поле, вид; значения не печатаются). Отказ политики фабрики L1 —
+    один WARNING с именем класса, без значений секции и без текста исключения.
+
+    Returns:
+        ``(секция, имя слоя, строки отказа этого слоя, класс отказа политики или None)``.
+    """
+    overlay_name = documents_overlay_name(svc, layers)
+    section, failure = effective_documents(layers, overlay_name)
+    rows = _overlay_rows(section, overlay_name)
+    for row in rows:
+        shown = [
+            value[:_REFUSAL_SHOWN_MAX] if isinstance(value, str) else type(value).__name__
+            for value in (row.get("layer"), row.get("journal"), row.get("field"), row.get("kind"))
+        ]
+        _process_warn(svc, "журнал: отказ слоя %s — журнал %r, поле %s, вид %s" % tuple(shown))
+    if failure is not None:
+        _process_warn(
+            svc,
+            f"[observability] {DOCUMENTS_CONFIG_ADDRESS}: политика слоёв фабрики L1 отказала ({failure}) — "
+            f"секция documents слоя {overlay_name} снята, приёмник собирается по слою L1",
+        )
+    return section, overlay_name, rows, failure
+
+
+def _remember_overlay_dropped(svc: Any, failure: Optional[str]) -> None:
+    """Запомнить исход политики слоёв последней сборки приёмника (``None`` — отказа не было)."""
+    try:
+        setattr(svc, _DOCS_OVERLAY_DROPPED_ATTR, failure)
+    except Exception:  # noqa: BLE001  # nosec B110 — объект без сеттеров: отчёт останется без ключа
+        pass
+
+
 def wire_document_sink(svc: Any) -> Optional[Any]:
     """Ф8.5: собрать сток документов процесса и подключить его к аудиту.
 
@@ -1543,16 +1689,21 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
     try:
         layers = process_observability_layers(svc)
         resolved = layers.resolve()
-        section = resolved.get("documents") or {}
     except Exception as exc:  # noqa: BLE001 — процесс без конфига живёт без плоскости
         _process_warn(svc, f"[observability] секция {DOCUMENTS_CONFIG_ADDRESS} не прочитана: {exc!r}")
         return None
+
+    # 1.5m-fix: политика слоёв секции `documents` — в ЭТОЙ точке, единственной, где из слоёв собирается
+    # приёмник. В L2 пишут пять мест плюс L3; проверка здесь покрывает их все сразу.
+    documents, _overlay_name, _rows, failure = documents_layer_refusals(svc, layers)
+    _remember_overlay_dropped(svc, failure)
+    section = documents or {}
 
     # До всех веток и до новой подписки: повторная сшивка не наследует счётные функции отказа.
     _drop_unassembled_plane(svc, layers)
 
     # До всех ранних выходов: выключатель наблюдателей действует и без плоскости документов.
-    _apply_command_observe_switch(svc, resolved.get("commands"), resolved.get("documents"))
+    _apply_command_observe_switch(svc, resolved.get("commands"), documents)
 
     if not isinstance(section, dict):
         _process_warn(

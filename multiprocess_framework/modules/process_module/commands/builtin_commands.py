@@ -2541,6 +2541,18 @@ class BuiltinCommands:
                         removed = layers.session_reset_keys(str(key), origin=_ORIGIN_RELOAD)
                         (dropped.extend(removed) if removed else unknown.append(str(key)))
 
+                # 1.5m-fix (п.6): слой L2 сменился (switch или перечитка спутника) — назвать, что из
+                # `documents` слоёв выше L1 приёмник отвергнет при следующей сборке. Правило имени
+                # слоя и голос — те же, что у сборки приёмника; сам приёмник здесь не пересобирается.
+                if obs_recipe_given or obs_recipe_refresh:
+                    from ..managers.observability_wiring import documents_layer_refusals
+
+                    _docs, _overlay, documents_rejected, overlay_dropped = documents_layer_refusals(svc, layers)
+                    if documents_rejected:
+                        result["documents_rejected"] = documents_rejected
+                    if overlay_dropped is not None:
+                        result["documents_overlay_dropped"] = overlay_dropped
+
                 # Task 5.10.f/g: секция телеметрии въезжает в ТОТ ЖЕ слой, что и
                 # всё остальное, — иначе файл продолжал бы стирать ручку
                 # оператора. Само применение сделает пересборка ниже.

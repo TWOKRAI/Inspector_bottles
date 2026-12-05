@@ -236,7 +236,6 @@ def compose_recipe_layer(svc: Any) -> Tuple[Dict[str, Any], str, Dict[str, list]
         :func:`compose_over_base`; третий пуст, когда все ссылки разрешимы.
     """
     from ..configs.observability_layers import (
-        APP_CONFIG_KEY,
         OVERRIDE_CONFIG_KEY,
         RECIPE_PATH_CONFIG_KEY,
         read_process_config,
@@ -248,46 +247,13 @@ def compose_recipe_layer(svc: Any) -> Tuple[Dict[str, Any], str, Dict[str, list]
         read_process_config(svc, RECIPE_PATH_CONFIG_KEY) or "",
         getattr(svc, "name", ""),
     )
-    body = _resolve_journal_companion(svc, read_process_config(svc, APP_CONFIG_KEY) or {}, body)
+    # 1.5m-fix: секция `documents` идёт в слой как есть — L2 показывает то, что сказали файлы. Политику
+    # слоёв применяет сборка приёмника (`wire_document_sink` → `effective_documents`); отказы перечитки
+    # видны в её ответе (`documents_rejected`).
     # Проверяется СОБРАННОЕ тело, а не спутник отдельно: в слой въезжает именно
     # оно, и опечатка в рецепте ничем не лучше опечатки в спутнике. Источник в
     # строке называет файл, который вероятнее правит человек.
     return body, source, report_unknown_refs(svc, body, source=source)
-
-
-_JOURNAL_FACTORY = "Services.journal.wiring:make_journal_sink"
-_JOURNAL_RESOLVER = "Services.journal.policy:resolve_journal_config"
-
-
-def _resolve_journal_companion(svc: Any, app: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
-    """Применить политику журнала к L2 после наложения спутника, не меняя прочие секции."""
-    if "documents" not in body:
-        return body
-    app_documents = app.get("documents") if isinstance(app, dict) else None
-    recipe_documents = body.get("documents")
-    app_factory = app_documents.get("factory") if isinstance(app_documents, dict) else None
-    recipe_factory = recipe_documents.get("factory") if isinstance(recipe_documents, dict) else None
-    if _JOURNAL_FACTORY not in (app_factory, recipe_factory):
-        return body
-
-    from ..managers.observability_wiring import process_say, resolve_factory
-
-    resolved = resolve_factory(_JOURNAL_RESOLVER)(app_documents, recipe_documents)
-    if not isinstance(resolved, dict):
-        raise TypeError("resolve_journal_config вернул не dict")
-    config = resolved.get("config")
-    rows = config.get("rejected_overrides") if isinstance(config, dict) else None
-    for row in rows if isinstance(rows, list) else ():
-        if not isinstance(row, dict):
-            continue
-        parts = [row.get(key) for key in ("layer", "journal", "field", "kind")]
-        shown = [value[:128] if isinstance(value, str) else type(value).__name__ for value in parts]
-        process_say(
-            svc,
-            "журнал: отказ слоя %s — журнал %r, поле %s, вид %s" % tuple(shown),
-            "WARNING",
-        )
-    return {**body, "documents": resolved}
 
 
 def persist_session_to_companion(

@@ -192,6 +192,15 @@ feed = j.read({"journal": ["verdict", "audit", "device_command"], "order": [["ts
   `policy_rejected` и `rejected_overrides`.
 - Отказ команды, у которой цель без маршрута — защищённый журнал: действует `commands_floor[команда]`, иначе сама цель;
   непрочитанный маршрут — строка лога раз на команду и `journals()["commands"]["ignored"]`.
+- Слои процесса (1.5m-fix, ADR-PM-071): защиту применяет сборка приёмника фреймворка (`wire_document_sink`), а не сборка
+  слоя. Она спрашивает атрибут `resolve_layers` у фабрики слоя L1: `make_journal_sink.resolve_layers` =
+  `resolve_journal_config(L1, слой выше)`, строки отказа L1 идут первыми, новые подписаны слоем `companion` (спутник),
+  `recipe` (долька рецепта) или `runtime` (слой сессии). L2 и `layers.resolve()` несут то, что сказали файлы; перечитка
+  спутника называет отказ в ответе (`documents_rejected`).
+- Фабрика журнала узнаётся не по строке: `policy.is_journal_factory(path)` — путь равен `SINK_FACTORY` или фабрика по
+  нему несёт тот самый `_resolve_layers` (другое имя, `Services.journal:make_journal_sink`, обёртка через
+  `functools.wraps`). **Обёртка, не передавшая атрибут** (без `functools.wraps` или с `updated=()`), журналом не
+  считается: защиты и перевода старой формы у неё нет.
 
 ## Маршрут отказов команд (1.3e)
 

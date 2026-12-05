@@ -44,6 +44,7 @@ from .observability_wiring import (
     apply_command_observe_switch,
     apply_event_selector,
     apply_voices_policy,
+    effective_documents,
 )
 
 #: Под-секции ``observability``, у которых путь КОНФИГА совпадает с путём
@@ -1586,7 +1587,9 @@ def _rebuild_and_apply(
         if callable(set_log_success_fn):
             set_log_success_fn(bool(expanded["command"].get("log_success", False)))
         # `observability.commands.observe` — тем же получателем и общим со стартом обработчиком.
-        apply_command_observe_switch(command, resolved.get("commands"), resolved.get("documents"))
+        # Имена защищённых журналов — из секции, по которой собирается приёмник (1.5m-fix, п.5).
+        documents, _overlay_failure = effective_documents(layers)
+        apply_command_observe_switch(command, resolved.get("commands"), documents)
 
     # Ф4 (4.1), третья точка дороги ручки: живой селектор перенастраивается ИЗ
     # ТЕХ ЖЕ разрешённых слоёв, что прочитала сшивка на старте. Без этой ветки
