@@ -202,6 +202,16 @@ class IProcessServices(Protocol):
         ...
 
     @property
+    def executor_manager(self) -> Any | None:
+        """ExecutorManager процесса (``worker_module.interfaces.IExecutorManager``) или ``None``.
+
+        F1p-R: ``PluginOrchestrator`` берёт отсюда меченых ``preempt_on_pause`` исполнителей
+        (``preempt_on_pause()``) для прохода паузы. ``None`` — меченых нет, это не сбой.
+        ``ProcessModule.__init__`` ставит атрибут всегда (``None`` до initialize).
+        """
+        ...
+
+    @property
     def router_manager(self) -> IPluginRouter | None:
         """RouterManager или None до initialize()."""
         ...

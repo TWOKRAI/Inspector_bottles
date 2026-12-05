@@ -80,6 +80,30 @@ class OrderedExecutor(Protocol):
         """
         ...
 
+    def hold(self) -> tuple[int, bool]:
+        """Закрыть приём обычных записей и снять ждущие обычные (F1p-R, ADR-WRK-005 «Дополнение (F1p-R)»).
+
+        Под одним захватом: флаг «приём закрыт», снятие и «занято» ровно как ``cancel_pending(None)``. Пока флаг
+        стоит, ``submit`` обычной не вложенной записи → ``reply({"success": False, "error": "preempted"})`` на
+        вызывающем потоке, ``False``; флаг читается в том же захвате, в котором запись встаёт в очередь или берёт
+        ключ на месте. Служебные и вложенные — как раньше; ``system_stopping`` проверяется раньше флага.
+        Ответы снятым — вне лока, на вызывающем потоке, в порядке подачи. Идемпотентен; после ``request_stop``
+        не бросает.
+
+        Returns:
+            ``(снято, занято)``.
+        """
+        ...
+
+    def release(self) -> None:
+        """Открыть приём (снять флаг ``hold``). Идемпотентен, очередь не трогает."""
+        ...
+
+    @property
+    def held(self) -> bool:
+        """Приём закрыт ``hold()`` и не открыт ``release()``."""
+        ...
+
     def request_stop(self) -> None:
         """Закрыть приём и снять очередь (каждой снятой — ``system_stopping``). Идемпотентен, не блокирует."""
         ...
@@ -160,7 +184,17 @@ class IExecutorManager(IExecutorRegistry, Protocol):
         ...
 
     def describe(self) -> dict[str, Any]:
-        """Снимок для интроспекции: ``{"executors": {<имя>: {...}}, "unavailable": [...]}`` (Dict at Boundary)."""
+        """Снимок для интроспекции: ``{"executors": {<имя>: {...}}, "unavailable": [...]}`` (Dict at Boundary).
+
+        У созданного исполнителя в записи есть ``held`` (приём закрыт ``hold``, F1p-R).
+        """
+        ...
+
+    def preempt_on_pause(self) -> list[OrderedExecutor]:
+        """Созданные исполнители с ``preempt_on_pause: true`` в порядке появления (F1p-R).
+
+        Читает только свой реестр. Источник меченых исполнителей для прохода паузы оркестратора и хаба.
+        """
         ...
 
     def is_executor_thread(self, name: str) -> bool:
