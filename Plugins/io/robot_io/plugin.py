@@ -89,6 +89,8 @@ class RobotIoPlugin(ProcessModulePlugin):
         self._reg: RobotIoRegisters = self._init_register(ctx)
         self._deque: deque[dict[str, Any]] = deque(maxlen=self._reg.forward_deque_maxlen)
         self._deque_lock = threading.Lock()
+        # Только порядок публикаций state: снимок регистров и merge. Берётся без _deque_lock и не под ним.
+        self._publish_lock = threading.Lock()
         self._client: DeviceHubClient | None = None
         # Флаг once-per-transition: True = последний запрос был ошибкой
         self._last_was_error = False
@@ -317,26 +319,34 @@ class RobotIoPlugin(ProcessModulePlugin):
         self._reg.forward_ok = False
 
     def _publish_state(self) -> None:
-        """Выложить статус форвардера в state процесса; сбой state форвардер не останавливает."""
+        """Выложить статус форвардера в state процесса; сбой state форвардер не останавливает.
+
+        Публикуют два потока: ``process()`` (вытеснение) и forwarder. Снимок регистров и ``merge`` идут под
+        ``_publish_lock``, иначе старый снимок лёг бы поверх нового. Лог о сбое — уже без замка.
+        """
         proxy = getattr(self._ctx, "state_proxy", None)
         if proxy is None:
             return
-        try:
-            proxy.merge(
-                f"processes.{self._ctx.process_name}.state.robot_io",
-                {
-                    "forward_ok": self._reg.forward_ok,
-                    "jobs_forwarded": self._reg.jobs_forwarded,
-                    "jobs_dropped": self._reg.jobs_dropped,
-                    "hub_errors": self._reg.hub_errors,
-                    "last_error": self._reg.last_error,
-                    "last_dropped_job": self._reg.last_dropped_job,
-                },
-            )
-            self._publish_failed = False
-        except Exception as exc:  # noqa: BLE001 - state не должен ронять форвардер
-            # Один разъём (log_warning), раз на переход: повторные сбои подряд молчат,
-            # успешная публикация снимает флаг. health.report_error не зовём — кормит breaker.
-            if not self._publish_failed:
-                self._publish_failed = True
-                self._ctx.log_warning(f"RobotIoPlugin: сбой публикации state robot_io: {type(exc).__name__}: {exc}")
+        warning = None
+        with self._publish_lock:
+            try:
+                proxy.merge(
+                    f"processes.{self._ctx.process_name}.state.robot_io",
+                    {
+                        "forward_ok": self._reg.forward_ok,
+                        "jobs_forwarded": self._reg.jobs_forwarded,
+                        "jobs_dropped": self._reg.jobs_dropped,
+                        "hub_errors": self._reg.hub_errors,
+                        "last_error": self._reg.last_error,
+                        "last_dropped_job": self._reg.last_dropped_job,
+                    },
+                )
+                self._publish_failed = False
+            except Exception as exc:  # noqa: BLE001 - state не должен ронять форвардер
+                # Один разъём (log_warning), раз на переход: повторные сбои подряд молчат,
+                # успешная публикация снимает флаг. health.report_error не зовём — кормит breaker.
+                if not self._publish_failed:
+                    self._publish_failed = True
+                    warning = f"RobotIoPlugin: сбой публикации state robot_io: {type(exc).__name__}: {exc}"
+        if warning is not None:
+            self._ctx.log_warning(warning)
