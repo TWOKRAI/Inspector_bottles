@@ -6,7 +6,10 @@
 - одна ERROR на серию сбоев перечня исполнителей / ``hold``, в тексте только тип исключения; серия кончается
   тактом, в котором перечень и все ``hold`` прошли;
 - порядок в ветке «событие взведено»: ``release()`` всем исполнителям ДО первого ``resume()``; каждый
-  ``release()`` под своим ``try`` (сбой одного не оставляет соседа закрытым и не отменяет ``resume()``).
+  ``release()`` под своим ``try`` (сбой одного не оставляет соседа закрытым и не отменяет ``resume()``);
+- бросивший ``release()`` остаётся в списке и повторяется каждый такт, одна ERROR на серию (ревью этапа 5, п.2);
+- ``request_stop()`` изнутри ``pause()`` на подтверждающем такте не открывает приём (ревью этапа 5, п.1;
+  решение лида 7).
 
 Двойники — исполнители (журнал вызовов) и менеджер исполнителей; оркестратор, плагин и сервисы настоящие.
 Настоящие исполнители на 4 рабочих — в ``test_pause_preempt.py``.
@@ -27,6 +30,8 @@ from multiprocess_framework.modules.process_module.plugins.base import (
     ProcessModulePlugin,
 )
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
+from multiprocess_framework.modules.worker_module import WorkerManager
+from multiprocess_framework.modules.worker_module.executor_manager import ExecutorManager
 
 CALL_S = 5.0
 SECRET = "текст-исключения-не-для-лога"
@@ -61,12 +66,15 @@ class HzPlugin(ProcessModulePlugin):
         super().__init__()
         self.pause_calls = 0
         self.resume_calls = 0
+        self.inside_pause: Callable[[], Any] | None = None  # зовётся изнутри pause() (стоп процесса)
 
     def configure(self, ctx: PluginContext) -> None:
         pass
 
     def pause(self, ctx: PluginContext) -> None:
         self.pause_calls += 1
+        if self.inside_pause is not None:
+            self.inside_pause()
 
     def resume(self, ctx: PluginContext) -> None:
         self.resume_calls += 1
@@ -207,8 +215,59 @@ def test_work_target_releases_every_executor_before_first_resume(make_stand: Any
     assert stand.plugin.pause_uncommitted is False
     assert len(stand.errors("release исполнителя упал: RuntimeError")) == 1
 
+
+def test_failed_release_is_retried_every_tick_with_one_error_per_series(make_stand: Any) -> None:
+    executor = FakeExecutor("io")
+    executor.release_raises = True
+    stand = make_stand([executor])
+    stand.event.clear()
     stand.tick()
-    assert _JOURNAL == ["release:io", "release:aux", "resume"], "повторный release/resume на следующем такте"
+    stand.event.set()
+    for _ in range(3):
+        stand.tick()
+    assert executor.releases == 3, "бросивший release() не повторяется на следующих тактах"
+    assert len(stand.errors("release исполнителя упал: RuntimeError")) == 1
+    assert not [e for e in stand.services.logs if SECRET in e["msg"]], "текст исключения попал в лог"
+    assert stand.plugin.resume_calls == 1
+
+    executor.release_raises = False
+    stand.tick()
+    stand.tick()
+    assert executor.releases == 4, "открытый исполнитель открывается повторно"
+
+    stand.event.clear()
+    stand.tick()
+    executor.release_raises = True
+    stand.event.set()
+    stand.tick()
+    assert len(stand.errors("release исполнителя упал: RuntimeError")) == 2, "новая серия без своей ERROR"
+
+
+def test_stop_requested_inside_confirming_pause_keeps_intake_closed(make_stand: Any) -> None:
+    """Незанятый такт: ``pause()`` зовёт ``request_stop()`` — приём закрыт, команда получает ``preempted``."""
+    wm = WorkerManager("f1pr-hz-orch-wm")
+    wm.initialize()
+    em = ExecutorManager("f1pr-hz-orch-executors", worker_manager=wm)
+    em.initialize()
+    try:
+        io = em.create("io", {"max_workers": 4, "preempt_on_pause": True})
+        stand = make_stand([])
+        stand.services.executor_manager = em
+        stand.plugin.inside_pause = stand.orch.request_stop
+        stand.event.clear()
+        stand.tick()
+        assert stand.plugin.pause_calls == 1
+        assert em.describe()["executors"]["io"]["held"] is True, "приём открыт после request_stop() внутри такта"
+
+        replies: list[Any] = []
+        ran: list[str] = []
+        submitted = bounded(lambda: io.submit(lambda: ran.append("op") or "op", frozenset({"p1"}), replies.append))
+        assert submitted is False
+        assert replies == [{"success": False, "error": "preempted"}]
+        assert ran == []
+    finally:
+        bounded(em.shutdown, 10.0)
+        bounded(wm.shutdown, 10.0)
 
 
 def test_stopping_process_neither_releases_nor_resumes(make_stand: Any) -> None:

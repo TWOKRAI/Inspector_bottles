@@ -93,6 +93,7 @@ class PluginOrchestrator:
         self._pause_held: list[Any] = []
         self._pause_since: float | None = None
         self._pause_fault_logged = False
+        self._release_fault_logged = False  # то же для бросившего release()
         # Последний залогированный отказ readiness() плагина (id -> ключ): лог один раз на серию.
         self._readiness_logged: dict[int, str] = {}
         self._clock = time.monotonic  # шов часов для hazards автора (Task 2.9)
@@ -604,16 +605,33 @@ class PluginOrchestrator:
         )
 
     def _release_held(self) -> None:
-        """Открыть приём всем исполнителям из ``_pause_held``; каждый ``release()`` под своим ``try``."""
-        held, self._pause_held = self._pause_held, []
+        """Открыть приём всем исполнителям из ``_pause_held``; каждый ``release()`` под своим ``try``.
+
+        При ``_stopping`` ничего не делает: ``request_stop()`` мог прийти изнутри хука этого же такта (решение лида 7,
+        ревью этапа 5 п.1). Бросивший ``release()`` остаётся в списке и повторяется каждым тактом-точкой открытия;
+        одна ERROR на серию (только тип), серия кончается, когда открыты все (ревью этапа 5 п.2).
+        """
+        if self._stopping:
+            return
         self._pause_since = None
-        for executor in held:
+        still_held: list[Any] = []
+        faults: list[str] = []
+        for executor in self._pause_held:
             try:
                 executor.release()
             except Exception as exc:  # noqa: BLE001 — сосед не должен остаться закрытым из-за чужого сбоя
-                self._services.log_error(
-                    f"PluginOrchestrator[{self._services.name}]: pause: release исполнителя упал: {type(exc).__name__}"
-                )
+                still_held.append(executor)
+                faults.append(type(exc).__name__)
+        self._pause_held = still_held
+        if not still_held:
+            self._release_fault_logged = False
+            return
+        if not self._release_fault_logged:
+            self._release_fault_logged = True
+            self._services.log_error(
+                f"PluginOrchestrator[{self._services.name}]: pause: release исполнителя упал: {', '.join(faults)} "
+                "— приём закрыт, повтор следующим тактом"
+            )
 
     def _record_unconfirmed(self, plugin: ProcessModulePlugin) -> None:
         self._record_hook_failure(plugin, True, RuntimeError(_PAUSE_UNCONFIRMED), reason=_PAUSE_UNCONFIRMED)

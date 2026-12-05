@@ -4,6 +4,7 @@ KE = "multiprocess_framework/modules/worker_module/keyed_executor.py"
 OR = "multiprocess_framework/modules/process_module/generic/plugin_orchestrator.py"
 BA = "multiprocess_framework/modules/process_module/plugins/base.py"
 COMMIT_F = "self._apply_hook(plugin, ctx, True, commit=False)"
+GUARD = "        if self._stopping:\n            return\n        self._pause_since = None\n"
 INJ = {
  "J1": [(KE, "            elif self._held:\n                # Приём закрыт (F1p-R): тот же захват, что постановка ниже, — гонки с hold() нет.\n                refusal = PREEMPTED\n", "", 1)],
  "J2": [(OR, "                self._release_held()\n                self._resume_tick(event)", "                self._resume_tick(event)", 1)],
@@ -18,7 +19,10 @@ INJ = {
  "J10": [(OR, "        if not executors and not failed:\n", "        if manager is None:\n            listed = False\n            failed = True\n        if not executors and not failed:\n", 1)],
  "J11": [(BA, "        elif self.state == PluginState.RUNNING and self._pause_uncommitted:\n            self.resume(ctx)\n            self._pause_uncommitted = False", "        elif self.state == PluginState.RUNNING and self._pause_uncommitted:\n            self._pause_uncommitted = False\n            self.resume(ctx)", 1)],
  "J12": [(OR, "                if " + COMMIT_F + ":\n                    self._clear_hook_failure(plugin)", "                pass", 1)],
- "J13": [(OR, "            if self._stopping:\n                return\n            if event.is_set():", "            if self._stopping:\n                self._release_held()\n                return\n            if event.is_set():", 1)],
+ "J13": [(OR, "            if self._stopping:\n                return\n            if event.is_set():", "            if self._stopping:\n                self._release_held()\n                return\n            if event.is_set():", 1),
+         (OR, GUARD, "        self._pause_since = None\n", 1)],
+ "J18": [(OR, GUARD, "        self._pause_since = None\n", 1)],
+ "J19": [(OR, "        self._pause_held = still_held\n", "        self._pause_held = []\n", 1)],
  "J14": [(KE, "        if self._reject_requested():\n            self._deliver(reply, _refusal(SYSTEM_STOPPING), _label(action))\n            return False\n", "        if sticky is None and self._held and getattr(self._local, \"op_key\", _NO_OP) is _NO_OP:\n            self._deliver(reply, _refusal(PREEMPTED), _label(action))\n            return False\n        if self._reject_requested():\n            self._deliver(reply, _refusal(SYSTEM_STOPPING), _label(action))\n            return False\n", 1)],
  "J15": [(KE, "            elif self._held:\n                # Приём закрыт (F1p-R): тот же захват, что постановка ниже, — гонки с hold() нет.\n                refusal = PREEMPTED\n", "", 1),
          (KE, "        op = _Op(action, key, reply, sticky)\n", "        op = _Op(action, key, reply, sticky)\n        if sticky is None and self._held:\n            self._deliver(reply, _refusal(PREEMPTED), op.label)\n            return False\n", 1)],

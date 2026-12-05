@@ -21,3 +21,14 @@ J14 проверять флаг приёма раньше should_reject и за�
 J15 флаг приёма читается вне замка (до захвата постановки)         -> слепые: нет; хазард: hold_racing_a_queued, hold_racing_an_inline
 J16 ERROR о сбое перечня/hold на каждом такте серии                -> слепые: нет; хазард: listing_failure_logs_one_error, hold_failure_logs_one_error
 J17 resume() до release() в ветке «событие взведено»               -> слепые: нет; хазард: work_target_releases_every_executor_before_first_resume
+
+--- После ревью этапа 5 (2026-12-06) — предсказания лида, записаны до прогона; строки выше не менялись ---
+Основа: коммит правки ревью (охранник _stopping в _release_held, повтор бросившего release()).
+J13 (новая редакция: release в ветке _stopping И снят охранник _stopping в _release_held)
+    -> R19, hz:stopping_process_neither_releases_nor_resumes, hz:stop_requested_inside_confirming_pause_keeps_intake_closed
+J18 снят только охранник _stopping в _release_held
+    -> hz:stop_requested_inside_confirming_pause_keeps_intake_closed
+J19 бросивший release() снова выпадает из _pause_held без повтора
+    -> хазард: hz:failed_release_is_retried_every_tick_with_one_error_per_series; слепые: нет
+       (hz:work_target_releases_every_executor_before_first_resume — предсказан зелёным: повтор он не проверяет)
+J1–J12, J14–J17 — прежние предсказания (выше).
