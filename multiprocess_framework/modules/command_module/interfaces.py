@@ -96,6 +96,16 @@ class ICommandManager(IBaseManager, ABC):
         pass
 
     @abstractmethod
+    def stopped_after(self, message: Dict, executor_name: str, key: str) -> bool:
+        """Был ли стоп ``(executor_name, key)`` принят позже общей команды (F1g, ADR-CMD-009).
+
+        ``message`` — копия сообщения общей команды с ``preempts`` и ``targets="all"``; менеджер ставит
+        в неё ``_preempt_accept: int`` на потоке приёма. ``True`` означает, что долю ключа в этой старой
+        общей команде надо пропустить. Отсутствующий, булев, отрицательный или нечисловой номер — ``ValueError``.
+        """
+        pass
+
+    @abstractmethod
     def handle_command(self, message: Dict, *, reply: Callable[[Any], None] | None = None) -> Any:
         """
         Обработка командного сообщения.

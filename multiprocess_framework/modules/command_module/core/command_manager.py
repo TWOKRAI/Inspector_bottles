@@ -190,6 +190,11 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         # снимаются; его имя в реестре; key_from; targets). Отдельно от ``_executors``: у стоп-команды
         # варианта ``key_from`` своего исполнителя нет. Объект исполнителя в metadata не кладётся.
         self._preempts: dict[str, tuple[Any, str, str | None, str | None]] = {}
+        # F1g: номер приёма стоп-класса и последний стоп каждого (исполнитель, ключ). Под одним замком,
+        # чтобы общая команда и стоп имели одну последовательность даже при разных вызывающих потоках.
+        self._preempt_lock = threading.Lock()
+        self._preempt_accept = 0
+        self._last_keyed_stop: dict[tuple[str, str], int] = {}
         # Task 1.9m (ADR-CMD-007): источник исполнителей по имени (строка в ``executor=``).
         self._executor_source = executors
         # Имена команд, о внеочередном исполнении которых (вызов без reply) уже
@@ -516,6 +521,29 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             module=LOG_SOURCE,
         )
 
+    def stopped_after(self, message: Dict, executor_name: str, key: str) -> bool:
+        """Был ли стоп ``(executor_name, key)`` принят позже общей команды ``message``.
+
+        Вызывается обработчиком общей команды с ``preempts`` и ``targets="all"``. Номер приёма ставит
+        :meth:`_handle_preempting` в копию сообщения; вход вызывающего не меняется. Неверный или отсутствующий
+        номер — ``ValueError``: такой обработчик не вправе молча решить, что стопа не было.
+        """
+        accept = message.get("_preempt_accept") if isinstance(message, dict) else None
+        if type(accept) is not int or accept < 0:
+            raise ValueError("stopped_after: нужен целый неотрицательный _preempt_accept")
+        with self._preempt_lock:
+            last_stop = self._last_keyed_stop.get((executor_name, key), 0)
+        return last_stop > accept
+
+    def _accept_preempt(self, executor_name: str, key: str | None) -> int:
+        """Выдать номер приёма; для стопа ключа атомарно записать его до снятия и обработчика."""
+        with self._preempt_lock:
+            self._preempt_accept += 1
+            accept = self._preempt_accept
+            if key is not None:
+                self._last_keyed_stop[(executor_name, key)] = accept
+            return accept
+
     def handle_command(self, message: Dict, *, reply: Callable[[Any], None] | None = None) -> Any:
         """
         Обработка командного сообщения.
@@ -596,6 +624,13 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             snapshot = dict(message)
             if isinstance(data, dict):
                 snapshot["data"] = dict(data)
+            # F1g: запись стопа предшествует и снятию, и обработчику; повтор использует прежний snapshot и
+            # проходит мимо _handle_preempting, поэтому нового номера не создаёт.
+            self._accept_preempt(executor_name, value)
+        else:
+            # Общая команда получает номер в своей копии верхнего уровня; вход вызывающего и data не меняются.
+            snapshot = dict(message)
+            snapshot["_preempt_accept"] = self._accept_preempt(executor_name, None)
 
         raised: BaseException | None = None
         try:
@@ -612,7 +647,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             raised = exc
 
         try:
-            result = self._dispatch_command(message, command_name, reply)
+            result = self._dispatch_command(snapshot if key_from is None else message, command_name, reply)
         finally:
             # Стоп из самого повтора того же ключа повтора не ставит (ревью стадии 5): ключ держит этот повтор.
             if key_from is not None and busy and not _inside_repeat_of(executor, key):

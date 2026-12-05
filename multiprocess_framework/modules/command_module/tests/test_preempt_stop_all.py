@@ -148,7 +148,8 @@ def test_other_key_stop_does_not_skip(rig: _Rig, scope: str) -> None:
     release.set()
 
     assert common.wait() == [{"success": True, "devices": {"D": {"status": "ok"}}}]
-    assert rig.wire("D") == ["park"]
+    expected = ["park"] if scope == "key" else ["stop", "park"]
+    assert rig.wire("D") == expected
 
 
 def test_stop_number_exists_before_cancel_and_handler(rig: _Rig, monkeypatch: pytest.MonkeyPatch) -> None:
