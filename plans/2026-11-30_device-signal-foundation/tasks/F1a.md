@@ -120,5 +120,13 @@ HANDOFF IN: none
    `robot_jog_hold` -> как сегодня (драйвер вызван).
    Остаток (записать в ADR): команда, прошедшая проверку прямо перед закрытием приёма, исполнится.
 
+8. **Исполнитель стоп-команд не может быть меченым** (проверка задания F1p-R, находка F9, по чтению; добавлено лидом
+   2026-12-06, зависит от F1p-R). Команда с `preempts` и своим `executor` (`robot_park_all` в `device_stop`) при
+   закрытом приёме получит `preempted`, и стоп не уйдёт. `_check_stop_protection`: если `executor` такой команды есть
+   в `executor_manager.preempt_on_pause()` — одна причина `failure`, START заблокирован, одна ERROR, текст
+   `СТОП не защищён: исполнитель стоп-команд закрывается паузой (<имена исполнителей через ", ">)`.
+   Литерал J6 (`test_hold_immediate.py`): у `device_stop` стоит `preempt_on_pause: true` -> ровно одна такая причина с
+   `(device_stop)`, одна ERROR, START отказан. Инъекция: убрать проверку -> J6.
+
 Согласовано лидом (ревью A3): правки вне FILES — `test_robot_park_all_command.py`,
 `test_robot_park_all_plugin_acceptance.py`, `test_robot_v2_commands.py`.
