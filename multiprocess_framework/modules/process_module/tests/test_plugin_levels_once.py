@@ -83,4 +83,11 @@ def test_reentrant_first_call_from_constructor_keeps_inner_store(monkeypatch: py
 
 
 def test_services_refusing_attribute_still_get_none() -> None:
-    assert get_or_create_plugin_levels(_FrozenServices()) is None
+    got: list[Any] = []
+    # В потоке: если соседний тест оставил зависший поток с общим замком, тест краснеет, а не виснет.
+    thread = threading.Thread(target=lambda: got.append(get_or_create_plugin_levels(_FrozenServices())), daemon=True)
+    thread.start()
+    thread.join(_DEADLINE_S)
+
+    assert not thread.is_alive(), "вызов повис"
+    assert got == [None]
