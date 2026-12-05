@@ -1,0 +1,60 @@
+Промежуточные записи MCP, поток kimi-journal, 2026-12-05.
+Значения скопированы из ответов инструментов; это не полный дамп.
+
+[system_overview до остановки]
+success=true; ProcessManager/devices/gui работали; часть детей после срока фоновой команды не отвечала.
+Ранняя аномалия: camera_0 StreamSourceBackend http://127.0.0.1:8091, health degraded.
+Ранняя аномалия: recog ModelAssetError, нет весов mobilenet_v3_large_20260616_050828 в stand26/data/models.
+После копирования трёх файлов модели отправлен process.restart(recog), ответ success=true, outcome=exited.
+
+[qt]
+qt_list_windows(skip_hidden=false) -> MainWindow 1024x768.
+qt_find_widget(pattern=journal_panel, visible_only=false) ->
+JournalPanel journal_panel_command_unknown [w1], hidden
+JournalPanel journal_panel_command_refusal [w2], hidden
+JournalPanel journal_panel_device_command [w3], hidden
+Найдены QComboBox journal_group_*, QTableView journal_table_*.
+У трёх панелей найдены Обновить и Дальше; Дальше первоначально disabled.
+qt_click(w95=Обновить) -> Clicked; qt_click(w96=Обновить) -> Clicked.
+qt_get_text(journal_status_device_command=w74) -> "записей нет".
+qt_get_text(journal_group_command_refusal=w34) -> "Все группы".
+qt_invoke_slot(status_text/count) -> failed; эти вызовы не считаются проверкой.
+
+[send_command devices robot_point_list {}]
+success=false; result.success=false; error=key_missing; command=robot_point_list.
+
+[send_command devices stand_no_such_command {}]
+success=false; result.status=error; reason="No handler for key 'stand_no_such_command'".
+
+[journal_admin flush devices]
+success=true; devices status=ok; written=2; lost=0; pending=0; config_rev=58d771b26979; missing=[].
+
+[journal read devices command_refusal where group prefix devices]
+Ровно одна запись: process=devices; op=robot_point_list; reason_code=key_missing;
+origin=backend_ctl; group=devices; repeats=1; has_more=false; lost=false; dropped=0.
+
+[journal read devices command_unknown]
+Две записи: ранний recog/routing.refresh/group=system.routing и искомая
+process=devices; op=stand_no_such_command; reason_code=unknown_command; origin=backend_ctl; group="";
+repeats=1; lost=false; dropped=0.
+
+[send_command devices journal.read {journal=command_refusal, limit=10}]
+success=true; result содержит ту же запись robot_point_list/key_missing/group=devices, next как у MCP read.
+
+[introspect.observability ProcessManager и devices]
+Обе: config_rev=58d771b26979; storages.main.policy_rev=58d771b26979;
+storages.hot.policy_rev=58d771b26979; policy_current=true; journal.process равен имени процесса.
+devices: group_rule_bad=0; policy_rejected=0; rejected_overrides=[]; without_sink=0; dropped=0.
+Пути фактически указывали в worktree/data/documents.db и worktree/data/journal_hot.db,
+а не в stand26/data: относительные db_path разрешились от cwd worktree.
+
+[config_reload_verified devices documents.config.purge_interval_sec=3600]
+success=true; verdict=unverifiable; unverifiable=["documents.config"];
+reload.success=true; session_keys=["documents.config.purge_interval_sec"];
+в ответе нет верхнего ключа journal; losing=false; counters_reset=false; loss_delta=0.
+Запись в audit этим прогоном ещё не проверена.
+
+[остановка]
+system_shutdown graceful: accepted=true; elapsed_s=9.688; timed_out=false; unconfirmed=[].
+Все дети exited, gui=terminated. PM в момент ответа pm_gone=false.
+line_sim остановлен через BackendDriver(port=8766).system_shutdown; подробности в 2_6_line_sim_stop2.txt.
