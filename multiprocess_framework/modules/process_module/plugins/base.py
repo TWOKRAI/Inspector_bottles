@@ -1672,11 +1672,12 @@ class ProcessModulePlugin(ABC):
 
         self.state = PluginState.RUNNING
 
-    def _do_pause(self, ctx: PluginContext) -> None:
-        """RUNNING → PAUSED.
+    def _do_pause(self, ctx: PluginContext, *, commit: bool = True) -> None:
+        """Вызвать ``pause``; при ``commit`` перевести RUNNING → PAUSED.
 
-        Состояние присваивается ПОСЛЕ хука и только если оно всё ещё ``RUNNING``:
-        медленный ``pause()`` на потоке наблюдателя мог пересечься с ``shutdown``,
+        ``commit=False`` нужен проходу П-ПАУЗА: хук останавливает приборы, но состояние подтверждается
+        только следующим проходом без исполняемых команд. Состояние присваивается ПОСЛЕ хука и только если
+        оно всё ещё ``RUNNING``: медленный ``pause()`` на потоке наблюдателя мог пересечься с ``shutdown``,
         и ``PAUSED`` поверх ``STOPPED`` воскресил бы закрытый плагин (Task 1.2, Д6).
         Исключение хука оставляет прежнее состояние. Проверка и присваивание НЕ атомарны (окно —
         микросекунды): защита важна только для хука дольше 2 с, когда замок ``shutdown()`` оркестратора
@@ -1685,7 +1686,7 @@ class ProcessModulePlugin(ABC):
         if self.state != PluginState.RUNNING:
             return
         self.pause(ctx)
-        if self.state == PluginState.RUNNING:
+        if commit and self.state == PluginState.RUNNING:
             self.state = PluginState.PAUSED
 
     def _do_resume(self, ctx: PluginContext) -> None:

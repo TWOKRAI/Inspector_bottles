@@ -51,6 +51,9 @@ _REASONS_MAX = READINESS_REASONS_MAX  # включая маркер «причи
 _HOOK_RETRY_SEC = 1.0
 #: Сколько ``shutdown()`` ждёт замок сверки (медленный хук наблюдателя), сек.
 _SHUTDOWN_LOCK_SEC = 2.0
+#: Общий срок первого захвата П-ПАУЗА, включая ожидание барьеров исполнителей, сек.
+_PAUSE_PASS_S = 1.8
+_PAUSE_UNCONFIRMED = "pause: пауза не подтверждена — команда прибора ещё исполняется"
 
 
 class PluginOrchestrator:
@@ -84,6 +87,9 @@ class PluginOrchestrator:
         # Пишет сверка, читает снимок готовности (другой поток) — доступ под коротким замком.
         self._hook_failures: dict[int, dict[str, Any]] = {}
         self._hook_failures_lock = threading.Lock()
+        # П-ПАУЗА: первый захват дождался барьеров; следующий такт обязан повторить снятие и хук.
+        # Пишется и читается только под _reconcile_lock.
+        self._pause_second_pass = False
         # Последний залогированный отказ readiness() плагина (id -> ключ): лог один раз на серию.
         self._readiness_logged: dict[int, str] = {}
         self._clock = time.monotonic  # шов часов для hazards автора (Task 2.9)
@@ -410,7 +416,9 @@ class PluginOrchestrator:
 
         Зовёт воркер ``run_watch`` (0,05 с). Событие снято → ``_do_pause`` каждому ``RUNNING``
         плагину, для которого :meth:`_should_pause`; взведено → ``_do_resume`` каждому
-        ``PAUSED``. Не по фронту: событие, изменившееся пока хук блокирован, сходится
+        ``PAUSED``. У процесса с мечеными ``preempt_on_pause`` исполнителями снятие ждущих идёт
+        одним проходом до хуков, а ``PAUSED`` подтверждает только проход без занятых ключей
+        (ADR-PM-071). Не по фронту: событие, изменившееся пока хук блокирован, сходится
         следующим проходом; мигание ``clear()→set()`` быстрее опроса не вызывает хуков.
         Исключение хука плагина не обрывает обход соседей: оно становится причиной
         ``failure`` в снимке, повтор — не чаще ``_HOOK_RETRY_SEC`` на плагин.
@@ -425,6 +433,30 @@ class PluginOrchestrator:
         if event is None:
             return
         with self._reconcile_lock:
+            if event.is_set():
+                self._pause_second_pass = False
+            elif not self._stopping:
+                due = [
+                    (plugin, ctx)
+                    for plugin, ctx in zip(self._plugins, self._contexts)
+                    if plugin.state is PluginState.RUNNING and self._should_pause(plugin)
+                ]
+                if due:
+                    try:
+                        executors = self._pause_executors()
+                    except Exception as exc:  # noqa: BLE001 — сбой доступа не должен убивать наблюдателя
+                        self._pause_second_pass = False
+                        for plugin, _ctx in due:
+                            self._record_hook_failure(plugin, True, exc)
+                        return
+                    if executors:
+                        self._pause_marked(due, executors, event)
+                        due_ids = {id(plugin) for plugin, _ctx in due}
+                        for plugin in self._plugins:
+                            if id(plugin) not in due_ids:
+                                self._clear_hook_failure(plugin)
+                        return
+                    self._pause_second_pass = False
             for plugin, ctx in zip(self._plugins, self._contexts):
                 # Перед КАЖДЫМ хуком и под замком: request_stop() ставит флаг без замка.
                 if self._stopping:
@@ -443,6 +475,94 @@ class PluginOrchestrator:
                 if self._hook_retry_pending(plugin, pause):
                     continue
                 self._apply_hook(plugin, ctx, pause)
+
+    def _pause_executors(self) -> list[Any]:
+        """Меченые ``preempt_on_pause`` исполнители процесса в порядке конфига."""
+        manager = getattr(self._services, "executor_manager", None)
+        if manager is None:
+            return []
+        described = manager.describe()
+        executors: list[Any] = []
+        for name, item in described["executors"].items():
+            if item.get("preempt_on_pause") is True:
+                executor = manager.get(name)
+                if executor is not None:
+                    executors.append(executor)
+        return executors
+
+    def _pause_marked(
+        self, due: list[tuple[ProcessModulePlugin, PluginContext]], executors: list[Any], event: Any
+    ) -> None:
+        """Один захват П-ПАУЗА: снятие всего процесса, хуки, при необходимости барьер или второй такт."""
+        started = time.monotonic()
+        second = self._pause_second_pass
+        self._pause_second_pass = False
+        busy = False
+        cancel_failed = False
+        for executor in executors:
+            try:
+                _dropped, occupied = executor.cancel_pending(None)
+                busy = busy or occupied
+            except Exception as exc:  # noqa: BLE001 — без снятия пауза не может быть подтверждена
+                busy = True
+                cancel_failed = True
+                self._services.log_error(
+                    f"PluginOrchestrator[{self._services.name}]: pause: снятие очереди упало: {type(exc).__name__}"
+                )
+
+        eligible = [(plugin, ctx) for plugin, ctx in due if not self._hook_retry_pending(plugin, True)]
+        applied: list[tuple[ProcessModulePlugin, bool]] = []
+        for plugin, ctx in eligible:
+            if self._stopping or event.is_set():
+                break
+            applied.append((plugin, self._apply_hook(plugin, ctx, True, commit=not busy)))
+        if not applied or not busy:
+            return
+        if cancel_failed or self._stopping or event.is_set():
+            if cancel_failed:
+                self._pause_unconfirmed(applied)
+            return
+        if second:
+            # Во втором захвате занятость означает отказ; третьего ожидания внутри прохода нет.
+            self._pause_unconfirmed(applied)
+            return
+        if self._pause_barriers(executors, started + _PAUSE_PASS_S):
+            if not self._stopping and not event.is_set():
+                self._pause_second_pass = True
+            return
+        self._pause_unconfirmed(applied)
+
+    def _pause_unconfirmed(self, applied: list[tuple[ProcessModulePlugin, bool]]) -> None:
+        for plugin, ok in applied:
+            if ok:
+                self._record_hook_failure(plugin, True, RuntimeError(_PAUSE_UNCONFIRMED), reason=_PAUSE_UNCONFIRMED)
+
+    def _pause_barriers(self, executors: list[Any], deadline: float) -> bool:
+        """Дождаться служебных барьеров до общего срока; отказ барьера не считается его исполнением."""
+        waiters: list[dict[str, Any]] = []
+        for executor in executors:
+            waiter: dict[str, Any] = {"done": threading.Event(), "answer": None}
+
+            def reply(answer: Any, waiter: dict[str, Any] = waiter) -> None:
+                waiter["answer"] = answer
+                waiter["done"].set()
+
+            def barrier() -> dict:
+                return {"success": True}
+
+            barrier.__name__ = "pause"
+            try:
+                executor.submit(barrier, None, reply, sticky="pause")
+            except Exception as exc:  # noqa: BLE001 — превращается в неподтверждённый проход
+                reply({"success": False, "error": type(exc).__name__})
+            waiters.append(waiter)
+        confirmed = True
+        for waiter in waiters:
+            done = waiter["done"].wait(max(0.0, deadline - time.monotonic()))
+            answer = waiter["answer"]
+            if not done or not isinstance(answer, dict) or answer.get("success") is not True:
+                confirmed = False
+        return confirmed
 
     def release_paused(self) -> None:
         """Снять паузу ярлыков: ``_do_resume`` каждому ``PAUSED`` плагину (под замком сверки).
@@ -492,28 +612,40 @@ class PluginOrchestrator:
             return
         self._apply_hook(plugin, ctx, True)
 
-    def _apply_hook(self, plugin: ProcessModulePlugin, ctx: PluginContext, pause: bool) -> bool:
+    def _apply_hook(self, plugin: ProcessModulePlugin, ctx: PluginContext, pause: bool, *, commit: bool = True) -> bool:
         """``_do_pause``/``_do_resume`` под своим ``try``. Отказ — запись в ``_hook_failures`` (причина ``failure``)."""
+        try:
+            if pause:
+                plugin._do_pause(ctx, commit=commit)
+            else:
+                plugin._do_resume(ctx)
+        except Exception as exc:  # noqa: BLE001 — сосед не должен пострадать от чужого хука
+            self._record_hook_failure(plugin, pause, exc)
+            return False
+        # Неподтверждённый проход не стирает причину: следующий снимок обязан видеть отказ до повтора.
+        if not pause or commit:
+            self._clear_hook_failure(plugin)
+        return True
+
+    def _record_hook_failure(
+        self, plugin: ProcessModulePlugin, pause: bool, exc: Exception, *, reason: str | None = None
+    ) -> None:
+        """Записать отказ хука и один ERROR на серию одного направления."""
         name = "pause" if pause else "resume"
         key = id(plugin)
-        try:
-            (plugin._do_pause if pause else plugin._do_resume)(ctx)
-        except Exception as exc:  # noqa: BLE001 — сосед не должен пострадать от чужого хука
-            with self._hook_failures_lock:
-                previous = self._hook_failures.get(key)
-                first_of_series = previous is None or previous["pause"] != pause
-                self._hook_failures[key] = {
-                    "pause": pause,
-                    "type": type(exc).__name__,
-                    "retry_at": time.monotonic() + _HOOK_RETRY_SEC,
-                }
-            if first_of_series:  # один лог на серию отказов, не на каждый повтор
-                self._services.log_error(
-                    f"PluginOrchestrator[{self._services.name}]: {name}() '{plugin.name}': {type(exc).__name__}: {exc}"
-                )
-            return False
-        self._clear_hook_failure(plugin)
-        return True
+        with self._hook_failures_lock:
+            previous = self._hook_failures.get(key)
+            first_of_series = previous is None or previous["pause"] != pause
+            self._hook_failures[key] = {
+                "pause": pause,
+                "type": type(exc).__name__,
+                "retry_at": time.monotonic() + _HOOK_RETRY_SEC,
+                "reason": reason,
+            }
+        if first_of_series:
+            self._services.log_error(
+                f"PluginOrchestrator[{self._services.name}]: {name}() '{plugin.name}': {type(exc).__name__}: {exc}"
+            )
 
     def _hook_retry_pending(self, plugin: ProcessModulePlugin, pause: bool) -> bool:
         """Идёт ли ещё интервал до повтора упавшего хука ТОГО ЖЕ направления для плагина."""
@@ -541,6 +673,8 @@ class PluginOrchestrator:
             return None
         if state is (PluginState.PAUSED if entry["pause"] else PluginState.RUNNING):
             return None
+        if entry.get("reason") is not None:
+            return entry["reason"]
         return f"{'pause' if entry['pause'] else 'resume'}() упал: {entry['type']}"
 
     def _plugin_reasons(self, plugin: ProcessModulePlugin, ctx: PluginContext, node: str) -> list[dict]:
