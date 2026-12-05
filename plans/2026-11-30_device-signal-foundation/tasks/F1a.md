@@ -105,5 +105,20 @@ HANDOFF IN: none
    `Plugins/hub/device_hub/tests`, `Services/device_hub/tests` и `test_plugin_command_options.py`; (5) отчёт: шаг 0,
    время начала B в приёмке 6, изменённые старые тесты (вход / было / стало).
 
-Ждёт согласия лида (ревью A3): правки вне FILES — `test_robot_park_all_command.py`,
+7. **Команды на потоке приёма (решение владельца 1а; дополнение лида 2026-12-06, зависит от F1p-R).** Пока хотя бы
+   у одного меченого исполнителя `held` истинно, хаб отвечает `{"success": False, "error": "preempted"}` на
+   операцию драйвера `immediate` вне стоп-класса, и прибор её не получает. Проходят стоп-класс (`preempts`) и
+   операции с новым признаком `OpSpec.passes_hold` (по умолчанию `False`); признак получает только `jog_release`
+   (он лишь прекращает движение). Собственные команды хаба (`hik_enum`, `hik_release`) не закрываются:
+   оборудование они не двигают. Шаг 0: перечислить все регистрации `immediate` без `preempts` и для каждой
+   записать «проходит» или «отказ»; движущая оборудование команда вне этого описания — вопрос лиду.
+   FILES: `Services/device_hub/spi.py`, `Plugins/hub/device_hub/plugin.py`,
+   `Plugins/hub/device_hub/tests/test_hold_immediate.py` (новый).
+   Литералы (прибор `p1` занят `vfd_get_status` 1,0 с): J1 — пауза, один такт, `robot_jog_hold` -> `preempted`,
+   драйвер робота не вызван; J2 — там же `robot_jog_release` -> драйвер вызван; J3 — там же `robot_stop` ->
+   драйвер вызван; J4 — там же v1 `robot_set_servo` -> `preempted`; J5 — после подтверждённой паузы
+   `robot_jog_hold` -> как сегодня (драйвер вызван).
+   Остаток (записать в ADR): команда, прошедшая проверку прямо перед закрытием приёма, исполнится.
+
+Согласовано лидом (ревью A3): правки вне FILES — `test_robot_park_all_command.py`,
 `test_robot_park_all_plugin_acceptance.py`, `test_robot_v2_commands.py`.

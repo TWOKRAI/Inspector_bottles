@@ -50,7 +50,8 @@ GREEN, хазард-тесты, break-injection) -> reviewer(concurrency) -> cto
 
 **Решение владельца 1а (2026-12-06):** пока остановка не подтверждена, отклоняется с `preempted` каждая команда,
 кроме команд стоп-класса, в том числе «Серво ВЫКЛ» робота v2 (`robot_servo {on: false}`, операция `servo`).
-Механизм действует на команды, поданные в меченый исполнитель; про команды на потоке приёма — «Открытые вопросы», п.1.
+Эта задача закрывает команды, поданные в меченый исполнитель. Команды на потоке приёма вне стоп-класса закрывает
+F1a-доводка, п.7 (в эту задачу не входит, тестер F1p-R их не проверяет).
 
 ### Контракт (исполнителю не додумывать)
 
@@ -64,7 +65,8 @@ GREEN, хазард-тесты, break-injection) -> reviewer(concurrency) -> cto
   `reply({"success": False, "error": "preempted"})` на вызывающем потоке, возврат `False`, WARNING нет.
   `submit(..., sticky=...)` и вложенная операция работают как раньше.
 - `release() -> None`: снять флаг. Идемпотентен, очередь не трогает.
-- В `describe()` исполнителя — ключ `held: bool`.
+- Свойство только для чтения `held: bool` у исполнителя (и в протоколе `OrderedExecutor`) и тот же ключ `held` в
+  записи исполнителя в `ExecutorManager.describe()` (решение лида 2026-12-06).
 
 `ExecutorManager.preempt_on_pause() -> list[OrderedExecutor]`: исполнители с `preempt_on_pause: true` в порядке
 конфига; читает только свой реестр. Оркестратор и хаб берут метку отсюда, не из словаря `describe()`.
@@ -88,7 +90,7 @@ GREEN, хазард-тесты, break-injection) -> reviewer(concurrency) -> cto
 executors = manager.preempt_on_pause()          # исключение -> executors = [], failed = True
 busy = failed
 для каждого executor: (_, occupied) = executor.hold(); busy |= occupied   # исключение -> busy, failed
-_pause_held = executors
+если не failed: _pause_held = executors       # поправка лида: сбой перечня не забывает закрытые раньше
 если не busy:  каждому due без ждущего повтора — хук с commit=True;
                все due стали PAUSED -> release() всем, _pause_since = None; выход
 если _pause_since is None: _pause_since = now; каждому due — хук с commit=False;
@@ -118,6 +120,12 @@ _pause_held = executors
 8. `multiprocess_framework/modules/process_module/tests/test_pause_preempt.py` (переписать стенд и литералы)
 9. `multiprocess_framework/modules/process_module/DECISIONS.md` (ADR-PM-071),
    `multiprocess_framework/modules/worker_module/DECISIONS.md`
+10. `multiprocess_framework/modules/command_module/tests/test_preempt_stop.py` — только добавить новые методы
+    протокола двойнику исполнителя; проверки не менять
+11. `multiprocess_framework/modules/process_module/ARCHITECTURE.md` — копия протокола `IProcessServices`
+12. Хазард-тесты исполнителя (новые):
+    `multiprocess_framework/modules/process_module/tests/test_pause_preempt_hazards.py`,
+    `multiprocess_framework/modules/worker_module/tests/test_keyed_executor_hold_hazards.py`
 
 Файлы 4 и 8 — приёмочные литералы тестера. Правки `design.md` §8а и пометка в `tasks/F1p.md` — сделаны лидом.
 В ADR-PM-071 записать остаток: ответы снятым идут на потоке сверки под замком; при `hold` это только первый такт.
@@ -162,20 +170,21 @@ _pause_held = executors
 | # | Вход | Ожидается |
 |---|---|---|
 | R1 | `vfd_run p1` исполняется 0,5 с; пауза (такты до PAUSED) | ответ `run` — `{"status": "ok"}`; провод p1 `['stop','run','stop']`; `pause()` ровно 2 раза; плагин PAUSED не позже 0,8 с |
-| R2 | `vfd_get_status p1` исполняется 1,0 с; ждут `robot_park_all`, затем `vfd_run p1`; пауза до PAUSED | обе ждущие получают `preempted` по одному разу; провод p1 `['stop','get_status','stop']`; PAUSED |
-| R3 | `vfd_get_status p1` исполняется 1,0 с; ждёт `vfd_run p1` (без `robot_park_all` — авария без шага `pre_stop`); пауза до PAUSED | `run`: `preempted` один раз; провод p1 `['stop','get_status','stop']`; PAUSED |
+| R2 | `vfd_get_status p1` исполняется 1,0 с; ждут `robot_park_all`, затем `vfd_run p1`; пауза до PAUSED | обе ждущие получают `preempted` по одному разу; провод p1 `['stop','get_status','stop']`; `pause()` ровно 2 раза; PAUSED не позже 1,3 с |
+| R3 | `vfd_get_status p1` исполняется 1,0 с; ждёт `vfd_run p1` (без `robot_park_all` — авария без шага `pre_stop`); пауза до PAUSED | `run`: `preempted` один раз; провод p1 `['stop','get_status','stop']`; `pause()` ровно 2 раза; PAUSED не позже 1,3 с |
 | R4 | `vfd_get_status p1` исполняется 2,6 с; пауза, такты продолжаются | к 1,6 с причины нет; между 1,8 и 2,0 с причина есть, провод p1 `['stop']`, плагин RUNNING; итог: провод p1 `['stop','get_status','stop']`, `pause()` ровно 2 раза, PAUSED между 2,8 и 3,1 с |
 | R5 | очередь пуста; пауза, один такт | провод p1 `['stop']`; PAUSED уже после этого такта; приём открыт (`held` `False`) |
-| R6 | прибор `g1` вида `gate` (без `pause_action`); `gate_open g1` исполняется 0,5 с; `gate_close g1`; пауза до PAUSED | провод g1 `['close','open','close']`; пауза подтверждена (PAUSED) |
-| R7 | `vfd_run p1` исполняется (длительность — см. «Открытые вопросы», п.3); `vfd_stop p1`; пауза до PAUSED | провод p1 `['stop','stop','run','stop','stop']`; PAUSED |
-| R8 | `vfd_get_status p1` исполняется 0,6 с; пауза; через 0,2 с `vfd_run p2`; такты до PAUSED | ответ на `run` — `preempted` быстрее 0,05 с от подачи; провод p2 `['stop','stop']`; PAUSED |
+| R6 | прибор `g1` вида `gate` (без `pause_action`); `gate_open g1` исполняется 0,5 с; `gate_close g1`; пауза до PAUSED | провод g1 `['close','open','close']`; `pause()` ровно 2 раза; PAUSED не позже 0,8 с |
+| R7 | `vfd_run p1` исполняется 0,5 с; сразу после входа фейка в `run` подан `vfd_stop p1`; сразу после него пауза до PAUSED | провод p1 `['stop','stop','run','stop','stop']`; `pause()` ровно 2 раза; PAUSED не позже 0,8 с |
+| R8 | `vfd_get_status p1` исполняется 0,6 с; пауза; через 0,2 с `vfd_run p2`; такты до PAUSED | ответ на `run` — `preempted` быстрее 0,05 с от подачи; провод p2 `['stop','stop']`; `pause()` ровно 2 раза; PAUSED не позже 0,9 с |
 | R9 | `vfd_get_status p1` исполняется 3,0 с; пауза; такты до появления причины; `event.set()`, такт; `vfd_run p2` | `{"status": "ok"}` быстрее 0,3 с от подачи; `resume()` ровно 1 раз |
 | R10 | `vfd_get_status p1` исполняется 4,0 с; пауза, ровно один такт; `vfd_run p2` без новых тактов | `preempted` быстрее 0,05 с; в проводе p2 нет `run` |
 | R11 | `vfd_get_status p1` исполняется 1,0 с; пауза, ровно один такт; `event.set()`; 5 тактов; `vfd_run p2` | `pause()` ровно 1 раз, `resume()` ровно 1 раз, плагин RUNNING; ответ `vfd_run p2` — `{"status": "ok"}` |
 | R12 | `em.preempt_on_pause` подменён на бросающий; пауза; такт; через 1,1 с ещё такт | после 1-го такта: провод p1 `['stop']`, причина есть; после 2-го: провод p1 `['stop','stop']`, `pause()` ровно 2 раза, плагин RUNNING |
 | R13 | пауза доведена до PAUSED (событие остаётся снятым); `vfd_run p2` | `{"status": "ok"}` быстрее 0,3 с (приём открыт) |
+| R14 | `vfd_get_status p1` исполняется 1,0 с; пауза, один такт (приём закрыт); затем `em.preempt_on_pause` подменён на бросающий; такт; `event.set()`; такт; `vfd_run p2` | `{"status": "ok"}` быстрее 0,3 с; `em.describe()["executors"]["device_io"]["held"]` — `False`; `resume()` ровно 1 раз; плагин RUNNING |
 | H1 | исполнитель пуст; `hold()`; обычная подача; `release()`; обычная подача | `hold()` -> `(0, False)`; первая подача: `submit` вернул `False`, ответ `preempted` ровно один раз, операция не вызвана; вторая исполнена |
-| H2 | исполняется `a`; ждут `a`, `b` (обе ждут в момент вызова); `hold()` | `hold()` -> `(2, True)`; обе ждущие получают `preempted` в порядке подачи; исполняемая отвечает своим итогом |
+| H2 | `max_workers=1`; исполняется операция с ключом `{"a"}`; ждут вторая с ключом `{"a"}` и третья с ключом `{"b"}`; `hold()` | `hold()` -> `(2, True)`; обе ждущие получают `preempted` в порядке подачи; исполняемая отвечает своим итогом |
 | H3 | приём закрыт, одна операция исполняется; `submit(op, <её ключ>, reply, sticky="stop:x")` | запись принята (`submit` вернул `True`), исполнена после текущей |
 | H4 | из исполняемой операции при закрытом приёме — вложенная обычная подача с ключом, входящим в ключ родителя | вложенная исполнена на месте, `preempted` нет |
 | H5 | `hold()` дважды, `release()` дважды | без ошибок; `held` в `describe()`: `True` после `hold`, `False` после `release` |
@@ -204,7 +213,7 @@ H1–H5 — `tests/test_keyed_executor_hold.py`; H5 читает `held` чере
 - поведение исполнителей без метки и процесса без меченых исполнителей;
 - `_PAUSE_PASS_S = 1.8`; повтор упавшего хука раз в 1,0 с.
 
-## Инъекции (7; предсказание записать до прогона)
+## Инъекции (8; предсказание записать до прогона)
 
 | # | Поломка | Должны покраснеть |
 |---|---|---|
@@ -215,6 +224,7 @@ H1–H5 — `tests/test_keyed_executor_hold.py`; H5 читает `held` чере
 | 5 | ранний выход при сбое перечня | R12 |
 | 6 | нет хука в первом занятом такте | R1 (провод `['run','stop']`) |
 | 7 | открыть приём до PAUSED | R8 |
+| 8 | при сбое перечня затирать `_pause_held` пустым списком | R14 |
 
 ## TESTS
 
@@ -224,22 +234,14 @@ H1–H5 — `tests/test_keyed_executor_hold.py`; H5 читает `held` чере
 
 Хаб (`Plugins/hub/device_hub`) — F1a-доводка; PM и путь аварии; `_PAUSE_BUDGET_S` хаба; порядок кнопки «Стоп» — F1o.
 
-## Открытые вопросы (не додумывать; встретилось — к лиду)
+## Решения лида по открытым вопросам (2026-12-06)
 
-1. **Команды на потоке приёма.** `hold` закрывает только исполнитель. Операции `immediate` вне стоп-класса идут мимо
-   него: `robot_jog_hold` (начинает движение), `robot_jog_release`, v1 `robot_set_servo`, `hik_enum`, `hik_release`
-   (`design.md` §8; F1a Д1, Д2). Решение владельца 1а («отклонять всё, кроме стоп-команд») этим механизмом для них не
-   выполняется. Вердикт это не разбирает. Эта задача их не трогает; решение — лид и `cto`.
-2. **`held` в `describe()`.** У `KeyedExecutor` своего `describe()` нет. Здесь принято: ключ `held` — в записи
-   исполнителя в `ExecutorManager.describe()` (прочтение автора брифа, не вердикта).
-3. **Не задано документами:** длительность `run` в R7 (должна быть такой, чтобы `run` ещё исполнялся при `vfd_stop`
-   и первом такте паузы); число `pause()` в R6 и R7; срок PAUSED в R2, R3, R6–R8; число рабочих и ключи в H2 (чтобы
-   `b` ждала при исполняемой `a` с другим ключом, рабочий должен быть один).
-4. **Провод соседа.** `pause_all` шлёт стоп всем приборам; провод p2 в R1–R7 и R9–R13 литералом не задан.
-5. **Возможная дыра псевдокода (по чтению, не прогнано).** `_pause_held = executors` при сбое `preempt_on_pause()`
-   после успешного такта затирает прежний список пустым; если в этом состоянии придёт цель «работа», `release()` не
-   получит никто, и приём останется закрытым. Контракт не менялся; нужен ответ лида до реализации.
-6. **Другие реализации `OrderedExecutor`.** Двойник в `command_module/tests/test_preempt_stop.py:866` повторяет
-   методы протокола; файла нет в FILES. Покраснел после расширения протокола — вопрос лиду. Копия протокола
-   `IProcessServices` в `process_module/ARCHITECTURE.md:703` в FILES тоже не входит.
-7. **Хазард-тесты исполнителя.** Отдельного файла для них в FILES нет — спросить лида.
+1. Команды на потоке приёма вне стоп-класса (`robot_jog_hold`, v1 `robot_set_servo` и т.п.) — F1a-доводка, п.7. Здесь
+   не трогать.
+2. `held` — свойство исполнителя и ключ в `ExecutorManager.describe()` (внесено в контракт).
+3. Длительности, число `pause()`, сроки PAUSED, число рабочих в H2 — внесены в LITERALS.
+4. Провод соседа p2 в R1–R7 и R9–R14 не проверяется.
+5. Дыра псевдокода при сбое перечня закрыта: список закрытых приёмов при сбое не затирается (псевдокод, R14,
+   инъекция 8). По чтению, до реализации не прогонялась.
+6. Двойник исполнителя и копия протокола добавлены в FILES (пп. 10, 11).
+7. Файлы хазард-тестов добавлены в FILES (п. 12).
