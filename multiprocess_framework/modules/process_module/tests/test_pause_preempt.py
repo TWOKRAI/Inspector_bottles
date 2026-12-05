@@ -488,3 +488,40 @@ def test_r7_existing_stop_repeat_order(make_rig: Callable[..., _Rig]) -> None:
     assert run.done.wait(1.0)
     assert rig.driver.wire == ["stop", "stop", "run", "stop", "stop"]
     assert rig.plugin.state is PluginState.PAUSED
+
+
+def test_barrier_refusal_is_not_confirmation(make_rig: Callable[..., _Rig], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Отказ sticky-барьера не доказывает конец операции: проход оставляет RUNNING и failure."""
+    rig = make_rig()
+    executor = rig.em.get("device_io")
+    assert executor is not None
+    original_submit = executor.submit
+
+    def refuse_barrier(action: Any, key: Any, reply: Any, **kwargs: Any) -> bool:
+        if kwargs.get("sticky") == "pause":
+            reply({"success": False, "error": "system_stopping"})
+            return False
+        return original_submit(action, key, reply, **kwargs)
+
+    monkeypatch.setattr(executor, "submit", refuse_barrier)
+    rig.driver.arm("get_status", 0.5)
+    rig.command("vfd_get_status")
+    assert rig.driver.entered["get_status"].wait(1.0)
+
+    rig.event.clear()
+    rig.reconcile()
+
+    assert rig.plugin.state is PluginState.RUNNING
+    assert rig.orch.readiness_snapshot()["paused"] is False
+    assert any(
+        reason["reason"] == "pause: пауза не подтверждена — команда прибора ещё исполняется"
+        for reason in rig.orch.readiness_snapshot()["reasons"]
+    )
+    assert rig.driver.finished["get_status"].wait(1.0)
+
+    def confirmed() -> bool:
+        rig.reconcile()
+        return rig.plugin.state is PluginState.PAUSED
+
+    _until(confirmed, 2.0)
+    assert rig.driver.wire == ["stop", "get_status", "stop"]
