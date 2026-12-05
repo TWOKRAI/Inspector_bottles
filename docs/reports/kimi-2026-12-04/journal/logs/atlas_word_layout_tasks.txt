@@ -1,0 +1,66 @@
+[
+  {
+    "path": "plans/word-layout",
+    "header_status": null,
+    "tasks": [
+      [
+        "P3",
+        "pending"
+      ],
+      [
+        "P4",
+        "pending"
+      ]
+    ]
+  },
+  {
+    "path": "plans/word-layout.md",
+    "header_status": null,
+    "tasks": [
+      [
+        "P1",
+        "done"
+      ],
+      [
+        "P2",
+        "done"
+      ],
+      [
+        "P3",
+        "done"
+      ],
+      [
+        "P4",
+        "done"
+      ],
+      [
+        "P5a",
+        "blocked"
+      ],
+      [
+        "P5b",
+        "blocked"
+      ],
+      [
+        "P5c",
+        "pending"
+      ],
+      [
+        "P6",
+        "pending"
+      ],
+      [
+        "P7",
+        "blocked"
+      ],
+      [
+        "P8",
+        "superseded"
+      ],
+      [
+        "P9",
+        "pending"
+      ]
+    ]
+  }
+]
