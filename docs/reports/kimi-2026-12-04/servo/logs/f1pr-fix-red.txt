@@ -1,0 +1,23 @@
+...FF.                                                                   [100%]
+================================== FAILURES ===================================
+E   AssertionError: бросивший release() не повторяется на следующих тактах
+    assert 1 == 3
+     +  where 1 = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.FakeExecutor object at 0x000001D270CED1F0>.releases
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:227: AssertionError: бросивший release() не повторяется на следующих тактах
+E   AssertionError: приём открыт после request_stop() внутри такта
+    assert False is True
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:259: AssertionError: приём открыт после request_stop() внутри такта
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt_hazards.py::test_listing_failure_logs_one_error_per_series_with_type_only
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=6 collected_objects=12 enabled_violations=0 foreign_collections=0 max_pause_ms=37.033 total_pause_ms=37.2
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_failed_release_is_retried_every_tick_with_one_error_per_series
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_stop_requested_inside_confirming_pause_keeps_intake_closed
+2 failed, 4 passed, 1 warning in 1.55s
