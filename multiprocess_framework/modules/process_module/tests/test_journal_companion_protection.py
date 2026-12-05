@@ -247,9 +247,7 @@ def test_observe_false_is_visible_and_names_protected_refusals(recipe: Path, cap
         sink = _boot(svc)
     try:
         assert sink is not None
-        lines = [
-            record.getMessage() for record in caplog.records if "наблюдатели команд выключены" in record.getMessage()
-        ]
+        lines = [text for text in svc.warnings if "наблюдатели команд выключены" in text]
         assert len(lines) == 1
         assert "command_refusal" in lines[0]
         assert document_plane_report(svc)["commands"] == {
@@ -307,6 +305,6 @@ def test_failed_observe_switch_does_not_claim_disabled(
     try:
         assert sink is not None
         assert "commands" not in document_plane_report(svc)
-        assert len([record for record in caplog.records if "commands.observe не применён" in record.getMessage()]) == 1
+        assert len([text for text in svc.warnings if "commands.observe не применён" in text]) == 1
     finally:
         _close(svc)

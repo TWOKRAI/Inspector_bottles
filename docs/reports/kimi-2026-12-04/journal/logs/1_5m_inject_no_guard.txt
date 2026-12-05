@@ -1,0 +1,49 @@
+FFFFF.....                                                               [100%]
+================================== FAILURES ===================================
+____________ test_boot_companion_cannot_disable_protected_journal _____________
+process_module\tests\test_journal_companion_protection.py:147: in test_boot_companion_cannot_disable_protected_journal
+    assert sink is not None
+E   assert None is not None
+_______________ test_companion_cannot_replace_protected_storage _______________
+process_module\tests\test_journal_companion_protection.py:161: in test_companion_cannot_replace_protected_storage
+    assert sink is not None
+E   assert None is not None
+________________ test_companion_cannot_replace_default_storage ________________
+process_module\tests\test_journal_companion_protection.py:174: in test_companion_cannot_replace_default_storage
+    assert sink is not None
+E   assert None is not None
+________________ test_companion_cannot_replace_protected_floor ________________
+process_module\tests\test_journal_companion_protection.py:190: in test_companion_cannot_replace_protected_floor
+    assert sink.stats()["rejected_overrides"] == [_rejected("protected_floor")]
+E   AssertionError: assert [] == [{'field': 'p...r': 'recipe'}]
+E
+E     Right contains one more item: {'field': 'protected_floor', 'journal': '', 'kind': 'invalid', 'layer': 'recipe'}
+E     Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  Services.journal.wiring:std_facade.py:450 конфиг журнала: 'protected_floor' не dict (str) — пусто
+WARNING  Services.journal.journal:std_facade.py:450 хранилище 'main': queued-журналы рядом с sync-журналами
+_______________ test_companion_reload_uses_the_same_protection ________________
+process_module\tests\test_journal_companion_protection.py:213: in test_companion_reload_uses_the_same_protection
+    assert documents["factory"] == JOURNAL_FACTORY
+E   AssertionError: assert '' == 'Services.jou..._journal_sink'
+E
+E     - Services.journal.wiring:make_journal_sink
+------------------------------ Captured log call ------------------------------
+WARNING  Services.journal.journal:std_facade.py:450 хранилище 'main': queued-журналы рядом с sync-журналами
+============================== warnings summary ===============================
+process_module/tests/test_journal_companion_protection.py::test_boot_companion_cannot_disable_protected_journal
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-journal\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=10 collected_objects=816 enabled_violations=0 foreign_collections=0 max_pause_ms=30.638 total_pause_ms=32.3
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED process_module/tests/test_journal_companion_protection.py::test_boot_companion_cannot_disable_protected_journal
+FAILED process_module/tests/test_journal_companion_protection.py::test_companion_cannot_replace_protected_storage
+FAILED process_module/tests/test_journal_companion_protection.py::test_companion_cannot_replace_default_storage
+FAILED process_module/tests/test_journal_companion_protection.py::test_companion_cannot_replace_protected_floor
+FAILED process_module/tests/test_journal_companion_protection.py::test_companion_reload_uses_the_same_protection
+5 failed, 5 passed, 1 warning in 1.09s
