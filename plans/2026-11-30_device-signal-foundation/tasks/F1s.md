@@ -18,8 +18,10 @@ DESIGN (decided by the lead — you type it, you do not derive it):
   Д2. `drivers/base.py`: умолчание `safe_stop(self, deadline) -> None`. Не бросает.
   Д3. Робот v2 (`driver.py`, один метод без новых импортов — `no_god_files`; логика ожидания — в `park.py`): `park` и
       ожидание СВОЕГО итога до `deadline`. Ответ: итог `done` -> `{"status": "ok"}`; терминал `failed`/`aborted`/`link` ->
-      `{"status": "error", "message": <текст терминала>}`; срок вышел -> `{"status": "error", "message": "срок вышел"}`
-      (park робота идёт дальше). Park уже идёт (park оператора) — присоединиться к его `seq`, как `robot_park_all`.
+      `{"status": "error", "code": "<код словаря F3>", "message": <текст терминала>}`; срок вышел ->
+      `{"status": "error", "code": "<код словаря F3>", "message": ...}` (park робота идёт дальше). Потребитель
+      различает итоги по `code`; текст «срок вышел» — не литерал сравнения (вердикт `cto` 2026-12-05 §8). Какие коды
+      взять или добавить в `health/codes.py` и в чьи FILES, лид решает до RED. Park уже идёт (park оператора) — присоединиться к его `seq`, как `robot_park_all`.
   Д4. Мгновенный стоп нового вида зовётся `stop` или `abort` (`PAUSE_OPS`, `drivers/base.py:35`); `halt` -> `TypeError` —
       строка в докстринг `safe_stop`, кода не трогать.
 
@@ -36,8 +38,8 @@ REDS (predicted red tests, <= 10, `path::test_name`):
   - ::test_protocol_has_safe_stop
 
 ACCEPTANCE: база -> `None`; робот v2 на фейке клиента: park дошёл за 0,2 с при сроке 1,0 с -> `{"status": "ok"}`; park
-  спит 3,0 с при сроке 1,0 с -> возврат < 1,2 с, `{"status": "error", "message": "срок вышел"}`; терминал `failed` ->
-  `status` `error`; park оператора уже идёт -> вторая запись PARK на провод не уходит.
+  спит 3,0 с при сроке 1,0 с -> возврат < 1,2 с, `status` `error` и `code` из словаря F3 (текст не сравнивать);
+  терминал `failed` -> `status` `error` и `code`; park оператора уже идёт -> вторая запись PARK на провод не уходит.
   Инъекции: ожидание без срока -> `test_v2_deadline_srok_vyshel`; новый park вместо присоединения -> `test_v2_joins_running_park`.
 
 TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(git rev-parse --show-toplevel)" bash $M/scripts/machine_gate.sh light <session> $M/.venv/Scripts/python.exe -m pytest -q --tb=short Services/device_hub/tests/test_safe_stop_driver.py`

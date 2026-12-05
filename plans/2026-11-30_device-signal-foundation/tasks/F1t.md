@@ -3,7 +3,8 @@
 - **Level:** Senior · **Assignee:** teamlead <!-- lint-language: allow -->
 - **Module contract:** public-api-change (новая команда хаба; шаг `pre_stop` в `system.yaml`)
 - **Gate:** `pre_report_gate.py`; в точке 1б, стенд S1 — полный «Стоп» через общую команду
-- **Dependencies:** F1a (`plugin.py`, исполнитель `device_stop`), F1s (`safe_stop`). Перед F1b (`plugin.py`). Решение — `design.md` §8в
+- **Dependencies:** F1a (`plugin.py`, исполнитель `device_stop`), F1s (`safe_stop`), F1g (`stopped_after`,
+  [`F1g.md`](F1g.md)). Перед F1b (`plugin.py`) и F1o. Решение — `design.md` §8в
 
 TASK: F1t — `device_safe_stop_all {timeout_s?}` зовёт `safe_stop` всех подключённых приборов параллельно с общим сроком; `system.yaml:367` зовёт её     PLAN: plans/2026-11-30_device-signal-foundation/plan.md
 ROLE: teamlead
@@ -16,10 +17,16 @@ DESIGN (decided by the lead — you type it, you do not derive it):
   Д1. `manager.py`: `DeviceManager.safe_stop_all(timeout_s: float) -> dict` — `safe_stop(deadline)` всех подключённых
       параллельно, один `deadline = monotonic() + timeout_s`. Ответ — ОДНА форма:
       `{"status": "ok" | "error", "devices": {<id>: R}}`, R = ответ `safe_stop`, или
-      `{"status": "skipped", "reason": "no_safe_stop"}` (вернул `None`), или `{"status": "error", "message": "срок вышел"}`
-      (поток не вернулся к сроку). `status` верхний — `ok`, если у всех `ok`/`skipped`. Не бросает.
+      `{"status": "skipped", "reason": "no_safe_stop"}` (вернул `None`), или `{"status": "error", "code": "<код словаря F3>", "message": ...}`
+      (поток не вернулся к сроку; текст не сравнивать). Правило общего итога (вердикт `cto` 2026-12-05 §8): «общий
+      `success` только если у каждого прибора `ok` или `skipped` с кодом „нет безопасной остановки“; `error` или
+      „остановлен после приёма“ → `success: False`, шаг PM даёт WARNING, пауза идёт». Вердикт пишет `success`, форма
+      этого брифа — `status`: на шаге 0 (а) проверить, по какому полю PM судит отказ шага, и записать лиду. Не бросает.
+  Д1а. Обход «всем приборам параллельно до общего срока, итог на прибор» в `DeviceManager` — ОДИН внутренний, его
+      зовут и `pause_all`, и `safe_stop_all`; второго набора потоков нет (вердикт `cto` 2026-12-05 §4, §8). Тело
+      замороженного `robot_park_all` не трогать.
   Д2. Хаб `plugin.py`: команда `device_safe_stop_all {timeout_s?}` (умолчание 30, проверка `[1, 32]` как у `robot_park_all`);
-      регистрация `{"executor": "device_stop", "targets": "all", "preempts": "device_io"}`; входит в проверку защиты F1a Д8.
+      регистрация `{"executor": "device_stop", "targets": "all", "preempts": "device_io"}`; входит в проверку защиты F1a Д7.
   Д3. `system.yaml:367` -> `{process: devices, command: device_safe_stop_all, args: {}, timeout_s: 35}`. `robot_park_all`
       остаётся зарегистрированной, тело — FREEZE.
   Д4. Порядок «Стоп» не меняется в PM: шаг `pre_stop` (снимает ждущие `device_io` при допуске, повтора нет) -> снятие
@@ -49,6 +56,12 @@ TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(
 
 OUT OF SCOPE: договор драйвера (F1s); тело `robot_park_all`; хук framework (2.0); порядок приборов внутри стадии (владелец: двух стадий хватает)
 TRAPS: робот не дошёл домой виден только в ответе шага и в логе, пока N7 не даст причину `park.failed`
+ИЗ ВЕРДИКТА `cto` 2026-12-05: литералы общего итога — все приборы `ok` или «нет безопасной остановки» -> успех; хотя бы
+  один `error` (в приёмке — зависший A) -> не успех; хотя бы один «остановлен после приёма» -> не успех.
+МЕХАНИЗМ F1g ([`F1g.md`](F1g.md)): команду регистрировать с `expects_full_message=True`; перед `safe_stop` прибора D
+  звать `CommandManager.stopped_after(message, "device_io", D)`.
+ПОРЯДОК «СТОП»: Д4 описывает порядок до F1o; по решению владельца 2026-12-06 порядок станет настраиваемым
+  ([`F1o.md`](F1o.md)), в F1t его не менять.
 ИЗ ВЕРДИКТА `cto` 2026-12-01 (владелец согласен), учесть на стадии 0: `safe_stop_all` перед `safe_stop` каждого
   прибора спрашивает механизм F1g «был ли СТОП этого прибора после приёма общей команды»; тогда в ответе
   `{"status": "skipped", "reason": "stopped"}`, и это НЕ успех: «робот не дошёл домой». Литералы T1–T3 —

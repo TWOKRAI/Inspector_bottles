@@ -76,7 +76,7 @@
 | `process_module/health/{schema,readiness_policy}.py`, `heartbeat/process_heartbeat.py`, `process_manager_module/monitor/process_monitor.py` | 2.15f (ветка серво) → F4 |
 | `process_module/health/codes.py` (новый) | F3 |
 | `process_module/health/actions.py` (новый) | F5 |
-| `process_module/health/__init__.py` | F3 → N7 (экспорт `LinkState`, `LINK_CODES`) |
+| `process_module/health/__init__.py` | F3 → N7 (экспорт `LinkState`; коды `link.*` — в `codes.py`, LK1, 2026-12-06) |
 | `process_module/DECISIONS.md` | F8f → LK1 |
 | `process_module/plugins/base.py` | F1c (`_COMMAND_OPTION_KEYS`, ERROR) → F1p (`_do_pause(commit=…)`) → F8f |
 | `app_module/builder.py` | F6 (отложена в 2.0) |
@@ -275,6 +275,9 @@ R5 пустая очередь -> `['stop']`, один проход. Инъек�
   `process_manager_process.py:1008`); тело `robot_park_all` (`manager.py:768-817`); пропускает ли `pause_all` уже
   запаркованного робота; драйвер v1 не смотрели; мгновенный стоп нового вида обязан зваться `stop` или `abort`
   (`halt` -> `TypeError`, `drivers/base.py:153`).
+
+**2026-12-06:** порядок системного «Стоп» выше — сегодняшний. Владелец решил: по умолчанию сначала остановить всё,
+потом робот домой, порядок настраивается — задача F1o (`tasks/F1o.md`, проект не сделан).
 
 ## 8г. Сигналы: классы, свойства, одна форма действия (вердикт `cto` 2026-12-05 §5; владелец 2026-12-06: вариант «а»)
 
