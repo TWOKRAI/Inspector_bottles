@@ -196,7 +196,8 @@ feed = j.read({"journal": ["verdict", "audit", "device_command"], "order": [["ts
   слоя. Она спрашивает атрибут `resolve_layers` у фабрики слоя L1: `make_journal_sink.resolve_layers` =
   `resolve_journal_config(L1, слой выше)`, строки отказа L1 идут первыми, новые подписаны слоем `companion` (спутник),
   `recipe` (долька рецепта) или `runtime` (слой сессии). L2 и `layers.resolve()` несут то, что сказали файлы; перечитка
-  спутника называет отказ в ответе (`documents_rejected`).
+  спутника называет отказ в ответе (`documents_rejected`). Поэтому `layers.resolve()` может показывать отвергнутое
+  значение (например `documents.factory: ""`), а приёмник работает по L1: действующее — то, что в `effective`.
 - Фабрика журнала узнаётся не по строке: `policy.is_journal_factory(path)` — путь равен `SINK_FACTORY` или фабрика по
   нему несёт тот самый `_resolve_layers` (другое имя, `Services.journal:make_journal_sink`, обёртка через
   `functools.wraps`). **Обёртка, не передавшая атрибут** (без `functools.wraps` или с `updated=()`), журналом не
