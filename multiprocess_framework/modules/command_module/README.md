@@ -157,6 +157,7 @@ def observer(phase: str, ctx: dict) -> None:  # потокобезопасный
 
 cm.add_observer("my-sink", observer)      # то же имя заменяет прежнего, место в порядке сохраняется
 cm.set_observers_enabled(False)           # ни одного вызова, ctx не собирается; подписки остаются
+cm.observers_enabled                      # False — положение выключателя, только чтение
 cm.remove_observer("my-sink")             # True — снят; False — такого имени нет
 ```
 
@@ -182,6 +183,9 @@ cm.remove_observer("my-sink")             # True — снят; False — так�
   неизвестна: известная команда с чужой `strategy`, обработчик, сам вернувший тот же текст (пока он зарегистрирован),
   `strategy: chain`, пустое имя. Команды, снятые до `CommandManager`, фаз не дают. Предел: известная команда в окне
   `overwrite_command` или `shutdown` получает эту фазу даже при `observe="off"` (ADR-CMD-008).
+- `observers_enabled` (`ICommandManager`, 1.5m-fix) — положение выключателя: `True` по умолчанию; читается под тем же
+  замком, что и переключается. Другой копии этого состояния заводить не надо: спрашивать у менеджера. О наличии
+  подписчиков свойство не говорит.
 - Режим (`observe`, `observe_tag`) читается один раз на вызов; снимок набора и выключатель — на каждую фазу.
   `add_observer`/`remove_observer` из callback разрешены; `remove_observer` не ждёт идущих вызовов.
 - Исключение наблюдателя (`Exception`) ловится: ответ и `reply` не меняются. Метрика `command_manager.observer.errors`

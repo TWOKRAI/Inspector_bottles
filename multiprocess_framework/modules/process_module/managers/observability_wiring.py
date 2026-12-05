@@ -1381,8 +1381,8 @@ def document_plane_report(svc: Any) -> Dict[str, Any]:
     overlay_dropped = getattr(svc, _DOCS_OVERLAY_DROPPED_ATTR, None)
     if isinstance(overlay_dropped, str) and overlay_dropped:
         report["documents"]["overlay_dropped"] = overlay_dropped
-    observe_applied = getattr(getattr(svc, "command_manager", None), _COMMAND_OBSERVE_APPLIED_ATTR, None)
-    if observe_applied is False:
+    # Положение выключателя — у самого менеджера команд: свой маркер расходился бы с фактом (1.5m-fix, п.11).
+    if getattr(getattr(svc, "command_manager", None), "observers_enabled", None) is False:
         try:
             from ..configs.observability_layers import process_observability_layers
 
@@ -1467,7 +1467,6 @@ _COMMAND_OBSERVER_NAME = "documents"
 
 
 _command_observe_log = FallbackLogger(__name__)
-_COMMAND_OBSERVE_APPLIED_ATTR = "_observability_observe_applied"
 
 
 def _protected_command_journals(documents: Any) -> list[str]:
@@ -1504,7 +1503,6 @@ def apply_command_observe_switch(
     try:
         enabled = ObservabilityCommandsConfig.model_validate(section or {}).observe
         switch(enabled)
-        setattr(command, _COMMAND_OBSERVE_APPLIED_ATTR, enabled)
     except Exception as exc:  # noqa: BLE001 — выключатель не стоит процессу старта
         say(f"[observability] commands.observe не применён ({type(exc).__name__})")
         return

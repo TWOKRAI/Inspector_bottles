@@ -33,6 +33,7 @@
 
 | Дата | Что сделано | Этап |
 |------|-------------|------|
+| 2026-12-05 | 1.5m-fix B: `ICommandManager.observers_enabled` (только чтение, под `_observers_lock`); `tests/test_observers_enabled.py` | 8 |
 | 2026-04-09 | Systematic refactoring: ICommandManager wired, legacy kwargs removed, dead except removed, DECISIONS.md (ADR-168..172), §6.12 | 8 |
 | 2026-03-11 | Начальное состояние, STATUS.md создан | 0 |
 | 2026-03-12 | Рефакторинг: docs/ удалены, новый README.md | 8 |
