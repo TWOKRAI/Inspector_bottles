@@ -1,0 +1,75 @@
+FFFFFFF                                                                  [100%]
+================================== FAILURES ===================================
+_________________ test_t1_second_common_skips_stopped_device __________________
+command_module\tests\test_preempt_stop_all.py:105: in test_t1_second_common_skips_stopped_device
+    assert hold.started.wait(_WAIT_S)
+E   assert False
+E    +  where False = wait(3.0)
+E    +    where wait = <threading.Event at 0x1e9248e2a80: unset>.wait
+E    +      where <threading.Event at 0x1e9248e2a80: unset> = <multiprocess_framework.modules.command_module.tests.test_preempt_stop.Gate object at 0x000001E9248E27E0>.started
+_____________ test_t2_common_waiting_then_stop_never_calls_device _____________
+command_module\tests\test_preempt_stop_all.py:123: in test_t2_common_waiting_then_stop_never_calls_device
+    _skipped(common)
+command_module\tests\test_preempt_stop_all.py:95: in _skipped
+    assert reply.wait() == [
+E   assert [{'reason': "...us': 'error'}] == [{'devices': ...ccess': True}]
+E
+E     At index 0 diff: {'status': 'error', 'reason': "Dispatch failed: 'CommandManager' object has no attribute 'stopped_after'"} != {'success': True, 'devices': {'D': {'status': 'skipped', 'reason': 'stopped'}}}
+E     Use -v to get more diff
+__________________ test_t3_stop_before_common_works_as_usual __________________
+command_module\tests\test_preempt_stop_all.py:134: in test_t3_stop_before_common_works_as_usual
+    assert common.wait() == [{"success": True, "devices": {"D": {"status": "ok"}}}]
+E   assert [{'reason': "...us': 'error'}] == [{'devices': ...ccess': True}]
+E
+E     At index 0 diff: {'status': 'error', 'reason': "Dispatch failed: 'CommandManager' object has no attribute 'stopped_after'"} != {'success': True, 'devices': {'D': {'status': 'ok'}}}
+E     Use -v to get more diff
+___________________ test_other_key_stop_does_not_skip[key] ____________________
+command_module\tests\test_preempt_stop_all.py:154: in test_other_key_stop_does_not_skip
+    assert common.wait() == [{"success": True, "devices": {"D": {"status": "ok"}}}]
+E   assert [{'reason': "...us': 'error'}] == [{'devices': ...ccess': True}]
+E
+E     At index 0 diff: {'status': 'error', 'reason': "Dispatch failed: 'CommandManager' object has no attribute 'stopped_after'"} != {'success': True, 'devices': {'D': {'status': 'ok'}}}
+E     Use -v to get more diff
+_________________ test_other_key_stop_does_not_skip[executor] _________________
+command_module\tests\test_preempt_stop_all.py:154: in test_other_key_stop_does_not_skip
+    assert common.wait() == [{"success": True, "devices": {"D": {"status": "ok"}}}]
+E   assert [{'reason': "...us': 'error'}] == [{'devices': ...ccess': True}]
+E
+E     At index 0 diff: {'status': 'error', 'reason': "Dispatch failed: 'CommandManager' object has no attribute 'stopped_after'"} != {'success': True, 'devices': {'D': {'status': 'ok'}}}
+E     Use -v to get more diff
+______________ test_stop_number_exists_before_cancel_and_handler ______________
+command_module\tests\test_preempt_stop_all.py:178: in test_stop_number_exists_before_cancel_and_handler
+    assert rig.call("stop", "D") == STOP_OK
+E   assert {'reason': "D...tus': 'error'} == {'did': 'stop...uccess': True}
+E
+E     Left contains 2 more items:
+E     {'reason': "Dispatch failed: 'CommandManager' object has no attribute "
+E                "'stopped_after'",
+E      'status': 'error'}
+E     Right contains 2 more items:
+E     {'did': 'stop', 'success': True}
+E     Use -v to get more diff
+__________________ test_bad_or_spoofed_accept_token_is_loud ___________________
+command_module\tests\test_preempt_stop_all.py:190: in test_bad_or_spoofed_accept_token_is_loud
+    rig.cm.stopped_after(message, "io", "D")
+    ^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'CommandManager' object has no attribute 'stopped_after'
+============================== warnings summary ===============================
+command_module/tests/test_preempt_stop_all.py::test_t1_second_common_skips_stopped_device
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=7 collected_objects=606 enabled_violations=0 foreign_collections=0 max_pause_ms=31.086 total_pause_ms=31.6
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED command_module/tests/test_preempt_stop_all.py::test_t1_second_common_skips_stopped_device
+FAILED command_module/tests/test_preempt_stop_all.py::test_t2_common_waiting_then_stop_never_calls_device
+FAILED command_module/tests/test_preempt_stop_all.py::test_t3_stop_before_common_works_as_usual
+FAILED command_module/tests/test_preempt_stop_all.py::test_other_key_stop_does_not_skip[key]
+FAILED command_module/tests/test_preempt_stop_all.py::test_other_key_stop_does_not_skip[executor]
+FAILED command_module/tests/test_preempt_stop_all.py::test_stop_number_exists_before_cancel_and_handler
+FAILED command_module/tests/test_preempt_stop_all.py::test_bad_or_spoofed_accept_token_is_loud
+7 failed, 1 warning in 4.62s
