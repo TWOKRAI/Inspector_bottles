@@ -59,7 +59,8 @@ class ExecutorSpec(SchemaBase):
     max_pending: int = Field(default=64, ge=1)
     #: Потолок ждущих на строку ключа (F1k Д1); ``None`` — без потолка.
     max_pending_per_key: int | None = Field(default=None, ge=1)
-    #: Метка для прохода паузы F1p: снимать ли ждущие этого исполнителя на паузе. Ядро её не читает.
+    #: Метка для прохода паузы (F1p-R): на паузе процесса закрыть приём исполнителя (``hold``) и снять ждущие.
+    #: Исполнитель читает её только через ``ExecutorManager.preempt_on_pause()``.
     preempt_on_pause: bool = False
 
 
@@ -266,10 +267,20 @@ class ExecutorManager(BaseManager, ObservableMixin):
                 "max_pending": spec.max_pending,
                 "max_pending_per_key": spec.max_pending_per_key,
                 "preempt_on_pause": spec.preempt_on_pause,
+                "held": bool(entry.executor.held),
                 "owned": entry.owned,
                 "workers": workers,
             }
         return {"executors": executors, "unavailable": list(_UNAVAILABLE)}
+
+    def preempt_on_pause(self) -> list[OrderedExecutor]:
+        """Созданные исполнители с меткой ``preempt_on_pause`` в порядке появления (F1p-R); только свой реестр."""
+        with self._lock:
+            return [
+                entry.executor
+                for entry in self._entries.values()
+                if entry.kind == "keyed" and entry.spec is not None and entry.spec.preempt_on_pause
+            ]
 
     # ------------------------------------------------------------------
     # Создание

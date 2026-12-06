@@ -1400,9 +1400,14 @@ class ProcessModulePlugin(ABC):
     # объявления класса — снята связь фундамент-плагина → inspection-домен). Установку
     # делает PluginOrchestrator.boot() через frame_trace.install_tracing() на бутe.
 
+    # F1p-R: ``pause()`` отработал проходом П-ПАУЗА без подтверждения (``_do_pause(commit=False)``), а
+    # ``resume()`` после него ещё не вернулся штатно. Значение класса — для плагинов без ``super().__init__()``.
+    _pause_uncommitted: bool = False
+
     def __init__(self) -> None:
         self.state: PluginState = PluginState.IDLE
         self.metrics: PluginMetrics | None = None
+        self._pause_uncommitted = False
         # Имя процесса-узла для frame-trace (ставит PluginOrchestrator.boot).
         self._trace_node: str = ""
         # Bypass-флаг: если False — PluginRunner НЕ вызывает process(), кадр идёт
@@ -1672,11 +1677,17 @@ class ProcessModulePlugin(ABC):
 
         self.state = PluginState.RUNNING
 
+    @property
+    def pause_uncommitted(self) -> bool:
+        """``pause()`` отработал без подтверждения паузы, ``resume()`` после него ещё не вернулся штатно (F1p-R)."""
+        return self._pause_uncommitted
+
     def _do_pause(self, ctx: PluginContext, *, commit: bool = True) -> None:
         """Вызвать ``pause``; при ``commit`` перевести RUNNING → PAUSED.
 
         ``commit=False`` нужен проходу П-ПАУЗА: хук останавливает приборы, но состояние подтверждается
-        только следующим проходом без исполняемых команд. Состояние присваивается ПОСЛЕ хука и только если
+        только тактом без исполняемых команд. После штатного возврата ``pause()``: ``commit=False`` ставит
+        ``pause_uncommitted``, ``commit=True`` его снимает (F1p-R). Состояние присваивается ПОСЛЕ хука и только если
         оно всё ещё ``RUNNING``: медленный ``pause()`` на потоке наблюдателя мог пересечься с ``shutdown``,
         и ``PAUSED`` поверх ``STOPPED`` воскресил бы закрытый плагин (Task 1.2, Д6).
         Исключение хука оставляет прежнее состояние. Проверка и присваивание НЕ атомарны (окно —
@@ -1686,19 +1697,27 @@ class ProcessModulePlugin(ABC):
         if self.state != PluginState.RUNNING:
             return
         self.pause(ctx)
-        if commit and self.state == PluginState.RUNNING:
+        if not commit:
+            self._pause_uncommitted = True
+            return
+        self._pause_uncommitted = False
+        if self.state == PluginState.RUNNING:
             self.state = PluginState.PAUSED
 
     def _do_resume(self, ctx: PluginContext) -> None:
-        """PAUSED → RUNNING.
+        """PAUSED → RUNNING; при ``RUNNING`` и ``pause_uncommitted`` — ``resume()`` без смены состояния (F1p-R).
 
-        Присваивание только при прежнем ``PAUSED`` — та же защита, что в :meth:`_do_pause`.
+        ``pause_uncommitted`` снимается только после штатного возврата ``resume()``: бросил — флаг остаётся,
+        сверка повторит. Присваивание только при прежнем ``PAUSED`` — та же защита, что в :meth:`_do_pause`.
         """
-        if self.state != PluginState.PAUSED:
-            return
-        self.resume(ctx)
         if self.state == PluginState.PAUSED:
-            self.state = PluginState.RUNNING
+            self.resume(ctx)
+            self._pause_uncommitted = False
+            if self.state == PluginState.PAUSED:
+                self.state = PluginState.RUNNING
+        elif self.state == PluginState.RUNNING and self._pause_uncommitted:
+            self.resume(ctx)
+            self._pause_uncommitted = False
 
     def _do_request_stop(self, ctx: PluginContext) -> None:
         """Весть о стопе (C-60): зовёт :meth:`request_stop` в READY/RUNNING/PAUSED.

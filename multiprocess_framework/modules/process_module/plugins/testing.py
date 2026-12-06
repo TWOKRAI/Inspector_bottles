@@ -329,6 +329,8 @@ class MockProcessServices:
         # Менеджеры (создаются автоматически)
         self.worker_manager: MockWorkerManager = MockWorkerManager()
         self.command_manager: MockCommandManager = MockCommandManager()
+        # F1p-R: порт ExecutorManager объявлен в IProcessServices; ``None`` — «меченых исполнителей нет».
+        self.executor_manager: Any = None
         self.router_manager: Any = router_manager
         self.memory_manager: Any = memory_manager
         self.state_proxy: Any = state_proxy

@@ -1,17 +1,23 @@
-"""Приёмка F1p: проход паузы снимает ждущие команды и подтверждается только без занятых ключей.
+# -*- coding: utf-8 -*-
+"""Task F1p-R — слепые приёмочные литералы R1-R19: проход паузы с закрытым приёмом (правило П-ПАУЗА, редакция 2).
 
-Настоящие PluginOrchestrator, CommandManager, ExecutorManager, KeyedExecutor, WorkerManager,
-DeviceManager.pause_all и Scope; двойник — только драйвер прибора. Ожидаемый провод и ответы —
-литералы design.md §8а и tasks/F1p.md. Блокирующие вызовы идут в daemon-потоке со сроком join.
+Написаны ДО реализации по ``plans/2026-11-30_device-signal-foundation/tasks/F1p-R.md`` (разделы «DESIGN», «Стенд
+приёмки», «LITERALS»). Исполнитель эти тесты не правит.
+
+Стенд — настоящие ``WorkerManager``, ``ExecutorManager``, ``CommandManager``, ``DeviceManager``,
+``PluginOrchestrator``. Подделки две: драйвер прибора (его список ``wire`` — «провод») и плагин-двойник
+``HubDouble``. Исполнитель ``device_io`` — 4 рабочих с меткой ``preempt_on_pause``.
+
+Сверка идёт тактом 0,05 с; ``t = 0`` — первый такт после ``event.clear()``. Каждый такт и каждая подача идут в
+daemon-потоке со сроком ``join``. Задержка фейка прерывается уборкой (``release``), поэтому красный тест не вешает
+прогон и не задевает соседний. Ожидаемые значения — литералы из таблицы.
 """
 
 from __future__ import annotations
 
 import threading
 import time
-import uuid
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
@@ -19,505 +25,650 @@ import pytest
 from multiprocess_framework.modules.base_manager import open_scope
 from multiprocess_framework.modules.command_module.core.command_manager import CommandManager
 from multiprocess_framework.modules.process_module.generic.plugin_orchestrator import PluginOrchestrator
-from multiprocess_framework.modules.process_module.plugins.base import PluginContext, PluginState, ProcessModulePlugin
+from multiprocess_framework.modules.process_module.plugins.base import (
+    PluginContext,
+    PluginState,
+    ProcessModulePlugin,
+)
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from multiprocess_framework.modules.worker_module import WorkerManager
 from multiprocess_framework.modules.worker_module.executor_manager import ExecutorManager
 from Services.device_hub.drivers.base import BaseDeviceDriver
 from Services.device_hub.manager import DeviceManager
 
-_JOIN_S = 5.0
-_WAIT_S = 8.0
+PREEMPTED = {"success": False, "error": "preempted"}
+OK = {"status": "ok"}
+NOT_CONFIRMED = "пауза не подтверждена"
+NOT_CONFIRMED_FULL = "pause: пауза не подтверждена — команда ещё исполняется"
+RESUME_FAILED = "resume() упал: RuntimeError"
+
+TICK_S = 0.05
+CALL_S = 5.0  # срок вызова, который может зависнуть
+REPLY_S = 6.0  # срок ожидания ответа команды
+ENTER_S = 3.0  # срок входа фейка в call
+SETTLE_S = 1.3  # больше интервала повтора 1,0 с: время на лишний вызов хука / лишнюю запись на провод
+
+#: Живой стенд текущего теста: плагин-двойник грузит оркестратор по dotted path и берёт стенд отсюда.
+_CURRENT: dict[str, Any] = {}
 
 
-def _bounded(fn: Callable[[], Any], join_s: float = _JOIN_S) -> Any:
+def bounded(fn: Callable[[], Any], timeout: float = CALL_S) -> Any:
+    """``fn`` в daemon-потоке; не уложилась в срок — провал, а не зависание. Исключение пробрасывается."""
     box: dict[str, Any] = {}
 
-    def run() -> None:
+    def target() -> None:
         try:
-            box["result"] = fn()
-        except BaseException as exc:  # noqa: BLE001 — переносится в поток теста
-            box["error"] = exc
+            box["ret"] = fn()
+        except BaseException as exc:  # noqa: BLE001 — пробрасываем в поток теста
+            box["exc"] = exc
 
-    thread = threading.Thread(target=run, daemon=True, name="f1p-bounded")
+    thread = threading.Thread(target=target, name="f1pr-probe", daemon=True)
     thread.start()
-    thread.join(join_s)
-    assert not thread.is_alive(), f"вызов не вернулся за {join_s} с"
-    if "error" in box:
-        raise box["error"]
-    return box.get("result")
+    thread.join(timeout)
+    assert not thread.is_alive(), f"вызов не вернулся за {timeout} с (зависание)"
+    if "exc" in box:
+        raise box["exc"]
+    return box.get("ret")
 
 
-def _until(predicate: Callable[[], bool], timeout_s: float = _WAIT_S) -> None:
-    deadline = time.monotonic() + timeout_s
-    while not predicate():
-        if time.monotonic() >= deadline:
-            raise AssertionError("условие не наступило к сроку")
-        time.sleep(0.01)
+# ---------------------------------------------------------------------------
+# Фейк прибора и плагин-двойник
+# ---------------------------------------------------------------------------
 
 
-@dataclass
-class _Call:
-    replies: list[Any] = field(default_factory=list)
-    done: threading.Event = field(default_factory=threading.Event)
+class FakeVfd(BaseDeviceDriver):
+    """Прибор вида ПЧ: ``call`` спит заданную задержку, затем дописывает ``op`` в ``wire``."""
 
-    def reply(self, result: Any) -> None:
-        self.replies.append(result)
-        self.done.set()
-
-
-class _FakeDevice(BaseDeviceDriver):
-    """Драйвер пишет операцию в провод после управляемой задержки, как зонд П-ПАУЗА."""
-
+    kind = "vfd"
     pause_action = ("stop", {})
 
     def __init__(self, entry: Any, protocol: Any = None) -> None:
         super().__init__(entry, protocol)
         self.wire: list[str] = []
         self.delays: dict[str, float] = {}
-        self.entered: dict[str, threading.Event] = {}
-        self.finished: dict[str, threading.Event] = {}
-        self._wire_lock = threading.Lock()
-        self._up = False
+        self.entered: dict[str, threading.Event] = {
+            op: threading.Event() for op in ("run", "get_status", "stop", "open", "close")
+        }
+        self.release = threading.Event()  # только уборка: прервать все задержки
+        self._connected = False
 
     @property
     def is_connected(self) -> bool:
-        return self._up
+        return self._connected
 
     def connect(self) -> bool:
-        self._up = True
+        self._connected = True
         return True
 
     def disconnect(self) -> None:
-        self._up = False
+        self._connected = False
 
-    def tick(self, stop_event: Any = None) -> None:
+    def tick(self, stop_event: Any = None) -> dict | None:
         return None
 
-    def arm(self, op: str, delay_s: float) -> None:
-        self.delays[op] = delay_s
-        self.entered[op] = threading.Event()
-        self.finished[op] = threading.Event()
-
     def call(self, op: str, args: dict) -> dict:
-        entered = self.entered.get(op)
-        if entered is not None:
-            entered.set()
+        self.entered[op].set()
         delay = self.delays.get(op, 0.0)
         if delay:
-            time.sleep(delay)
-        with self._wire_lock:
-            self.wire.append(op)
-        finished = self.finished.get(op)
-        if finished is not None:
-            finished.set()
+            self.release.wait(delay)
+        self.wire.append(op)
         return {"status": "ok"}
 
 
-class _FakeGate(_FakeDevice):
+class FakeGate(FakeVfd):
+    """Прибор вида ``gate``: паузой не останавливается."""
+
+    kind = "gate"
     pause_action = None
 
 
-class _PausePlugin(ProcessModulePlugin):
-    """Плагин процесса devices: хук идёт через настоящий DeviceManager.pause_all."""
+class HubDouble(ProcessModulePlugin):
+    """Плагин-двойник хаба: регистрирует команды, ``pause()`` зовёт ``pause_all``; считает вызовы хуков."""
 
     name = "device_hub"
     category = "hub"
 
     def __init__(self) -> None:
         super().__init__()
-        self.manager: DeviceManager | None = None
-        self.pause_calls = 0
+        self.pause_calls: list[float] = []  # time.monotonic() входа в pause()
+        self.resume_calls: list[float] = []
+        self.pause_raises = 0  # сколько следующих pause() бросают ДО обращения к приборам
+        self.resume_raises = 0
+        self._manager: DeviceManager | None = None
 
     def configure(self, ctx: PluginContext) -> None:
-        self.manager = ctx.services.device_manager
-        cm = ctx.command_manager
-        for command in ("vfd_run", "vfd_get_status", "gate_open"):
-            cm.register_command(command, self._device_call, executor="device_io", key_from="device_id")
-        for command in ("vfd_stop", "gate_close"):
-            cm.register_command(command, self._device_call, preempts="device_io", key_from="device_id")
-        cm.register_command("robot_park_all", lambda _data: {"status": "ok"}, executor="device_io", targets="all")
+        stand = _CURRENT["stand"]
+        self._manager = stand.dm
+        cm = stand.cm
 
-    def _device_call(self, data: dict) -> dict:
-        assert self.manager is not None
-        operation = {
-            "vfd_run": "run",
-            "vfd_get_status": "get_status",
-            "vfd_stop": "stop",
-            "gate_open": "open",
-            "gate_close": "close",
-        }
-        command = operation[data["op"]]
-        return self.manager.call(data["device_id"], command, {})
+        def handler(op: str) -> Callable[[dict], dict]:
+            def run(data: dict) -> dict:
+                return stand.dm.call(data["device_id"], op, {})
+
+            return run
+
+        def park_all(data: dict) -> dict:
+            return {"status": "ok"}
+
+        for command, op in (("vfd_run", "run"), ("vfd_get_status", "get_status"), ("gate_open", "open")):
+            assert cm.register_command(command, handler(op), executor="device_io", key_from="device_id")
+        for command, op in (("vfd_stop", "stop"), ("gate_close", "close")):
+            assert cm.register_command(command, handler(op), preempts="device_io", key_from="device_id")
+        assert cm.register_command("robot_park_all", park_all, executor="device_io", targets="all")
 
     def pause(self, ctx: PluginContext) -> None:
-        assert self.manager is not None
-        self.pause_calls += 1
-        self.manager.pause_all(time.monotonic() + 1.5)
+        self.pause_calls.append(time.monotonic())
+        if self.pause_raises > 0:
+            self.pause_raises -= 1
+            raise RuntimeError("pause не удался")
+        assert self._manager is not None
+        self._manager.pause_all(time.monotonic() + 1.5)
+
+    def resume(self, ctx: PluginContext) -> None:
+        self.resume_calls.append(time.monotonic())
+        if self.resume_raises > 0:
+            self.resume_raises -= 1
+            raise RuntimeError("resume не удался")
 
 
-class _Rig:
-    def __init__(self, *, marked: bool = True, kind: str = "vfd") -> None:
-        suffix = uuid.uuid4().hex[:12]
-        self.device_id = "g1" if kind == "gate" else "p1"
-        self.wm = WorkerManager(f"f1p_{suffix}")
-        assert self.wm.initialize() is True
-        self.em = ExecutorManager(f"f1p_{suffix}_executors", worker_manager=self.wm)
-        assert self.em.initialize() is True
-        self.em.create("device_io", {"max_workers": 1, "preempt_on_pause": marked})
-        self.em.create("plain", {"max_workers": 1, "preempt_on_pause": False})
-        self.cm = CommandManager(f"f1p_{suffix}_commands", executors=self.em)
+# ---------------------------------------------------------------------------
+# Стенд
+# ---------------------------------------------------------------------------
+
+
+class Reply:
+    """Приёмник ``reply`` одной подачи: все ответы и время первого ответа."""
+
+    def __init__(self) -> None:
+        self.payloads: list[Any] = []
+        self.sent_at = 0.0
+        self.first_at: float | None = None
+        self._called = threading.Event()
+
+    def __call__(self, payload: Any) -> None:
+        if self.first_at is None:
+            self.first_at = time.monotonic()
+        self.payloads.append(payload)
+        self._called.set()
+
+    def wait(self, timeout: float = REPLY_S) -> Any:
+        assert self._called.wait(timeout), f"ответ команды не пришёл за {timeout} с"
+        return self.payloads[0]
+
+    @property
+    def elapsed(self) -> float:
+        assert self.first_at is not None, "ответа нет"
+        return self.first_at - self.sent_at
+
+
+class Stand:
+    def __init__(self) -> None:
+        self.drivers: dict[str, FakeVfd] = {}
+        self.wm = WorkerManager("f1pr-wm")
+        self.wm.initialize()
+        self.em = ExecutorManager("f1pr-executors", worker_manager=self.wm)
+        self.em.initialize()
+        self.em.create("device_io", {"max_workers": 4, "preempt_on_pause": True})
+        self.cm = CommandManager("f1pr-proc", executors=self.em)
         assert self.cm.initialize() is True
-        self.scope = open_scope(f"f1p_{suffix}_scope", budget_s=3.0)
-        self.manager = DeviceManager(None, spawn=self.scope.spawn)
-        driver_cls = _FakeGate if kind == "gate" else _FakeDevice
-        self.manager.register_driver_factory(kind, driver_cls)
-        assert self.manager.initialize() is True
-        self.manager.upsert(
+        self.scope = open_scope("f1pr-devices", budget_s=3.0)
+        self.dm = DeviceManager(None, spawn=self.scope.spawn)
+        self.dm.register_driver_factory("vfd", FakeVfd)
+        self.dm.register_driver_factory("gate", FakeGate)
+        self.dm.initialize()
+        for dev_id in ("p1", "p2"):
+            self.add_device(dev_id, "vfd")
+
+        self.event = threading.Event()
+        self.event.set()
+        self.services = MockProcessServices(name="devices")
+        self.services._current_process_status = "running"
+        self.services._run_event = self.event
+        self.services._run_watch_enabled = lambda: True
+        self.services.device_manager = self.dm
+        self.services.executor_manager = self.em
+        self.services.worker_manager = self.wm
+        self.services.command_manager = self.cm
+        self.orch: PluginOrchestrator | None = None
+        self.t0 = 0.0
+
+    def boot(self) -> None:
+        _CURRENT["stand"] = self
+        self.orch = PluginOrchestrator(self.services)
+        self.orch.load_and_configure_managers([{"plugin_class": f"{__name__}.HubDouble", "plugin_name": "device_hub"}])
+        bounded(self.orch.boot)
+        errors = [entry["msg"] for entry in self.services.logs if entry["level"] == "ERROR"]
+        assert not errors, f"стенд: ошибки загрузки плагина-двойника: {errors}"
+        assert self.plugin.state is PluginState.RUNNING
+
+    def add_device(self, dev_id: str, kind: str) -> None:
+        self.dm.upsert(
             {
-                "id": self.device_id,
-                "name": self.device_id,
+                "id": dev_id,
+                "name": dev_id,
                 "kind": kind,
                 "protocol": "",
                 "transport": {"type": "tcp", "host": "127.0.0.1", "port": 50999},
             }
         )
-        assert self.manager.connect(self.device_id) is True
-        self.driver = self.manager.get_driver(self.device_id)
-        assert isinstance(self.driver, _FakeDevice)
+        assert self.dm.connect(dev_id) is True
+        driver = self.dm.get_driver(dev_id)
+        assert isinstance(driver, FakeVfd)
+        self.drivers[dev_id] = driver
 
-        self.event = threading.Event()
-        self.event.set()
-        services = MockProcessServices(name="devices")
-        services._current_process_status = "running"  # type: ignore[attr-defined]
-        services._run_event = self.event  # type: ignore[attr-defined]
-        services._run_watch_enabled = lambda: True  # type: ignore[attr-defined]
-        services.device_manager = self.manager  # type: ignore[attr-defined]
-        services.executor_manager = self.em  # type: ignore[attr-defined]
-        services.worker_manager = self.wm
-        services.command_manager = self.cm
-        self.services = services
-        self.orch = PluginOrchestrator(services)
-        self.orch.load_and_configure_managers(
-            [{"plugin_class": f"{__name__}._PausePlugin", "plugin_name": "device_hub"}]
-        )
-        self.orch.boot()
-        self.plugin = self.orch.plugins[0]
-        assert isinstance(self.plugin, _PausePlugin)
-        assert self.plugin.state is PluginState.RUNNING
+    # --- наблюдаемое --------------------------------------------------------
 
-    def command(self, name: str, *, device: bool = True) -> _Call:
-        call = _Call()
-        data: dict[str, Any] = {"device_id": self.device_id} if device else {}
-        if name in {"vfd_run", "vfd_get_status", "vfd_stop", "gate_open", "gate_close"}:
-            data["op"] = name
-        self.cm.handle_command({"command": name, "data": data}, reply=call.reply)
-        return call
+    @property
+    def plugin(self) -> HubDouble:
+        assert self.orch is not None
+        return self.orch.plugins[0]
 
-    def reconcile(self) -> float:
-        started = time.monotonic()
-        _bounded(self.orch.reconcile_run_event, 2.5)
-        return time.monotonic() - started
+    def wire(self, dev_id: str) -> list[str]:
+        return list(self.drivers[dev_id].wire)
+
+    def reasons(self) -> list[dict]:
+        assert self.orch is not None
+        return bounded(self.orch.readiness_snapshot)["reasons"]
+
+    def not_confirmed(self) -> list[dict]:
+        return [r for r in self.reasons() if r["severity"] == "failure" and NOT_CONFIRMED in r["reason"]]
+
+    def held(self, name: str = "device_io") -> Any:
+        return self.em.describe()["executors"][name]["held"]
+
+    # --- действия -----------------------------------------------------------
+
+    def send(self, command: str, dev_id: str | None = None) -> Reply:
+        reply = Reply()
+        data = {} if dev_id is None else {"device_id": dev_id}
+
+        def call() -> None:
+            reply.sent_at = time.monotonic()
+            self.cm.handle_command({"command": command, "data": data}, reply=reply)
+
+        bounded(call)
+        return reply
+
+    def start_long(self, command: str, dev_id: str, op: str, seconds: float) -> Reply:
+        """«X исполняется N с»: задержка фейка N с, и фейк уже вошёл в ``call``."""
+        self.drivers[dev_id].delays[op] = seconds
+        reply = self.send(command, dev_id)
+        assert self.drivers[dev_id].entered[op].wait(ENTER_S), f"стенд: фейк {dev_id} не вошёл в {op}: {reply.payloads}"
+        return reply
+
+    def waiting(self, command: str, dev_id: str | None = None) -> Reply:
+        """«Ждёт»: подана за занятым ключом и ещё без ответа."""
+        reply = self.send(command, dev_id)
+        assert reply.payloads == [], f"стенд: {command} должна ждать, а получила {reply.payloads}"
+        return reply
+
+    def tick(self) -> None:
+        assert self.orch is not None
+        bounded(self.orch.reconcile_run_event)
+
+    def pause_first_tick(self) -> None:
+        """«Пауза»: ``event.clear()`` и первый такт; ``t0`` — начало этого такта."""
+        self.event.clear()
+        self.t0 = time.monotonic()
+        self.tick()
+
+    def since(self) -> float:
+        return time.monotonic() - self.t0
+
+    def tick_until(self, condition: Callable[[], bool], timeout: float) -> bool:
+        """Такты каждые 0,05 с, пока ``condition()`` ложно, не дольше ``timeout``; первый такт уже мог быть."""
+        end = time.monotonic() + timeout
+        while True:
+            if condition():
+                return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(TICK_S)
+            self.tick()
+
+    def tick_for(self, seconds: float) -> None:
+        self.tick_until(lambda: False, seconds)
+
+    def pause_to_paused(self, limit: float) -> float:
+        """Такты до ``PAUSED`` (первый такт уже сделан); возвращает время от ``t0``."""
+        reached = self.tick_until(lambda: self.plugin.state is PluginState.PAUSED, limit + 3.0)
+        elapsed = self.since()
+        assert reached, f"плагин не стал PAUSED за {limit + 3.0} с, состояние {self.plugin.state.value}"
+        return elapsed
 
     def close(self) -> None:
+        for driver in self.drivers.values():
+            driver.release.set()
         self.event.set()
-        for step in (
-            self.orch.shutdown,
-            self.manager.shutdown,
-            self.em.shutdown,
-            self.wm.shutdown,
-            self.cm.shutdown,
-            self.scope.close,
-        ):
-            _bounded(step, 8.0)
+        steps: list[Callable[[], Any]] = []
+        if self.orch is not None:
+            steps.append(self.orch.shutdown)
+        steps += [self.dm.shutdown, self.em.shutdown, self.wm.shutdown, self.cm.shutdown, self.scope.close]
+        errors: list[str] = []
+        for step in steps:
+            try:
+                bounded(step, 10.0)
+            except BaseException as exc:  # noqa: BLE001 — один сбой уборки не отменяет остальные шаги
+                errors.append(f"{getattr(step, '__qualname__', step)}: {type(exc).__name__}: {exc}")
+        _CURRENT.clear()
+        assert not errors, f"уборка стенда: {errors}"
 
 
 @pytest.fixture
-def make_rig() -> Iterator[Callable[..., _Rig]]:
-    rigs: list[_Rig] = []
-
-    def make(**kwargs: Any) -> _Rig:
-        rig = _Rig(**kwargs)
-        rigs.append(rig)
-        return rig
-
-    yield make
-    for rig in reversed(rigs):
-        rig.close()
+def stand() -> Iterator[Stand]:
+    s = Stand()
+    try:
+        s.boot()
+        yield s
+    finally:
+        s.close()
 
 
-def _command_name(rig: _Rig, stem: str) -> str:
-    if rig.device_id == "g1":
-        return {"run": "gate_open", "stop": "gate_close"}[stem]
-    return {"run": "vfd_run", "stop": "vfd_stop", "get_status": "vfd_get_status"}[stem]
+def _raiser(calls: list[float]) -> Callable[..., Any]:
+    def raise_always(*args: Any, **kwargs: Any) -> Any:
+        calls.append(time.monotonic())
+        raise RuntimeError("подменён тестом")
+
+    return raise_always
 
 
-def test_r1_running_run_repeat_stop(make_rig: Callable[..., _Rig]) -> None:
-    """R1: stop дошёл сразу, исполняемый run завершился, второй проход повторил stop."""
-    rig = make_rig()
-    rig.driver.arm("run", 0.5)
-    run = rig.command("vfd_run")
-    assert rig.driver.entered["run"].wait(1.0)
-
-    rig.event.clear()
-    first = rig.reconcile()
-    assert first < 2.0
-    assert rig.plugin.state is PluginState.RUNNING
-    rig.reconcile()
-
-    assert run.done.wait(1.0)
-    assert run.replies == [{"status": "ok"}]
-    assert rig.driver.wire == ["stop", "run", "stop"]
-    assert rig.plugin.pause_calls == 2
-    assert rig.plugin.state is PluginState.PAUSED
-    assert rig.orch.readiness_snapshot()["paused"] is True
+# ---------------------------------------------------------------------------
+# R1-R8: провод, число pause(), срок PAUSED
+# ---------------------------------------------------------------------------
 
 
-def test_r2_run_after_park_preempted(make_rig: Callable[..., _Rig]) -> None:
-    """R2: общая команда и run ждут за get_status; пауза снимает обе, провод без park/run."""
-    rig = make_rig()
-    rig.driver.arm("get_status", 1.0)
-    rig.command("vfd_get_status")
-    assert rig.driver.entered["get_status"].wait(1.0)
-    park = rig.command("robot_park_all", device=False)
-    run = rig.command("vfd_run")
-
-    rig.event.clear()
-    rig.reconcile()
-    rig.reconcile()
-
-    assert run.done.wait(1.0)
-    assert park.done.wait(1.0)
-    assert run.replies == [{"success": False, "error": "preempted"}]
-    assert park.replies == [{"success": False, "error": "preempted"}]
-    assert rig.driver.wire == ["stop", "get_status", "stop"]
-    assert rig.plugin.state is PluginState.PAUSED
+def test_r1_running_run_is_stopped_again_after_it_ends(stand: Stand) -> None:
+    run = stand.start_long("vfd_run", "p1", "run", 0.5)
+    stand.pause_first_tick()
+    paused_at = stand.pause_to_paused(0.8)
+    wire_at_paused = stand.wire("p1")
+    assert paused_at <= 0.8
+    assert wire_at_paused == ["stop", "run", "stop"]
+    stand.tick_for(SETTLE_S)
+    assert run.wait() == OK
+    assert run.payloads == [OK]
+    assert stand.wire("p1") == ["stop", "run", "stop"]
+    assert len(stand.plugin.pause_calls) == 2
 
 
-def test_r3_fault_waiting_run_preempted(make_rig: Callable[..., _Rig]) -> None:
-    """R3: при аварии нет pre_stop; ждущий run получает preempted и не доходит до прибора."""
-    rig = make_rig()
-    rig.driver.arm("get_status", 1.0)
-    rig.command("vfd_get_status")
-    assert rig.driver.entered["get_status"].wait(1.0)
-    run = rig.command("vfd_run")
-
-    rig.event.clear()
-    rig.reconcile()
-    rig.reconcile()
-
-    assert run.done.wait(1.0)
-    assert run.replies == [{"success": False, "error": "preempted"}]
-    assert rig.driver.wire == ["stop", "get_status", "stop"]
-    assert rig.plugin.state is PluginState.PAUSED
+def test_r2_waiting_park_all_and_run_are_preempted(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 1.0)
+    park = stand.waiting("robot_park_all")
+    run = stand.waiting("vfd_run", "p1")
+    stand.pause_first_tick()
+    paused_at = stand.pause_to_paused(1.3)
+    wire_at_paused = stand.wire("p1")
+    assert paused_at <= 1.3
+    assert wire_at_paused == ["stop", "get_status", "stop"]
+    stand.tick_for(SETTLE_S)
+    assert park.payloads == [PREEMPTED]
+    assert run.payloads == [PREEMPTED]
+    assert stand.wire("p1") == ["stop", "get_status", "stop"]
+    assert len(stand.plugin.pause_calls) == 2
 
 
-def test_r4_hung_not_confirmed_then_retry(make_rig: Callable[..., _Rig]) -> None:
-    """R4: операция 2,6 с > срока 1,8 с; первая пауза не подтверждена, повтор после 1 с — PAUSED."""
-    rig = make_rig()
-    rig.driver.arm("get_status", 2.6)
-    rig.command("vfd_get_status")
-    assert rig.driver.entered["get_status"].wait(1.0)
-
-    rig.event.clear()
-    elapsed = rig.reconcile()
-
-    assert 1.6 <= elapsed < 2.0, elapsed
-    assert rig.plugin.state is PluginState.RUNNING
-    assert rig.driver.wire == ["stop"]
-    snapshot = rig.orch.readiness_snapshot()
-    assert snapshot["paused"] is False
-    assert any(
-        reason["severity"] == "failure" and "пауза не подтверждена" in reason["reason"]
-        for reason in snapshot["reasons"]
-    ), snapshot
-
-    assert rig.driver.finished["get_status"].wait(2.0)
-
-    def confirmed() -> bool:
-        rig.reconcile()
-        return rig.plugin.state is PluginState.PAUSED
-
-    _until(confirmed, 4.0)
-    assert rig.driver.wire == ["stop", "get_status", "stop"]
-    assert rig.plugin.pause_calls == 2
-    assert rig.orch.readiness_snapshot()["paused"] is True
+def test_r3_waiting_run_is_preempted_without_park_all(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 1.0)
+    run = stand.waiting("vfd_run", "p1")
+    stand.pause_first_tick()
+    paused_at = stand.pause_to_paused(1.3)
+    wire_at_paused = stand.wire("p1")
+    assert paused_at <= 1.3
+    assert wire_at_paused == ["stop", "get_status", "stop"]
+    stand.tick_for(SETTLE_S)
+    assert run.payloads == [PREEMPTED]
+    assert stand.wire("p1") == ["stop", "get_status", "stop"]
+    assert len(stand.plugin.pause_calls) == 2
 
 
-def test_r5_idle_one_pass(make_rig: Callable[..., _Rig]) -> None:
-    """R5: без команд — ровно один stop и PAUSED в том же проходе."""
-    rig = make_rig()
+def test_r4_not_confirmed_reason_appears_at_1_8_and_pause_ends_after_retry(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 2.6)
+    stand.pause_first_tick()
+    samples: list[tuple[float, int]] = []
 
-    rig.event.clear()
-    rig.reconcile()
+    def sample_until(moment: float) -> Callable[[], bool]:
+        def condition() -> bool:
+            present = len(stand.not_confirmed())
+            at = stand.since()
+            samples.append((at, present))
+            return at >= moment
 
-    assert rig.driver.wire == ["stop"]
-    assert rig.plugin.pause_calls == 1
-    assert rig.plugin.state is PluginState.PAUSED
-    assert rig.orch.readiness_snapshot()["paused"] is True
+        return condition
 
+    stand.tick_until(sample_until(1.9), 4.0)
+    taken_at = stand.since()
+    present = stand.not_confirmed()
+    wire_then = stand.wire("p1")
+    state_then = stand.plugin.state
 
-def test_unmarked_executor_untouched(make_rig: Callable[..., _Rig]) -> None:
-    """Соседний исполнитель без preempt_on_pause не теряет ни исполняемую, ни ждущую операцию."""
-    rig = make_rig()
-    executor = rig.em.get("plain")
-    assert executor is not None
-    entered = threading.Event()
-    release = threading.Event()
-    first = _Call()
-    second = _Call()
-    wire: list[str] = []
+    early = [(at, n) for at, n in samples if at <= 1.6]
+    assert any(at >= 1.4 for at, _ in early), f"стенд: нет наблюдений у отметки 1,6 с: {early[-3:]}"
+    assert all(n == 0 for _, n in early), f"причина появилась до 1,6 с: {[s for s in early if s[1]][:3]}"
+    assert 1.8 <= taken_at <= 2.0, f"стенд: замер вне окна 1,8-2,0 с: {taken_at}"
+    assert [r["reason"] for r in present] == [NOT_CONFIRMED_FULL]
+    assert wire_then == ["stop"]
+    assert state_then is PluginState.RUNNING
 
-    def blocking() -> dict:
-        entered.set()
-        assert release.wait(3.0)
-        wire.append("first")
-        return {"status": "ok"}
-
-    executor.submit(blocking, frozenset({"other"}), first.reply)
-    assert entered.wait(1.0)
-    executor.submit(lambda: wire.append("second") or {"status": "ok"}, frozenset({"other"}), second.reply)
-
-    rig.event.clear()
-    rig.reconcile()
-    assert second.done.is_set() is False
-    release.set()
-
-    assert first.done.wait(1.0)
-    assert second.done.wait(1.0)
-    assert first.replies == [{"status": "ok"}]
-    assert second.replies == [{"status": "ok"}]
-    assert wire == ["first", "second"]
+    paused_at = stand.pause_to_paused(3.1)
+    wire_at_paused = stand.wire("p1")
+    assert 2.8 <= paused_at <= 3.1
+    assert wire_at_paused == ["stop", "get_status", "stop"]
+    stand.tick_for(SETTLE_S)
+    assert stand.wire("p1") == ["stop", "get_status", "stop"]
+    assert len(stand.plugin.pause_calls) == 2
 
 
-def test_each_lock_hold_under_2s(make_rig: Callable[..., _Rig]) -> None:
-    """Короткий и зависший прибор: каждый захват сверки короче 2,0 с, включая ожидание 1,8 с."""
-    for delay in (0.5, 2.6):
-        rig = make_rig()
-        rig.driver.arm("get_status", delay)
-        rig.command("vfd_get_status")
-        assert rig.driver.entered["get_status"].wait(1.0)
-        rig.event.clear()
-
-        durations = [rig.reconcile()]
-        assert rig.driver.finished["get_status"].wait(3.0)
-        if rig.plugin.state is not PluginState.PAUSED:
-
-            def confirm() -> bool:
-                durations.append(rig.reconcile())
-                return rig.plugin.state is PluginState.PAUSED
-
-            _until(confirm, 4.0)
-        else:
-            durations.append(rig.reconcile())
-        assert all(duration < 2.0 for duration in durations), (delay, durations)
-        assert rig.driver.wire == ["stop", "get_status", "stop"], (delay, rig.driver.wire)
-        assert rig.plugin.pause_calls == 2, (delay, rig.plugin.pause_calls)
+def test_r5_idle_queue_pauses_in_one_tick_and_intake_is_open(stand: Stand) -> None:
+    stand.pause_first_tick()
+    assert stand.wire("p1") == ["stop"]
+    assert stand.plugin.state is PluginState.PAUSED
+    assert stand.held() is False
 
 
-def test_between_passes_cancelled_by_second(make_rig: Callable[..., _Rig]) -> None:
-    """Команда, принятая за неподтверждённым барьером, снимается следующим проходом до исполнения."""
-    rig = make_rig()
-    rig.driver.arm("get_status", 2.6)
-    rig.command("vfd_get_status")
-    assert rig.driver.entered["get_status"].wait(1.0)
-    rig.event.clear()
-    rig.reconcile()
-
-    run = rig.command("vfd_run")
-    assert run.done.is_set() is False
-    rig.reconcile()
-
-    assert run.done.wait(1.0)
-    assert run.replies == [{"success": False, "error": "preempted"}]
-    assert rig.driver.finished["get_status"].wait(2.0)
-    assert "run" not in rig.driver.wire
+def test_r6_gate_without_pause_action_is_closed_again(stand: Stand) -> None:
+    stand.add_device("g1", "gate")
+    stand.start_long("gate_open", "g1", "open", 0.5)
+    stand.send("gate_close", "g1")
+    stand.pause_first_tick()
+    paused_at = stand.pause_to_paused(0.8)
+    wire_at_paused = stand.wire("g1")
+    assert paused_at <= 0.8
+    assert wire_at_paused == ["close", "open", "close"]
+    stand.tick_for(SETTLE_S)
+    assert stand.wire("g1") == ["close", "open", "close"]
+    assert len(stand.plugin.pause_calls) == 2
 
 
-def test_no_marked_executor_unchanged(make_rig: Callable[..., _Rig]) -> None:
-    """Без меченых исполнителей поведение прежнее: один хук pause, ждущая работа не снимается."""
-    rig = make_rig(marked=False)
-    rig.driver.arm("run", 0.3)
-    run = rig.command("vfd_run")
-    assert rig.driver.entered["run"].wait(1.0)
-
-    rig.event.clear()
-    rig.reconcile()
-    assert run.done.wait(1.0)
-
-    assert run.replies == [{"status": "ok"}]
-    assert rig.driver.wire == ["stop", "run"]
-    assert rig.plugin.pause_calls == 1
-    assert rig.plugin.state is PluginState.PAUSED
+def test_r7_stop_command_and_its_repeat_keep_working_during_pause(stand: Stand) -> None:
+    stand.start_long("vfd_run", "p1", "run", 0.5)
+    stand.send("vfd_stop", "p1")
+    stand.pause_first_tick()
+    paused_at = stand.pause_to_paused(0.8)
+    wire_at_paused = stand.wire("p1")
+    assert paused_at <= 0.8
+    assert wire_at_paused == ["stop", "stop", "run", "stop", "stop"]
+    stand.tick_for(SETTLE_S)
+    assert stand.wire("p1") == ["stop", "stop", "run", "stop", "stop"]
+    assert len(stand.plugin.pause_calls) == 2
 
 
-def test_r6_gate_without_pause_action_confirmed(make_rig: Callable[..., _Rig]) -> None:
-    """R6: gate без pause_action не мешает двум проходам; повтор close после open подтверждён."""
-    rig = make_rig(kind="gate")
-    rig.driver.arm("open", 0.5)
-    opened = rig.command("gate_open")
-    assert rig.driver.entered["open"].wait(1.0)
-    rig.command("gate_close")
-
-    rig.event.clear()
-    rig.reconcile()
-    rig.reconcile()
-
-    assert opened.done.wait(1.0)
-    assert rig.driver.wire == ["close", "open", "close"]
-    assert rig.plugin.pause_calls == 2
-    assert rig.plugin.state is PluginState.PAUSED
-
-
-def test_r7_existing_stop_repeat_order(make_rig: Callable[..., _Rig]) -> None:
-    """R7: явный vfd_stop и два прохода паузы дают точный провод из пяти операций."""
-    rig = make_rig()
-    rig.driver.arm("run", 0.5)
-    run = rig.command("vfd_run")
-    assert rig.driver.entered["run"].wait(1.0)
-    rig.command("vfd_stop")
-
-    rig.event.clear()
-    rig.reconcile()
-    rig.reconcile()
-
-    assert run.done.wait(1.0)
-    assert rig.driver.wire == ["stop", "stop", "run", "stop", "stop"]
-    assert rig.plugin.state is PluginState.PAUSED
+def test_r8_new_command_to_neighbour_device_is_refused_at_once(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 0.6)
+    stand.pause_first_tick()
+    stand.tick_until(lambda: stand.since() >= 0.2, 1.0)
+    run = stand.send("vfd_run", "p2")
+    paused_at = stand.pause_to_paused(0.9)
+    wire_at_paused = stand.wire("p2")
+    stand.tick_for(SETTLE_S)
+    assert run.wait() == PREEMPTED
+    assert run.elapsed < 0.05
+    assert run.payloads == [PREEMPTED]
+    assert paused_at <= 0.9
+    assert wire_at_paused == ["stop", "stop"]
+    assert stand.wire("p2") == ["stop", "stop"]
+    assert len(stand.plugin.pause_calls) == 2
 
 
-def test_barrier_refusal_is_not_confirmation(make_rig: Callable[..., _Rig], monkeypatch: pytest.MonkeyPatch) -> None:
-    """Отказ sticky-барьера не доказывает конец операции: проход оставляет RUNNING и failure."""
-    rig = make_rig()
-    executor = rig.em.get("device_io")
-    assert executor is not None
-    original_submit = executor.submit
+# ---------------------------------------------------------------------------
+# R9-R19: цель «работа», сбои, остановка процесса
+# ---------------------------------------------------------------------------
 
-    def refuse_barrier(action: Any, key: Any, reply: Any, **kwargs: Any) -> bool:
-        if kwargs.get("sticky") == "pause":
-            reply({"success": False, "error": "system_stopping"})
-            return False
-        return original_submit(action, key, reply, **kwargs)
 
-    monkeypatch.setattr(executor, "submit", refuse_barrier)
-    rig.driver.arm("get_status", 0.5)
-    rig.command("vfd_get_status")
-    assert rig.driver.entered["get_status"].wait(1.0)
-
-    rig.event.clear()
-    rig.reconcile()
-
-    assert rig.plugin.state is PluginState.RUNNING
-    assert rig.orch.readiness_snapshot()["paused"] is False
-    assert any(
-        reason["reason"] == "pause: пауза не подтверждена — команда прибора ещё исполняется"
-        for reason in rig.orch.readiness_snapshot()["reasons"]
+def test_r9_work_target_after_not_confirmed_opens_intake_and_resumes_once(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 3.0)
+    stand.pause_first_tick()
+    assert stand.tick_until(lambda: bool(stand.not_confirmed()), 3.0), (
+        f"причина «пауза не подтверждена» не появилась; состояние {stand.plugin.state.value}, {stand.reasons()}"
     )
-    assert rig.driver.finished["get_status"].wait(1.0)
+    stand.event.set()
+    stand.tick()
+    run = stand.send("vfd_run", "p2")
+    assert run.wait() == OK
+    assert run.elapsed < 0.3
+    stand.tick_for(SETTLE_S)
+    assert len(stand.plugin.resume_calls) == 1
 
-    def confirmed() -> bool:
-        rig.reconcile()
-        return rig.plugin.state is PluginState.PAUSED
 
-    _until(confirmed, 2.0)
-    assert rig.driver.wire == ["stop", "get_status", "stop"]
+def test_r10_intake_is_closed_right_after_first_tick(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 4.0)
+    stand.pause_first_tick()
+    run = stand.send("vfd_run", "p2")
+    assert run.wait() == PREEMPTED
+    assert run.elapsed < 0.05
+    time.sleep(0.3)  # время на запись, если бы команда всё же встала в очередь
+    assert "stop" in stand.wire("p2"), "стенд: провод p2 не пишется"
+    assert "run" not in stand.wire("p2")
+    assert run.payloads == [PREEMPTED]
+
+
+def test_r11_work_target_during_wait_resumes_the_paused_plugin(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 1.0)
+    stand.pause_first_tick()
+    stand.event.set()
+    for _ in range(5):
+        time.sleep(TICK_S)
+        stand.tick()
+    run = stand.send("vfd_run", "p2")
+    stand.tick_for(SETTLE_S)
+    assert len(stand.plugin.pause_calls) == 1
+    assert len(stand.plugin.resume_calls) == 1
+    assert stand.plugin.state is PluginState.RUNNING
+    assert run.wait() == OK
+    assert run.payloads == [OK]
+
+
+def test_r12_broken_executor_listing_does_not_cancel_the_stop(stand: Stand) -> None:
+    listing_calls: list[float] = []
+    stand.em.preempt_on_pause = _raiser(listing_calls)
+    stand.pause_first_tick()
+    assert stand.wire("p1") == ["stop"]
+    assert stand.not_confirmed(), f"после 1-го такта причины нет: {stand.reasons()}"
+    time.sleep(1.1)
+    stand.tick()
+    assert stand.wire("p1") == ["stop", "stop"]
+    assert len(stand.plugin.pause_calls) == 2
+    assert stand.plugin.state is PluginState.RUNNING
+
+
+def test_r13_intake_is_open_after_confirmed_pause(stand: Stand) -> None:
+    stand.pause_first_tick()
+    stand.pause_to_paused(1.0)
+    assert not stand.event.is_set()
+    run = stand.send("vfd_run", "p2")
+    assert run.wait() == OK
+    assert run.elapsed < 0.3
+
+
+def test_r14_listing_failure_keeps_the_closed_list_and_work_target_opens_it(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 1.0)
+    stand.pause_first_tick()
+    assert stand.held() is True, "после 1-го такта приём должен быть закрыт"
+    listing_calls: list[float] = []
+    stand.em.preempt_on_pause = _raiser(listing_calls)
+    time.sleep(TICK_S)
+    stand.tick()
+    assert listing_calls, "стенд: подменённый перечень ни разу не вызван"
+    stand.event.set()
+    stand.tick()
+    run = stand.send("vfd_run", "p2")
+    assert run.wait() == OK
+    assert run.elapsed < 0.3
+    assert stand.held() is False
+    stand.tick_for(SETTLE_S)
+    assert len(stand.plugin.resume_calls) == 1
+    assert stand.plugin.state is PluginState.RUNNING
+
+
+def test_r15_broken_hold_of_second_executor_does_not_leave_first_closed(stand: Stand) -> None:
+    aux = stand.em.create("aux", {"max_workers": 1, "preempt_on_pause": True})
+    hold_calls: list[float] = []
+    aux.hold = _raiser(hold_calls)
+    stand.pause_first_tick()
+    assert hold_calls, "aux.hold ни разу не вызван"
+    assert stand.held() is True, "парная проверка: при сбое hold соседа приём device_io закрыт"
+    stand.event.set()
+    stand.tick()
+    run = stand.send("vfd_run", "p2")
+    assert run.wait() == OK
+    assert run.elapsed < 0.3
+    assert stand.held() is False
+
+
+def test_r16_no_executor_manager_is_not_a_failure(stand: Stand) -> None:
+    stand.services.executor_manager = None
+    stand.pause_first_tick()
+    assert stand.plugin.state is PluginState.PAUSED
+    assert [r for r in stand.reasons() if r["reason"].startswith("pause")] == []
+    stand.tick_for(SETTLE_S)
+    assert len(stand.plugin.pause_calls) == 1
+    assert [r for r in stand.reasons() if r["reason"].startswith("pause")] == []
+
+
+def test_r17_failed_resume_of_uncommitted_pause_is_visible_and_retried(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 1.0)
+    stand.pause_first_tick()
+    stand.plugin.resume_raises = 1
+    stand.event.set()
+    stand.tick()
+    texts = [r["reason"] for r in stand.reasons()]
+    assert any(RESUME_FAILED in text for text in texts), f"нет причины упавшего resume(): {texts}"
+    assert stand.plugin.pause_uncommitted is True
+    time.sleep(1.1)
+    stand.tick()
+    assert len(stand.plugin.resume_calls) == 2
+    assert stand.plugin.pause_uncommitted is False
+    texts = [r["reason"] for r in stand.reasons()]
+    assert not any(RESUME_FAILED in text for text in texts), f"причина упавшего resume() осталась: {texts}"
+    stand.tick_for(SETTLE_S)
+    assert len(stand.plugin.resume_calls) == 2
+
+
+def test_r18_failed_first_pause_is_retried_inside_the_wait_window(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 3.0)
+    stand.plugin.pause_raises = 1
+    stand.pause_first_tick()
+    stand.tick_until(lambda: stand.since() >= 1.5, 3.0)
+    calls = [at - stand.t0 for at in stand.plugin.pause_calls]
+    assert len(calls) == 2, f"вызовы pause() (с от t0): {calls}"
+    assert 1.0 <= calls[1] <= 1.2, f"вызовы pause() (с от t0): {calls}"
+    assert stand.wire("p1") == ["stop"]
+    assert stand.plugin.state is PluginState.RUNNING
+
+
+def test_r19_stopping_process_does_not_open_intake_and_does_not_resume(stand: Stand) -> None:
+    stand.start_long("vfd_get_status", "p1", "get_status", 4.0)
+    stand.pause_first_tick()
+    assert stand.orch is not None
+    bounded(stand.orch.request_stop)
+    stand.tick()
+    stand.event.set()
+    stand.tick()
+    run = stand.send("vfd_run", "p2")
+    assert run.wait() == PREEMPTED
+    assert run.elapsed < 0.05
+    assert run.payloads == [PREEMPTED]
+    assert stand.held() is True
+    stand.tick_for(SETTLE_S)
+    assert len(stand.plugin.pause_calls) >= 1, "стенд: счётчики хуков не пишутся"
+    assert len(stand.plugin.resume_calls) == 0
+    assert stand.held() is True
