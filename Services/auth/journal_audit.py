@@ -37,10 +37,10 @@ __all__ = ["JournalAuditWriter"]
 
 _JOURNAL = "auth_audit"
 
-#: Ключи, которые не попадают в журнал (сравнение без учёта регистра, ключ целиком).
+#: Ключи, которые не попадают в журнал (подстрока имени, без учёта регистра).
 _SECRET_WORDS = ("password", "hash", "salt", "token", "secret")
 
-#: Одна ``\uXXXX``-последовательность в тексте JSON (так ключ ``password`` пишут как ``password``).
+#: Одна ``\uXXXX``-последовательность в тексте JSON (так ключ ``password`` пишут как ``\u0070assword``).
 _UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
 
 #: Потолок символов у ``entry_id``, ``username``, ``resource`` (в ``data`` и в ``summary``).
