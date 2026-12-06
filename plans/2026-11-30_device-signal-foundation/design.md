@@ -269,7 +269,7 @@ R5 пустая очередь -> `['stop']`, один проход. Инъек�
   (повтора нет); (2) PM снимает `run_event`; проход П-ПАУЗА. Авария — только (2). Зависший прибор — «срок вышел»,
   остальные доходят; отказ шага — WARNING, пауза идёт.
 - Литералы: A, B — робот v2 (A спит 3,0 с), `p1` — ПЧ, `g1` — фейк `gate`, чей `safe_stop` пишет `close`;
-  `device_safe_stop_all {timeout_s: 1.0}`: B `{"status": "ok"}`; A `{"status": "error", "message": "срок вышел"}`;
+  `device_safe_stop_all {timeout_s: 1.0}`: B `{"status": "ok"}`; A `status == "error"`, `code == "device.safe_stop.deadline"` (текст не сравнивать);
   `p1` `{"status": "skipped", "reason": "no_safe_stop"}`; `g1` ok, провод `['close']`; ответ < 1,5 с; для `gate` правок в
   `system.yaml`, `plugin.py` хаба и PM — 0. Инъекции: вернуть «только роботы v2» -> `g1`; убрать общий срок -> A.
 - Задачи: F1s (договор драйвера), F1t (команда хаба, `system.yaml`). Робот не дошёл домой — причина `park.failed` (N7).

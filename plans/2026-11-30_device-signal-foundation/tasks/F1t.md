@@ -45,8 +45,7 @@ REDS (predicted red tests, <= 10, `path::test_name`):
   - ::test_waiting_device_io_preempted
 
 ACCEPTANCE: A, B — робот v2 (A спит в `safe_stop` 3,0 с), `p1` — ПЧ, `g1` — фейк вида `gate`, `safe_stop` пишет `close`;
-  `device_safe_stop_all {timeout_s: 1.0}` -> `devices.B == {"status": "ok"}`; `devices.A == {"status": "error",
-  "message": "срок вышел"}`; `devices.p1 == {"status": "skipped", "reason": "no_safe_stop"}`; `devices.g1` ok, провод
+  `device_safe_stop_all {timeout_s: 1.0}` -> `devices.B == {"status": "ok"}`; `devices.A["status"] == "error"` и `devices.A["code"] == "device.safe_stop.deadline"` (текст не сравнивать, вердикт `cto` 2026-12-05 §8); `devices.p1 == {"status": "skipped", "reason": "no_safe_stop"}`; `devices.g1` ok, провод
   `['close']`; ответ < 1,5 с; для `gate` правок в `system.yaml`, `plugin.py` хаба и PM — 0. Ждущий `vfd_run` в `device_io` ->
   `preempted`. `get_command_info("device_safe_stop_all")["metadata"]["executor"] == "device_stop"`. `yaml.safe_load`
   `system.yaml` -> шаг `pre_stop` с `command == "device_safe_stop_all"`.
