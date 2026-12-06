@@ -1076,7 +1076,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
 
     # Pickle (spawn на Windows): замок непикл-совместим, callback'и — чаще всего замыкания.
     # Образец — ``ObservableMixin.__getstate__``: копия уезжает без замка и без подписчиков.
-    _OBSERVER_STATE = ("_observers_lock", "_observers", "_live_observers", "_observer_warned")
+    # ``_preempt_lock`` (F1g) — второй замок менеджера: в копию тоже не уезжает.
+    _OBSERVER_STATE = ("_observers_lock", "_observers", "_live_observers", "_observer_warned", "_preempt_lock")
 
     def __getstate__(self) -> Dict[str, Any]:
         """Pickle: состояние миксина без замка и набора наблюдателей (задача 1.7)."""
@@ -1096,6 +1097,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         self._observers = ()
         self._live_observers = ()
         self._observer_warned = {}
+        self._preempt_lock = threading.Lock()
 
     def get_commands(self) -> List[Dict]:
         """
