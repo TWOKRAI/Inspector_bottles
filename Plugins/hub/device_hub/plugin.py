@@ -52,6 +52,9 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 # Бюджет корня области потоков хаба, с (О8): окно ``work`` процесса 3.0 с минус запас 0.5 с
 _SCOPE_BUDGET_S = 2.5
+# Исполнители процесса: общий на команды приборов (с меткой паузы) и отдельный на стоп-команды
+_DEVICE_IO = "device_io"
+_DEVICE_STOP = "device_stop"
 # Срок остановки плагина (T5.3 круг 2): бюджет 3,0 с минус запас 0,5 с на фазу 4 и отчёт
 _SHUTDOWN_BUDGET_S = 3.0
 _SHUTDOWN_MARGIN_S = 0.5
@@ -215,13 +218,6 @@ class DeviceHubPlugin(ProcessModulePlugin):
     # LIFECYCLE
     # ------------------------------------------------------------------ #
 
-    def _do_configure(self, ctx: PluginContext) -> None:
-        """После регистрации команд проверить, что стоп-класс и проход паузы действительно включены."""
-        was_idle = self.state is PluginState.IDLE
-        super()._do_configure(ctx)
-        if was_idle and self.state is PluginState.READY:
-            self._check_stop_protection(ctx)
-
     def configure(self, ctx: PluginContext) -> None:
         """IDLE -> READY: открыть корень области потоков, создать DeviceManager, загрузить реестр, публикация.
 
@@ -256,7 +252,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         self._counters_lock = threading.Lock()
         self._device_io_max_workers: int | None = None
         self._workers_warning_sent = False
-        self._stop_protection_reason = ""
+        self._stop_protection_reasons: tuple[str, ...] = ()
         scope = open_scope("device_hub", budget_s=_SCOPE_BUDGET_S, reporter=self._on_scope_report)
         try:
             self._reg: DeviceHubRegisters = self._init_register(ctx)
@@ -310,7 +306,12 @@ class DeviceHubPlugin(ProcessModulePlugin):
             raise
 
     def start(self, ctx: PluginContext) -> None:
-        """READY -> RUNNING: upsert recipe_devices, auto_connect, supervisor-worker."""
+        """READY -> RUNNING: защита СТОП, upsert recipe_devices, auto_connect, supervisor-worker.
+
+        Реестр команд к ``start()`` полон (авторегистрация идёт в ``_do_configure``, ``start`` — в ``_do_start``),
+        поэтому проверка защиты СТОП стоит первой: ``_update_counters`` ниже читает из неё ``max_workers``.
+        """
+        self._check_stop_protection(ctx)
         # Upsert устройств из конфига рецепта (опционально).
         # н6: читаем recipe_origin из конфига плагина, чтобы slug не терялся
         # (origin="recipe" не позволяет отличить один рецепт от другого).
@@ -352,9 +353,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
         """Опции регистрации: порядок по прибору, стоп-класс и общий стоп на отдельном исполнителе."""
         if command_name == "robot_park_all":
             return {
-                "executor": "device_stop",
+                "executor": _DEVICE_STOP,
                 "targets": "all",
-                "preempts": "device_io",
+                "preempts": _DEVICE_IO,
                 "metadata": {
                     "description": (
                         "Роботы v2: основная остановка всех (домой, серво OFF) {timeout_s?}; ответ — итог каждого"
@@ -363,7 +364,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 },
             }
         if command_name in _KEYED_DEVICE_COMMANDS:
-            return {"executor": "device_io", "key_from": "device_id"}
+            return {"executor": _DEVICE_IO, "key_from": "device_id"}
         found = self._op_commands.get(command_name)
         if found is None:
             return {}
@@ -375,25 +376,36 @@ class DeviceHubPlugin(ProcessModulePlugin):
             metadata["args"] = list(spec.args_schema)
         options: dict[str, Any] = {"metadata": metadata} if metadata else {}
         if spec.preempts:
-            options["preempts"] = "device_io"
+            options["preempts"] = _DEVICE_IO
             options["key_from"] = source.key_from
         elif spec.executor or not spec.immediate:
-            options["executor"] = spec.executor or "device_io"
+            options["executor"] = spec.executor or _DEVICE_IO
             options["key_from"] = source.key_from
         return options
 
     def _check_stop_protection(self, ctx: PluginContext) -> None:
-        """Зафиксировать одну причину неготовности, если фактическая регистрация не защищает СТОП."""
+        """Зафиксировать причину неготовности, если регистрация не защищает СТОП (ADR-PH-005).
+
+        Две независимые причины ``failure``, у каждой одна ERROR: очередь ``device_io`` не снимается (нет метки
+        паузы у исполнителя или нет ``preempts`` у стоп-команды) и исполнитель стоп-команд закрывается паузой
+        (``robot_park_all`` на ``device_stop``). Метка читается у самого менеджера исполнителей
+        (``preempt_on_pause()``), не из словаря ``describe()``; оттуда только ``max_workers``.
+        """
         manager = getattr(ctx, "command_manager", None)
         get_info = getattr(manager, "get_command_info", None)
 
-        def protected(command_name: str) -> bool:
+        def info_of(command_name: str) -> dict:
             info = get_info(command_name) if callable(get_info) else None
-            metadata = info.get("metadata") if isinstance(info, dict) else None
-            return isinstance(metadata, dict) and metadata.get("preempts") == "device_io"
+            return info if isinstance(info, dict) else {}
 
-        stop_commands = [name for name, (_source, spec) in self._op_commands.items() if spec.preempts]
-        bad = [name for name in [*stop_commands, "robot_park_all"] if not protected(name)]
+        def metadata_of(command_name: str) -> dict:
+            metadata = info_of(command_name).get("metadata")
+            return metadata if isinstance(metadata, dict) else {}
+
+        stop_commands = [*(name for name, (_source, spec) in self._op_commands.items() if spec.preempts)]
+        stop_commands.append("robot_park_all")
+        bad = [name for name in stop_commands if metadata_of(name).get("preempts") != _DEVICE_IO]
+
         services = getattr(ctx, "services", None)
         executors = getattr(services, "executor_manager", None)
         describe = getattr(executors, "describe", None)
@@ -401,17 +413,42 @@ class DeviceHubPlugin(ProcessModulePlugin):
             snapshot = describe() if callable(describe) else {}
         except Exception:
             snapshot = {}
-        io = snapshot.get("executors", {}).get("device_io", {}) if isinstance(snapshot, dict) else {}
+        io = snapshot.get("executors", {}).get(_DEVICE_IO, {}) if isinstance(snapshot, dict) else {}
         workers = io.get("max_workers")
         if isinstance(workers, int) and not isinstance(workers, bool) and workers > 0:
             self._device_io_max_workers = workers
-        if io.get("preempt_on_pause") is not True:
-            bad.append("device_io")
-        self._stop_protection_reason = ""
+
+        get_executor = getattr(executors, "get", None)
+        marked = self._marked_executors(executors)
+
+        def is_marked(executor_name: str) -> bool:
+            executor = get_executor(executor_name) if callable(get_executor) else None
+            return executor is not None and executor in marked
+
+        if not is_marked(_DEVICE_IO):
+            bad.append(_DEVICE_IO)
+        # Стоп-команда со своим исполнителем: закрытый паузой приём ответил бы ей ``preempted``, и стоп не ушёл бы
+        closed = [own for name in stop_commands if (own := metadata_of(name).get("executor")) and is_marked(own)]
+
+        reasons: list[str] = []
         if bad:
             names = ", ".join(sorted(set(bad)))
-            self._stop_protection_reason = f"СТОП не защищён: очередь команд приборов не снимается ({names})"
-            ctx.log_error(self._stop_protection_reason)
+            reasons.append(f"СТОП не защищён: очередь команд приборов не снимается ({names})")
+        if closed:
+            names = ", ".join(sorted(set(closed)))
+            reasons.append(f"СТОП не защищён: исполнитель стоп-команд закрывается паузой ({names})")
+        for reason in reasons:
+            ctx.log_error(reason)
+        self._stop_protection_reasons = tuple(reasons)
+
+    @staticmethod
+    def _marked_executors(executors: Any) -> list[Any]:
+        """Исполнители с меткой паузы у менеджера процесса; пусто — менеджера или метода нет (метки не видно)."""
+        method = getattr(executors, "preempt_on_pause", None)
+        try:
+            return list(method()) if callable(method) else []
+        except Exception:
+            return []
 
     def request_stop(self, ctx: PluginContext) -> None:
         """Фаза 1 стопа процесса (C-60.b): защёлка супервизора и запуск стопа роботам потоками области, без ожидания.
@@ -453,8 +490,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
             snapshot = getattr(self, "_conn_snapshot", {})
             desired = getattr(self, "_desired_connected", {})
             reasons: list[dict] = []
-            if getattr(self, "_stop_protection_reason", ""):
-                reasons.append({"severity": "failure", "reason": self._stop_protection_reason})
+            for text in getattr(self, "_stop_protection_reasons", ()):
+                reasons.append({"severity": "failure", "reason": text})
             for dev_id in getattr(self, "_recipe_ids", ()):
                 if not desired.get(dev_id):  # оператор отключил вручную (False) или желания ещё нет (None)
                     continue
@@ -1072,19 +1109,19 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._publish_state(f"devices.registry.{entry.id}", entry.to_dict())
 
     def _update_counters(self) -> None:
-        """Обновить счётчики и один раз предупредить о нехватке рабочих на приборы и барьер."""
+        """Обновить счётчики и один раз предупредить о нехватке рабочих ``device_io`` на приборы."""
         total = self._manager.device_count()
         self._reg.devices_total = total
         self._reg.devices_connected = self._manager.connected_count()
         workers = self._device_io_max_workers
-        if workers is None or total + 1 <= workers:
+        if workers is None or total <= workers:
             return
         with self._counters_lock:
             if self._workers_warning_sent:
                 return
             self._workers_warning_sent = True
         self._ctx.log_warning(
-            f"device_hub: device_io.max_workers={workers} меньше числа приборов+1 ({total + 1}) — "
+            f"device_hub: device_io.max_workers={workers} меньше числа приборов ({total}) — "
             "команды приборов могут ждать друг друга"
         )
 
@@ -1454,12 +1491,24 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
     def _op_command(self, data: dict, source: OpSource, spec: OpSpec) -> dict:
         """Тело сгенерированной команды: данные робота -> ``_robot_data``; операция без связи -> ``_driver_call``;
-        прочие -> ``_kind_call`` (тела и тексты отказов прежние)."""
+        прочие -> ``_kind_call`` (тела и тексты отказов прежние).
+
+        Пока приём закрыт паузой (``held`` у меченого исполнителя), операция ``immediate`` вне стоп-класса и без
+        ``passes_hold`` отвечает ``preempted``, прибор её не получает. Остаток: команда, прошедшая проверку прямо
+        перед закрытием приёма, исполнится (ADR-PH-005).
+        """
+        if spec.immediate and not spec.preempts and not spec.passes_hold and self._intake_closed():
+            return {"success": False, "error": "preempted"}
         if source.route == "data":
             return self._robot_data(data, spec.name)
         if spec.needs_link is False:
             return self._driver_call(data, source.kind, spec.name)
         return self._kind_call(data, source.kind, spec.name)
+
+    def _intake_closed(self) -> bool:
+        """Приём закрыт паузой: хотя бы у одного исполнителя с меткой ``preempt_on_pause`` истинно ``held``."""
+        executors = getattr(getattr(self._ctx, "services", None), "executor_manager", None)
+        return any(executor.held for executor in self._marked_executors(executors))
 
     # ------------------------------------------------------------------ #
     # КОМАНДЫ — Hikvision (6)

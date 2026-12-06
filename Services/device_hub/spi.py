@@ -47,6 +47,9 @@ class OpSpec:
 
     ``executor`` и ``immediate`` вместе — ``ValueError`` при создании: «никогда не в очередь» исключает исполнителя.
     ``preempts`` разрешён только у ``immediate``: такая операция объявляется командой стоп-класса.
+    ``passes_hold`` — у операции ``immediate`` без ``preempts``: проходит при закрытом приёме (исполнитель стоит
+    на паузе); получает только операция, лишь прекращающая движение (``jog_release``). Прочие ``immediate`` без
+    ``preempts`` при закрытом приёме отвечают ``preempted``.
     """
 
     name: str  # имя операции драйвера
@@ -56,6 +59,7 @@ class OpSpec:
     executor: str | None = None  # имя исполнителя процесса
     immediate: bool = False  # никогда не в очередь исполнителя
     preempts: bool = False  # снять ждущие операции того же прибора перед обработчиком
+    passes_hold: bool = False  # проходит при закрытом приёме паузой (только прекращающая движение)
 
     def __post_init__(self) -> None:
         if self.executor is not None and self.immediate:
@@ -82,7 +86,7 @@ def command_table(sources: Sequence[OpSource]) -> dict[str, tuple[OpSource, OpSp
     Post: каждое имя команды — одна строка; одноимённая операция из второго источника, равная первой по всем полям
         ``OpSpec`` и пришедшая из источника того же вида, пути и ключа, строки не добавляет (первая остаётся).
     Raises: ``ValueError`` — одно имя команды из двух мест с неравными ``OpSpec`` (``description``, ``args_schema``,
-        ``needs_link``, ``executor``, ``immediate``, ``preempts``) или с разными ``kind`` / ``route`` /
+        ``needs_link``, ``executor``, ``immediate``, ``preempts``, ``passes_hold``) или с разными ``kind`` / ``route`` /
         ``key_from`` источника.
     """
     table: dict[str, tuple[OpSource, OpSpec]] = {}
@@ -192,7 +196,12 @@ ROBOT_V2_OPS: tuple[OpSpec, ...] = (
         args_schema=("dir", "spd"),
         immediate=True,
     ),
-    OpSpec(name="jog_release", description="Робот v2: отпустить jog {device_id}", immediate=True),
+    OpSpec(
+        name="jog_release",
+        description="Робот v2: отпустить jog {device_id}",
+        immediate=True,
+        passes_hold=True,  # лишь прекращает движение: при паузе проходит
+    ),
     _GET_TELEMETRY,
     _ENQUEUE_JOB,
     _RETURN_JOB,

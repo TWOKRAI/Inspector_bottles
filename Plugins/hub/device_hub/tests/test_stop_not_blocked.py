@@ -65,7 +65,14 @@ class _ControlledDriver(FakeDriver):
 
 
 class _Rig(Rig):
-    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, marked: bool = True) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        marked: bool = True,
+        stop_marked: bool = False,
+    ) -> None:
         super().__init__(
             tmp_path,
             monkeypatch,
@@ -77,7 +84,7 @@ class _Rig(Rig):
                     "max_pending_per_key": 8,
                     "preempt_on_pause": marked,
                 },
-                "device_stop": {"max_workers": 1, "max_pending": 4},
+                "device_stop": {"max_workers": 1, "max_pending": 4, "preempt_on_pause": stop_marked},
             },
         )
         self.drivers: dict[str, _ControlledDriver] = {}
@@ -134,7 +141,7 @@ class _Rig(Rig):
 def make_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., _Rig]]:
     rigs: list[_Rig] = []
 
-    def make(*, marked: bool = True, registry: list[str] | None = None) -> _Rig:
+    def make(*, marked: bool = True, registry: list[str] | None = None, stop_marked: bool = False) -> _Rig:
         path = tmp_path / f"r{len(rigs)}"
         path.mkdir()
         if registry:  # реестр на диске до configure()/start(): приборы есть до первого счёта
@@ -146,7 +153,7 @@ def make_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callab
             (path / "devices.yaml").write_text(
                 yaml.safe_dump({"version": 1, "devices": devices}, allow_unicode=True), encoding="utf-8"
             )
-        rig = _Rig(path, monkeypatch, marked=marked)
+        rig = _Rig(path, monkeypatch, marked=marked, stop_marked=stop_marked)
         rigs.append(rig)
         return rig
 
@@ -263,8 +270,10 @@ def test_immediate_ops_classified() -> None:
             if spec.immediate:
                 assert f"{prefix}_{spec.name}" in stop | exceptions, f"{prefix}_{spec.name}"
                 assert spec.preempts is (f"{prefix}_{spec.name}" in stop)
+                assert spec.passes_hold is (f"{prefix}_{spec.name}" == "robot_jog_release")
             else:
                 assert spec.preempts is False
+                assert spec.passes_hold is False
     with pytest.raises(ValueError):
         OpSpec(name="bad", preempts=True)
 
@@ -287,7 +296,7 @@ def test_flood_on_a_refuses_only_a(make_rig: Callable[..., _Rig]) -> None:
 
 
 def test_workers_warning(make_rig: Callable[..., _Rig]) -> None:
-    """Четвёртый прибор уже требует 5 рабочих; после шести остаётся ровно одна WARNING."""
+    """Пятый прибор при 4 рабочих даёт WARNING с числом 5; после шестого остаётся ровно одна."""
     rig = make_rig()
     for index in range(5):
         rig.add(f"d{index}")
@@ -295,17 +304,17 @@ def test_workers_warning(make_rig: Callable[..., _Rig]) -> None:
 
     warnings = rig.lines.matching("WARNING", "device_io.max_workers=4")
     assert len(warnings) == 1, warnings
-    assert "меньше числа приборов+1 (5)" in warnings[0]
+    assert "меньше числа приборов (5)" in warnings[0]
 
 
 def test_workers_warning_registry_before_start(make_rig: Callable[..., _Rig]) -> None:
-    """Приёмка 5 буквально: 5 приборов в реестре до start() -> ровно одна WARNING с числами 4 и 6."""
+    """Приёмка 5 буквально: 5 приборов в реестре до start() -> ровно одна WARNING с числами 4 и 5."""
     rig = make_rig(registry=[f"d{index}" for index in range(5)])
 
     assert rig.plugin._manager.device_count() == 5
     warnings = rig.lines.matching("WARNING", "device_io.max_workers=4")
     assert len(warnings) == 1, warnings
-    assert "меньше числа приборов+1 (6)" in warnings[0]
+    assert "меньше числа приборов (5)" in warnings[0]
 
 
 def test_pause_scenarios_r1_r3(make_rig: Callable[..., _Rig]) -> None:
@@ -322,11 +331,18 @@ def test_pause_scenarios_r1_r3(make_rig: Callable[..., _Rig]) -> None:
             rig.send("robot_park_all")
         waiting = None if scenario == "r1" else rig.device("a", "vfd_run")[1]
 
-        rig.run_event.clear()
+        # Такт сверки неблокирующий (F1p-R): PAUSED приходит на одном из следующих тактов; срок — литерал сценария
+        limit = {"r1": 0.8, "r2": 1.3, "r3": 1.3}[scenario]
         passes: list[tuple[PluginState, list[str]]] = []
-        for _ in range(2):  # ровно два прохода сверки: подтверждение не через повтор по таймеру
+        rig.run_event.clear()
+        t0 = time.monotonic()
+        while rig.plugin.state is not PluginState.PAUSED and time.monotonic() - t0 <= limit + 3.0:
             bounded(rig.orch.reconcile_run_event, 3.0)
             passes.append((rig.plugin.state, list(a.wire)))
+            time.sleep(0.05)
+        paused_at = time.monotonic() - t0
+        assert rig.plugin.state is PluginState.PAUSED, (scenario, passes)
+        assert paused_at <= limit, (scenario, paused_at, passes)
 
         assert running.wait() == [{"status": "ok"}]
         if waiting is not None:

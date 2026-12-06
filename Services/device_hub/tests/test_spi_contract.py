@@ -148,13 +148,15 @@ def _ops_table_keys(module_file: str, class_name: str) -> set[str]:
 
 def test_opspec_defaults() -> None:
     spec = spi.OpSpec(name="x")
-    assert (spec.description, spec.args_schema, spec.needs_link, spec.executor, spec.immediate) == (
-        "",
-        (),
-        True,
-        None,
-        False,
-    )
+    assert (
+        spec.description,
+        spec.args_schema,
+        spec.needs_link,
+        spec.executor,
+        spec.immediate,
+        spec.preempts,
+        spec.passes_hold,
+    ) == ("", (), True, None, False, False, False)
 
 
 def test_opspec_is_frozen() -> None:

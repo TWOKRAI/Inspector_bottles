@@ -50,7 +50,7 @@ _OTHER_DRIVER_TESTS = (
 # 2.15c: +3 — test_park_keep_servo.py, Plugins/.../test_resume_run_start.py (слепая приёмка) и
 # test_park_keep_servo_hazards.py (тесты рисков)
 # F1a: +1 — Plugins/.../test_stop_not_blocked.py
-_SCANNED_FILES = 93
+_SCANNED_FILES = 94
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(

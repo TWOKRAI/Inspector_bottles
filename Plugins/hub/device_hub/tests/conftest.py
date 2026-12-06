@@ -45,6 +45,33 @@ class FakeWorkerManager:
         return self.workers.pop(name, None) is not None
 
 
+class _StopProtectedCommands:
+    """Менеджер команд двойника: у любой команды метка стоп-класса ``preempts="device_io"``, своего исполнителя нет."""
+
+    def get_command_info(self, name: str) -> dict:
+        return {"metadata": {"preempts": "device_io"}}
+
+
+class _StopProtectedExecutors:
+    """Менеджер исполнителей двойника: ``device_io`` с меткой паузы и запасом рабочих (WARNING о нехватке молчит).
+
+    Плагин проверяет защиту СТОП в ``start()`` (F1a-доводка п.1); тесты, зовущие ``start(ctx)`` на ``MagicMock``-
+    контексте, без этого двойника получили бы чужую причину неготовности «СТОП не защищён».
+    """
+
+    def __init__(self) -> None:
+        self.device_io = object()
+
+    def describe(self) -> dict:
+        return {"executors": {"device_io": {"max_workers": 64}}}
+
+    def preempt_on_pause(self) -> list:
+        return [self.device_io]
+
+    def get(self, name: str) -> Any:
+        return self.device_io if name == "device_io" else None
+
+
 def make_ctx(
     config: dict | None = None,
     *,
@@ -70,6 +97,9 @@ def make_ctx(
     ctx.process_name = "devices"
     ctx.log_info = MagicMock()
     ctx.log_error = MagicMock()
+    ctx.command_manager = _StopProtectedCommands()
+    ctx.services = MagicMock()
+    ctx.services.executor_manager = _StopProtectedExecutors()
     return ctx
 
 
