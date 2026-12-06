@@ -90,3 +90,37 @@ SHA — `git log --oneline -3` в ветке. Предсказания: `docs/re
   возраста задания в руках; GUI форма регистра (`sentrux check .`, qt-mcp не запускались — слой plugins, UI не менялся).
 - Тема коммита реализации 75 символов (> 72, предупреждение pre-commit, не отказ).
 - memory hits: `search.py robot_io hub busy retry forwarder --module robot_io` -> none.
+
+## Круг 2 (ревью concurrency, итерация 1 из 2)
+
+Продуктовый код не менялся (`plugin.py`, `registers.py`, `client.py` — без правок; инъекции откатывались `inj.py revert`).
+Правки: `test_robot_io_hub_busy.py` (+9 тестов, 20 всего), предсказания, `docs/claude/OPEN_QUESTIONS.md`.
+
+| Пункт ревью | Что сделано | Инъекция: предсказано / наблюдено |
+|---|---|---|
+| 1 (блокер) | `test_real_client_busy_envelope_is_retried_and_counted`, `test_real_client_preempted_envelope_is_lost_loudly_not_as_hub_error`: настоящий `DeviceHubClient`, фальшивый `router_manager` отдаёт конверт `{"type":"response",…,"success":False,"result":{"success":False,"error":…}}`. Литералы: busy, busy, ok -> запросов 3, `jobs_forwarded` 1, `jobs_dropped` 0, `hub_busy_retries` 2, `hub_errors` 0; preempted -> 1 запрос, `jobs_dropped` 1, `jobs_preempted` 1, `hub_errors` 0, один инцидент | I18 (`_normalize_response` не разворачивает `result`): красные ровно эти два; остальные 18 зелёные (слепое пятно слепого файла) |
+| 2 (B) | `test_retry_interrupted_by_stop_is_not_counted_as_retry` | I19: красный он один |
+| 2 (J) | `test_preempted_incident_carries_device_id_hub_message_and_job` (литералы `robot_main`, `preempted`, подпись укладки; `_Services` теперь хранит `payloads`) | I20, I21: красный он один |
+| 2 (H) | `test_next_ok_after_preempted_does_not_log_hub_recovered` + контроль перехвата `test_next_ok_after_refusal_logs_hub_recovered_once` (`log_info` фейка записывается, после обычного отказа строка пишется один раз) | I22: красный первый, контроль зелёный |
+| 3 | `test_retry_limit_info_names_the_pause_and_bounds` (`info` содержит «≈0,2 с на повтор», min 0, max 300, не `readonly`); `test_retry_counters_are_readonly_with_zero_default[hub_busy_retries, jobs_preempted]` (метаданные `FieldMeta` из `model_fields`) | I23, I24, I25: красный ровно свой тест |
+| 4 | четыре пункта в конец `docs/claude/OPEN_QUESTIONS.md` (дефект отката записи, breaker `robot_io`, единицы лимита, предел возраста задания) | — |
+
+Предсказания записаны до прогона (`docs/reports/2026-12-06_rio1-injection-predictions.md`, раздел «Круг 2», затем
+абзац «Наблюдено»): расхождений предсказано/наблюдено нет, все 8 совпали. Инъекции гонялись по одному, light, только по
+файлу хазардов.
+
+Прогоны (light, `-p no:cacheprovider`): слепой RIO1 `38 passed` (19,25 с) и `38 passed` (19,02 с); хазарды `20 passed`
+(7,43 с) и `20 passed` (7,58 с); регресс останова журнала и соседних файлов (те же десять файлов, что в круге 1)
+`87 passed` (22,48 с). `ruff check` и `ruff format --check` по `Plugins/io/robot_io` и файлу хазардов — чисто.
+
+### Что оставил открытым
+- Тест с настоящим клиентом прогоняет конверт формы `reply_to_request`, собранный вручную по чтению
+  `router_manager.py` и `_normalize_response`; живой IPC не запускался (форму сверял ревьюер, не я прогоном).
+- Контроль H доказывает, что перехват `log_info` работает, но проверяет только текст «RobotIoPlugin: hub восстановлен»:
+  правка текста строки в плагине сделает зелёным тест `..._does_not_log_hub_recovered` (отрицательный ассерт), красным её
+  сделает только контроль.
+- `FieldMeta`-тесты регистра зависят от внутреннего устройства `model_fields[...].metadata` (поиск `FieldMeta` по типу).
+- Дефект отката записи в регистр и breaker не чинились (вне FILES), оформлены в `OPEN_QUESTIONS.md`; хазард границ
+  по-прежнему проверяет исключение, не откат.
+- Матрица целиком в круге 2 не гонялась (только I18–I25 по файлу хазардов); I1–I17 и H1–H6 — результаты лида в `a4aea4442`.
+- Окно гонки останова между `_stopping` и `request`, ключ в YAML рецепта и временные границы под нагрузкой — как в круге 1.

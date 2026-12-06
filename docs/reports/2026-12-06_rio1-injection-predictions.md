@@ -49,3 +49,28 @@ revert в `trap`). Тесты в матрице: оба файла RIO1 и дв�
 - `info` «≈0,2 с на повтор» и `readonly=True` счётчиков тестами не проверены.
 - Окно гонки «`shutdown` после проверки `_stopping`, до `request`» (запрос уходит один раз после `shutdown`) не
   воспроизводится тестом: сужение невозможно без замка на время запроса.
+
+## Круг 2 (ревью concurrency): предсказания ДО прогона
+
+Новые тесты в `test_robot_io_hub_busy.py`: Z-real-busy и Z-real-preempted (настоящий `DeviceHubClient` и конверт формы
+`reply_to_request`), Z-count-stop (повтор, прерванный остановом, не растит `hub_busy_retries`), Z-fields (инцидент
+`preempted` несёт `device_id`, `hub_message`, `job`), Z-recover-preempted (после `preempted` следующий `ok` не пишет
+«hub восстановлен») с контролем Z-recover-control (после обычного отказа пишет один раз), Z-meta-info (`info` лимита) и
+Z-meta-readonly (счётчики `hub_busy_retries`, `jobs_preempted` — `readonly=True`). Прогон — только `test_robot_io_hub_busy.py`.
+
+| id | Инъекция | Красные строки (предсказание) |
+|---|---|---|
+| I18 | `client.py`: `_normalize_response` не разворачивает `result` в ответ (`{"status": "error", "message": ...}` без `{**detail}`) | Z-real-busy (запросов 1, `hub_errors` 1), Z-real-preempted (`jobs_preempted` 0, `hub_errors` 1). Остальные тесты набора зелёные: они кормят плагин готовым словарём; в этом слепое пятно |
+| I19 | `hub_busy_retries += 1` до ожидания, а не после | Z-count-stop (счёт 1, ожидается 0); остальные зелёные |
+| I20 | в вызове `report_error` по `preempted` убрать `hub_message` | Z-fields |
+| I21 | в вызове `report_error` по `preempted` подпись `job=command` вместо `job=label` | Z-fields (при подписи укладки `job` станет `robot_enqueue_job`) |
+| I22 | после `preempted` взвести `_last_was_error = True` | Z-recover-preempted; контроль Z-recover-control зелёный |
+| I23 | `registers.py`: убрать «≈0,2 с на повтор» из `info` | Z-meta-info |
+| I24 | `hub_busy_retries`: `readonly=False` | Z-meta-readonly[hub_busy_retries] |
+| I25 | `jobs_preempted`: `readonly=False` | Z-meta-readonly[jobs_preempted] |
+
+Наблюдено (шлюз light, только `test_robot_io_hub_busy.py`, по одной инъекции, после каждой revert; дерево продуктового
+кода чистое): все восемь совпали с предсказанием. I18 — красные ровно Z-real-busy и Z-real-preempted (18 из 20 зелёные,
+то есть слепой файл и остальные хазарды этой поломки клиента не видят); I19 — Z-count-stop; I20 и I21 — Z-fields;
+I22 — Z-recover-preempted (контроль Z-recover-control зелёный); I23 — Z-meta-info; I24 — Z-meta-readonly[hub_busy_retries];
+I25 — Z-meta-readonly[jobs_preempted]. Расхождений предсказано/наблюдено нет.
