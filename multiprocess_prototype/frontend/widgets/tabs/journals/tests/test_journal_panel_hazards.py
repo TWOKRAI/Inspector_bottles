@@ -226,6 +226,8 @@ def test_unknown_commands_section_present(qtbot):
         "Команды приборов",
         "Отказы команд",
         "Неизвестные команды",
+        "Вердикты",
+        "Аудит",
     ]
     panel = tabs.journal_panel("command_unknown")
     assert panel is not None
