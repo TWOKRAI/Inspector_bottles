@@ -25,11 +25,12 @@ Purpose: записать ``AuditEntry`` одной записью журнал�
 from __future__ import annotations
 
 import json
-import logging
 import re
 import threading
 from datetime import timezone
 from typing import Any
+
+from multiprocess_framework.modules.logger_module import get_std_logger
 
 from .models import AuditEntry
 
@@ -121,12 +122,12 @@ class JournalAuditWriter:
 
     Args:
         journal: любой объект с ``record(journal, event, /, **fields) -> int``.
-        logger: объект с ``warning(str)``; ``None`` -> ``logging.getLogger(__name__)``.
+        logger: объект с ``warning(str)``; ``None`` -> ``get_std_logger(__name__, fallback_name=__name__)``.
     """
 
     def __init__(self, journal: Any, logger: Any = None) -> None:
         self._journal = journal
-        self._logger = logger if logger is not None else logging.getLogger(__name__)
+        self._logger = logger if logger is not None else get_std_logger(__name__, fallback_name=__name__)
         self._lock = threading.Lock()
         self._dropped = 0
         self._warned = False
