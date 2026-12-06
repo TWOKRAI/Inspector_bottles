@@ -402,7 +402,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
             metadata = info_of(command_name).get("metadata")
             return metadata if isinstance(metadata, dict) else {}
 
-        stop_commands = [*(name for name, (_source, spec) in self._op_commands.items() if spec.preempts)]
+        stop_commands = list(name for name, (_source, spec) in self._op_commands.items() if spec.preempts)
         stop_commands.append("robot_park_all")
         bad = [name for name in stop_commands if metadata_of(name).get("preempts") != _DEVICE_IO]
 
@@ -1508,7 +1508,18 @@ class DeviceHubPlugin(ProcessModulePlugin):
     def _intake_closed(self) -> bool:
         """Приём закрыт паузой: хотя бы у одного исполнителя с меткой ``preempt_on_pause`` истинно ``held``."""
         executors = getattr(getattr(self._ctx, "services", None), "executor_manager", None)
-        return any(executor.held for executor in self._marked_executors(executors))
+        method = getattr(executors, "preempt_on_pause", None)
+        if not callable(method):
+            return False  # менеджера исполнителей нет: закрывать нечем
+        try:
+            marked = list(method())
+        except Exception as exc:
+            # fail-closed (как у оркестратора): перечень не получен — приём считаем закрытым, но не молча
+            self._ctx.log_error(
+                f"device_hub: перечень исполнителей с меткой паузы не получен ({exc!r}) — приём считается закрытым"
+            )
+            return True
+        return any(executor.held for executor in marked)
 
     # ------------------------------------------------------------------ #
     # КОМАНДЫ — Hikvision (6)

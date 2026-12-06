@@ -108,6 +108,22 @@ def test_j5_after_confirmed_pause_jog_hold_reaches_driver(make_rig: Callable[...
     assert rig.drivers["r"].wire == ["jog_hold"]
 
 
+def test_intake_listing_failure_is_fail_closed(make_rig: Callable[..., _Rig], monkeypatch: pytest.MonkeyPatch) -> None:
+    """``preempt_on_pause()`` бросил: приём считается закрытым (как у оркестратора), прибор не вызван, ERROR в логе."""
+    rig = _rig_with_quiet_robot(make_rig)
+
+    def broken() -> list:
+        raise RuntimeError("перечень недоступен")
+
+    monkeypatch.setattr(rig.em, "preempt_on_pause", broken)
+
+    result = rig.device("r", "robot_jog_hold", dir=1, spd=10)[0]
+
+    assert result == _PREEMPTED
+    assert rig.drivers["r"].wire == []
+    assert len(rig.lines.matching("ERROR", "перечень исполнителей с меткой паузы не получен")) == 1
+
+
 def test_hub_own_command_not_closed(make_rig: Callable[..., _Rig]) -> None:
     """Собственная команда хаба (``hik_release`` без ``device_id``) оборудование не двигает и при паузе отвечает."""
     rig = _rig_with_quiet_robot(make_rig)

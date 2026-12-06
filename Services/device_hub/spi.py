@@ -66,6 +66,8 @@ class OpSpec:
             raise ValueError(f"операция {self.name!r}: executor и immediate вместе недопустимы")
         if self.preempts and not self.immediate:
             raise ValueError(f"операция {self.name!r}: preempts требует immediate=True")
+        if self.passes_hold and (not self.immediate or self.preempts):
+            raise ValueError(f"операция {self.name!r}: passes_hold требует immediate=True без preempts")
 
 
 @dataclass(frozen=True, slots=True)

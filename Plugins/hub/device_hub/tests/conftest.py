@@ -62,7 +62,8 @@ class _StopProtectedExecutors:
         self.device_io = SimpleNamespace(held=False)  # приём открыт: immediate-команды проходят
 
     def describe(self) -> dict:
-        return {"executors": {"device_io": {"max_workers": 64}}}
+        # как у настоящего ExecutorManager.describe(): метка и held рядом с max_workers
+        return {"executors": {"device_io": {"max_workers": 64, "preempt_on_pause": True, "held": False}}}
 
     def preempt_on_pause(self) -> list:
         return [self.device_io]

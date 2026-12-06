@@ -278,6 +278,15 @@ def test_immediate_ops_classified() -> None:
         OpSpec(name="bad", preempts=True)
 
 
+def test_passes_hold_requires_plain_immediate() -> None:
+    """``passes_hold`` без ``immediate`` и вместе с ``preempts`` — ``ValueError``; у простого ``immediate`` разрешён."""
+    with pytest.raises(ValueError):
+        OpSpec(name="bad", passes_hold=True)
+    with pytest.raises(ValueError):
+        OpSpec(name="bad", immediate=True, preempts=True, passes_hold=True)
+    assert OpSpec(name="ok", immediate=True, passes_hold=True).passes_hold is True
+
+
 def test_flood_on_a_refuses_only_a(make_rig: Callable[..., _Rig]) -> None:
     """70 команд на A: 8 ждут, 62 executor_busy; B исполняется и не получает отказ потолка."""
     rig = make_rig()
