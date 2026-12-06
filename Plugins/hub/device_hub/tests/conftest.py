@@ -45,11 +45,9 @@ class FakeWorkerManager:
         return self.workers.pop(name, None) is not None
 
 
-class _StopProtectedCommands:
-    """Менеджер команд двойника: у любой команды метка стоп-класса ``preempts="device_io"``, своего исполнителя нет."""
-
-    def get_command_info(self, name: str) -> dict:
-        return {"metadata": {"preempts": "device_io"}}
+def _stop_protected_info(name: str) -> dict:
+    """Ответ ``get_command_info`` двойника: у любой команды метка стоп-класса ``preempts="device_io"``."""
+    return {"metadata": {"preempts": "device_io"}}
 
 
 class _StopProtectedExecutors:
@@ -97,7 +95,8 @@ def make_ctx(
     ctx.process_name = "devices"
     ctx.log_info = MagicMock()
     ctx.log_error = MagicMock()
-    ctx.command_manager = _StopProtectedCommands()
+    ctx.command_manager = MagicMock()  # тесты зовут reset_mock() и смотрят вызовы регистрации
+    ctx.command_manager.get_command_info.side_effect = _stop_protected_info
     ctx.services = MagicMock()
     ctx.services.executor_manager = _StopProtectedExecutors()
     return ctx
