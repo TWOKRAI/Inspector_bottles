@@ -410,6 +410,7 @@ def test_system_yaml_enables_journal_factory() -> None:
                     "queue": 1024,
                     "retention_sec": 2592000,
                     "cap_rows": 100000,
+                    "protected": True,
                     "collapse_events": ["refuse"],
                     "columns": [
                         "ts",
@@ -486,6 +487,15 @@ def test_system_yaml_journal_parses_clean() -> None:
         ]
     finally:
         journal.close()
+
+
+def test_command_refusal_protected_command_unknown_not() -> None:
+    """Журнал отказов команд защищён; журнал неизвестных команд - нет."""
+    raw = yaml.safe_load(SYSTEM_YAML.read_text(encoding="utf-8"))
+    journals = raw["observability"]["documents"]["config"]["journals"]
+
+    assert journals["command_refusal"]["protected"] is True
+    assert "protected" not in journals["command_unknown"]
 
 
 @pytest.mark.parametrize(
