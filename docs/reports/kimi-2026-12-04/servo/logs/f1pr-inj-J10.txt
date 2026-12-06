@@ -1,0 +1,20 @@
+...............F...................                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert <PluginState.RUNNING: 'running'> is <PluginState.PAUSED: 'paused'>
+     +  where <PluginState.RUNNING: 'running'> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x00000144BC33EC30>.state
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x00000144BC33EC30> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x00000144BC30C830>.plugin
+     +  and   <PluginState.PAUSED: 'paused'> = PluginState.PAUSED
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:620: AssertionError: assert <PluginState.RUNNING: 'running'> is <PluginState.PAUSED: 'paused'>
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=6 enabled_violations=0 foreign_collections=0 max_pause_ms=35.501 total_pause_ms=38.3
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r16_no_executor_manager_is_not_a_failure
+1 failed, 34 passed, 1 warning in 33.51s

@@ -1,0 +1,48 @@
+........F.F..F..F..........FF......                                      [100%]
+================================== FAILURES ===================================
+E   assert 0 == 1
+     +  where 0 = len([])
+     +    where [] = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000012EB890BBF0>.resume_calls
+     +      where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000012EB890BBF0> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000012EB88F3170>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:529: assert 0 == 1
+E   assert 0 == 1
+     +  where 0 = len([])
+     +    where [] = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000012EB8970440>.resume_calls
+     +      where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000012EB8970440> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000012EB891E810>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:554: assert 0 == 1
+E   assert 0 == 1
+     +  where 0 = len([])
+     +    where [] = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000012EB898E360>.resume_calls
+     +      where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000012EB898E360> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000012EB8972C90>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:598: assert 0 == 1
+E   AssertionError: нет причины упавшего resume(): []
+    assert False
+     +  where False = any(<generator object test_r17_failed_resume_of_uncommitted_pause_is_visible_and_retried.<locals>.<genexpr> at 0x0000012EB89792F0>)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:634: AssertionError: нет причины упавшего resume(): []
+E   AssertionError: assert ['release:io', 'release:aux'] == ['release:io'...ux', 'resume']
+
+      Right contains one more item: 'resume'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:213: AssertionError: assert ['release:io', 'release:aux'] == ['release:io'...ux', 'resume']
+E   assert 0 == 1
+     +  where 0 = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x0000012EB89EB530>.resume_calls
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x0000012EB89EB530> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x0000012EB89EB1A0>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:231: assert 0 == 1
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=36 enabled_violations=0 foreign_collections=0 max_pause_ms=46.556 total_pause_ms=48.7
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r9_work_target_after_not_confirmed_opens_intake_and_resumes_once
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r11_work_target_during_wait_resumes_the_paused_plugin
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r14_listing_failure_keeps_the_closed_list_and_work_target_opens_it
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r17_failed_resume_of_uncommitted_pause_is_visible_and_retried
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_work_target_releases_every_executor_before_first_resume
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_failed_release_is_retried_every_tick_with_one_error_per_series
+6 failed, 29 passed, 1 warning in 31.80s

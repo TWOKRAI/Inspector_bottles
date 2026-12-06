@@ -1,0 +1,58 @@
+"""F1p-R injection runner: apply one text patch, run 4 test files, record failing ids, restore via git."""
+import pathlib, re, subprocess, sys, os
+KE = "multiprocess_framework/modules/worker_module/keyed_executor.py"
+OR = "multiprocess_framework/modules/process_module/generic/plugin_orchestrator.py"
+BA = "multiprocess_framework/modules/process_module/plugins/base.py"
+COMMIT_F = "self._apply_hook(plugin, ctx, True, commit=False)"
+GUARD = "        if self._stopping:\n            return\n        self._pause_since = None\n"
+INJ = {
+ "J1": [(KE, "            elif self._held:\n                # Приём закрыт (F1p-R): тот же захват, что постановка ниже, — гонки с hold() нет.\n                refusal = PREEMPTED\n", "", 1)],
+ "J2": [(OR, "                self._release_held()\n                self._resume_tick(event)", "                self._resume_tick(event)", 1)],
+ "J3": [(OR, COMMIT_F, "self._apply_hook(plugin, ctx, True, commit=True)", 3)],
+ "J4": [(OR, '            due = state is PluginState.PAUSED or (\n                state is PluginState.RUNNING and getattr(plugin, "pause_uncommitted", False) is True\n            )', "            due = state is PluginState.PAUSED", 1)],
+ "J5": [(OR, '                faults.append(f"перечень исполнителей упал: {type(exc).__name__}")\n', '                faults.append(f"перечень исполнителей упал: {type(exc).__name__}")\n                self._note_pause_faults(faults)\n                return True\n', 1)],
+ "J6": [(OR, "                if " + COMMIT_F + ":\n                    applied.append(plugin)", "                applied.append(plugin)", 1)],
+ "J7": [(OR, "        self._note_pause_faults(faults)\n\n", "        self._note_pause_faults(faults)\n        if busy:\n            for executor in executors:\n                executor.release()\n\n", 1)],
+ "J8": [(OR, "        if listed:\n            self._pause_held = executors", "        self._pause_held = executors", 1)],
+ "J9": [(OR, "        if listed:\n            self._pause_held = executors", "        pass", 1),
+        (OR, "        self._note_pause_faults(faults)\n\n", "        self._note_pause_faults(faults)\n        if not failed:\n            self._pause_held = executors\n\n", 1)],
+ "J10": [(OR, "        if not executors and not failed:\n", "        if manager is None:\n            listed = False\n            failed = True\n        if not executors and not failed:\n", 1)],
+ "J11": [(BA, "        elif self.state == PluginState.RUNNING and self._pause_uncommitted:\n            self.resume(ctx)\n            self._pause_uncommitted = False", "        elif self.state == PluginState.RUNNING and self._pause_uncommitted:\n            self._pause_uncommitted = False\n            self.resume(ctx)", 1)],
+ "J12": [(OR, "                if " + COMMIT_F + ":\n                    self._clear_hook_failure(plugin)", "                pass", 1)],
+ "J13": [(OR, "            if self._stopping:\n                return\n            if event.is_set():", "            if self._stopping:\n                self._release_held()\n                return\n            if event.is_set():", 1),
+         (OR, GUARD, "        self._pause_since = None\n", 1)],
+ "J18": [(OR, GUARD, "        self._pause_since = None\n", 1)],
+ "J19": [(OR, "        self._pause_held = still_held\n", "        self._pause_held = []\n", 1)],
+ "J14": [(KE, "        if self._reject_requested():\n            self._deliver(reply, _refusal(SYSTEM_STOPPING), _label(action))\n            return False\n", "        if sticky is None and self._held and getattr(self._local, \"op_key\", _NO_OP) is _NO_OP:\n            self._deliver(reply, _refusal(PREEMPTED), _label(action))\n            return False\n        if self._reject_requested():\n            self._deliver(reply, _refusal(SYSTEM_STOPPING), _label(action))\n            return False\n", 1)],
+ "J15": [(KE, "            elif self._held:\n                # Приём закрыт (F1p-R): тот же захват, что постановка ниже, — гонки с hold() нет.\n                refusal = PREEMPTED\n", "", 1),
+         (KE, "        op = _Op(action, key, reply, sticky)\n", "        op = _Op(action, key, reply, sticky)\n        if sticky is None and self._held:\n            self._deliver(reply, _refusal(PREEMPTED), op.label)\n            return False\n", 1)],
+ "J16": [(OR, "        if self._pause_fault_logged:\n            return\n", "", 1)],
+ "J17": [(OR, "                self._release_held()\n                self._resume_tick(event)", "                self._resume_tick(event)\n                self._release_held()", 1)],
+}
+FILES = ["multiprocess_framework/modules/process_module/tests/test_pause_preempt.py",
+         "multiprocess_framework/modules/worker_module/tests/test_keyed_executor_hold.py",
+         "multiprocess_framework/modules/process_module/tests/test_pause_preempt_hazards.py",
+         "multiprocess_framework/modules/worker_module/tests/test_keyed_executor_hold_hazards.py"]
+def short(name):
+    m = re.match(r"test_([rh]\d+)_", name)
+    return m.group(1).upper() if m else name.replace("test_", "hz:")
+def main(ids, gate, sess, py, logdir):
+    for jid in ids:
+        touched = set()
+        try:
+            for path, old, new, cnt in INJ[jid]:
+                p = pathlib.Path(path); s = p.read_text(encoding="utf-8")
+                assert s.count(old) == cnt, f"{jid}: anchor count {s.count(old)} != {cnt} in {path}"
+                p.write_text(s.replace(old, new), encoding="utf-8"); touched.add(path)
+            log = pathlib.Path(logdir) / f"f1pr-inj-{jid}.txt"
+            cmd = [r"C:/Program Files/Git/bin/bash.exe", gate, "heavy", sess, py, "-m", "pytest", "-q", "--tb=line", "-p", "no:cacheprovider", *FILES]
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            out = r.stdout + r.stderr
+            log.write_text(out, encoding="utf-8")
+            failed = sorted({short(m.group(1)) for m in re.finditer(r"^FAILED \S+::(\S+)", out, re.M)})
+            tail = [l for l in out.splitlines() if re.search(r"\d+ (passed|failed)", l)]
+            print(f"{jid}\texit={r.returncode}\t{tail[-1] if tail else 'NO SUMMARY'}\t{', '.join(failed)}", flush=True)
+        finally:
+            if touched:
+                subprocess.run(["git", "checkout", "--", *touched], check=True)
+main(sys.argv[1].split(","), *sys.argv[2:])

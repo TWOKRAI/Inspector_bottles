@@ -1,0 +1,62 @@
+........F.F..FF............FF......                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert {'error': 'pr...ccess': False} == {'status': 'ok'}
+
+      Left contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Right contains 1 more item:
+      {'status': 'ok'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:526: AssertionError: assert {'error': 'pr...ccess': False} == {'status': 'ok'}
+E   AssertionError: assert {'error': 'pr...ccess': False} == {'status': 'ok'}
+
+      Left contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Right contains 1 more item:
+      {'status': 'ok'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:556: AssertionError: assert {'error': 'pr...ccess': False} == {'status': 'ok'}
+E   AssertionError: assert {'error': 'pr...ccess': False} == {'status': 'ok'}
+
+      Left contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Right contains 1 more item:
+      {'status': 'ok'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:594: AssertionError: assert {'error': 'pr...ccess': False} == {'status': 'ok'}
+E   AssertionError: assert {'error': 'pr...ccess': False} == {'status': 'ok'}
+
+      Left contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Right contains 1 more item:
+      {'status': 'ok'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:612: AssertionError: assert {'error': 'pr...ccess': False} == {'status': 'ok'}
+E   AssertionError: assert ['resume'] == ['release:io'...ux', 'resume']
+
+      At index 0 diff: 'resume' != 'release:io'
+      Right contains 2 more items, first extra item: 'release:aux'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:213: AssertionError: assert ['resume'] == ['release:io'...ux', 'resume']
+E   AssertionError: бросивший release() не повторяется на следующих тактах
+    assert 0 == 3
+     +  where 0 = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.FakeExecutor object at 0x000001E4ED5EE150>.releases
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:228: AssertionError: бросивший release() не повторяется на следующих тактах
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=36 enabled_violations=0 foreign_collections=0 max_pause_ms=31.532 total_pause_ms=34.0
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r9_work_target_after_not_confirmed_opens_intake_and_resumes_once
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r11_work_target_during_wait_resumes_the_paused_plugin
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r14_listing_failure_keeps_the_closed_list_and_work_target_opens_it
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r15_broken_hold_of_second_executor_does_not_leave_first_closed
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_work_target_releases_every_executor_before_first_resume
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_failed_release_is_retried_every_tick_with_one_error_per_series
+6 failed, 29 passed, 1 warning in 31.72s
