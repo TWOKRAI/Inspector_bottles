@@ -86,6 +86,7 @@
 | `multiprocess_prototype/backend/launch.py` | журнал 1.5 (`:728-756`) / 2.15d (`:560-610`) — кто второй, переносит ветку; F6 (`:780-815`) |
 | `multiprocess_prototype/recipes/{hikvision_letter_robot,letter_robot_sim}.yaml` | F2 (ветка серво) → F7c → word-layout P6 (по согласию) |
 | `frontend/widgets/chrome/run_control.py`, `frontend/bridge/process_manager_proxy.py` | 2.15b |
+| `Plugins/io/robot_io/plugin.py` | RIO1 → журнал 4.2 |
 
 Параллельно можно (разные файлы): F1k ∥ F3 ∥ N6 ∥ F7c ∥ F8f; F4 ∥ F1a; LK1 ∥ F4 (LK1 не трогает `health/__init__.py`;
 с F8f делит `process_module/DECISIONS.md` — после неё). Уже нарушают `no_god_files` (sentrux): `robot_driver_v2/driver.py`, `ops.py` — новых импортов туда не добавлять.
