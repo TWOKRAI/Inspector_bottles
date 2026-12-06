@@ -544,7 +544,16 @@ def test_journal_sections_follow_stats(qtbot):
     tree = tabs.tree_nav
     titles = [tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())]
 
-    assert titles == ["Логи", "Ошибки", "Статистика", "Команды приборов", "Отказы команд", "Неизвестные команды"]
+    assert titles == [
+        "Логи",
+        "Ошибки",
+        "Статистика",
+        "Команды приборов",
+        "Отказы команд",
+        "Неизвестные команды",
+        "Вердикты",
+        "Аудит",
+    ]
 
 
 def test_no_read_until_section_activated(qtbot):
