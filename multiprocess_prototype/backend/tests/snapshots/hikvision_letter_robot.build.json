@@ -812,6 +812,7 @@
                 "group"
               ],
               "delivery": "queued",
+              "protected": true,
               "queue": 1024,
               "retention_sec": 2592000,
               "storage": "hot",
@@ -906,6 +907,20 @@
               "retention_sec": 31536000.0,
               "retry": 3,
               "storage": "main"
+            },
+            "command_refusal": {
+              "cap_rows": 100000,
+              "collapse_events": [
+                "refuse"
+              ],
+              "collapse_sec": 60.0,
+              "delivery": "queued",
+              "enabled": true,
+              "exclude_ops": [],
+              "queue": 1024,
+              "retention_sec": 2592000.0,
+              "retry": 3,
+              "storage": "hot"
             },
             "device_command": {
               "cap_rows": 500000,
@@ -1171,6 +1186,7 @@
                   "group"
                 ],
                 "delivery": "queued",
+                "protected": true,
                 "queue": 1024,
                 "retention_sec": 2592000,
                 "storage": "hot",
@@ -1480,6 +1496,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -1574,6 +1591,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -2132,6 +2163,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -2226,6 +2258,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -2779,6 +2825,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -2873,6 +2920,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -3391,6 +3452,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -3485,6 +3547,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -3983,6 +4059,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -4077,6 +4154,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -4619,6 +4710,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -4713,6 +4805,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -5228,6 +5334,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -5322,6 +5429,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -5831,6 +5952,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -5925,6 +6047,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -6458,6 +6594,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -6552,6 +6689,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -7191,6 +7342,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -7285,6 +7437,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,
@@ -7863,6 +8029,7 @@
                     "group"
                   ],
                   "delivery": "queued",
+                  "protected": true,
                   "queue": 1024,
                   "retention_sec": 2592000,
                   "storage": "hot",
@@ -7957,6 +8124,20 @@
                   "retention_sec": 31536000.0,
                   "retry": 3,
                   "storage": "main"
+                },
+                "command_refusal": {
+                  "cap_rows": 100000,
+                  "collapse_events": [
+                    "refuse"
+                  ],
+                  "collapse_sec": 60.0,
+                  "delivery": "queued",
+                  "enabled": true,
+                  "exclude_ops": [],
+                  "queue": 1024,
+                  "retention_sec": 2592000.0,
+                  "retry": 3,
+                  "storage": "hot"
                 },
                 "device_command": {
                   "cap_rows": 500000,

@@ -94,7 +94,7 @@ observability:
         user_action:    {title: Действия пользователя, storage: hot, delivery: queued, queue: 1024, retention_sec: 7776000, cap_rows: 500000}
         # Отказы команд (поправка 49): цель `commands.default`.
         command_refusal: {title: Отказы команд, storage: hot, delivery: queued, queue: 1024,
-                          retention_sec: 2592000, cap_rows: 100000, collapse_events: [refuse],
+                          retention_sec: 2592000, cap_rows: 100000, protected: true, collapse_events: [refuse],
                           columns: [ts, process, op, reason_code, origin, author, subject, repeats, group]}
         # Команды, которых нет ни у одного исполнителя (поправка 86): цель `commands.unknown`.
         # Свой потолок — шумный поток имён не вытесняет настоящие отказы.

@@ -415,7 +415,7 @@ def test_hot_rebuild_config_matches_the_real_ipc_seam(scenario: _Scenario) -> No
         "вызовом sys_config_for_orchestrator — вход пришёл не тем швом, каким он едет в проде"
     )
     # Литерал: журналы с ``protected: true`` в system.yaml (измерено чтением файла 2026-12-02).
-    assert sorted(hot_floor or {}) == ["audit", "auth_audit", "device_command", "verdict"], (
+    assert sorted(hot_floor or {}) == ["audit", "auth_audit", "command_refusal", "device_command", "verdict"], (
         f"protected_floor горячей дороги назвал {sorted(hot_floor or {})!r} — пол защищённых журналов не довезён"
     )
     assert len(expected_app_section) == 12, (
