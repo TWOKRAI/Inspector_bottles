@@ -5,7 +5,8 @@
 1. Извлекает job-координаты из item[job_source] в process() (НЕ блокирующий).
 2. Кладёт координаты в локальную forward-deque (maxlen из конфига).
 3. Worker ``job_forwarder`` (LOOP) забирает из deque и шлёт
-   ``robot_enqueue_job`` в hub через DeviceHubClient (IPC request).
+   ``robot_enqueue_job`` в hub через DeviceHubClient (IPC request). На ``executor_busy`` (очередь hub занята)
+   воркер держит задание в руках и повторяет его с паузой, не больше ``hub_busy_retry_limit`` раз подряд.
 
 Команды плагина УДАЛЕНЫ — GUI теперь ходит напрямую в процесс devices.
 
@@ -35,6 +36,8 @@ from .registers import RobotIoRegisters
 
 # Интервал поллинга deque в job_forwarder, сек.
 _FORWARDER_POLL_S = 0.02
+# Пауза перед повтором задания, на которое hub ответил executor_busy, сек.
+_BUSY_RETRY_PAUSE_S = 0.2
 # Таймаут IPC-запроса к hub, сек.
 _HUB_REQUEST_TIMEOUT = 1.0
 # Сколько подписей отменённых при останове заданий называется поимённо.
@@ -210,10 +213,16 @@ class RobotIoPlugin(ProcessModulePlugin):
     def _job_label(job: dict) -> str:
         return job.get("_label") or job.get("_command") or "robot_enqueue_job"
 
-    def _count_dropped(self) -> None:
-        """Учесть потерю взятого форвардером задания и снять пометку «в отправке» одной секцией."""
+    def _count_dropped(self, *, preempted: bool = False) -> None:
+        """Учесть потерю взятого форвардером задания и снять пометку «в отправке» одной секцией.
+
+        ``preempted`` — потеря по отказу ``preempted``: ``jobs_preempted`` лишь часть ``jobs_dropped``, второго
+        счётчика потерь нет.
+        """
         with self._deque_lock:
             self._reg.jobs_dropped += 1
+            if preempted:
+                self._reg.jobs_preempted += 1
             self._in_flight = None
 
     def _count_forwarded(self) -> None:
@@ -224,7 +233,10 @@ class RobotIoPlugin(ProcessModulePlugin):
 
     def _report_dropped(self, job: dict, reason: str, context: str) -> None:
         """Одна health-запись на потерю; дополнительный ``log_warning`` не нужен."""
-        label = self._job_label(job)
+        self._report_dropped_as(self._job_label(job), reason, context)
+
+    def _report_dropped_as(self, label: str, reason: str, context: str) -> None:
+        """То же по готовой подписи: у взятого форвардером задания ``_command``/``_label`` из ``job`` уже вынуты."""
         self._note_job_dropped(label, reason)
         self._ctx.health.report_error(
             ResourceUnavailable(f"RobotIoPlugin: задание потеряно ({label}): {reason}"),
@@ -311,14 +323,20 @@ class RobotIoPlugin(ProcessModulePlugin):
                 continue
 
             try:
-                self._forward_job(job)
+                self._forward_job(job, stop_event, pause_event)
             finally:
                 # Страховка на непредвиденное исключение до учёта: пометка не переживает задание.
                 with self._deque_lock:
                     self._in_flight = None
 
-    def _forward_job(self, job: dict) -> None:
-        """Отправить одно взятое из очереди задание и учесть исход."""
+    def _forward_job(self, job: dict, stop_event: Any, pause_event: Any) -> None:
+        """Отправить одно взятое из очереди задание и учесть исход.
+
+        На ``executor_busy`` задание остаётся в руках воркера и уходит повторно (тем же клиентом, той же командой и
+        теми же аргументами) через ``_BUSY_RETRY_PAUSE_S``, не больше ``hub_busy_retry_limit`` раз подряд. В очередь
+        оно не возвращается: ``appendleft`` в полную очередь молча выбросил бы самое новое задание. Каждый исход
+        задания считается один раз и публикуется один раз; повторы в ``jobs_dropped``/``hub_errors`` и в health не идут.
+        """
         # Клиент читается один раз на задание: shutdown обнуляет атрибут из другого потока.
         client = self._client
         if client is None:
@@ -330,33 +348,64 @@ class RobotIoPlugin(ProcessModulePlugin):
         command = job.pop("_command", "robot_enqueue_job")
         # Подпись задания (для голоса отказа) — до запроса: в хаб ключ не уходит.
         label = job.pop("_label", None) or command
-        try:
-            result = client.request(
-                command,
-                job,
-                timeout=_HUB_REQUEST_TIMEOUT,
-            )
-        except Exception as exc:
-            self._count_dropped()
-            self._reg.hub_errors += 1
-            self._reg.last_error = str(exc)
-            self._note_job_dropped(label, str(exc))
-            # Один разъём на точку (ADR-PM-030 Р-9/Р-10): голос только через health,
-            # throttle=0.0 — на каждое отброшенное задание, с подписью.
-            self._ctx.health.report_error(exc, context="robot_io.forward", throttle=0.0, job=label)
-            self._last_was_error = True
-            self._publish_state()
-            return
+        # Счёт повторов этого задания: локальный, следующее задание начинает с нуля.
+        retries = 0
+        while True:
+            try:
+                result = client.request(
+                    command,
+                    job,
+                    timeout=_HUB_REQUEST_TIMEOUT,
+                )
+            except Exception as exc:
+                self._count_dropped()
+                self._reg.hub_errors += 1
+                self._reg.last_error = str(exc)
+                self._note_job_dropped(label, str(exc))
+                # Один разъём на точку (ADR-PM-030 Р-9/Р-10): голос только через health,
+                # throttle=0.0 — на каждое отброшенное задание, с подписью.
+                self._ctx.health.report_error(exc, context="robot_io.forward", throttle=0.0, job=label)
+                self._last_was_error = True
+                self._publish_state()
+                return
 
-        if result.get("status") == "ok":
-            self._count_forwarded()
-            self._reg.forward_ok = True
-            # once-per-transition: при восстановлении — лог
-            if self._last_was_error:
-                self._ctx.log_info("RobotIoPlugin: hub восстановлен")
-                self._last_was_error = False
-            self._publish_state()
-        else:
+            if result.get("status") == "ok":
+                self._count_forwarded()
+                self._reg.forward_ok = True
+                # once-per-transition: при восстановлении — лог
+                if self._last_was_error:
+                    self._ctx.log_info("RobotIoPlugin: hub восстановлен")
+                    self._last_was_error = False
+                self._publish_state()
+                return
+
+            code = result.get("error")
+            # Лимит читается живьём на каждом решении о повторе. Срок запроса (ключа error нет), system_stopping и
+            # прочие отказы не повторяются: после срока задание могло дойти до очереди хаба и исполниться дважды.
+            if code == "executor_busy" and retries < self._reg.hub_busy_retry_limit:
+                if self._wait_to_retry(stop_event, pause_event):
+                    retries += 1
+                    self._reg.hub_busy_retries += 1
+                    continue
+                self._count_dropped()
+                self._report_dropped_as(label, "останов во время повторов", "robot_io.forward.retry_stopped")
+                return
+
+            if code == "preempted":
+                # Задание вытеснено остановкой хаба; повтор бьётся в закрытый приём. Потеря громкая, но не hub_errors.
+                self._count_dropped(preempted=True)
+                self._note_job_dropped(label, "preempted")
+                self._ctx.health.report_error(
+                    ResourceUnavailable(f"hub отказ ({label}): preempted"),
+                    context="robot_io.forward.preempted",
+                    throttle=0.0,
+                    device_id=self._reg.device_id,
+                    hub_message="preempted",
+                    job=label,
+                )
+                self._publish_state()
+                return
+
             self._count_dropped()
             self._reg.hub_errors += 1
             error_msg = result.get("message", "неизвестная ошибка hub")
@@ -375,6 +424,30 @@ class RobotIoPlugin(ProcessModulePlugin):
             )
             self._last_was_error = True
             self._publish_state()
+            return
+
+    def _stopping(self, stop_event: Any) -> bool:
+        """Останов виден по двум разным сигналам: ``shutdown`` ставит ``_closed`` (``stop_event`` не трогает)."""
+        with self._deque_lock:
+            closed = self._closed
+        return closed or stop_event.is_set()
+
+    def _wait_to_retry(self, stop_event: Any, pause_event: Any) -> bool:
+        """Выждать паузу перед повтором. ``True`` — слать повтор; ``False`` — останов, задание не уходит.
+
+        Ожидание — срезами ``stop_event.wait`` (не ``time.sleep``) по монотонному дедлайну: останов слышен за срез.
+        Пока пауза плагина взведена, запросов нет, а дедлайн не растёт — после снятия паузы повтор идёт сразу.
+        """
+        deadline = time.monotonic() + _BUSY_RETRY_PAUSE_S
+        while not self._stopping(stop_event):
+            if pause_event.is_set():
+                stop_event.wait(_FORWARDER_POLL_S)
+                continue
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return True
+            stop_event.wait(min(left, _FORWARDER_POLL_S))
+        return False
 
     def _note_job_dropped(self, label: str, reason: str) -> None:
         """Запомнить отброшенное задание в регистрах (без логирования)."""
@@ -399,6 +472,8 @@ class RobotIoPlugin(ProcessModulePlugin):
                         "forward_ok": self._reg.forward_ok,
                         "jobs_forwarded": self._reg.jobs_forwarded,
                         "jobs_dropped": self._reg.jobs_dropped,
+                        "jobs_preempted": self._reg.jobs_preempted,
+                        "hub_busy_retries": self._reg.hub_busy_retries,
                         "hub_errors": self._reg.hub_errors,
                         "last_error": self._reg.last_error,
                         "last_dropped_job": self._reg.last_dropped_job,
