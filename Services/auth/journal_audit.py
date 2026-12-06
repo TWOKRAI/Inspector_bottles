@@ -15,8 +15,8 @@ Purpose: записать ``AuditEntry`` одной записью журнал�
 - JSONL-fallback старого писателя (Auth-007) не перенесён: запись, которую журнал не принял, теряется
   и попадает только в счётчик ``dropped`` и первое предупреждение.
 - Метода очистки или удаления нет: ``clear_audit`` старого хранилища на журнал не действует.
-- Секрет под безобидным ключом (``{"x": "<пароль>"}``) не ловится: убираются только ключи
-  ``password``, ``password_hash``, ``hash``, ``salt``, ``token``.
+- Секрет под ключом без слов ``password``, ``hash``, ``salt``, ``token``, ``secret`` в имени
+  (``{"x": "<пароль>"}``) не ловится: убираются только ключи, в имени которых (без учёта регистра) есть эти слова.
 
 Связь ``auth -> journal`` ради одного вызова не заводится: ``journal`` — любой объект с
 ``record(journal, event, /, **fields) -> int`` (тип ``Any``).
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from datetime import timezone
 from typing import Any
@@ -37,10 +38,13 @@ __all__ = ["JournalAuditWriter"]
 _JOURNAL = "auth_audit"
 
 #: Ключи, которые не попадают в журнал (сравнение без учёта регистра, ключ целиком).
-_SECRET_KEYS = frozenset({"password", "password_hash", "hash", "salt", "token"})
+_SECRET_WORDS = ("password", "hash", "salt", "token", "secret")
 
-#: Слова-секреты для строки, которую не удалось разобрать как JSON (поиск в нижнем регистре).
-_SECRET_WORDS = tuple(sorted(_SECRET_KEYS))
+#: Одна ``\uXXXX``-последовательность в тексте JSON (так ключ ``password`` пишут как ``password``).
+_UNICODE_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
+
+#: Потолок символов у ``entry_id``, ``username``, ``resource`` (в ``data`` и в ``summary``).
+_IDENTITY_CAP_CHARS = 256
 
 #: Замена строки, которая не разобралась как JSON и содержит слово-секрет.
 _REDACTED = "<redacted>"
@@ -66,13 +70,18 @@ def _cut_to_cap(text: str) -> str:
     return text  # недостижимо: целая строка не уложилась, а сумма по символам совпадает с длиной
 
 
+def _clip_identity(value: str | None) -> str | None:
+    """``entry_id``/``username``/``resource`` не длиннее ``_IDENTITY_CAP_CHARS`` символов; ``None`` остаётся."""
+    return None if value is None else value[:_IDENTITY_CAP_CHARS]
+
+
 def _strip_secrets(node: Any) -> tuple[Any, bool]:
     """Рекурсивно убирает секретные ключи; возвращает ``(новое значение, убрано ли что-то)``."""
     if isinstance(node, dict):
         removed = False
         result: dict[str, Any] = {}
         for key, value in node.items():
-            if isinstance(key, str) and key.lower() in _SECRET_KEYS:
+            if isinstance(key, str) and any(word in key.lower() for word in _SECRET_WORDS):
                 removed = True
                 continue
             clean, inner = _strip_secrets(value)
@@ -98,7 +107,7 @@ def _prepare_part(raw: str | None) -> str | None:
         cleaned, removed = _strip_secrets(json.loads(raw))
         text = json.dumps(cleaned, ensure_ascii=False) if removed else raw
     except (ValueError, RecursionError):
-        lowered = raw.lower()
+        lowered = _UNICODE_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), raw).lower()
         if any(word in lowered for word in _SECRET_WORDS):
             return _REDACTED
         text = raw
@@ -143,9 +152,11 @@ class JournalAuditWriter:
     def _fields(entry: AuditEntry) -> dict[str, Any]:
         """Поля ``record`` из записи аудита; наивный ``ts`` считается UTC."""
         moment = entry.ts if entry.ts.tzinfo is not None else entry.ts.replace(tzinfo=timezone.utc)
-        summary = f"{entry.username}: {entry.action_type}"
-        if entry.resource:
-            summary += f" {entry.resource}"
+        username = _clip_identity(entry.username)
+        resource = _clip_identity(entry.resource)
+        summary = f"{username}: {entry.action_type}"
+        if resource:
+            summary += f" {resource}"
         return {
             "ts": moment.timestamp(),
             "subject": entry.user_id,
@@ -154,9 +165,9 @@ class JournalAuditWriter:
             "summary": summary,
             "reason": entry.comment,
             "data": {
-                "entry_id": entry.entry_id,
-                "username": entry.username,
-                "resource": entry.resource,
+                "entry_id": _clip_identity(entry.entry_id),
+                "username": username,
+                "resource": resource,
                 "before": _prepare_part(entry.before_json),
                 "after": _prepare_part(entry.after_json),
             },
