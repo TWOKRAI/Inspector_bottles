@@ -25,9 +25,9 @@
 2. **п.2** в `_check_stop_protection` метку читать из `executor_manager.preempt_on_pause()` (сравнение идентичности с `get("device_io")`),
    не из `describe()["executors"]["device_io"]["preempt_on_pause"]`; `max_workers` по-прежнему из `describe()`.
 3. **п.3** две константы модуля `_DEVICE_IO = "device_io"`, `_DEVICE_STOP = "device_stop"`, заменить строки в `plugin.py`.
-4. **п.4 ЖДЁТ ЛИДА.** Литерал WARNING лид утверждает до правки; предложен: `device_hub: device_io.max_workers=<n> меньше числа приборов (<m>) — команды приборов могут ждать друг друга`,
+4. **п.4 — ЛИД УТВЕРДИЛ ДОСЛОВНО (2026-12-06), можно править.** Литерал: `device_hub: device_io.max_workers=<n> меньше числа приборов (<m>) — команды приборов могут ждать друг друга`,
    условие `total > workers`. Тесты: `test_workers_warning` было `(5)` с «приборов+1» -> стало `меньше числа приборов (5)`;
-   `test_workers_warning_registry_before_start` было `(6)` -> `(5)`. В отчёте — вход/было/стало. Если ответа нет — не править п.4.
+   `test_workers_warning_registry_before_start` было `(6)` -> `(5)`. В отчёте — вход/было/стало. Литералы в тестах — числа и строка, не из кода; одна WARNING за жизнь плагина.
 5. **п.5** `test_pause_scenarios_r1_r3` (`test_stop_not_blocked.py`): после F1p-R два вызова `reconcile_run_event` PAUSED не подтверждают
    (такт неблокирующий; единственный красный на слитом дереве). Срок PAUSED — литералом: R1 не позже 0,8 с (значения не из кода).
    Образец тактов и ожиданий — `multiprocess_framework/modules/process_module/tests/test_pause_preempt.py`.
