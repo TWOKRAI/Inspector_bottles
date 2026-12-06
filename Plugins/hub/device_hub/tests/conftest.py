@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -58,7 +59,7 @@ class _StopProtectedExecutors:
     """
 
     def __init__(self) -> None:
-        self.device_io = object()
+        self.device_io = SimpleNamespace(held=False)  # приём открыт: immediate-команды проходят
 
     def describe(self) -> dict:
         return {"executors": {"device_io": {"max_workers": 64}}}

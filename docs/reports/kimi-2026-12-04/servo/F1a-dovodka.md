@@ -40,7 +40,8 @@
 
 - Время начала B в приёмке 6 (`test_stop_a_then_b_measurement`, `-s`): `robot_stop B started 3.000 s after robot_stop A` — без изменений (остаток immediate).
 - Целевые: `test_hold_immediate.py` (8 тестов), `test_stop_not_blocked.py` (12), `test_spi_contract.py`, `test_no_private_driver_state.py` — зелёные.
-- Вся папка `Plugins/hub/device_hub/tests` по файлам: см. итоговую строку в разделе «Прогон всего каталога» ниже.
+- `Plugins/hub/device_hub/tests` — все файлы по группам до правки двойника `held`: 306 passed (spi/robot/op-команды), 58 passed (readiness, хук, t55), остальные 369 passed + 41 error (причина — двойник без `reset_mock`, исправлено). После исправлений прогнаны повторно только группы с красным; итоговой единой строки по каталогу нет (окно лида).
+- Файлы вне хаба, которые используют `DeviceHubPlugin` (`Services/device_hub/tests`, `multiprocess_prototype`, 17 файлов): 497 passed + 5 failed (двойник executor без `held`: `AttributeError`); после правки `test_c29_disconnect_acceptance`, `test_r2s1d_stop_gate_acceptance` повторно — 96 passed вместе с `test_hold_immediate`, `test_readiness_servo`.
 - RED до GREEN: тесты J1-J7 писались ПОСЛЕ кода и сразу зелёные; красного прогона без кода НЕ делал. Их красное — в инъекциях I1-I5 (предсказания в файле выше), матрицу гонит лид.
 
 ## Что оставил открытым / ненадёжным
