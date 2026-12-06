@@ -41,6 +41,7 @@ from Services.auth import (
 | `PasswordPolicy` | `validate(password)` | Проверить пароль по политике |
 | `PermissionsRegistry` | `register(name, description)` | Зарегистрировать permission |
 | `PermissionsRegistry` | `list_all()` | Все permissions |
+| `JournalAuditWriter` | `log(entry)` | `AuditEntry` -> запись журнала `auth_audit`; не бросает, сбои в `dropped`. `log` **блокирует** поток вызова на время `sync`-записи (не non-blocking); Auth-007 (JSONL-fallback) не перенесён, ждёт подтверждения владельца, до этого проводку в GUI не делать; убираются ключи, в имени которых (без учёта регистра) есть `password`, `hash`, `salt`, `token`, `secret`; остаток: секрет под ключом без этих слов не ловится; `entry_id`, `username`, `resource` режутся до 256 символов; не ловятся: ключи-двойники (`pwd`, `passwd`, `api_key`, `credential`, `authorization`, `cookie`), экранирования `\U0001d429...`, `\x70...`, буквы fullwidth; `hash`/`token` в имени удаляют поддерево целиком (`hashtag`, `max_tokens`); потолок 256 считается в символах, поэтому `data` может свернуться при 3x256 широких символах (`界`, `😀`) и обеих частях `before`/`after` на потолке |
 
 ## Зависимости
 
