@@ -1,0 +1,854 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 703 items
+
+<Dir kimi-servo>
+  <Package Plugins>
+    <Package hub>
+      <Package device_hub>
+        <Package tests>
+          <Module test_c60b_hook_acceptance.py>
+            <Function test_hook_returns_within_budget_when_robot_stop_hangs>
+            <Function test_hook_returns_within_budget_when_workers_lock_held_by_other_thread>
+            <Function test_robot_stop_from_hook_runs_on_other_thread_than_hook>
+            <Function test_hook_submits_no_operations_to_process_executor>
+            <Function test_exactly_one_stop_hook_then_shutdown>
+            <Function test_exactly_one_stop_two_hooks_in_a_row>
+            <Function test_exactly_one_stop_two_hooks_in_a_row_before_shutdown_even_if_stop_hangs>
+            <Function test_exactly_one_stop_two_hooks_from_different_threads_at_once>
+            <Function test_exactly_one_stop_shutdown_without_hook>
+            <Function test_stop_deadline_is_hook_moment_plus_budget>
+            <Function test_stop_deadline_is_not_shifted_to_shutdown_moment>
+            <Function test_connect_without_hook_connects_device>
+            <Function test_connect_after_hook_does_not_connect_device>
+            <Function test_connect_during_shutdown_without_hook_does_not_connect_device>
+            <Function test_shutdown_removes_device_workers[no_hook]>
+            <Function test_shutdown_removes_device_workers[after_hook]>
+            <Function test_shutdown_closes_thread_scope[no_hook]>
+            <Function test_shutdown_closes_thread_scope[after_hook]>
+            <Function test_shutdown_disconnects_drivers[no_hook]>
+            <Function test_shutdown_disconnects_drivers[after_hook]>
+            <Function test_shutdown_reports_unconfirmed_stop_to_health[no_hook]>
+            <Function test_shutdown_reports_unconfirmed_stop_to_health[after_hook]>
+            <Function test_robot_present_before_hook_gets_exactly_one_stop_over_whole_close>
+            <Function test_robot_added_after_hook_gets_exactly_one_stop_at_shutdown>
+            <Function test_shutdown_returns_only_after_hook_stop_requests_finished>
+            <Function test_shutdown_returns_after_deadline_when_hook_stop_never_finishes>
+            <Function test_hook_after_shutdown_does_nothing_and_does_not_raise>
+            <Function test_hook_on_plugin_without_configure_does_not_raise>
+            <Function test_hook_writes_request_stop_line_to_plugin_log>
+          <Module test_client.py>
+            <Class TestNormalizeResponse>
+              <Function test_direct_plugin_response>
+              <Function test_pm_success_with_result>
+              <Function test_pm_timeout>
+              <Function test_pm_error>
+              <Function test_non_dict_response>
+            <Class TestErrorBranchHazards>
+              <Function test_handler_result_not_mutated>
+              <Function test_handler_status_ok_under_failure_is_forced_to_error>
+            <Class TestDeviceHubClient>
+              <Function test_request_success>
+              <Function test_request_timeout>
+              <Function test_request_no_router>
+              <Function test_request_exception>
+              <Function test_custom_target_and_timeout>
+            <Class TestSendFireAndForget>
+              <Function test_send_fire_and_forget_success>
+              <Function test_send_fire_and_forget_no_router>
+              <Function test_send_fire_and_forget_no_send_async>
+              <Function test_send_fire_and_forget_does_not_call_request>
+          <Module test_device_hub_plugin.py>
+            <Class TestLifecycle>
+              <Function test_configure_creates_manager>
+              <Function test_configure_loads_existing_registry>
+              <Function test_start_creates_supervisor_worker>
+              <Function test_start_upserts_recipe_devices>
+              <Function test_start_recipe_origin_slug_preserved>
+              <Function test_start_recipe_origin_fallback>
+              <Function test_shutdown_disconnects_all>
+            <Class TestCrudCommands>
+              <Function test_device_upsert_and_list>
+              <Function test_device_upsert_persists>
+              <Function test_device_upsert_publishes_state>
+              <Function test_device_upsert_publishes_full_registry>
+              <Function test_device_remove_publishes_full_registry>
+              <Function test_device_remove>
+              <Function test_device_remove_nonexistent>
+              <Function test_device_upsert_many>
+            <Class TestDeviceSyncSet>
+              <Function test_sync_set_upserts_new_devices>
+              <Function test_sync_set_removes_stale_recipe_devices>
+              <Function test_sync_set_preserves_manual_devices>
+              <Function test_sync_set_removes_bridge_dependent_first>
+            <Class TestAsyncConnect>
+              <Function test_connect_returns_immediately>
+              <Function test_disconnect_returns_immediately>
+              <Function test_connect_nonexistent_device>
+              <Function test_supervisor_processes_connect_queue>
+            <Class TestKindValidation>
+              <Function test_vfd_command_to_robot_device>
+              <Function test_robot_command_to_vfd_device>
+              <Function test_missing_device_id>
+            <Class TestHikvisionCommands>
+              <Function test_hik_enum_without_device_id>
+              <Function test_hik_enum_sdk_unavailable>
+              <Function test_hik_release_without_device_id>
+              <Function test_hik_release_no_connected_cameras>
+            <Class TestResolveRegistryPath>
+              <Function test_absolute_path_unchanged>
+              <Function test_relative_path_from_project_root>
+              <Function test_relative_path_equals_repo_root_data>
+              <Function test_relative_path_not_above_repo>
+              <Function test_env_override>
+            <Class TestLegacyRegistryWarning>
+              <Function test_warns_once_when_only_legacy_exists>
+              <Function test_warns_when_only_legacy_robot_dir_exists>
+              <Function test_silent_when_new_exists>
+              <Function test_silent_when_new_robot_dir_exists>
+              <Function test_silent_with_data_dir_env>
+              <Function test_silent_for_absolute_path>
+              <Function test_never_copies_or_creates_legacy>
+              <Function test_second_configure_silent>
+              <Function test_check_failure_does_not_break_configure>
+            <Class TestCounters>
+              <Function test_successful_command_increments_ok>
+              <Function test_failed_command_increments_err>
+          <Module test_error_fields_acceptance.py>
+            <Function test_a_conflict_error_fields_survive[status]>
+            <Function test_a_conflict_error_fields_survive[code]>
+            <Function test_a_conflict_error_fields_survive[current_rev]>
+            <Function test_a_conflict_error_fields_survive[message]>
+            <Function test_b_bad_request_code_survives>
+            <Function test_b_bad_request_message_intact>
+            <Function test_c_transport_failure_is_exactly_status_and_message>
+            <Function test_d_success_false_without_status_is_error>
+            <Function test_d_success_false_without_status_keeps_code>
+            <Function test_e_reason_becomes_message>
+            <Function test_e_reason_case_keeps_code>
+            <Function test_h_success_result_gets_status_ok>
+          <Module test_failure_classes_device_hub_acceptance.py>
+            <Class TestCreateWorkerFalseFailureClass>
+              <Function test_worker_name_of_a_false_create_reaches_the_incident_structurally>
+              <Function test_two_devices_of_one_failure_class_give_two_facts_and_one_voice>
+            <Class TestCreateWorkerRaisesFailureClass>
+              <Function test_worker_name_of_a_raise_reaches_the_incident_structurally>
+              <Function test_two_devices_raising_one_class_give_two_facts_and_one_voice>
+              <Function test_two_failure_classes_in_one_context_do_not_silence_each_other>
+          <Module test_health_fault.py>
+            <Class TestDriverFaultIsolation>
+              <Function test_faulty_tick_contained_neighbor_alive>
+              <Function test_error_signal_grows>
+              <Function test_neighbor_publishes_snapshots>
+              <Function test_hub_and_supervisor_survive>
+          <Module test_hold_immediate.py>
+            <Function test_immediate_while_intake_closed[J1_jog_hold]>
+            <Function test_immediate_while_intake_closed[J2_jog_release]>
+            <Function test_immediate_while_intake_closed[J3_robot_stop]>
+            <Function test_immediate_while_intake_closed[J4_set_servo]>
+            <Function test_j5_after_confirmed_pause_jog_hold_reaches_driver>
+            <Function test_hub_own_command_not_closed>
+            <Function test_j6_marked_stop_executor_blocks_start>
+            <Function test_j7_label_read_from_preempt_on_pause_not_describe>
+          <Module test_hub_request_stop_hook.py>
+            <Function test_hook_returns_without_waiting_stop_threads>
+            <Function test_hook_does_not_wait_workers_lock>
+            <Function test_hook_deadline_counted_from_hook>
+            <Function test_hook_latches_supervisor>
+            <Function test_shutdown_after_hook_keeps_phase_steps>
+            <Function test_shutdown_waits_hook_threads>
+            <Function test_hook_twice_and_parallel_requests_once>
+            <Function test_hook_direct_after_shutdown_and_unconfigured_is_noop>
+            <Function test_shutdown_without_hook_latches_supervisor>
+            <Function test_hook_puts_nothing_on_executor>
+            <Function test_late_robot_not_delayed_by_hung_neighbour>
+            <Function test_new_driver_object_under_same_id_gets_one_stop>
+            <Function test_hook_then_shutdown_sends_one_raw_call_per_robot>
+          <Module test_integration_smoke.py>
+            <Class TestIntegrationSmoke>
+              <Function test_robot_upsert_connect_job>
+              <Function test_kind_validation_vfd_to_robot>
+              <Function test_vfd_bridge_upsert>
+              <Function test_device_describe>
+              <Function test_device_protocols>
+              <Function test_full_registry_lifecycle>
+          <Module test_lifecycle_regressions.py>
+            <Class TestReconnectWorkerLifecycle>
+              <Function test_disconnect_removes_worker_name>
+              <Function test_reconnect_after_disconnect_creates_new_worker>
+            <Class TestInitialConnectFailWorker>
+              <Function test_worker_created_for_failed_connect>
+            <Class TestRecipeDevicesAutoConnect>
+              <Function test_recipe_devices_in_conn_queue>
+              <Function test_recipe_device_without_auto_connect_still_queued>
+            <Class TestDeviceRemoveStopsWorker>
+              <Function test_remove_stops_worker>
+              <Function test_remove_then_readd_same_id>
+            <Class TestDesiredStateDisconnect>
+              <Function test_disconnect_stays_disconnected_after_ensure_iterations>
+              <Function test_desired_false_stops_existing_worker>
+            <Class TestRemoveEnsureRace>
+              <Function test_remove_then_ensure_no_zombie_worker>
+              <Function test_ensure_skips_missing_driver>
+            <Class TestCreateWorkerFalse>
+              <Function test_create_worker_false_not_recorded>
+          <Module test_no_private_access.py>
+            <Function test_no_manager_private_access>
+          <Module test_op_commands.py>
+            <Function test_device_hub_plugin_has_77_commands_59_generated>
+            <Function test_generated_docs_description_or_fallback>
+            <Function test_copy_on_write_parent_unchanged>
+            <Function test_factory_binds_each_method_to_its_own_operation>
+            <Function test_route_and_needs_link_choose_the_path>
+            <Function test_taken_name_raises_without_partial_install>
+            <Function test_existing_cmd_attribute_raises>
+            <Function test_op_commands_descriptions_are_the_59>
+            <Function test_command_options_data_command_has_executor_key_and_description>
+            <Function test_command_options_driver_command_description_only_and_plain_commands_empty>
+            <Function test_command_options_executor_on_all_nonimmediate_commands_and_park_all>
+            <Function test_command_options_args_from_schema>
+            <Function test_safe_call_counters_written_under_lock>
+            <Function test_safe_call_counters_exact_under_parallel_calls>
+          <Module test_r2s1_plugin_default.py>
+            <Function test_default_config_refuses_job_and_park_all_under_latch_does_not_move>
+          <Module test_readiness_and_pause.py>
+            <Function test_red1_reason_by_connection_state[disconnected]>
+            <Function test_red1_reason_by_connection_state[connecting]>
+            <Function test_red1_reason_by_connection_state[disconnecting]>
+            <Function test_red1_reason_by_connection_state[error]>
+            <Function test_red1_reason_by_connection_state[failed]>
+            <Function test_red1_snapshot_entry_with_ts_key_is_read>
+            <Function test_red1_latest_publication_wins>
+            <Function test_red1_each_device_gets_its_own_reason_in_recipe_order>
+            <Function test_red2_all_desired_connected_is_empty>
+            <Function test_red2_only_the_not_connected_device_is_listed>
+            <Function test_red2_operator_disconnected_device_is_not_listed>
+            <Function test_red2_snapshot_does_not_depend_on_state_plane>
+            <Function test_red2_no_publication_lists_every_desired_device_in_recipe_order>
+            <Function test_red2_empty_recipe_is_ready>
+            <Function test_red3_readiness_returns_while_another_thread_holds_a_lock[plugin_workers_lock]>
+            <Function test_red3_readiness_returns_while_another_thread_holds_a_lock[manager_registry_lock]>
+            <Function test_red3_readiness_does_not_raise_when_manager_raises_on_any_access>
+            <Function test_red3_readiness_before_configure_does_not_raise>
+            <Function test_red3_unreadable_state_gives_the_literal_fallback[_conn_snapshot]>
+            <Function test_red3_unreadable_state_gives_the_literal_fallback[_desired_connected]>
+            <Function test_red4_wiring_supervisor_and_tick_worker_feed_the_snapshot>
+            <Function test_red5_pause_v2_robot_gets_stop_soft_and_no_park>
+            <Function test_red5_pause_does_not_latch_shutdown>
+            <Function test_red6_pause_vfd_gets_stop>
+            <Function test_red6_pause_v1_robot_gets_abort_mode_1>
+            <Function test_red6_pause_covers_every_connected_robot_and_vfd>
+            <Function test_red6_resume_after_pause_sends_no_commands>
+            <Function test_red7_failure_of_one_device_stops_the_rest_then_raises[r_a-error_reply]>
+            <Function test_red7_failure_of_one_device_stops_the_rest_then_raises[r_a-raises]>
+            <Function test_red7_failure_of_one_device_stops_the_rest_then_raises[r_b-error_reply]>
+            <Function test_red7_failure_of_one_device_stops_the_rest_then_raises[r_b-raises]>
+            <Function test_red7_failure_of_one_device_stops_the_rest_then_raises[v_c-error_reply]>
+            <Function test_red7_failure_of_one_device_stops_the_rest_then_raises[v_c-raises]>
+            <Function test_red7_not_connected_device_is_skipped_silently[no_driver]>
+            <Function test_red7_not_connected_device_is_skipped_silently[driver_down]>
+            <Function test_red8_after_pause_the_driver_accepts_new_jog_and_job>
+            <Function test_red8_queued_jobs_keep_going_after_pause>
+          <Module test_readiness_keep_latch.py>
+            <Function test_home_running_warning_key_out_of_spec>
+            <Function test_home_running_stop_key_failure>
+            <Function test_servo_on_clears_reason_and_job_reaches_robot>
+            <Function test_keep_latch_silent_when_paused_or_pausing>
+            <Function test_stop_start_after_home_releases>
+            <Function test_v1_vfd_and_default_park_unchanged>
+          <Module test_readiness_pause_hazards.py>
+            <Function test_red9_sync_set_widens_readiness_and_pause_to_the_new_set>
+            <Function test_red9_sync_set_reports_new_ids_in_the_order_of_the_sent_devices>
+            <Function test_red9_device_outside_the_recipe_is_stopped_by_pause_but_not_listed_by_readiness>
+            <Function test_red9_removed_connected_device_is_not_listed_and_comes_back_not_connected>
+            <Function test_red9_remove_clears_a_stale_error_of_a_device_without_a_driver>
+            <Function test_red10_parallel_publications_lose_no_snapshot_entry_and_readiness_never_raises>
+            <Function test_red11_pause_twice_repeats_the_same_commands_and_accumulates_nothing>
+            <Function test_red11_pause_leaves_a_set_shutdown_latch_alone>
+            <Function test_red11_readiness_does_not_wait_for_a_slow_pause>
+            <Function test_red12_manager_error_reply_is_a_failure_and_pause_raises_after_the_walk>
+            <Function test_red12_any_reply_other_than_status_ok_is_a_failure[error]>
+            <Function test_red12_any_reply_other_than_status_ok_is_a_failure[busy]>
+            <Function test_red12_any_reply_other_than_status_ok_is_a_failure[empty]>
+            <Function test_red12_any_reply_other_than_status_ok_is_a_failure[no_status_key]>
+            <Function test_review_sync_set_window_lists_the_new_device_instead_of_an_empty_answer>
+            <Function test_review_sync_set_failed_upsert_is_not_listed_and_keeps_the_previous_wish>
+            <Function test_review_is_connected_raising_stops_the_others_then_raises_once>
+            <Function test_review_logger_failure_inside_pause_does_not_abort_the_walk>
+            <Function test_review_readiness_logs_only_the_first_failure_of_a_series>
+          <Module test_readiness_pause_v2.py>
+            <Function test_r6a_hanging_tick_goes_stale_within_deadline>
+            <Function test_r6b_set_conn_does_not_refresh_age_while_tick_hangs>
+            <Function test_r6c_released_tick_clears_stale>
+            <Function test_r6d_healthy_tick_keeps_ready_for_three_seconds>
+            <Function test_r7_threshold_off_or_invalid_never_goes_stale[absent]>
+            <Function test_r7_threshold_off_or_invalid_never_goes_stale[zero]>
+            <Function test_r7_threshold_off_or_invalid_never_goes_stale[none]>
+            <Function test_r7_threshold_off_or_invalid_never_goes_stale[abc]>
+            <Function test_r7_threshold_off_or_invalid_never_goes_stale[true]>
+            <Function test_r8a_tick_raises_while_driver_down_reports_not_connected>
+            <Function test_r8b_three_consecutive_raises_with_link_up_report_link_error>
+            <Function test_r8b_series_raise_raise_ok_raise_raise_stays_ready>
+            <Function test_r8c_first_tick_raises_then_healthy_worker_survives>
+            <Function test_r8d_first_tick_raises_and_is_connected_raises_reports_link_error>
+            <Function test_r9a_slow_robot_does_not_delay_belt_stop>
+            <Function test_r9b_failed_pause_thrice_raises_and_stops_every_device_on_every_call>
+            <Function test_r9b_resume_then_pause_stops_robot_again>
+            <Function test_r9c_pause_after_clock_jump_stops_robot_again>
+            <Function test_r9d_second_pause_without_resume_stops_again>
+            <Function test_r10a_tick_worker_record_then_failed_connect_gives_error>
+            <Function test_r10b_foreign_publish_does_not_change_connection_fact>
+            <Function test_r10c_budget_constants>
+            <Function test_r10c_slow_command_raises_within_budget>
+            <Function test_r10c_slow_command_gives_exactly_one_scope_incident>
+            <Function test_r10c_pause_does_not_mark_plugin_shutting_down>
+            <Function test_r10c_disconnected_device_is_skipped>
+            <Function test_r10c_resume_sends_no_command>
+          <Module test_readiness_pause_v2_hazards.py>
+            <Function test_b1_set_conn_from_many_threads_loses_nothing>
+            <Function test_b2_pause_after_failed_pause_and_start_resends_stop_to_every_device>
+            <Function test_b2_stop_still_in_flight_is_not_resent_and_resent_after_it_ends>
+            <Function test_b2_resume_then_pause_sends_stop_to_every_device>
+            <Function test_b3_tick_hanging_from_the_first_tick_goes_stale>
+            <Function test_b6_threshold_unset_hanging_tick_stays_ready_right_after_clock_jump>
+            <Function test_b4a_remove_then_sync_set_does_not_inherit_old_age>
+            <Function test_b4b_disconnect_then_connect_does_not_inherit_old_age>
+            <Function test_b4c_desired_false_then_true_does_not_inherit_old_age>
+            <Function test_b4d_zombie_tick_returning_after_disconnect_does_not_write_age>
+            <Function test_b7_health_failure_in_tick_exception_branch_keeps_worker_and_fact>
+            <Function test_b4e_zombie_tick_returning_after_remove_writes_nothing_to_store>
+            <Function test_b4f_zombie_tick_raising_after_remove_writes_nothing_to_store>
+            <Function test_b10_state_write_failure_in_tick_exception_branch_keeps_worker>
+            <Function test_b8_tick_fails_limit_one_reports_link_error_from_first_exception>
+            <Function test_b8_tick_fails_limit_two_waits_for_second_exception>
+            <Function test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[zero]>
+            <Function test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[neg]>
+            <Function test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[float]>
+            <Function test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[str3]>
+            <Function test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[true]>
+            <Function test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[abc]>
+            <Function test_b8_absent_tick_fails_limit_is_silent_default_three>
+            <Function test_b5_slow_pause_window_entered_to_release_is_measured_and_short>
+          <Module test_readiness_servo.py>
+            <Function test_paused_failure_literal>
+            <Function test_locked_text>
+            <Function test_no_key_running_is_failure>
+            <Function test_running_warning_default[warning]>
+            <Function test_running_stop_key>
+            <Function test_bad_key_stop_and_warning[halt]>
+            <Function test_bad_key_stop_and_warning[bool_true]>
+            <Function test_pausing_flag_failure>
+            <Function test_pausing_flag_cleared_when_pause_raises[sweep_raises]>
+            <Function test_pausing_flag_cleared_when_pause_raises[device_error]>
+            <Function test_born_running_reconnect_out_of_spec>
+            <Function test_non_base_driver_no_crash[running]>
+            <Function test_non_base_driver_no_crash[paused]>
+            <Function test_disconnected_and_vfd_no_servo_reason[running]>
+            <Function test_disconnected_and_vfd_no_servo_reason[paused]>
+          <Module test_readiness_servo_hazards.py>
+            <Function test_readiness_survives_concurrent_servo_dict_churn>
+            <Function test_pause_base_exception_clears_flag>
+            <Function test_removed_device_old_driver_not_read>
+            <Function test_two_robots_reason_per_device>
+            <Function test_c20_servo_change_between_hub_reads_keeps_reason[off]>
+            <Function test_c20_servo_change_between_hub_reads_keeps_reason[locked]>
+            <Function test_resume_skips_device_operator_disconnected>
+            <Function test_connected_robot_has_servo_reason_while_next_connect_blocks>
+            <Function test_snapshot_never_connected_without_servo_driver[first_connect]>
+            <Function test_snapshot_never_connected_without_servo_driver[disconnect_connect]>
+            <Function test_readiness_takes_no_lock_and_no_transport>
+          <Module test_recipe_params_reach_driver_acceptance.py>
+            <Function test_robot_driver_gets_limit_zero_from_recipe_params>
+            <Function test_vfd_driver_gets_limit_zero_from_recipe_params>
+            <Function test_robot_driver_without_params_keeps_default_three>
+            <Function test_vfd_driver_without_params_keeps_default_three>
+            <Function test_limit_zero_never_gives_up_on_closed_port>
+            <Function test_limit_zero_keeps_desired_connected_on_closed_port>
+            <Function test_default_limit_gives_up_on_closed_port>
+            <Function test_default_limit_drops_desired_connected_on_closed_port>
+          <Module test_registry_root_acceptance.py>
+            <Function test_b1_relative_path_resolves_to_repo_root>
+            <Function test_b2_relative_path_is_inside_repo_root>
+            <Function test_b3_env_data_dir_wins>
+            <Function test_b4_absolute_path_returned_as_is>
+            <Function test_b5_legacy_registry_file_gives_one_warning>
+            <Function test_b5_legacy_file_untouched_and_new_not_created>
+            <Function test_b6_legacy_robot_dir_only_gives_one_warning>
+            <Function test_b7_new_registry_exists_no_warning>
+            <Function test_b7_env_data_dir_set_no_warning>
+            <Function test_b7_absolute_registry_path_no_warning>
+            <Function test_b7_no_legacy_place_no_warning>
+            <Function test_b8_second_configure_after_registry_created_no_warning>
+            <Function test_b9_legacy_check_oserror_does_not_break_configure>
+          <Module test_reply_envelope_acceptance.py>
+            <Function test_belt_status_like_result_preserves_fields_without_status_key>
+            <Function test_result_with_status_ok_and_payload_preserves_payload>
+            <Function test_handler_error_message_is_preserved_verbatim>
+            <Function test_transport_timeout_becomes_error_with_literal_message>
+            <Function test_non_dict_result_is_wrapped_under_result_key>
+            <Function test_pult_web_api_status_exposes_encoder_via_real_client>
+            <Function test_failure_text_from_result_reason_or_error[reason]>
+            <Function test_failure_text_from_result_reason_or_error[inner_error]>
+          <Module test_resume_run_start.py>
+            <Function test_keep_park_readiness_empty>
+            <Function test_resume_releases_keep_latch>
+            <Function test_resume_with_servo_dropped_keeps_latch>
+            <Function test_resume_failure_logged_not_raised[raises]>
+            <Function test_resume_failure_logged_not_raised[error_status]>
+            <Function test_resume_does_nothing_for_v1_and_vfd>
+            <Function test_resume_passes_over_v1_and_vfd_to_v2>
+          <Module test_robot_park_all_command.py>
+            <Function test_command_through_router_on_executor>
+            <Function test_command_without_executor_refuses>
+            <Function test_command_refuses_after_hook>
+            <Function test_command_error_reply_kept>
+            <Function test_command_exception_is_error_reply>
+          <Module test_robot_park_all_plugin_acceptance.py>
+            <Function test_command_is_declared_by_the_plugin>
+            <Function test_registered_on_device_stop_executor_for_all_keys>
+            <Function test_without_executor_refuses_with_literal_and_robots_untouched>
+            <Function test_after_hook_command_called_directly_refuses_hub_stopping>
+            <Function test_before_hook_command_is_not_refused_as_stopping>
+            <Function test_through_router_normal_path_replies_once_off_router_thread>
+            <Function test_control_closed_intake_refuses_any_executor_command_system_stopping>
+            <Function test_through_router_after_intake_closed_executor_refuses_system_stopping>
+            <Function test_end_to_end_real_driver_through_router_and_executor>
+          <Module test_robot_v2_commands.py>
+            <Function test_device_and_store_refusals>
+            <Function test_revision_conflict_carries_current_rev>
+            <Function test_bad_key_data_invalid_and_not_yaml>
+            <Function test_bad_args_constant_text_without_input_values[point_save-args0]>
+            <Function test_bad_args_constant_text_without_input_values[point_save-args1]>
+            <Function test_bad_args_constant_text_without_input_values[point_save-args2]>
+            <Function test_bad_args_constant_text_without_input_values[point_save-args3]>
+            <Function test_bad_args_constant_text_without_input_values[point_delete-args4]>
+            <Function test_bad_args_constant_text_without_input_values[point_delete-args5]>
+            <Function test_bad_args_constant_text_without_input_values[frame_teach-args6]>
+            <Function test_bad_args_constant_text_without_input_values[frame_teach-args7]>
+            <Function test_bad_args_constant_text_without_input_values[program_get-args8]>
+            <Function test_bad_args_constant_text_without_input_values[program_get-args9]>
+            <Function test_bad_args_constant_text_without_input_values[program_save-args10]>
+            <Function test_bad_args_constant_text_without_input_values[program_save-args11]>
+            <Function test_bad_args_constant_text_without_input_values[program_save-args12]>
+            <Function test_bad_args_constant_text_without_input_values[program_delete-args13]>
+            <Function test_args_not_a_dict_is_bad_args>
+            <Function test_param_get_all_scales_to_engineering_units>
+            <Function test_d2_refusal_before_connection_check>
+            <Function test_one_store_per_process_shared_by_plugin_and_manager>
+            <Function test_robot_data_command_without_device_id>
+            <Function test_descriptions_go_with_registration_refusal_only_logged>
+            <Function test_param_get_all_applies_robot_params_and_config_epoch_without_file>
+            <Function test_param_get_all_file_wins_over_robot_params>
+            <Function test_param_get_all_bad_override_or_epoch_refused_and_args_cannot_inject>
+            <Function test_store_oserror_answers_constant_text_and_logs_full_error>
+          <Module test_robot_v2_commands_acceptance.py>
+            <Function test_program_save_list_get_delete_offline>
+            <Function test_stale_rev_refused_with_text>
+            <Function test_points_offline>
+            <Function test_frame_teach_from_three_points>
+            <Function test_param_get_all>
+            <Function test_refusals>
+            <Function test_v2_generic_write_refused>
+            <Function test_catalogue_descriptions>
+            <Function test_old_names_work_as_before>
+            <Function test_program_save_without_base_rev_refused>
+          <Module test_robot_v2_connect_data.py>
+            <Function test_bad_override_refused_without_exception>
+            <Function test_wdg_zero_override_refused_with_wdg_text>
+            <Function test_params_file_not_a_mapping_refused>
+            <Function test_invalid_store_key_refused>
+            <Function test_params_file_oserror_refused_with_constant_text>
+          <Module test_robot_v2_params_acceptance.py>
+            <Function test_connect_takes_params_from_file>
+            <Function test_bad_params_file_rejects_connect>
+            <Function test_wdg_zero_rejects_connect>
+            <Function test_strict_int_overrides_rejected_visibly>
+            <Function test_bad_override_with_existing_file_rejected>
+          <Module test_robot_v2_scope.py>
+            <Function test_s1_disconnect_between_jog_ack_and_jog_record_still_stops_robot>
+            <Function test_s2_launch_during_jog_release_stop_in_flight_is_busy_jog>
+            <Function test_s3_final_program_state_published_before_busy_cleared>
+            <Function test_s4_spawn_scope_closed_clears_flags_and_answers_text>
+            <Function test_s5_spawn_value_error_answers_name_busy_and_logs_error>
+            <Function test_s6_spawn_failure_after_jog_ack_sends_stop>
+            <Function test_s7_last_hold_written_before_lease_thread_starts>
+            <Function test_s8_jog_release_while_spawn_in_flight_handle_none>
+            <Function test_s9_survivor_visible>
+            <Function test_s10_manager_shutdown_logs_disconnect_failure_and_continues>
+            <Function test_s11_phase1_hard_stops_long_move_within_window>
+            <Function test_s12_stopping_and_shutdown_latch>
+            <Function test_s13_tick_loop_wakes_on_stop_event>
+            <Function test_s14_survivor_of_plain_disconnect_reaches_health>
+            <Function test_s15_supervisor_does_nothing_after_shutdown>
+            <Function test_s16_stop_between_stopping_check_and_run_chunks_still_aborts>
+          <Module test_robot_v2_scope_acceptance.py>
+            <Function test_driver_threads_belong_to_given_scope>
+            <Function test_scope_close_stops_jog_and_leaves_no_threads>
+            <Function test_manager_shutdown_stops_program_and_joins>
+            <Function test_plugin_shutdown_leaves_no_driver_threads>
+            <Function test_spawnless_driver_keeps_working>
+            <Function test_two_robots_share_scope>
+            <Function test_configure_failure_closes_scope>
+            <Function test_plugin_shutdown_two_robots_within_window>
+          <Module test_spi_commands_acceptance.py>
+            <Function test_a1_commands_are_exactly_the_77_names>
+            <Function test_a2_all_77_registered_in_real_command_manager_without_noise>
+            <Function test_a3_robot_v2_description_is_literal[robot_param_get_all]>
+            <Function test_a3_robot_v2_description_is_literal[robot_point_list]>
+            <Function test_a3_robot_v2_description_is_literal[robot_point_save]>
+            <Function test_a3_robot_v2_description_is_literal[robot_point_delete]>
+            <Function test_a3_robot_v2_description_is_literal[robot_frame_list]>
+            <Function test_a3_robot_v2_description_is_literal[robot_frame_teach]>
+            <Function test_a3_robot_v2_description_is_literal[robot_program_list]>
+            <Function test_a3_robot_v2_description_is_literal[robot_program_get]>
+            <Function test_a3_robot_v2_description_is_literal[robot_program_save]>
+            <Function test_a3_robot_v2_description_is_literal[robot_program_delete]>
+            <Function test_a3_robot_v2_description_is_literal[robot_param_set]>
+            <Function test_a3_robot_v2_description_is_literal[robot_param_apply]>
+            <Function test_a3_robot_v2_description_is_literal[robot_stop]>
+            <Function test_a3_robot_v2_description_is_literal[robot_servo]>
+            <Function test_a3_robot_v2_description_is_literal[robot_do_set]>
+            <Function test_a3_robot_v2_description_is_literal[robot_jog_step]>
+            <Function test_a3_robot_v2_description_is_literal[robot_jog_hold]>
+            <Function test_a3_robot_v2_description_is_literal[robot_jog_release]>
+            <Function test_a3_robot_v2_description_is_literal[robot_point_capture]>
+            <Function test_a3_robot_v2_description_is_literal[robot_program_run]>
+            <Function test_a3_robot_v2_description_is_literal[robot_program_abort]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_enqueue_job]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_return_job]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_send_test_job]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_abort]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_set_mode]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_jog]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_jog_abort]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_set_servo]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_set_robot_config]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_get_robot_config]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_get_telemetry]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_read_echo]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_set_manual_mode]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_clear_queue]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_set_encoder_offset]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_toolchange]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_exchange_log_get]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_exchange_log_set]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_polyline]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_circle]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_square]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_set_pen]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_set_speed]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_set_travel]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_set_accel]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_set_pass_size]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_set_overlap]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_abort]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[robot_draw_progress]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[vfd_run]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[vfd_set_freq]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[vfd_stop]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[vfd_reset_fault]>
+            <Function test_a3_c2_remaining_34_descriptions_are_literal[vfd_get_status]>
+            <Function test_a4_missing_device_id_literal_error[robot_stop]>
+            <Function test_a4_missing_device_id_literal_error[robot_point_list]>
+            <Function test_a4_missing_device_id_literal_error[robot_exchange_log_get]>
+            <Function test_a4_missing_device_id_literal_error[vfd_run]>
+            <Function test_a5_robot_command_for_vfd_device_names_expected_kind>
+            <Function test_a5_vfd_command_for_robot_device_names_expected_kind>
+            <Function test_a5_pair_right_kind_does_not_get_the_kind_error>
+            <Function test_a6_exchange_log_get_for_created_unconnected_robot_is_ok>
+            <Function test_a6_exchange_log_get_without_driver_literal_error>
+            <Function test_a7_point_list_of_unconnected_robot_with_store_is_ok>
+            <Function test_a7_servo_of_unconnected_robot_literal_error>
+            <Function test_a8_exactly_17_cmd_functions_11_device_and_6_hik>
+            <Function test_a8_no_robot_or_vfd_cmd_nodes_in_class>
+            <Function test_a8_commands_literal_has_no_robot_or_vfd_keys>
+            <Function test_a9_install_op_commands_extends_subclass_only>
+            <Function test_a9_generated_command_reaches_fake_driver_call>
+            <Function test_a10a_install_op_commands_with_taken_name_raises>
+            <Function test_a19_robot_driver_route_commands_call_driver_with_stripped_op[delta_v2]>
+            <Function test_a19_robot_driver_route_commands_call_driver_with_stripped_op[delta_universal3]>
+            <Function test_a19_vfd_commands_call_driver_with_stripped_op>
+            <Function test_a13_device_read_without_register_transport_literal_error>
+            <Function test_a20_degradable_dependent_gets_disconnected_publication>
+            <Function test_a20_plain_base_dependent_gets_no_publication_and_no_disconnect>
+            <Function test_a20_object_without_set_degraded_does_not_block_the_next_dependent>
+            <Function test_a14_disconnect_mid_connect_sets_pending_and_ends_disconnected>
+            <Function test_a14_magicmock_driver_connect_false_publishes_error_not_disconnecting>
+            <Function test_a15_stop_threads_only_for_the_robot>
+            <Function test_a24_shutdown_with_plain_object_and_base_driver>
+            <Function test_a25_request_disconnect_error_is_reported_and_disconnect_completes>
+            <Function test_a17_point_list_through_router_runs_off_router_thread>
+            <Function test_a18_executor_metadata_on_data_commands_only>
+            <Function test_a22_point_list_without_device_id_through_router_key_missing>
+            <Function test_a23_without_executors_command_registered_sync_one_warning>
+          <Module test_spi_hazards.py>
+            <Function test_request_disconnect_runs_under_workers_lock_before_disconnect_is_queued>
+            <Function test_request_disconnect_failure_is_reported_outside_workers_lock>
+          <Module test_stop_not_blocked.py>
+            <Function test_other_device_starts_fast>
+            <Function test_stop_preempts_waiting_same_device>
+            <Function test_running_then_stop_repeat>
+            <Function test_park_all_off_device_io>
+            <Function test_no_device_io_targets_all>
+            <Function test_immediate_ops_classified>
+            <Function test_flood_on_a_refuses_only_a>
+            <Function test_workers_warning>
+            <Function test_workers_warning_registry_before_start>
+            <Function test_pause_scenarios_r1_r3>
+            <Function test_unprotected_stop_reason>
+            <Function test_stop_a_then_b_measurement>
+          <Module test_t53c_stop_acceptance.py>
+            <Function test_echo_text_by_window[\u0430]>
+            <Function test_echo_text_by_window[\u0431]>
+            <Function test_echo_text_by_window[\u0432]>
+            <Function test_echo_text_by_window[\u0433]>
+            <Function test_echo_text_by_window[\u0434]>
+            <Function test_idle_disconnect_writes_only>
+          <Module test_t53f_m6_guard.py>
+            <Function test_rehold_after_failed_release_new_generation_gets_process_stop>
+          <Module test_t53r2_stop_acceptance.py>
+            <Function test_a1_one_robot_never_confirms_shutdown_within_budget[a1_jog]>
+            <Function test_a1_one_robot_never_confirms_shutdown_within_budget[a1_program]>
+            <Function test_a1_one_robot_never_confirms_exactly_one_stop_write[a1_jog]>
+            <Function test_a1_one_robot_never_confirms_exactly_one_stop_write[a1_program]>
+            <Function test_a2_peer_unconfirmed_shutdown_within_budget>
+            <Function test_a2_peer_unconfirmed_exactly_one_write_per_robot>
+            <Function test_a2_second_robot_stop_is_not_held_behind_first>
+            <Function test_a2b_peer_reply_held_shutdown_within_budget>
+            <Function test_a2b_peer_reply_held_write_counts_one_retry_for_r1_one_for_r2>
+            <Function test_a2b_peer_reply_held_retry_only_after_timed_out_write>
+            <Function test_a2b_second_robot_write_arrives_within_gap_of_first_arrival>
+            <Function test_a3_both_unconfirmed_shutdown_within_budget>
+            <Function test_a3_both_unconfirmed_exactly_one_write_per_robot>
+            <Function test_a4_both_confirm_shutdown_within_budget>
+            <Function test_a4_both_confirm_exactly_one_write_per_robot>
+            <Function test_a4_both_confirm_robots_end_not_moving>
+            <Function test_a5_idle_robot_gets_one_soft_stop_write>
+            <Function test_a6_first_write_fails_exactly_one_retry>
+            <Function test_a6_first_write_fails_shutdown_within_budget>
+            <Function test_a7_no_leaked_threads_or_roots_after_scenario[a1_jog]>
+            <Function test_a7_no_leaked_threads_or_roots_after_scenario[a1_program]>
+            <Function test_a7_no_leaked_threads_or_roots_after_scenario[a2]>
+            <Function test_a7_no_leaked_threads_or_roots_after_scenario[a2b]>
+            <Function test_a7_no_leaked_threads_or_roots_after_scenario[a3]>
+            <Function test_a7_no_leaked_threads_or_roots_after_scenario[a4]>
+            <Function test_a7_no_leaked_threads_or_roots_after_scenario[a5]>
+            <Function test_a7_no_leaked_threads_or_roots_after_scenario[a6]>
+          <Module test_t53r2_stop_hazards.py>
+            <Function test_one_silent_robot_one_stop_write_within_deadline>
+            <Function test_silent_r1_does_not_delay_r2>
+            <Function test_failed_write_retried_exactly_once>
+            <Function test_missing_echo_sets_last_error>
+            <Function test_operator_robot_stop_writes_after_latch>
+            <Function test_start_program_racing_phase1_leaves_no_survivors_or_roots>
+            <Function test_second_request_stop_all_after_scope_close_does_not_raise>
+            <Function test_spawn_failure_still_writes_one_stop_per_moving_robot[closed]>
+            <Function test_spawn_failure_still_writes_one_stop_per_moving_robot[generic]>
+            <Function test_jog_lock_held_stop_written_without_lock>
+            <Function test_driver_without_spawn_refuses_threaded_ops>
+            <Function test_rehold_after_failed_release_stop_then_process_stop_writes>
+            <Function test_jog_cont_in_flight_during_lockless_stop_gets_its_own_stop>
+            <Function test_job_in_motion_process_stop_one_write_tick_exits_fast[confirms]>
+            <Function test_job_in_motion_process_stop_one_write_tick_exits_fast[silent]>
+            <Function test_driver_without_spawn_refuses_return_job_and_tick_keeps_it_visible>
+            <Function test_abort_rejects_bad_level_with_constant_text>
+            <Function test_echo_check_ignores_stop_of_previous_session>
+            <Function test_echo_check_bounded_when_peer_read_is_held>
+            <Function test_echo_reads_stop_at_budget_boundary_no_stop_thread_survives>
+            <Function test_program_stop_after_g0_then_progress_does_not_repeat_stop>
+            <Function test_second_process_stop_while_motion_alive_writes_once>
+            <Function test_plugin_shutdown_scope_closed_spawn_is_quiet_and_writes_one_stop>
+            <Function test_stop_during_program_start_at_most_two_writes>
+            <Function test_plugin_shutdown_two_idle_robots_one_soft_write_each>
+            <Function test_individual_disconnect_stops_only_that_idle_robot>
+            <Function test_idle_robot_disconnect_after_process_stop_no_second_write>
+            <Function test_idle_robot_shutdown_after_operator_stop_still_writes>
+            <Function test_shutdown_after_jog_release_long_ago_writes_one_stop>
+          <Module test_t54_calib_commands_acceptance.py>
+            <Function test_b1_belt_reply_fields>
+            <Function test_b1_belt_values_land_on_robot_and_in_file>
+            <Function test_b2_minus_x_gives_direction_2_and_writes_both_params>
+            <Function test_b3_dry_run_reports_result_without_applying>
+            <Function test_b3_dry_run_leaves_robot_and_params_file_untouched>
+            <Function test_b4_bad_arguments_refused_and_robot_untouched[\u043d\u0435\u0442 marks]>
+            <Function test_b4_bad_arguments_refused_and_robot_untouched[\u043e\u0434\u043d\u0430 \u043e\u0442\u043c\u0435\u0442\u043a\u0430]>
+            <Function test_b4_bad_arguments_refused_and_robot_untouched[encoder \u0434\u0440\u043e\u0431\u043d\u044b\u0439]>
+            <Function test_b4_bad_arguments_refused_and_robot_untouched[encoder 2**31 \u0432\u043d\u0435 32 \u0431\u0438\u0442 \u0441\u043e \u0437\u043d\u0430\u043a\u043e\u043c]>
+            <Function test_b4_bad_arguments_refused_and_robot_untouched[x_mm - true]>
+            <Function test_b4_bad_arguments_refused_and_robot_untouched[dry_run - \u0441\u0442\u0440\u043e\u043a\u0430]>
+            <Function test_b4_control_same_arguments_without_defect_are_accepted>
+            <Function test_b5_belt_math_refusals_pass_through_and_robot_untouched[\u0445\u043e\u0434 10 \u043c\u043c]>
+            <Function test_b5_belt_math_refusals_pass_through_and_robot_untouched[\u0443\u0433\u043e\u043b 5 \u0433\u0440\u0430\u0434\u0443\u0441\u043e\u0432]>
+            <Function test_b5_belt_math_refusals_pass_through_and_robot_untouched[\u044d\u043d\u043a\u043e\u0434\u0435\u0440 \u0440\u0430\u0432\u0435\u043d]>
+            <Function test_b6_stale_base_rev_refused_with_current_rev>
+            <Function test_b6_stale_base_rev_refused_even_when_nothing_to_write>
+            <Function test_b7_frame_from_three_saved_points_reports_fit>
+            <Function test_b7_frame_is_listed_with_fitted_origin>
+            <Function test_b7_repeat_with_same_name_replaces_frame>
+            <Function test_b7_missing_point_refused>
+            <Function test_b7_point_in_foreign_frame_refused>
+            <Function test_b8_tools_report_full_set_both_ok>
+            <Function test_b8_tools_report_names_missing_point>
+            <Function test_b8_tools_report_does_not_change_points_revision>
+            <Function test_b9_command_is_in_plugin_commands[robot_calib_belt]>
+            <Function test_b9_command_is_in_plugin_commands[robot_calib_frame]>
+            <Function test_b9_command_is_in_plugin_commands[robot_calib_tools]>
+            <Function test_b9_commands_have_nonempty_catalog_description>
+            <Function test_b9_frame_and_tools_answer_without_robot_link>
+            <Function test_b9_belt_without_robot_link_is_refused_and_file_untouched[write]>
+            <Function test_b9_belt_without_robot_link_is_refused_and_file_untouched[dry_run]>
+          <Module test_t55_plugins_v2_acceptance.py>
+            <Function test_b1_draw_plugin_to_hub_to_driver_v2_program_done>
+            <Function test_b2_two_strokes_program_done_and_robot_ends_at_home>
+            <Function test_b2_pen_lifts_between_strokes>
+            <Function test_b3_point_outside_zone_refused_via_plugin>
+            <Function test_b3_point_outside_zone_refused_by_hub_command>
+            <Function test_b4_bad_arguments_refused_with_constant_text_and_valid_call_ok>
+            <Function test_b5_feed_job_from_io_plugin_reaches_driver_jobs_done>
+            <Function test_b6_v1_robot_draw_polyline_still_ok>
+          <Module test_tick_fails_limit_real_driver_v2.py>
+            <Function test_r0_direct_tick_raises_when_method_is_replaced[dispatch]>
+            <Function test_r0_direct_tick_raises_when_method_is_replaced[park_step]>
+            <Function test_r1_isolated_raises_keep_link_and_worker>
+            <Function test_r2_three_dispatch_raises_in_a_row_report_link_error>
+            <Function test_r3_three_park_step_raises_in_a_row_report_link_error>
+            <Function test_r4_success_resets_streak_link_error_only_on_third_after_it>
+            <Function test_r5_limit_one_reports_link_error_from_first_raise>
+            <Function test_r5_limit_two_waits_for_second_raise>
+            <Function test_r5_invalid_limit_falls_back_to_default_three_with_one_warning[zero]>
+            <Function test_r5_invalid_limit_falls_back_to_default_three_with_one_warning[str]>
+            <Function test_r6_after_injection_removed_next_tick_restores_connected>
+  <Package Services>
+    <Package device_hub>
+      <Package tests>
+        <Module test_spi_contract.py>
+          <Function test_opspec_defaults>
+          <Function test_opspec_is_frozen>
+          <Function test_opspec_executor_with_immediate_raises_each_alone_ok>
+          <Function test_opsource_key_from_default>
+          <Function test_command_table_default_sources_has_59_commands>
+          <Function test_command_table_routes_and_links>
+          <Function test_command_table_shared_robot_ops_one_row_one_object>
+          <Function test_command_table_descriptions_are_the_55>
+          <Function test_command_table_conflict_raises_equal_duplicate_kept_once>
+          <Function test_op_specs_match_driver_ops_table[RobotDriver]>
+          <Function test_op_specs_match_driver_ops_table[RobotDriverV2]>
+          <Function test_op_specs_match_driver_ops_table[VfdDriver]>
+          <Function test_robot_v2_ops_order_matches_ops_table>
+          <Function test_op_specs_sizes>
+          <Function test_kind_table_rows>
+          <Function test_plugin_commands_are_op_specs_of_kind_table>
+          <Function test_new_kind_row_gives_commands_and_factory>
+          <Function test_op_added_to_driver_op_specs_becomes_command>
+          <Function test_subclass_in_table_row_is_created_and_non_driver_row_refused>
+          <Function test_subclass_without_own_kinds_keeps_parent_commands>
+          <Function test_subclass_kinds_cannot_drop_or_change_parent_command>
+          <Function test_command_sources_refuses_ops_without_prefix_and_repeated_kind>
+          <Function test_base_defaults_are_plain_class_attributes[OP_SPECS-value0]>
+          <Function test_base_defaults_are_plain_class_attributes[stop_aware-False]>
+          <Function test_base_defaults_are_plain_class_attributes[transport-None]>
+          <Function test_base_defaults_are_plain_class_attributes[disconnect_pending-False]>
+          <Function test_base_defaults_are_plain_class_attributes[stop_unconfirmed-False]>
+          <Function test_base_defaults_are_plain_class_attributes[stop_unconfirmed_text-None]>
+          <Function test_base_defaults_are_plain_class_attributes[last_io-None]>
+          <Function test_base_request_disconnect_default>
+          <Function test_set_degraded_default_and_vfd>
+          <Function test_protocol_member_list>
+          <Function test_driver_conforms_to_device_driver[RobotDriver]>
+          <Function test_driver_conforms_to_device_driver[RobotDriverV2]>
+          <Function test_driver_conforms_to_device_driver[VfdDriver]>
+          <Function test_driver_conforms_to_device_driver[HikvisionDriver]>
+          <Function test_driver_conforms_to_device_driver[GenericModbusDriver]>
+          <Function test_spi_imports_only_stdlib>
+          <Function test_no_duck_typing_on_drivers>
+          <Function test_duck_typing_guard_sees_data_flow[getter]>
+          <Function test_duck_typing_guard_sees_data_flow[inline]>
+          <Function test_duck_typing_guard_sees_data_flow[snapshot_comprehension]>
+          <Function test_duck_typing_guard_sees_data_flow[loop]>
+          <Function test_duck_typing_guard_sees_data_flow[subscript]>
+          <Function test_duck_typing_guard_sees_data_flow[annotated]>
+          <Function test_duck_typing_guard_sees_data_flow[closure_renamed]>
+          <Function test_duck_typing_guard_sees_data_flow[not_driver]>
+          <Function test_reconnect_throttle_intervals_per_class_are_literals>
+          <Function test_reconnect_due_gate_opens_once_per_interval>
+          <Function test_reconnect_initial_mark_per_class_is_literal>
+          <Function test_class_with_request_stop_without_stop_aware_raises>
+          <Function test_class_with_stop_aware_without_request_stop_raises>
+          <Function test_stop_aware_not_plain_bool_on_class_raises>
+          <Function test_stop_aware_property_from_mixin_outside_base_raises>
+          <Function test_class_with_both_or_neither_is_defined_and_inherits>
+          <Function test_five_shipped_drivers_are_defined_with_matching_pair>
+          <Function test_driver_options_by_kind_and_protocol>
+          <Function test_client_factory_for_v2_protocol_does_not_reach_v1>
+
+============================== warnings summary ===============================
+Plugins\hub\device_hub\tests\test_c60b_hook_acceptance.py:50
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_c60b_hook_acceptance.py:50: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_hub_request_stop_hook.py:37
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_hub_request_stop_hook.py:37: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_readiness_and_pause.py:44
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:44: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(120)
+
+Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:47
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:47: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(120)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:108
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:108: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:114
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:114: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:120
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:120: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:126
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:126: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:156
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:156: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:165
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:165: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:174
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:174: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:183
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:183: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py:26
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_robot_park_all_command.py:26: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:43
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:43: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Plugins\hub\device_hub\tests\test_t55_plugins_v2_acceptance.py:40
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_t55_plugins_v2_acceptance.py:40: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(150)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+======================== 703 tests collected in 0.83s =========================

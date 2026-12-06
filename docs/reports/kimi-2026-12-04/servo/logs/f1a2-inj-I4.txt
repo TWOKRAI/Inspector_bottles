@@ -1,0 +1,742 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 703 items
+
+Plugins\hub\device_hub\tests\test_c60b_hook_acceptance.py .............. [  1%]
+...............                                                          [  4%]
+Plugins\hub\device_hub\tests\test_client.py ................             [  6%]
+Plugins\hub\device_hub\tests\test_device_hub_plugin.py ................. [  8%]
+.............................                                            [ 12%]
+Plugins\hub\device_hub\tests\test_error_fields_acceptance.py ........... [ 14%]
+.                                                                        [ 14%]
+Plugins\hub\device_hub\tests\test_failure_classes_device_hub_acceptance.py . [ 14%]
+....                                                                     [ 15%]
+Plugins\hub\device_hub\tests\test_health_fault.py ....                   [ 15%]
+Plugins\hub\device_hub\tests\test_hold_immediate.py .......F             [ 17%]
+Plugins\hub\device_hub\tests\test_hub_request_stop_hook.py ............. [ 18%]
+                                                                         [ 18%]
+Plugins\hub\device_hub\tests\test_integration_smoke.py ......            [ 19%]
+Plugins\hub\device_hub\tests\test_lifecycle_regressions.py ............  [ 21%]
+Plugins\hub\device_hub\tests\test_no_private_access.py .                 [ 21%]
+Plugins\hub\device_hub\tests\test_op_commands.py ..............          [ 23%]
+Plugins\hub\device_hub\tests\test_r2s1_plugin_default.py .               [ 23%]
+Plugins\hub\device_hub\tests\test_readiness_and_pause.py FFFFFFFFFFFFFFF [ 25%]
+F....F................                                                   [ 29%]
+Plugins\hub\device_hub\tests\test_readiness_keep_latch.py FFFFFF         [ 29%]
+Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py FFFFFF..F.. [ 31%]
+...FF..F                                                                 [ 32%]
+Plugins\hub\device_hub\tests\test_readiness_pause_v2.py FFFFFFFFFFFFFF.. [ 34%]
+...FF......                                                              [ 36%]
+Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py ....FFFF [ 37%]
+FFF...FFFFFFFFFF                                                         [ 39%]
+Plugins\hub\device_hub\tests\test_readiness_servo.py FFFFFFFFFFFFFFF     [ 41%]
+Plugins\hub\device_hub\tests\test_readiness_servo_hazards.py FFFFFFFFFFF [ 43%]
+                                                                         [ 43%]
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py . [ 43%]
+.......                                                                  [ 44%]
+Plugins\hub\device_hub\tests\test_registry_root_acceptance.py .......... [ 46%]
+...                                                                      [ 46%]
+Plugins\hub\device_hub\tests\test_reply_envelope_acceptance.py ........  [ 47%]
+Plugins\hub\device_hub\tests\test_resume_run_start.py F.F....            [ 48%]
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py .....        [ 49%]
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py .. [ 49%]
+.......                                                                  [ 50%]
+Plugins\hub\device_hub\tests\test_robot_v2_commands.py ................. [ 53%]
+..........                                                               [ 54%]
+Plugins\hub\device_hub\tests\test_robot_v2_commands_acceptance.py ...... [ 55%]
+....                                                                     [ 55%]
+Plugins\hub\device_hub\tests\test_robot_v2_connect_data.py .....         [ 56%]
+Plugins\hub\device_hub\tests\test_robot_v2_params_acceptance.py .....    [ 57%]
+Plugins\hub\device_hub\tests\test_robot_v2_scope.py ................     [ 59%]
+Plugins\hub\device_hub\tests\test_robot_v2_scope_acceptance.py ........  [ 60%]
+Plugins\hub\device_hub\tests\test_spi_commands_acceptance.py ........... [ 62%]
+........................................................................ [ 72%]
+.......                                                                  [ 73%]
+Plugins\hub\device_hub\tests\test_spi_hazards.py ..                      [ 73%]
+Plugins\hub\device_hub\tests\test_stop_not_blocked.py ............       [ 75%]
+Plugins\hub\device_hub\tests\test_t53c_stop_acceptance.py ......         [ 76%]
+Plugins\hub\device_hub\tests\test_t53f_m6_guard.py .                     [ 76%]
+Plugins\hub\device_hub\tests\test_t53r2_stop_acceptance.py ............. [ 78%]
+..............                                                           [ 80%]
+Plugins\hub\device_hub\tests\test_t53r2_stop_hazards.py ................ [ 82%]
+.............                                                            [ 84%]
+Plugins\hub\device_hub\tests\test_t54_calib_commands_acceptance.py ..... [ 85%]
+...........................                                              [ 89%]
+Plugins\hub\device_hub\tests\test_t55_plugins_v2_acceptance.py ........  [ 90%]
+Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py ..F [ 90%]
+FFFFFFFF                                                                 [ 91%]
+Services\device_hub\tests\test_spi_contract.py ......................... [ 95%]
+.................................                                        [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: assert [] == [{'reason': '...': 'failure'}]
+
+      Right contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_hold_immediate.py:146: AssertionError: assert [] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:151: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:151: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:151: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}
+      Left contains one more item: {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:151: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}
+      Left contains one more item: {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:151: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:159: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}
+      Left contains one more item: {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:166: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'vfd_belt: ошибка связи'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:182: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:199: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'vfd_belt не подключено'}
+      Left contains one more item: {'reason': 'vfd_belt не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:208: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:222: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:230: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...ailure'}, ...] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'vfd_belt не подключено'}
+      Left contains one more item: {'reason': 'robot_aux не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:241: AssertionError: assert [{'reason': '...ailure'}, ...] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:255: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}
+      Left contains one more item: {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:282: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}
+      Left contains one more item: {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:282: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:372: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...out_of_spec'}] == [{'reason': '...out_of_spec'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'out_of_spec', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}
+      Left contains one more item: {'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»', 'severity': 'out_of_spec'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_keep_latch.py:69: AssertionError: assert [{'reason': '...out_of_spec'}] == [{'reason': '...out_of_spec'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}
+      Left contains one more item: {'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_keep_latch.py:75: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...out_of_spec'}] == [{'reason': '...out_of_spec'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'out_of_spec', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}
+      Left contains one more item: {'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»', 'severity': 'out_of_spec'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_keep_latch.py:83: AssertionError: assert [{'reason': '...out_of_spec'}] == [{'reason': '...out_of_spec'}]
+E   AssertionError: assert [{'reason': '...out_of_spec'}] == [{'reason': '...out_of_spec'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'out_of_spec', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}
+      Left contains one more item: {'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»', 'severity': 'out_of_spec'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_keep_latch.py:96: AssertionError: assert [{'reason': '...out_of_spec'}] == [{'reason': '...out_of_spec'}]
+E   AssertionError: assert [{'reason': '...out_of_spec'}] == [{'reason': '...out_of_spec'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'out_of_spec', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}
+      Left contains one more item: {'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»', 'severity': 'out_of_spec'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_keep_latch.py:137: AssertionError: assert [{'reason': '...out_of_spec'}] == [{'reason': '...out_of_spec'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_keep_latch.py:161: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'r_a не подключено'}
+      Left contains one more item: {'reason': 'v_b не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:96: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'zz_last не подключено'}
+      Left contains one more item: {'reason': 'mm не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:125: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:143: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:156: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'r_x: ошибка связи'}
+      Left contains one more item: {'reason': 'r_x: ошибка связи', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:170: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: [[{'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}, {'reason': '...оров не снимается (device_io)', 'severity': 'failure'}, {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}]]
+    assert [[{'reason': ...ilure'}], ...] == []
+
+      Left contains 23076 more items, first extra item: [{'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}, {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}]
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:258: AssertionError: [[{'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}, {'reason': '...оров не снимается (device_io)', 'severity': 'failure'}, {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}]]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:335: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:432: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'r_ok не подключено'}
+      Left contains one more item: {'reason': 'r_ok не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:472: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:555: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+E   AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+E   AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+E   AssertionError: из 145 замеров не пусты 145: [[{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}], [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}]]
+    assert (145 > 50 and not [[{'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}], [{'reason':...lure'}], [{'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}], ...])
+     +  where 145 = len([[{'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}], [{'reason':...lure'}], [{'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}], ...])
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:458: AssertionError: из 145 замеров не пусты 145: [[{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}], [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}]]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:490: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:490: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:490: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:490: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:490: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: не дождались за 1.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main не подключено'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main не подключено'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 1.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main не подключено'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main не подключено'}]
+E   AssertionError: после двух исключений подряд связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:525: AssertionError: после двух исключений подряд связь ещё не ошибочна
+E   AssertionError: серия прервана успешным тиком: подряд меньше трёх
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:534: AssertionError: серия прервана успешным тиком: подряд меньше трёх
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:544: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: не дождались за 1.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 1.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]
+E   AssertionError: не дождались за 1.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main не подключено'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 1.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main не подключено'}]
+E   AssertionError: обвязка: после подключения очередью устройство должно быть готово
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:648: AssertionError: обвязка: после подключения очередью устройство должно быть готово
+E   AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:158: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:197: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: до первого хода нового воркера возраст не проверяется
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:214: AssertionError: до первого хода нового воркера возраст не проверяется
+E   AssertionError: до первого хода нового воркера возраст не проверяется
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:231: AssertionError: до первого хода нового воркера возраст не проверяется
+E   AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 2.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: нет обновления связи'}]
+E   AssertionError: факт связи должен быть опубликован до отчётов
+    assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main не подключено'}
+      Left contains one more item: {'reason': 'robot_main не подключено', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:267: AssertionError: факт связи должен быть опубликован до отчётов
+E   AssertionError: не дождались за 1.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 1.5 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}]
+E   AssertionError: после одного исключения при лимите 2 связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:381: AssertionError: после одного исключения при лимите 2 связь ещё не ошибочна
+E   AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:393: AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+E   AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:393: AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+E   AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:393: AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+E   AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:393: AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+E   AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:393: AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+E   AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:393: AssertionError: негодный лимит: умолчание 3, после двух исключений связь ещё не ошибочна
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:403: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py:434: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: assert ['failure', 'failure'] == ['failure']
+
+      Left contains one more item: 'failure'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_servo.py:255: AssertionError: assert ['failure', 'failure'] == ['failure']
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_servo.py:146: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_servo.py:146: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main не подключено'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main не подключено'}]
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': пульс HB_PC не записан: ModbusIOError: r2s1: инъекция сбоя обмена
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': подключение не удалось: ConnectionError: транспорт не подключился
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': подключение не удалось: ConnectionError: транспорт не подключился
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': подключение не удалось: ConnectionError: транспорт не подключился
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': подключение не удалось: ConnectionError: транспорт не подключился
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main не подключено'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main не подключено'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main не подключено'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main не подключено'}]
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': пульс HB_PC не записан: ModbusIOError: r2s1: инъекция сбоя обмена
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': подключение не удалось: ConnectionError: транспорт не подключился
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': подключение не удалось: ConnectionError: транспорт не подключился
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': подключение не удалось: ConnectionError: транспорт не подключился
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'robot_main': подключение не удалось: ConnectionError: транспорт не подключился
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main не подключено'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main не подключено'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}, {'severity': 'failure', 'reason': 'r_b: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}, {'severity': 'failure', 'reason': 'r_b: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}, {'severity': 'failure', 'reason': 'r_b: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}, {'severity': 'failure', 'reason': 'r_b: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'out_of_spec', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}, {'severity': 'failure', 'reason': 'r_b: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}, {'severity': 'failure', 'reason': 'r_b: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}, {'severity': 'failure', 'reason': 'r_b: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'r_a: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}, {'severity': 'failure', 'reason': 'r_b: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: assert [[{'reason': ...: 'failure'}]] == [[{'reason': ...: 'failure'}]]
+
+      At index 0 diff: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}] != [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_servo_hazards.py:378: AssertionError: assert [[{'reason': ...: 'failure'}]] == [[{'reason': ...: 'failure'}]]
+E   AssertionError: assert [[{'reason': ...: 'failure'}]] == [[{'reason': ...: 'failure'}]]
+
+      At index 0 diff: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}] != [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_servo_hazards.py:415: AssertionError: assert [[{'reason': ...: 'failure'}]] == [[{'reason': ...: 'failure'}]]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_v2.py:311: AssertionError: не дождались за 8.0 с: readiness == [{'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]; последний ответ readiness: [{'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'}, {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}]
+E   AssertionError: assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_resume_run_start.py:241: AssertionError: assert [{'reason': '...': 'failure'}] == []
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»'}
+      Left contains one more item: {'reason': 'robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_resume_run_start.py:272: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: после шага 1
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:208: AssertionError: после шага 1
+E   AssertionError: после шага 1: связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:230: AssertionError: после шага 1: связь ещё не ошибочна
+E   AssertionError: после шага 1: связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:230: AssertionError: после шага 1: связь ещё не ошибочна
+E   AssertionError: после шага 1: подряд меньше трёх
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:258: AssertionError: после шага 1: подряд меньше трёх
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}
+      Left contains one more item: {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:279: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+E   AssertionError: лимит 2: после первого броска связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:287: AssertionError: лимит 2: после первого броска связь ещё не ошибочна
+E   AssertionError: негодный лимит: умолчание 3, после двух бросков связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:300: AssertionError: негодный лимит: умолчание 3, после двух бросков связь ещё не ошибочна
+E   AssertionError: негодный лимит: умолчание 3, после двух бросков связь ещё не ошибочна
+    assert [{'reason': '...': 'failure'}] == []
+
+      Left contains one more item: {'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:300: AssertionError: негодный лимит: умолчание 3, после двух бросков связь ещё не ошибочна
+E   AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+
+      At index 0 diff: {'severity': 'failure', 'reason': 'СТОП не защищён: очередь команд приборов не снимается (device_io)'} != {'severity': 'failure', 'reason': 'robot_main: ошибка связи'}
+      Left contains one more item: {'reason': 'robot_main: ошибка связи', 'severity': 'failure'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py:315: AssertionError: assert [{'reason': '...': 'failure'}] == [{'reason': '...': 'failure'}]
+============================== warnings summary ===============================
+Plugins\hub\device_hub\tests\test_c60b_hook_acceptance.py:50
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_c60b_hook_acceptance.py:50: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_hub_request_stop_hook.py:37
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_hub_request_stop_hook.py:37: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_readiness_and_pause.py:44
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:44: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(120)
+
+Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:47
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:47: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(120)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:108
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:108: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:114
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:114: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:120
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:120: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:126
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:126: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:156
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:156: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:165
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:165: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:174
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:174: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:183
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:183: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py:26
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_robot_park_all_command.py:26: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:43
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:43: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Plugins\hub\device_hub\tests\test_t55_plugins_v2_acceptance.py:40
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_t55_plugins_v2_acceptance.py:40: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(150)
+
+Plugins/hub/device_hub/tests/test_c60b_hook_acceptance.py::test_hook_returns_within_budget_when_robot_stop_hangs
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/hub/device_hub/tests/test_hold_immediate.py::test_j7_label_read_from_preempt_on_pause_not_describe
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red1_reason_by_connection_state[disconnected]
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red1_reason_by_connection_state[connecting]
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red1_reason_by_connection_state[disconnecting]
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red1_reason_by_connection_state[error]
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red1_reason_by_connection_state[failed]
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red1_snapshot_entry_with_ts_key_is_read
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red1_latest_publication_wins
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red1_each_device_gets_its_own_reason_in_recipe_order
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red2_all_desired_connected_is_empty
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red2_only_the_not_connected_device_is_listed
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red2_operator_disconnected_device_is_not_listed
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red2_snapshot_does_not_depend_on_state_plane
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red2_no_publication_lists_every_desired_device_in_recipe_order
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red2_empty_recipe_is_ready
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red3_readiness_returns_while_another_thread_holds_a_lock[plugin_workers_lock]
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red3_readiness_returns_while_another_thread_holds_a_lock[manager_registry_lock]
+FAILED Plugins/hub/device_hub/tests/test_readiness_and_pause.py::test_red4_wiring_supervisor_and_tick_worker_feed_the_snapshot
+FAILED Plugins/hub/device_hub/tests/test_readiness_keep_latch.py::test_home_running_warning_key_out_of_spec
+FAILED Plugins/hub/device_hub/tests/test_readiness_keep_latch.py::test_home_running_stop_key_failure
+FAILED Plugins/hub/device_hub/tests/test_readiness_keep_latch.py::test_servo_on_clears_reason_and_job_reaches_robot
+FAILED Plugins/hub/device_hub/tests/test_readiness_keep_latch.py::test_keep_latch_silent_when_paused_or_pausing
+FAILED Plugins/hub/device_hub/tests/test_readiness_keep_latch.py::test_stop_start_after_home_releases
+FAILED Plugins/hub/device_hub/tests/test_readiness_keep_latch.py::test_v1_vfd_and_default_park_unchanged
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_red9_sync_set_widens_readiness_and_pause_to_the_new_set
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_red9_sync_set_reports_new_ids_in_the_order_of_the_sent_devices
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_red9_device_outside_the_recipe_is_stopped_by_pause_but_not_listed_by_readiness
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_red9_removed_connected_device_is_not_listed_and_comes_back_not_connected
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_red9_remove_clears_a_stale_error_of_a_device_without_a_driver
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_red10_parallel_publications_lose_no_snapshot_entry_and_readiness_never_raises
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_red11_readiness_does_not_wait_for_a_slow_pause
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_review_sync_set_window_lists_the_new_device_instead_of_an_empty_answer
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_review_sync_set_failed_upsert_is_not_listed_and_keeps_the_previous_wish
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_hazards.py::test_review_readiness_logs_only_the_first_failure_of_a_series
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r6a_hanging_tick_goes_stale_within_deadline
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r6b_set_conn_does_not_refresh_age_while_tick_hangs
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r6c_released_tick_clears_stale
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r6d_healthy_tick_keeps_ready_for_three_seconds
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r7_threshold_off_or_invalid_never_goes_stale[absent]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r7_threshold_off_or_invalid_never_goes_stale[zero]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r7_threshold_off_or_invalid_never_goes_stale[none]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r7_threshold_off_or_invalid_never_goes_stale[abc]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r7_threshold_off_or_invalid_never_goes_stale[true]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r8a_tick_raises_while_driver_down_reports_not_connected
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r8b_three_consecutive_raises_with_link_up_report_link_error
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r8b_series_raise_raise_ok_raise_raise_stays_ready
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r8c_first_tick_raises_then_healthy_worker_survives
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r8d_first_tick_raises_and_is_connected_raises_reports_link_error
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r10a_tick_worker_record_then_failed_connect_gives_error
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2.py::test_r10b_foreign_publish_does_not_change_connection_fact
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b3_tick_hanging_from_the_first_tick_goes_stale
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b6_threshold_unset_hanging_tick_stays_ready_right_after_clock_jump
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b4a_remove_then_sync_set_does_not_inherit_old_age
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b4b_disconnect_then_connect_does_not_inherit_old_age
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b4c_desired_false_then_true_does_not_inherit_old_age
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b4d_zombie_tick_returning_after_disconnect_does_not_write_age
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b7_health_failure_in_tick_exception_branch_keeps_worker_and_fact
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_tick_fails_limit_one_reports_link_error_from_first_exception
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_tick_fails_limit_two_waits_for_second_exception
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[zero]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[neg]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[float]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[str3]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[true]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_invalid_tick_fails_limit_falls_back_to_default_three_with_one_warning[abc]
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b8_absent_tick_fails_limit_is_silent_default_three
+FAILED Plugins/hub/device_hub/tests/test_readiness_pause_v2_hazards.py::test_b5_slow_pause_window_entered_to_release_is_measured_and_short
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_paused_failure_literal
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_locked_text
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_no_key_running_is_failure
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_running_warning_default[warning]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_running_stop_key
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_bad_key_stop_and_warning[halt]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_bad_key_stop_and_warning[bool_true]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_pausing_flag_failure
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_pausing_flag_cleared_when_pause_raises[sweep_raises]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_pausing_flag_cleared_when_pause_raises[device_error]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_born_running_reconnect_out_of_spec
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_non_base_driver_no_crash[running]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_non_base_driver_no_crash[paused]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_disconnected_and_vfd_no_servo_reason[running]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo.py::test_disconnected_and_vfd_no_servo_reason[paused]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_readiness_survives_concurrent_servo_dict_churn
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_pause_base_exception_clears_flag
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_removed_device_old_driver_not_read
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_two_robots_reason_per_device
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_c20_servo_change_between_hub_reads_keeps_reason[off]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_c20_servo_change_between_hub_reads_keeps_reason[locked]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_resume_skips_device_operator_disconnected
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_connected_robot_has_servo_reason_while_next_connect_blocks
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_snapshot_never_connected_without_servo_driver[first_connect]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_snapshot_never_connected_without_servo_driver[disconnect_connect]
+FAILED Plugins/hub/device_hub/tests/test_readiness_servo_hazards.py::test_readiness_takes_no_lock_and_no_transport
+FAILED Plugins/hub/device_hub/tests/test_resume_run_start.py::test_keep_park_readiness_empty
+FAILED Plugins/hub/device_hub/tests/test_resume_run_start.py::test_resume_with_servo_dropped_keeps_latch
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r1_isolated_raises_keep_link_and_worker
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r2_three_dispatch_raises_in_a_row_report_link_error
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r3_three_park_step_raises_in_a_row_report_link_error
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r4_success_resets_streak_link_error_only_on_third_after_it
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r5_limit_one_reports_link_error_from_first_raise
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r5_limit_two_waits_for_second_raise
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r5_invalid_limit_falls_back_to_default_three_with_one_warning[zero]
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r5_invalid_limit_falls_back_to_default_three_with_one_warning[str]
+FAILED Plugins/hub/device_hub/tests/test_tick_fails_limit_real_driver_v2.py::test_r6_after_injection_removed_next_tick_restores_connected
+========== 104 failed, 599 passed, 16 warnings in 519.78s (0:08:39) ===========
