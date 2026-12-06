@@ -46,6 +46,7 @@ class OpSpec:
     """Описание одной операции драйвера; команда плагина — ``f"{prefix}_{name}"``.
 
     ``executor`` и ``immediate`` вместе — ``ValueError`` при создании: «никогда не в очередь» исключает исполнителя.
+    ``preempts`` разрешён только у ``immediate``: такая операция объявляется командой стоп-класса.
     """
 
     name: str  # имя операции драйвера
@@ -54,10 +55,13 @@ class OpSpec:
     needs_link: bool = True  # True: manager.call (отказ «не подключено»); False: driver.call без связи
     executor: str | None = None  # имя исполнителя процесса
     immediate: bool = False  # никогда не в очередь исполнителя
+    preempts: bool = False  # снять ждущие операции того же прибора перед обработчиком
 
     def __post_init__(self) -> None:
         if self.executor is not None and self.immediate:
             raise ValueError(f"операция {self.name!r}: executor и immediate вместе недопустимы")
+        if self.preempts and not self.immediate:
+            raise ValueError(f"операция {self.name!r}: preempts требует immediate=True")
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +82,8 @@ def command_table(sources: Sequence[OpSource]) -> dict[str, tuple[OpSource, OpSp
     Post: каждое имя команды — одна строка; одноимённая операция из второго источника, равная первой по всем полям
         ``OpSpec`` и пришедшая из источника того же вида, пути и ключа, строки не добавляет (первая остаётся).
     Raises: ``ValueError`` — одно имя команды из двух мест с неравными ``OpSpec`` (``description``, ``args_schema``,
-        ``needs_link``, ``executor``, ``immediate``) или с разными ``kind`` / ``route`` / ``key_from`` источника.
+        ``needs_link``, ``executor``, ``immediate``, ``preempts``) или с разными ``kind`` / ``route`` /
+        ``key_from`` источника.
     """
     table: dict[str, tuple[OpSource, OpSpec]] = {}
     for source in sources:
@@ -158,6 +163,7 @@ _ABORT = OpSpec(  # v2 ops.py:73-78 (_operator_stop); v1 robot_driver.py:603-606
     description="Стоп робота: {device_id, mode: 1|2|3}.",
     args_schema=("mode?",),
     immediate=True,
+    preempts=True,
     needs_link=False,  # R2-S1d (ADR-DH-016): готовность СТОП не запирает; связь проверяет драйвер
 )
 _ENQUEUE_JOB = OpSpec(
@@ -208,6 +214,7 @@ ROBOT_V2_OPS: tuple[OpSpec, ...] = (
         description="Робот v2: стоп {device_id, level: SOFT|HARD|HALT}",
         args_schema=("level",),
         immediate=True,
+        preempts=True,
         needs_link=False,  # R2-S1d (ADR-DH-016): готовность СТОП не запирает; связь проверяет драйвер
     ),
     OpSpec(name="servo", description="Робот v2: серво {device_id, on: bool}", args_schema=("on",)),
@@ -237,7 +244,12 @@ ROBOT_V2_OPS: tuple[OpSpec, ...] = (
         description="Робот v2: запустить программу {device_id, name}",
         args_schema=("name",),
     ),
-    OpSpec(name="program_abort", description="Робот v2: прервать программу {device_id}", immediate=True),
+    OpSpec(
+        name="program_abort",
+        description="Робот v2: прервать программу {device_id}",
+        immediate=True,
+        preempts=True,
+    ),
     OpSpec(
         name="park",
         description=(
@@ -246,6 +258,7 @@ ROBOT_V2_OPS: tuple[OpSpec, ...] = (
         ),
         args_schema=("timeout_s?",),
         immediate=True,
+        preempts=True,
     ),
     _DRAW_POLYLINE,
     OpSpec(
@@ -280,6 +293,7 @@ ROBOT_V1_OPS: tuple[OpSpec, ...] = (
         name="jog_abort",
         description="Прервать ручной ход: {device_id}.",
         immediate=True,  # robot_driver.py:624-627
+        preempts=True,
     ),
     OpSpec(
         name="set_servo",
@@ -304,6 +318,7 @@ ROBOT_V1_OPS: tuple[OpSpec, ...] = (
         name="clear_queue",
         description="Очистить очередь заданий.",
         immediate=True,  # robot_driver.py:663-666
+        preempts=True,
     ),
     _ENQUEUE_JOB,
     _RETURN_JOB,
@@ -362,6 +377,7 @@ ROBOT_V1_OPS: tuple[OpSpec, ...] = (
         name="draw_abort",
         description="Прервать рисование: {device_id}.",
         immediate=True,  # robot_driver.py:804-839
+        preempts=True,
     ),
     OpSpec(name="draw_progress", description="Прогресс рисования: {device_id}."),
 )
@@ -459,7 +475,7 @@ VFD_OPS: tuple[OpSpec, ...] = (
         name="run", description="Пуск ПЧ: {device_id, direction?, freq_hz?}.", args_schema=("direction?", "freq_hz?")
     ),
     OpSpec(name="set_freq", description="Установить частоту: {device_id, freq_hz}.", args_schema=("freq_hz",)),
-    OpSpec(name="stop", description="Стоп ПЧ: {device_id}.", immediate=True),  # vfd_driver.py:226-229
+    OpSpec(name="stop", description="Стоп ПЧ: {device_id}.", immediate=True, preempts=True),  # vfd_driver.py:226-229
     OpSpec(name="reset_fault", description="Сброс аварии ПЧ: {device_id}."),
     OpSpec(name="get_status", description="Статус ПЧ: {device_id}."),
 )

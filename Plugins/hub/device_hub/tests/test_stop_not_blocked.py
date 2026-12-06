@@ -10,13 +10,14 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 
 from multiprocess_framework.modules.process_module.generic.plugin_orchestrator import PluginOrchestrator
 from multiprocess_framework.modules.process_module.plugins.base import PluginState
+from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from Plugins.hub.device_hub.tests.test_spi_commands_acceptance import FakeDriver, Rig, bounded
 from Services.device_hub.spi import ROBOT_V1_OPS, ROBOT_V2_OPS, VFD_OPS, OpSpec
 
@@ -80,16 +81,23 @@ class _Rig(Rig):
             },
         )
         self.drivers: dict[str, _ControlledDriver] = {}
-        self.ctx.services = SimpleNamespace(executor_manager=self.em)
-        self.ctx.name = "devices"
-        self.ctx._current_process_status = "running"
+        self.services = MockProcessServices(name="devices")
+        self.services.executor_manager = self.em
+        self.ctx.services = self.services
+        for level in ("debug", "info", "warning", "error"):
+            setattr(
+                self.ctx,
+                f"log_{level}",
+                lambda message, level=level: self.lines.add(level.upper(), message),
+            )
         self.run_event = threading.Event()
         self.run_event.set()
-        self.ctx._run_event = self.run_event
+        self.services._current_process_status = "running"
+        self.services._run_event = self.run_event
         self.boot()
         self.factory("robot", self._build)
         self.factory("vfd", self._build)
-        self.orch = PluginOrchestrator(self.ctx)
+        self.orch = PluginOrchestrator(self.services)
         self.orch._plugins = [self.plugin]
         self.orch._contexts = [self.ctx]
 
@@ -126,9 +134,18 @@ class _Rig(Rig):
 def make_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., _Rig]]:
     rigs: list[_Rig] = []
 
-    def make(*, marked: bool = True) -> _Rig:
+    def make(*, marked: bool = True, registry: list[str] | None = None) -> _Rig:
         path = tmp_path / f"r{len(rigs)}"
         path.mkdir()
+        if registry:  # реестр на диске до configure()/start(): приборы есть до первого счёта
+            transport = {"type": "tcp", "host": "127.0.0.1", "port": 50999, "unit_id": 2}
+            devices = [
+                {"id": dev_id, "name": dev_id, "kind": "vfd", "protocol": "gd20_bridge", "transport": transport}
+                for dev_id in registry
+            ]
+            (path / "devices.yaml").write_text(
+                yaml.safe_dump({"version": 1, "devices": devices}, allow_unicode=True), encoding="utf-8"
+            )
         rig = _Rig(path, monkeypatch, marked=marked)
         rigs.append(rig)
         return rig
@@ -269,12 +286,22 @@ def test_flood_on_a_refuses_only_a(make_rig: Callable[..., _Rig]) -> None:
 
 
 def test_workers_warning(make_rig: Callable[..., _Rig]) -> None:
-    """5 приборов + барьер > 4 рабочих: ровно одна WARNING с числами 4 и 6."""
+    """Четвёртый прибор уже требует 5 рабочих; после шести остаётся ровно одна WARNING."""
     rig = make_rig()
     for index in range(5):
         rig.add(f"d{index}")
     rig.add("d5")
 
+    warnings = rig.lines.matching("WARNING", "device_io.max_workers=4")
+    assert len(warnings) == 1, warnings
+    assert "меньше числа приборов+1 (5)" in warnings[0]
+
+
+def test_workers_warning_registry_before_start(make_rig: Callable[..., _Rig]) -> None:
+    """Приёмка 5 буквально: 5 приборов в реестре до start() -> ровно одна WARNING с числами 4 и 6."""
+    rig = make_rig(registry=[f"d{index}" for index in range(5)])
+
+    assert rig.plugin._manager.device_count() == 5
     warnings = rig.lines.matching("WARNING", "device_io.max_workers=4")
     assert len(warnings) == 1, warnings
     assert "меньше числа приборов+1 (6)" in warnings[0]
@@ -295,13 +322,15 @@ def test_pause_scenarios_r1_r3(make_rig: Callable[..., _Rig]) -> None:
         waiting = None if scenario == "r1" else rig.device("a", "vfd_run")[1]
 
         rig.run_event.clear()
-        rig.orch.reconcile_run_event()
-        rig.orch.reconcile_run_event()
+        passes: list[tuple[PluginState, list[str]]] = []
+        for _ in range(2):  # ровно два прохода сверки: подтверждение не через повтор по таймеру
+            bounded(rig.orch.reconcile_run_event, 3.0)
+            passes.append((rig.plugin.state, list(a.wire)))
 
         assert running.wait() == [{"status": "ok"}]
         if waiting is not None:
             assert waiting.wait() == [_PREEMPTED]
-        assert a.wire == ["stop", operation, "stop"], (scenario, a.wire)
+        assert a.wire == ["stop", operation, "stop"], (scenario, passes, rig.lines.records)
         assert rig.plugin.state is PluginState.PAUSED
 
 
@@ -325,4 +354,5 @@ def test_stop_a_then_b_measurement(make_rig: Callable[..., _Rig]) -> None:
     rig.device("b", "robot_stop", level="SOFT")
 
     delta = b.started[0][1] - a.started[0][1]
+    print(f"F1a acceptance 6: robot_stop B started {delta:.3f} s after robot_stop A")  # замер в отчёт (-s)
     assert delta >= 2.8, delta
