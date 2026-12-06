@@ -498,6 +498,68 @@ def test_command_refusal_protected_command_unknown_not() -> None:
     assert "protected" not in journals["command_unknown"]
 
 
+#: Паспорт и маршрут command_refusal без ослабления: литералы из ``system.yaml``, не из кода под тестом.
+COMMAND_REFUSAL_HELD = {
+    "retention_sec": 2592000.0,
+    "cap_rows": 100000,
+    "enabled": True,
+    "protected": True,
+    "commands_default": "command_refusal",
+}
+
+
+def _command_refusal_after_recipe(config_patch: dict) -> dict:
+    """Итоговая политика command_refusal: L1 из настоящего ``system.yaml`` ⊕ рецепт, как при старте.
+
+    Смотрим на паспорт живого журнала и на его маршрут команд, а не на литерал в YAML.
+    """
+    from multiprocess_prototype.backend.orchestrator_hooks import resolve_recipe_journal
+    from Services.journal.wiring import make_journal_sink
+
+    raw = yaml.safe_load(SYSTEM_YAML.read_text(encoding="utf-8"))
+    layer_l1 = copy.deepcopy(raw["observability"]["documents"])
+    resolved, _stripped, _dropped = resolve_recipe_journal(layer_l1, {"documents": {"config": config_patch}})
+    cfg = copy.deepcopy(resolved["config"])
+    for name in list(cfg["storages"]):
+        cfg["storages"][name] = {"factory": "Services.journal.memory_storage:make", "config": {}}
+    journal = make_journal_sink(cfg)
+    try:
+        passport = journal.journals()["journals"]["command_refusal"]["passport"]
+        return {
+            "retention_sec": passport["retention_sec"],
+            "cap_rows": passport["cap_rows"],
+            "enabled": passport["enabled"],
+            "protected": passport["protected"],
+            "commands_default": journal.journals()["commands"]["default"],
+        }
+    finally:
+        journal.close()
+
+
+@pytest.mark.parametrize(
+    "journals_patch",
+    [
+        pytest.param({"journals": {"command_refusal": {"retention_sec": 1}}}, id="retention-1"),
+        pytest.param({"journals": {"command_refusal": {"retention_sec": 0}}}, id="retention-0"),
+        pytest.param({"journals": {"command_refusal": {"cap_rows": 10}}}, id="cap-10"),
+        pytest.param({"journals": {"command_refusal": {"cap_rows": 0}}}, id="cap-0"),
+        pytest.param({"journals": {"command_refusal": {"enabled": False}}}, id="enabled-false"),
+        pytest.param({"journals": {"command_refusal": {"protected": False}}}, id="protected-false"),
+        pytest.param({"commands": {"default": "user_action"}}, id="commands-default-user_action"),
+    ],
+)
+def test_recipe_cannot_weaken_command_refusal(journals_patch: dict) -> None:
+    """Рецепт не укорачивает срок, не урезает потолок, не выключает и не снимает защиту; маршрут не уводит."""
+    assert _command_refusal_after_recipe(journals_patch) == COMMAND_REFUSAL_HELD
+
+
+def test_recipe_can_raise_command_refusal_retention() -> None:
+    """Контроль: пол не глушит всё подряд — повышение срока принимается."""
+    patch = {"journals": {"command_refusal": {"retention_sec": 5000000}}}
+
+    assert _command_refusal_after_recipe(patch) == {**COMMAND_REFUSAL_HELD, "retention_sec": 5000000.0}
+
+
 @pytest.mark.parametrize(
     ("observability", "audit_retention", "device_cap"),
     [
