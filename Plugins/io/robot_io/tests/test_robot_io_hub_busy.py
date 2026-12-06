@@ -15,8 +15,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from multiprocess_framework.modules.process_module.plugins import FieldMeta
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from Plugins.io.robot_io.plugin import RobotIoPlugin
+from Plugins.hub.device_hub.client import DeviceHubClient
 from Plugins.io.robot_io.registers import RobotIoRegisters
 
 _DEADLINE_S = 5.0
@@ -28,6 +30,7 @@ LABEL_J1 = "буква 'А', ячейка 1"
 LABEL_J2 = "буква 'А', ячейка 2"
 
 BUSY: dict[str, Any] = {"success": False, "error": "executor_busy", "status": "error", "message": "executor_busy"}
+PREEMPTED: dict[str, Any] = {"success": False, "error": "preempted", "status": "error", "message": "preempted"}
 OK: dict[str, Any] = {"status": "ok"}
 
 
@@ -45,13 +48,19 @@ class _Services:
         self.worker_manager = None
         self.state_proxy = _StateProxy()
         self.incidents: list[tuple[str, str]] = []
+        self.payloads: list[dict] = []
+        self.info_messages: list[str] = []
 
     def log_debug(self, message: str, **kw: Any) -> None:
         return None
 
-    log_info = log_warning = log_error = log_critical = log_debug
+    log_warning = log_error = log_critical = log_debug
+
+    def log_info(self, message: str, **kw: Any) -> None:
+        self.info_messages.append(message)
 
     def track_error(self, exc: BaseException, payload: Any = None) -> None:
+        self.payloads.append(dict(payload or {}))
         self.incidents.append((dict(payload or {}).get("context", ""), str(exc)))
 
     def contexts(self) -> list[str]:
@@ -337,3 +346,140 @@ def test_retry_limit_register_bounds(value: int, accepted: bool) -> None:
         # Что регистр после отказа хранит прежнее значение, не проверяется: фреймворк его не откатывает (см. отчёт).
         with pytest.raises(ValidationError):
             reg.hub_busy_retry_limit = value
+
+
+class _Router:
+    """Фальшивый router_manager: отдаёт конверты формы ``reply_to_request`` (success и result на верхнем уровне)."""
+
+    def __init__(self, refusals: list[str]) -> None:
+        self.refusals = list(refusals)
+        self.sent = 0
+
+    def request(self, msg: Any, timeout: float | None = None) -> dict:
+        self.sent += 1
+        base = {"type": "response", "command": "command.response", "sender": "devices", "request_id": f"c{self.sent}"}
+        if self.refusals:
+            return {**base, "success": False, "result": {"success": False, "error": self.refusals.pop(0)}}
+        return {**base, "success": True, "result": {"status": "ok"}}
+
+
+def _run_with_real_client(refusals: list[str]) -> tuple[_Rig, _Router]:
+    """Настоящие плагин, форвардер и ``DeviceHubClient``; фальшивый только router_manager."""
+    rig = _Rig(limit=3)
+    router = _Router(refusals)
+    rig.ctx.router_manager = router
+    rig.plugin._client = DeviceHubClient(rig.ctx)
+    rig.process(J1)
+    rig.start()
+    try:
+        assert _wait(lambda: rig.reg.jobs_forwarded + rig.reg.jobs_dropped >= 1)
+        time.sleep(0.3)  # лишний повтор пришёл бы в пределах одной паузы
+    finally:
+        rig.finish()
+    return rig, router
+
+
+def test_real_client_busy_envelope_is_retried_and_counted() -> None:
+    rig, router = _run_with_real_client(["executor_busy", "executor_busy"])
+
+    assert {
+        "requests": router.sent,
+        "jobs_forwarded": rig.reg.jobs_forwarded,
+        "jobs_dropped": rig.reg.jobs_dropped,
+        "hub_busy_retries": rig.reg.hub_busy_retries,
+        "hub_errors": rig.reg.hub_errors,
+    } == {"requests": 3, "jobs_forwarded": 1, "jobs_dropped": 0, "hub_busy_retries": 2, "hub_errors": 0}
+
+
+def test_real_client_preempted_envelope_is_lost_loudly_not_as_hub_error() -> None:
+    rig, router = _run_with_real_client(["preempted"])
+
+    assert {
+        "requests": router.sent,
+        "jobs_dropped": rig.reg.jobs_dropped,
+        "jobs_preempted": rig.reg.jobs_preempted,
+        "hub_errors": rig.reg.hub_errors,
+        "preempted_incidents": rig.services.contexts().count("robot_io.forward.preempted"),
+    } == {"requests": 1, "jobs_dropped": 1, "jobs_preempted": 1, "hub_errors": 0, "preempted_incidents": 1}
+
+
+def test_retry_interrupted_by_stop_is_not_counted_as_retry() -> None:
+    """Останов пришёл во время ожидания первого повтора: запрос не ушёл, ``hub_busy_retries`` остался 0."""
+    rig = _Rig()
+    timer = threading.Timer(0.05, rig.stop.set)
+    timer.daemon = True
+    rig.hub.hooks[0] = timer.start
+    rig.process(J1)
+    rig.start()
+    try:
+        assert _wait(lambda: rig.t_exit is not None, 2.0)
+    finally:
+        timer.cancel()
+        rig.finish()
+
+    assert {
+        "requests": len(rig.hub.calls),
+        "hub_busy_retries": rig.reg.hub_busy_retries,
+        "jobs_dropped": rig.reg.jobs_dropped,
+    } == {"requests": 1, "hub_busy_retries": 0, "jobs_dropped": 1}
+
+
+def test_preempted_incident_carries_device_id_hub_message_and_job() -> None:
+    rig = _Rig(hub=_Hub(script={0: PREEMPTED}, default=OK))
+    rig.process(J1)
+    rig.start()
+    try:
+        assert _wait(lambda: rig.reg.jobs_dropped >= 1)
+    finally:
+        rig.finish()
+
+    found = [p for p in rig.services.payloads if p.get("context") == "robot_io.forward.preempted"]
+    assert len(found) == 1
+    assert {key: found[0].get(key) for key in ("device_id", "hub_message", "job")} == {
+        "device_id": "robot_main",
+        "hub_message": "preempted",
+        "job": LABEL_J1,
+    }
+
+
+def _run_two_jobs(first_reply: dict) -> _Rig:
+    rig = _Rig(hub=_Hub(script={0: first_reply}, default=OK), limit=0)
+    rig.process(J1, J2)
+    rig.start()
+    try:
+        assert _wait(lambda: rig.reg.jobs_forwarded + rig.reg.jobs_dropped >= 2)
+    finally:
+        rig.finish()
+    return rig
+
+
+def test_next_ok_after_preempted_does_not_log_hub_recovered() -> None:
+    rig = _run_two_jobs(PREEMPTED)
+
+    assert (rig.reg.jobs_dropped, rig.reg.jobs_forwarded) == (1, 1)
+    assert "RobotIoPlugin: hub восстановлен" not in rig.services.info_messages
+
+
+def test_next_ok_after_refusal_logs_hub_recovered_once() -> None:
+    """Контроль перехвата ``log_info``: после обычного отказа (limit 0, executor_busy) строка пишется один раз."""
+    rig = _run_two_jobs(BUSY)
+
+    assert (rig.reg.jobs_dropped, rig.reg.jobs_forwarded) == (1, 1)
+    assert rig.services.info_messages.count("RobotIoPlugin: hub восстановлен") == 1
+
+
+def _meta(name: str) -> FieldMeta:
+    return next(m for m in RobotIoRegisters.model_fields[name].metadata if isinstance(m, FieldMeta))
+
+
+def test_retry_limit_info_names_the_pause_and_bounds() -> None:
+    meta = _meta("hub_busy_retry_limit")
+
+    assert "≈0,2 с на повтор" in meta.info
+    assert (meta.min, meta.max, meta.readonly) == (0, 300, False)
+
+
+@pytest.mark.parametrize("name", ["hub_busy_retries", "jobs_preempted"])
+def test_retry_counters_are_readonly_with_zero_default(name: str) -> None:
+    assert _meta(name).readonly is True
+    assert getattr(RobotIoRegisters(), name) == 0
