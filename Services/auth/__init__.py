@@ -19,6 +19,7 @@ Services/auth — модуль аутентификации и RBAC.
 
 Внутренние пути sub-package (crypto/, storage/, security/) — приватные.
 """
+
 from __future__ import annotations
 
 # --- Исключения ---
@@ -58,6 +59,7 @@ from .manager import AuthManager
 
 # --- Audit & Session (PR4 Group B) ---
 from .audit_writer import AuditWriter
+from .journal_audit import JournalAuditWriter
 from .session_tracker import SessionTracker
 
 __all__ = [
@@ -102,5 +104,6 @@ __all__ = [
     "SessionEntry",
     # Audit & Session (PR4)
     "AuditWriter",
+    "JournalAuditWriter",
     "SessionTracker",
 ]

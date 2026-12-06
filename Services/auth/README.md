@@ -41,6 +41,7 @@ from Services.auth import (
 | `PasswordPolicy` | `validate(password)` | Проверить пароль по политике |
 | `PermissionsRegistry` | `register(name, description)` | Зарегистрировать permission |
 | `PermissionsRegistry` | `list_all()` | Все permissions |
+| `JournalAuditWriter` | `log(entry)` | `AuditEntry` -> запись журнала `auth_audit`; не бросает, сбои в `dropped`. `log` **блокирует** поток вызова на время `sync`-записи (не non-blocking); Auth-007 (JSONL-fallback) не перенесён, ждёт подтверждения владельца, до этого проводку в GUI не делать; убираются ключи `password`, `password_hash`, `hash`, `salt`, `token`, остаток: секрет под безобидным ключом не ловится |
 
 ## Зависимости
 
