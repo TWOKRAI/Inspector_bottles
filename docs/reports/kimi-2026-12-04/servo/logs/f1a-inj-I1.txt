@@ -1,0 +1,210 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 695 items
+
+Plugins\hub\device_hub\tests\test_c60b_hook_acceptance.py .............. [  2%]
+...............                                                          [  4%]
+Plugins\hub\device_hub\tests\test_client.py ................             [  6%]
+Plugins\hub\device_hub\tests\test_device_hub_plugin.py ................. [  8%]
+.............................                                            [ 13%]
+Plugins\hub\device_hub\tests\test_error_fields_acceptance.py ........... [ 14%]
+.                                                                        [ 14%]
+Plugins\hub\device_hub\tests\test_failure_classes_device_hub_acceptance.py . [ 14%]
+....                                                                     [ 15%]
+Plugins\hub\device_hub\tests\test_health_fault.py ....                   [ 16%]
+Plugins\hub\device_hub\tests\test_hub_request_stop_hook.py ............. [ 17%]
+                                                                         [ 17%]
+Plugins\hub\device_hub\tests\test_integration_smoke.py ......            [ 18%]
+Plugins\hub\device_hub\tests\test_lifecycle_regressions.py ............  [ 20%]
+Plugins\hub\device_hub\tests\test_no_private_access.py .                 [ 20%]
+Plugins\hub\device_hub\tests\test_op_commands.py .........FFF..          [ 22%]
+Plugins\hub\device_hub\tests\test_r2s1_plugin_default.py .               [ 22%]
+Plugins\hub\device_hub\tests\test_readiness_and_pause.py ............... [ 25%]
+......................                                                   [ 28%]
+Plugins\hub\device_hub\tests\test_readiness_keep_latch.py ......         [ 29%]
+Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py ........... [ 30%]
+........                                                                 [ 31%]
+Plugins\hub\device_hub\tests\test_readiness_pause_v2.py ................ [ 34%]
+...........                                                              [ 35%]
+Plugins\hub\device_hub\tests\test_readiness_pause_v2_hazards.py ........ [ 36%]
+................                                                         [ 39%]
+Plugins\hub\device_hub\tests\test_readiness_servo.py ...............     [ 41%]
+Plugins\hub\device_hub\tests\test_readiness_servo_hazards.py ........... [ 42%]
+                                                                         [ 42%]
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py . [ 43%]
+.......                                                                  [ 44%]
+Plugins\hub\device_hub\tests\test_registry_root_acceptance.py .......... [ 45%]
+...                                                                      [ 45%]
+Plugins\hub\device_hub\tests\test_reply_envelope_acceptance.py ........  [ 47%]
+Plugins\hub\device_hub\tests\test_resume_run_start.py .......            [ 48%]
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py .....        [ 48%]
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py .. [ 49%]
+.......                                                                  [ 50%]
+Plugins\hub\device_hub\tests\test_robot_v2_commands.py ................. [ 52%]
+..........                                                               [ 53%]
+Plugins\hub\device_hub\tests\test_robot_v2_commands_acceptance.py ...... [ 54%]
+....                                                                     [ 55%]
+Plugins\hub\device_hub\tests\test_robot_v2_connect_data.py .....         [ 56%]
+Plugins\hub\device_hub\tests\test_robot_v2_params_acceptance.py .....    [ 56%]
+Plugins\hub\device_hub\tests\test_robot_v2_scope.py ................     [ 59%]
+Plugins\hub\device_hub\tests\test_robot_v2_scope_acceptance.py ........  [ 60%]
+Plugins\hub\device_hub\tests\test_spi_commands_acceptance.py ........... [ 61%]
+........................................................................ [ 72%]
+.......                                                                  [ 73%]
+Plugins\hub\device_hub\tests\test_spi_hazards.py ..                      [ 73%]
+Plugins\hub\device_hub\tests\test_stop_not_blocked.py FFF...F..F..       [ 75%]
+Plugins\hub\device_hub\tests\test_t53c_stop_acceptance.py ......         [ 76%]
+Plugins\hub\device_hub\tests\test_t53f_m6_guard.py .                     [ 76%]
+Plugins\hub\device_hub\tests\test_t53r2_stop_acceptance.py ............. [ 78%]
+..............                                                           [ 80%]
+Plugins\hub\device_hub\tests\test_t53r2_stop_hazards.py ................ [ 82%]
+.............                                                            [ 84%]
+Plugins\hub\device_hub\tests\test_t54_calib_commands_acceptance.py ..... [ 85%]
+...........................                                              [ 88%]
+Plugins\hub\device_hub\tests\test_t55_plugins_v2_acceptance.py ........  [ 90%]
+Plugins\hub\device_hub\tests\test_tick_fails_limit_real_driver_v2.py ... [ 90%]
+........                                                                 [ 91%]
+Services\device_hub\tests\test_spi_contract.py ......................... [ 95%]
+.................................                                        [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: assert {'metadata': ...рия робота.'}} == {'executor': ...рия робота.'}}
+
+      Omitting 1 identical items, use -vv to show
+      Right contains 2 more items:
+      {'executor': 'device_io', 'key_from': 'device_id'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_op_commands.py:195: AssertionError: assert {'metadata': ...рия робота.'}} == {'executor': ...рия робота.'}}
+E   AssertionError: assert ['robot_calib...ark_all', ...] == ['device_read..._params', ...]
+
+      At index 0 diff: 'robot_calib_frame' != 'device_read'
+      Right contains 42 more items, first extra item: 'robot_draw_set_accel'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_op_commands.py:265: AssertionError: assert ['robot_calib...ark_all', ...] == ['device_read..._params', ...]
+E   AssertionError: assert {'metadata': ... ['a', 'b?']}} == {'executor': ... ['a', 'b?']}}
+
+      Omitting 1 identical items, use -vv to show
+      Right contains 2 more items:
+      {'executor': 'device_io', 'key_from': 'device_id'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_op_commands.py:273: AssertionError: assert {'metadata': ... ['a', 'b?']}} == {'executor': ... ['a', 'b?']}}
+E   AssertionError: [3.0, 3.0, 3.0, 3.0, 3.0]
+    assert [3.0, 3.0, 3.0, 3.0, 3.0] == approx([0.0 ±...3, 0.0 ± 0.3])
+
+      comparison failed. Mismatched elements: 5 / 5:
+      Max absolute difference: 3.0
+      Max relative difference: 1.0
+      Index | Obtained | Expected
+      0     | 3.0      | 0.0 ± 0.3
+      1     | 3.0      | 0.0 ± 0.3...
+
+      ...Full output truncated (3 lines hidden), use '-vv' to show
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_stop_not_blocked.py:181: AssertionError: [3.0, 3.0, 3.0, 3.0, 3.0]
+E   AssertionError: []
+    assert False
+     +  where False = wait(5.0)
+     +    where wait = <threading.Event at 0x1ea5cc27e60: unset>.wait
+     +      where <threading.Event at 0x1ea5cc27e60: unset> = <Plugins.hub.device_hub.tests.test_stop_not_blocked._Reply object at 0x000001EA5CC25700>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_stop_not_blocked.py:39: AssertionError: []
+E   AssertionError: []
+    assert False
+     +  where False = wait(5.0)
+     +    where wait = <threading.Event at 0x1ea5cc53110: unset>.wait
+     +      where <threading.Event at 0x1ea5cc53110: unset> = <Plugins.hub.device_hub.tests.test_stop_not_blocked._Reply object at 0x000001EA5CC53BC0>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_stop_not_blocked.py:39: AssertionError: []
+E   AssertionError: []
+    assert False
+     +  where False = wait(5.0)
+     +    where wait = <threading.Event at 0x1ea5cfb56a0: unset>.wait
+     +      where <threading.Event at 0x1ea5cfb56a0: unset> = <Plugins.hub.device_hub.tests.test_stop_not_blocked._Reply object at 0x000001EA5CFB56D0>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_stop_not_blocked.py:39: AssertionError: []
+E   AssertionError: []
+    assert False
+     +  where False = wait(5.0)
+     +    where wait = <threading.Event at 0x1ea5cde6b10: unset>.wait
+     +      where <threading.Event at 0x1ea5cde6b10: unset> = <Plugins.hub.device_hub.tests.test_stop_not_blocked._Reply object at 0x000001EA5CDE6F00>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_stop_not_blocked.py:39: AssertionError: []
+============================== warnings summary ===============================
+Plugins\hub\device_hub\tests\test_c60b_hook_acceptance.py:50
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_c60b_hook_acceptance.py:50: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_hub_request_stop_hook.py:37
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_hub_request_stop_hook.py:37: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_readiness_and_pause.py:44
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_and_pause.py:44: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(120)
+
+Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:47
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_readiness_pause_hazards.py:47: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(120)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:108
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:108: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:114
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:114: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:120
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:120: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:126
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:126: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:156
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:156: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:165
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:165: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:174
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:174: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:183
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_recipe_params_reach_driver_acceptance.py:183: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py:26
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_robot_park_all_command.py:26: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:43
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:43: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Plugins\hub\device_hub\tests\test_t55_plugins_v2_acceptance.py:40
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_t55_plugins_v2_acceptance.py:40: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(150)
+
+Plugins/hub/device_hub/tests/test_c60b_hook_acceptance.py::test_hook_returns_within_budget_when_robot_stop_hangs
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/hub/device_hub/tests/test_op_commands.py::test_command_options_driver_command_description_only_and_plain_commands_empty
+FAILED Plugins/hub/device_hub/tests/test_op_commands.py::test_command_options_executor_on_all_nonimmediate_commands_and_park_all
+FAILED Plugins/hub/device_hub/tests/test_op_commands.py::test_command_options_args_from_schema
+FAILED Plugins/hub/device_hub/tests/test_stop_not_blocked.py::test_other_device_starts_fast
+FAILED Plugins/hub/device_hub/tests/test_stop_not_blocked.py::test_stop_preempts_waiting_same_device
+FAILED Plugins/hub/device_hub/tests/test_stop_not_blocked.py::test_running_then_stop_repeat
+FAILED Plugins/hub/device_hub/tests/test_stop_not_blocked.py::test_flood_on_a_refuses_only_a
+FAILED Plugins/hub/device_hub/tests/test_stop_not_blocked.py::test_pause_scenarios_r1_r3
+=========== 8 failed, 687 passed, 16 warnings in 351.62s (0:05:51) ============

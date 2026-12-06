@@ -1,0 +1,173 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 560 items
+
+multiprocess_prototype\backend\tests\test_activate_while_running.py .    [  0%]
+multiprocess_prototype\backend\tests\test_boot_companion_base.py ....    [  0%]
+multiprocess_prototype\backend\tests\test_bootstrap_run_gate.py ........ [  2%]
+.....                                                                    [  3%]
+multiprocess_prototype\backend\tests\test_build_characterization.py .... [  3%]
+                                                                         [  3%]
+multiprocess_prototype\backend\tests\test_devices_executors.py .....     [  4%]
+multiprocess_prototype\backend\tests\test_env_alias_isolation.py .....   [  5%]
+multiprocess_prototype\backend\tests\test_env_leak_acceptance.py ....... [  6%]
+                                                                         [  6%]
+multiprocess_prototype\backend\tests\test_hot_rebuild_parity_acceptance.py . [  7%]
+...........                                                              [  9%]
+multiprocess_prototype\backend\tests\test_hot_rebuild_parity_hazards.py . [  9%]
+......                                                                   [ 10%]
+multiprocess_prototype\backend\tests\test_hot_rebuild_provenance_acceptance.py . [ 10%]
+....                                                                     [ 11%]
+multiprocess_prototype\backend\tests\test_hot_rebuild_provenance_hazards.py . [ 11%]
+....                                                                     [ 12%]
+multiprocess_prototype\backend\tests\test_journal_launch_config.py ..... [ 13%]
+.......................                                                  [ 17%]
+multiprocess_prototype\backend\tests\test_journal_launch_config_hazards.py . [ 17%]
+.....................                                                    [ 21%]
+multiprocess_prototype\backend\tests\test_launch_log_dir.py ..........   [ 22%]
+multiprocess_prototype\backend\tests\test_launch_pre_stop.py ...         [ 23%]
+multiprocess_prototype\backend\tests\test_manager_template_1_2b_3.py ... [ 23%]
+...........                                                              [ 25%]
+multiprocess_prototype\backend\tests\test_manifest_base_composition.py . [ 26%]
+............                                                             [ 28%]
+multiprocess_prototype\backend\tests\test_orchestrator_hooks.py ........ [ 29%]
+                                                                         [ 29%]
+multiprocess_prototype\backend\tests\test_presentation_overlay_on_hot_swap.py . [ 29%]
+.....                                                                    [ 30%]
+multiprocess_prototype\backend\tests\test_presentation_voice.py ........ [ 32%]
+....                                                                     [ 32%]
+multiprocess_prototype\backend\tests\test_presentation_window_expected.py . [ 33%]
+                                                                         [ 33%]
+multiprocess_prototype\backend\tests\test_recipe_format_hook.py ........ [ 34%]
+.........................                                                [ 38%]
+multiprocess_prototype\backend\tests\test_recipe_service_real_hook_save.py . [ 39%]
+.                                                                        [ 39%]
+multiprocess_prototype\backend\tests\test_recipes_join_contract.py ..... [ 40%]
+........................................................................ [ 53%]
+................................                                         [ 58%]
+multiprocess_prototype\backend\tests\test_retention_app_layer.py ...     [ 59%]
+multiprocess_prototype\backend\tests\test_rt2_config_flip_acceptance.py . [ 59%]
+......                                                                   [ 60%]
+multiprocess_prototype\backend\tests\test_run_app_prototype.py ...       [ 61%]
+multiprocess_prototype\backend\tests\test_run_autostart_flag.py ........ [ 62%]
+..                                                                       [ 62%]
+multiprocess_prototype\backend\tests\test_run_gate_manifest.py ......... [ 64%]
+...................................                                      [ 70%]
+multiprocess_prototype\backend\tests\test_run_job_c76.py .....           [ 71%]
+multiprocess_prototype\backend\tests\test_run_job_c76_hazards.py ....... [ 72%]
+..                                                                       [ 73%]
+multiprocess_prototype\backend\tests\test_run_launcher_c55.py .......... [ 75%]
+                                                                         [ 75%]
+multiprocess_prototype\backend\tests\test_run_launcher_c55_hazards.py .. [ 75%]
+.........                                                                [ 76%]
+multiprocess_prototype\backend\tests\test_run_relaunch_c70.py ........   [ 78%]
+multiprocess_prototype\backend\tests\test_run_relaunch_c70_hazards.py .. [ 78%]
+.........                                                                [ 80%]
+multiprocess_prototype\backend\tests\test_topology_recipes_check.py .... [ 81%]
+..................                                                       [ 84%]
+multiprocess_prototype\backend\topology\tests\test_active_pipeline_state_acceptance.py . [ 84%]
+.........                                                                [ 86%]
+multiprocess_prototype\backend\topology\tests\test_apply_topology_displays.py . [ 86%]
+........                                                                 [ 87%]
+multiprocess_prototype\backend\topology\tests\test_base_merge.py ....... [ 88%]
+...........................                                              [ 93%]
+multiprocess_prototype\backend\topology\tests\test_join_collector_from_wires.py . [ 93%]
+....                                                                     [ 94%]
+multiprocess_prototype\backend\topology\tests\test_persist_pipeline_choice.py . [ 94%]
+......                                                                   [ 95%]
+multiprocess_prototype\backend\topology\tests\test_pnt_t1_topology_draw.py . [ 96%]
+.                                                                        [ 96%]
+multiprocess_prototype\backend\topology\tests\test_topology_schemas.py . [ 96%]
+....................                                                     [100%]
+
+============================== warnings summary ===============================
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:88
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:88: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:155
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:155: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:185
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:185: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:234
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:234: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:313
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:313: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(120)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:365
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:365: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:505
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:505: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:530
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:530: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:551
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_commands.py:551: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:138
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:138: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:146
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:146: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:155
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:155: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:164
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:164: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:178
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:178: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:207
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:207: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:242
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_manager_module\tests\test_run_apply_gate.py:242: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_prototype\backend\tests\test_activate_while_running.py:56
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_prototype\backend\tests\test_activate_while_running.py:56: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(60)
+
+multiprocess_prototype\backend\tests\test_env_leak_acceptance.py:236
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_prototype\backend\tests\test_env_leak_acceptance.py:236: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(150)
+
+multiprocess_prototype\backend\tests\test_env_leak_acceptance.py:249
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_prototype\backend\tests\test_env_leak_acceptance.py:249: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    @pytest.mark.timeout(150)
+
+multiprocess_prototype/backend/tests/test_activate_while_running.py::test_activate_reply_carries_running_error
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+====================== 560 passed, 20 warnings in 47.72s ======================

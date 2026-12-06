@@ -179,7 +179,8 @@ def test_other_device_starts_fast(make_rig: Callable[..., _Rig]) -> None:
         elapsed.append(time.monotonic() - t0)
 
     assert elapsed == pytest.approx([0.0] * 5, abs=0.3), elapsed
-    assert robot.wire == ["stop"]
+    # robot_park_all идёт асинхронно на device_stop и может дописать park позже проверки (I4b, гонка): стоп первый
+    assert robot.wire[0] == "stop" and set(robot.wire) <= {"stop", "park"}, robot.wire
 
 
 def test_stop_preempts_waiting_same_device(make_rig: Callable[..., _Rig]) -> None:
