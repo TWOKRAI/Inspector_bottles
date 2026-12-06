@@ -61,13 +61,19 @@ CHAIN: lead(DESIGN) -> tester(слепая приёмка, RED) -> developer(RED
       закрыт, повтор бессмыслен) и исключение из `request`.
   Д7. Таймер и ожидание. Константа `_BUSY_RETRY_PAUSE_S = 0.2` рядом с `_FORWARDER_POLL_S` (`plugin.py` ~37).
       Ожидание — срезами не длиннее `_FORWARDER_POLL_S` через `stop_event.wait(срез)`, не `time.sleep`; срезы
-      суммируются по монотонному дедлайну. Вложенный цикл ожидания выходит и по `stop_event`, и по `_closed`. Пока
-      `pause_event` взведён, запросы не идут; дедлайн повтора при этом не растёт, поэтому после снятия паузы повтор
-      идёт сразу. Причина: остановка и пауза плагина не должны ждать до 0,2 с на каждом повторе.
+      суммируются по монотонному дедлайну. Дедлайн форвардера и метки времени теста — `time.monotonic()`, на одних
+      часах. Вложенный цикл ожидания выходит и по `stop_event`, и по `_closed`. Пока `pause_event` взведён, запросы не
+      идут; дедлайн повтора при этом не растёт, поэтому после снятия паузы повтор идёт сразу. Ожидание на
+      `pause_event` идёт теми же срезами `stop_event.wait(≤ 0,02)`, не `time.sleep(0,1)` внешнего цикла
+      (`plugin.py:299`). Причина: остановка и пауза плагина не должны ждать до 0,2 с на каждом повторе.
   Д8 (решения лида 2026-12-06). Воркер держит задание в руках и повторяет его, в `deque` не кладя (порядок тот же,
       переполнение очереди ведёт себя как сегодня). Перед каждым повтором:
       - под `_deque_lock` читается `_closed`; закрыт или `stop_event` взведён — запрос **не шлётся**, задание
-        считается `_count_dropped()` и называется потерей (`last_dropped_job`, `forward_ok == False`, публикация state);
+        считается `_count_dropped()` и называется потерей (решение лида 2026-12-06): `hub_errors` и `last_error` не
+        растут; одна health-запись `report_error` с `context="robot_io.forward.retry_stopped"`;
+        `last_dropped_job == "<подпись>: останов во время повторов"`; `forward_ok = False`; одна публикация state — как
+        в уже влитом пути (cancelled, after_stop, evicted: `plugin.py:154`, `:205-207`). Подпись берётся из локальной
+        `label` задания в руках (см. TRAPS);
       - `self._client` между повторами **не перечитывается**: он читается один раз на задание, как сегодня (тест S6
         `_VanishingClientPlugin` отдаёт клиента один раз);
       - на `pause_event` задание остаётся в руках, счёт повторов сохраняется.
@@ -102,12 +108,12 @@ CHAIN: lead(DESIGN) -> tester(слепая приёмка, RED) -> developer(RED
 
 | Что | Как |
 |---|---|
-| Плагин | `ctx = PluginContext(services=…, config={"device_id": "robot_main", "hub_busy_retry_limit": N}, plugin_name="robot_io")`; `plugin = RobotIoPlugin()`; `plugin.configure(ctx)`. Если значение из `config` в регистр не попало — `plugin._reg.hub_busy_retry_limit = N` после `configure` |
+| Плагин | `ctx = PluginContext(services=…, config={"device_id": "robot_main", "hub_busy_retry_limit": N}, plugin_name="robot_io")`; `plugin = RobotIoPlugin()`; `plugin.configure(ctx)`. Лимит для L5 — **только через `config`**; писать его в `plugin._reg` нельзя: на старом коде неизвестный ключ в `config` игнорируется (сторож L5 зелёный), а запись в `_reg` даёт `ValidationError`. Единственное исключение — L14: лимит меняется во время прогона записью `plugin._reg.hub_busy_retry_limit = 0` |
 | Клиент | `plugin._client = фейк`; метод `request(command, args=None, timeout=None) -> dict`; запись каждого вызова: `time.monotonic()`, команда, копия аргументов, снимок `jobs_forwarded`, `jobs_dropped`, `queue_len` |
 | Форвардер | `plugin._forwarder_loop(stop, pause)` в daemon-потоке; `join` до 5 с (для L7 — до 15 с); `stop`, `pause` — `threading.Event` |
 | Вход | `plugin.process([{"robot_job": {"x_mm": 1.0, "y_mm": 0.0, "char": "А", "slot": 1}}])`; возврат — `{"robot_return_jobs": [{"x_mm": 1.0, "y_mm": 0.0, "z_mm": 0.0}]}` |
 | Останов | `plugin.shutdown(ctx)` — `stop` при этом не взведён |
-| Наблюдаемое | `plugin._reg.<поле>`; `services.incidents` (список `(exc, payload)`; `payload["context"]`, `payload["job"]`) — как в `test_stop_accounting_blind.py`; запросы фейка; длительность |
+| Наблюдаемое | `plugin._reg.<поле>`; `services.incidents` (список `(exc, payload)`; `payload["context"]`, `payload["job"]`) — как в `test_stop_accounting_blind.py`; запросы фейка; `state_proxy.merges` (список `(path, payload)`; последняя публикация — `merges[-1][1]`); длительность |
 
 Ответы фейка — словари. Форма сверена с `_normalize_response` (`client.py:49-58`) чтением, не прогоном:
 
@@ -117,7 +123,7 @@ CHAIN: lead(DESIGN) -> tester(слепая приёмка, RED) -> developer(RED
 - TIMEOUT = `{"status": "error", "message": "timeout"}`
 - OK = `{"status": "ok"}`
 
-**Тестеру разрешено:** свой файл `test_rio1_blind_acceptance.py`; `Plugins/io/robot_io/client.py` (для сверки формы ответов);
+**Тестеру разрешено:** свой файл `test_rio1_blind_acceptance.py`; `Plugins/hub/device_hub/client.py` (для сверки формы ответов);
 `test_stop_accounting_blind.py` как образец стенда.
 **Тестеру запрещено:** `Plugins/io/robot_io/plugin.py`, `registers.py`, `config.py`; `Plugins/io/robot_draw/**`; дифф
 коммитов `a1f2c2ceb`, `4d61a8c5a`, `6670a600f` по `plugin.py`; ветка исполнителя; отчёты RIO1.
@@ -125,26 +131,28 @@ CHAIN: lead(DESIGN) -> tester(слепая приёмка, RED) -> developer(RED
 ## LITERALS (фейк — клиент хаба; ответы в форме шага 0; настоящий форвардер плагина)
 
 Подпись `<подпись>` — `_label` задания: для укладки `буква 'А', ячейка 1`; для возврата из `process` — `robot_return_job`.
+J1 в L10 и L11 — укладка с подписью `буква 'А', ячейка 1`.
 
 | # | Вход | Ожидается |
 |---|---|---|
-| L1 (вердикт) | хаб трижды отвечает `executor_busy`, затем `ok`; в очереди два задания J1, J2 | на момент 5-го запроса (J2) `jobs_forwarded == 1`, `jobs_dropped == 0`; порядок двух заданий сохранён |
-| L2 (развёрнутый L1) | задания J1, J2; ответы: busy, busy, busy, ok, ok | запросы по порядку J1, J1, J1, J1, J2; в конце `jobs_forwarded == 2`; `jobs_dropped == 0`; `hub_busy_retries == 3`; `hub_errors == 0`; `services.incidents == []`; все запросы J1 — с той же командой и теми же аргументами; между соседними запросами J1 `0,2 ≤ dt ≤ 0,5` с; на каждом запросе J1 `queue_len == 1` (J2 ждёт в очереди), на запросе J2 `queue_len == 0` |
+| L1 (вердикт) | хаб трижды отвечает `executor_busy`, затем `ok`; в очереди два задания J1, J2 | на момент 5-го запроса (J2) `jobs_forwarded == 1`, `jobs_dropped == 0`; порядок двух заданий сохранён (инъекцию «в хвост очереди» красят и L1, и L2) |
+| L2 (развёрнутый L1) | задания J1, J2; ответы: busy, busy, busy, ok, ok | запросы по порядку J1, J1, J1, J1, J2; в конце `jobs_forwarded == 2`; `jobs_dropped == 0`; `hub_busy_retries == 3`; `hub_errors == 0`; `services.incidents == []`; все запросы J1 — с той же командой и теми же аргументами; между соседними запросами J1 `0,18 ≤ dt ≤ 0,7` с (метки — `time.monotonic()`); на каждом запросе J1 `queue_len == 1` (J2 ждёт в очереди), на запросе J2 `queue_len == 0`; `state_proxy.merges[-1][1]["hub_busy_retries"] == 3`; всего публикаций `state_proxy.merges` за два задания 2 (по одной на итог задания; на повторах не растёт) |
 | L3 | (а) задание возврата (`_command = robot_return_job`), ответы: busy, busy, ok; (б) задание укладки с подписью `буква 'А', ячейка 1`, лимит 1, ответ всегда BUSY | (а) все повторы — `robot_return_job`; в аргументы запроса `_command` и `_label` не попадают (служебные `job_id`/`origin` положит журнал 4.2 — тест сверяет только эти два ключа и неизменность аргументов между повторами); (б) подпись в отказе при потере прежняя: `last_dropped_job == "буква 'А', ячейка 1: executor_busy"` |
-| L4 (вердикт) | один ответ `preempted`, затем ещё одно задание с `ok` | `jobs_preempted == 1`; `jobs_dropped == 1`; `hub_errors == 0`; `last_error == ""`; на момент запроса следующего задания `last_dropped_job == "<подпись>: preempted"` и `forward_ok == False`; запрос на это задание один; в `services.incidents` ровно один с `context == "robot_io.forward.preempted"` и текстом `hub отказ (<подпись>): preempted`; следующее задание уходит |
+| L4 (вердикт) | один ответ `preempted`, затем ещё одно задание с `ok` | `jobs_preempted == 1`; `jobs_dropped == 1`; `hub_errors == 0`; `last_error == ""`; на момент запроса следующего задания `last_dropped_job == "<подпись>: preempted"` и `forward_ok == False`; запрос на это задание один; в `services.incidents` ровно один с `context == "robot_io.forward.preempted"` и текстом `hub отказ (<подпись>): preempted`; следующее задание уходит; `state_proxy.merges[-1][1]["jobs_preempted"] == 1` после обоих заданий |
 | L5 (лимит 0) | `hub_busy_retry_limit = 0`; ответ `executor_busy` | запрос один; `jobs_dropped == 1`; `hub_errors == 1`; `hub_busy_retries == 0`; `last_error == "executor_busy"`; `last_dropped_job == "<подпись>: executor_busy"`; один инцидент `context == "robot_io.forward.refused"` |
 | L6 (лимит исчерпан) | лимит `2`; J1 всегда `executor_busy`; J2: `executor_busy`, затем `ok` | запросы J1×3, J2×2; `hub_busy_retries == 3` (2 + 1: счёт J2 начался заново); `jobs_dropped == 1`; `hub_errors == 1`; `jobs_forwarded == 1` |
-| L7 (умолчание) | умолчание; на задание всегда `executor_busy` | запросов 26 (первый и 25 повторов); `jobs_dropped == 1`; `hub_errors == 1`; `hub_busy_retries == 25`; время от 1-го до 26-го запроса `5,0 ≤ t ≤ 8,0` с |
+| L7 (умолчание) | умолчание; на задание всегда `executor_busy` | запросов 26 (первый и 25 повторов); `jobs_dropped == 1`; `hub_errors == 1`; `hub_busy_retries == 25`; время от 1-го до 26-го запроса `4,9 ≤ t ≤ 8,0` с (`time.monotonic()`) |
 | L8 (срок) | ответ TIMEOUT | запрос один; `hub_busy_retries == 0`; `jobs_dropped == 1`; `hub_errors == 1`; `last_error == "timeout"` |
 | L9 (пауза) | лимит `2`; J1 всегда BUSY; фейк на 1-м запросе взводит `pause`, таймер снимает его через 0,5 с | в паузе запросов нет (между взведением и снятием ни одной метки времени); 2-й запрос — не раньше снятия и не позже чем через 0,15 с после него; всего запросов 3; `hub_busy_retries == 2`; `jobs_dropped == 1` (счёт паузой не сброшен и не растянут) |
-| L10 (stop) | умолчание; J1 всегда BUSY; фейк на 2-м запросе взводит `stop` | форвардер вышел быстрее 0,1 с после `stop.set()`; `jobs_dropped == 1`; запросов всего 2, после `stop` больше нет |
-| L11 (shutdown) | умолчание; J1 всегда BUSY; тест дожидается 2-го запроса и зовёт `plugin.shutdown(ctx)` из своего потока, `stop` не взведён; в конце тест взводит `stop` и ждёт выход потока | `jobs_dropped == 1` не позже 0,3 с после возврата `shutdown`; новых запросов после него нет; `jobs_forwarded + jobs_dropped == 1`; инцидент `in_flight_at_stop` ровно один |
+| L10 (stop) | умолчание; J1 всегда BUSY; фейк на 2-м запросе запускает `threading.Timer(0,05)`, который взводит `stop` (останов приходит во время ожидания повтора) | форвардер вышел быстрее 0,1 с после `stop.set()` (метка — в таймере); `jobs_dropped == 1`; запросов всего 2, после `stop` больше нет; `last_dropped_job == "буква 'А', ячейка 1: останов во время повторов"`; `forward_ok == False`; `hub_errors == 0`; ровно одна запись `services.incidents` с `context == "robot_io.forward.retry_stopped"` |
+| L11 (shutdown) | умолчание; J1 всегда BUSY; тест дожидается 2-го запроса и зовёт `plugin.shutdown(ctx)` из своего потока, `stop` не взведён; в конце тест взводит `stop` и ждёт выход потока | `jobs_dropped == 1` не позже 0,3 с после возврата `shutdown`; новых запросов после него нет; `jobs_forwarded + jobs_dropped == 1`; инцидент `in_flight_at_stop` ровно один; `last_dropped_job == "буква 'А', ячейка 1: останов во время повторов"`; `forward_ok == False`; `hub_errors == 0`; ровно одна запись `services.incidents` с `context == "robot_io.forward.retry_stopped"` |
 | L12 | ответ STOPPING | запрос один; `jobs_dropped == 1`; `hub_errors == 1`; `hub_busy_retries == 0`; `jobs_preempted == 0` |
 | L13 | `request` бросает исключение | как сегодня: запрос один; `hub_busy_retries == 0`; `jobs_dropped == 1`; `hub_errors == 1`; `last_error` — текст исключения; один инцидент `context == "robot_io.forward"` |
+| L14 (лимит живьём) | умолчание; J1 всегда BUSY; после 2-го запроса тест пишет `plugin._reg.hub_busy_retry_limit = 0` | запросов ровно 2; `jobs_dropped == 1`; `hub_errors == 1`; `last_dropped_job == "<подпись>: executor_busy"` |
 
 REDS (выведено чтением кода до правки, не прогоном): L1–L4, L6, L7, L9–L11 красные по поведению (повторов нет, `preempted`
 считается как `hub_errors`). **L5, L8, L12, L13 читают `hub_busy_retries` и `hub_busy_retry_limit`, которых до правки нет:
-красные по отсутствию поля** (`AttributeError`; запись лимита в регистр — ошибка валидации). Сторож поведения для этих
+красные по отсутствию поля** (L14 красный так же: запись лимита в регистр на старом коде невозможна без новой записи; сторожа у неё нет) (`AttributeError`; запись лимита в регистр — ошибка валидации). Сторож поведения для этих
 четырёх — те же строки без `hub_busy_retries`, `jobs_preempted` и записи лимита: они зелёные до правки и остаются
 зелёными после. Исполнитель показывает оба прогона: красный на старом коде, зелёный на новом.
 
@@ -152,19 +160,23 @@ REDS (выведено чтением кода до правки, не прог�
 
 | Инъекция | Красная строка |
 |---|---|
-| возвращать задание в хвост очереди | L2 |
+| возвращать задание в хвост очереди | L1 и L2 |
 | `pop` `_command`/`_label` внутри цикла повторов (второй запрос уйдёт как `robot_enqueue_job`) | L3 |
 | повторять `preempted` | L4 |
 | счёт повторов вынести в поле экземпляра без обнуления | L6 |
 | повторять по сроку | L8 |
 | не проверять `pause_event` в ожидании | L9 |
-| не проверять `stop_event` в ожидании | L10 |
+| не проверять `stop_event` в ожидании | L10 (выход ≈0,15 с после `stop.set()` и третий запрос) |
 | не проверять `_closed` в ожидании | L11 |
-| повторять любой отказ | L12 (по чтению заодно L4 и L8; предсказание лида — только L12) |
-| пауза 1 с вместо 0,2 с | L2 (верхняя граница интервала) и L7 (`t ≤ 8,0`; нижние границы «не меньше» 1 с пропускают) |
+| повторять любой отказ | L4, L8, L12 (поправка: предсказание лида «только L12» неверно — `preempted` и срок тоже повторились бы) |
+| пауза 1 с вместо 0,2 с | L2 (`dt ≤ 0,7`) и L7 (`t ≤ 8,0`; нижние границы «не меньше» 1 с пропускают) |
 | умолчание 10 вместо 25 | L7 |
-| повтор считается в `hub_errors` | L2 |
+| повтор считается в `hub_errors` | L2, L6, L7 (там `hub_errors` 0, 1, 1 — вырос бы) |
 | лимит 0 читается как умолчание (`or 25`) | L5 |
+| убрать `hub_busy_retries` и `jobs_preempted` из payload `_publish_state` | L2, L4 |
+| публиковать state на каждом повторе | L2 (число публикаций 2) |
+| лимит читается один раз на задание | L14 |
+| поймать исключение из `request` и повторять | L13 |
 
 Для L7 красный по сроку `join` (поток не завершился за 15 с) тоже красный: при паузе 1 с L7 идёт 25 с.
 
@@ -185,6 +197,8 @@ OUT OF SCOPE: хаб и потолки очереди (`base.yaml` не меня
     поэтому задание на повторе в очередь не возвращается (Д8).
   - `stop_event` приходит ПОСЛЕ хука и до `shutdown`; `shutdown` его не взводит. Ожидание повтора слушает оба сигнала (Д7, Д8).
   - `time.sleep(0.2)` в повторе не слышит `stop_event`: ожидание только через `stop_event.wait(срез)`.
+  - Подпись потери при останове брать из локальной `label` задания в руках. `_report_dropped(job, …)` (`plugin.py:225-227`)
+    строит её из `job`, где `_command` и `_label` уже вынуты, и выйдет «robot_enqueue_job».
   - `self._client` перечитывать между повторами нельзя: `shutdown` обнуляет его из другого потока (S6).
   - `_in_flight` снимает только учёт (`_count_dropped`, `_count_forwarded`) и страховка в `_forwarder_loop`; на повторе он
     остаётся взведённым.
@@ -217,13 +231,11 @@ OUT OF SCOPE: хаб и потолки очереди (`base.yaml` не меня
    `catalog_register_fields.txt` проверяет исполнитель прогоном через `medium`.
 4. **Порядок stop → shutdown** взят из `process_module/DECISIONS.md:4270`; живым процессом не проверен. L10 и L11
    проверяют оба сигнала по отдельности, а не порядок.
-5. **Голос потери при останове не назван лидом.** Д8 говорит «называется потерей»; автор задания понимает это как
-   `last_dropped_job`, `forward_ok == False` и публикацию state. Есть ли отдельная health-запись форвардера при одном
-   `stop_event` (без `shutdown` инцидент `in_flight_at_stop` не появится), и растёт ли `hub_errors` при такой потере, —
-   решение лида. L10 и L11 этого не проверяют. Риск для `reviewer(concurrency)`: гонка `shutdown` и форвардера может
-   назвать одну потерю дважды (текст), счёт при этом один.
-6. **Границы времени выбраны автором задания:** 0,15 с после снятия паузы (L9), `0,2 ≤ dt ≤ 0,5` (L2), `5,0 ≤ t ≤ 8,0`
-   (L7). Красные для L9–L11 на старом коде выведены чтением кода, не прогоном.
+5. **Заметка для `reviewer(concurrency)`.** Не раскачает ли health-запись по `preempted` (Д4) на каждом «Стоп»
+   выключатель health (breaker) — проверить в ревью. Там же: в L11 одна потеря даёт две записи — `in_flight_at_stop`
+   от `shutdown` и `retry_stopped` от форвардера (решение лида 2026-12-06 это допускает; счёт один).
+6. **Границы времени выбраны автором задания:** 0,15 с после снятия паузы (L9), `0,18 ≤ dt ≤ 0,7` (L2), `4,9 ≤ t ≤ 8,0`
+   (L7), Timer 0,05 с (L10). Красные для L9–L11 на старом коде выведены чтением кода, не прогоном.
 7. **Ключ `hub_busy_retry_limit` в YAML рецепта.** `RobotIoPluginConfig` (`config.py`, не в FILES) знает только `device_id`;
    принимает ли он новый ключ из рецепта — не проверено. В тестах ключ идёт через `ctx.config` прямо в регистр.
 8. **Форма ответов `preempted`, `system_stopping`, TIMEOUT** сверена чтением `_normalize_response`, не прогоном; живой IPC
