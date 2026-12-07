@@ -6,6 +6,10 @@
 - **Dependencies:** R215 (2.15c в `main`: `driver.py`, `park.py`), F1a (`spi.py` первым). Перед F1t, журналом 4.4 (`drivers/base.py`)
   и N7. Решение — `design.md` §8в (проект `cto`, «согласен» владельца 2026-11-30)
 
+**Круг 2 (2026-12-07, после ревью):** Д1 Post и Д3 шаги 0, 1, 3 исправлены; прежние строки велели park истекать вместе
+с `safe_stop` и обещали возврат к сроку, которого синхронный приём park не держит. Вердикт —
+`docs/handoffs/2026-12-07_kimi-f1s-verdict.md`.
+
 TASK: F1s — `safe_stop(deadline) -> dict | None` в договоре драйвера; база — `None`; робот v2 — park и ожидание своего итога до срока     PLAN: plans/2026-11-30_device-signal-foundation/plan.md
 ROLE: executor (внешний)
 CHAIN: lead(DESIGN) -> blind tester (acceptance, отдельное дерево, до кода) -> you(REDS из теста слепого + твои hazard-тесты, GREEN, предсказания инъекций ДО прогона) -> матрица инъекций (прогон агентом) -> reviewer(concurrency)
@@ -21,7 +25,8 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       `time.monotonic()`). `None` — «безопасной остановки нет», хаб такой прибор пропускает.
       Pre (в докстринг): `deadline` — абсолютный `time.monotonic()`, может быть <= now; зовёт поток исполнителя, не тик и не под
       замками драйвера (как `park_wait`, `driver.py:907-909`). Post: `None`, либо dict со `status` в {"ok","error"}; при `error` —
-      `code` из `SAFE_STOP_CODES`; возврат не позже `deadline` плюс небольшой запас; не бросает. Импорты `spi.py`: `Mapping` — в
+      `code` из `SAFE_STOP_CODES`; возврат не позже `deadline` плюс время приёма park
+      (приём синхронный, сроком не ограничен; общий срок держит вызывающий своим потоком — F1t); не бросает. Импорты `spi.py`: `Mapping` — в
       существующую строку `from collections.abc import ...`, `from types import MappingProxyType` — новая строка (stdlib, `test_spi_imports_only_stdlib` пройдёт);
       `SAFE_STOP_CODES` — в докстринг «Public API» и в `__all__`. Там же — словарь кодов ответа
       `SAFE_STOP_CODES: Mapping[str, str]` (`MappingProxyType`), ровно четыре кода (решение лида 2026-12-06; framework-таблица
@@ -37,13 +42,13 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       `time.monotonic()`; функция берёт время сама (`import time` и имя `TEXT_PARKING` в существующий блок `from ...texts import (...)` — оба в `park.py`, он не «god»). Функция блокирующая: докстринг говорит «не из тика и не под `_mlock`, как `wait_terminal`»; имя — в докстринг «Public API:» и в `__all__` файла.
       Часы драйвера (`self._clock`, `FakeClock`) здесь НЕ годятся: `park_wait` ждёт реальное время. Метод передаёт
       `self.call`, `self.park_current_seq`, `self.park_wait`, `deadline`. Логика функции, по порядку:
-        0) решение лида: если `deadline <= time.monotonic()` — park НЕ зовём (хаб уже отказался ждать; ход робота после срока не нужен), возвращаем `{"status": "error", "code": "device.safe_stop.deadline", "message": <непустой текст>}`;
-        1) `reply = call("park", {"timeout_s": float(min(60, max(1, deadline - time.monotonic())))})`;
+        0) решение лида: если `not deadline > time.monotonic()` (срок вышел, равен, `NaN`, `-inf`) — park НЕ зовём (хаб уже отказался ждать; ход робота после срока не нужен), возвращаем `{"status": "error", "code": "device.safe_stop.deadline", "message": <непустой текст>}`;
+        1) `reply = call("park", {})` — срок park свой (`params.park_timeout_s`, иначе 30 с), от `deadline` не зависит;
         2) `reply.get("accepted") is True` -> `seq = reply["seq"]`; `reply.get("message") == TEXT_PARKING` -> `seq = current_seq()`
            (присоединиться, вторая запись PARK на провод не уходит); иначе -> `{"status": "error", "code": "device.safe_stop.refused",
            "message": str(reply.get("message"))}`;
-        3) `value = wait(seq, max(0.0, deadline - time.monotonic()))` (срок park 1..60 с — границы `ops.py` `_PARK_TIMEOUT_MIN_S`/`_MAX_S`;
-           park при коротком `deadline` идёт дальше своим сроком — ждём только до `deadline`);
+        3) `value = wait(seq, min(60.0, max(0.0, deadline - time.monotonic())))` — остаток считается ПОСЛЕ приёма; `+inf` не
+           доходит до `wait`; park при коротком `deadline` идёт дальше своим сроком — ждём только до `deadline`;
         4) `value is None` -> `{"status": "error", "code": "device.safe_stop.deadline", "message": <любой непустой текст>}`;
            `value["state"] == "done"` -> `{"status": "ok"}`; иначе (`failed`) -> `{"status": "error",
            "code": "device.safe_stop.park_failed", "message": <value["reason"] или "">}`;
@@ -68,7 +73,7 @@ REDS (predicted red tests; потолок 12 — решение лида, у F1s
     четырём литералам Д1 и описания дословно; `is_valid_code` на каждом ключе; `merge_codes(FRAMEWORK_CODES, SAFE_STOP_CODES)` не бросает)
   - ::test_v2_done_ok · ::test_v2_deadline_code · ::test_v2_failed_terminal_error · ::test_v2_refused_code · ::test_v2_exception_code_not_raised
   - ::test_v2_joins_running_park (присоединение; плюс случай «park оператора уже закрыт, `current_seq` -> 7, `wait(7)` -> терминал сразу»)
-  - ::test_v2_park_timeout_clamped (`deadline - now` = 100 -> в `call("park")` ушло `timeout_s == 60.0`; = 0,3 -> `1.0`) · ::test_v2_deadline_in_past_no_call (шаг 0: `call` не вызван, `code == "device.safe_stop.deadline"`)
+  - ::test_v2_park_args_empty (в `call("park")` ушло `{}` при любом сроке) · ::test_v2_deadline_in_past_no_call (шаг 0: `call` не вызван, `code == "device.safe_stop.deadline"`)
   - ::test_v2_real_driver_joins_operator_park (настоящий `RobotDriverV2`, по образцу `_real()`/`E2eRig` из `test_robot_v2_park_all.py:430-457`: park оператора идёт -> `safe_stop` присоединился)
   - Services/device_hub/tests/test_spi_contract.py::test_protocol_member_list (правка файла 6; без неё красный)
 
@@ -83,8 +88,8 @@ ACCEPTANCE (литералы; значение «код» не берётся и
   после тика `{"status": "ok"}`; второй сценарий — без тика park не кончается -> возврат не позже `deadline + 0,3 с`, `code == "device.safe_stop.deadline"`.
   Блокирующие вызовы в тестах — в daemon-потоке с `join`-сроком.
   Инъекции (предсказания — лид до прогона): ожидание без срока -> `test_v2_deadline_code`; удалить ветку `TEXT_PARKING` ->
-  `test_v2_joins_running_park` и `test_v2_real_driver_joins_operator_park`, а `test_v2_refused_code` остаётся зелёным; убрать
-  `min(60, ...)`/`max(1, ...)` -> `test_v2_park_timeout_clamped`; убрать шаг 0 -> `test_v2_deadline_in_past_no_call`; убрать `except` ->
+  `test_v2_joins_running_park` и `test_v2_real_driver_joins_operator_park`, а `test_v2_refused_code` остаётся зелёным; вернуть в
+  `call("park")` остаток срока -> `test_v2_park_args_empty`; убрать шаг 0 -> `test_v2_deadline_in_past_no_call`; убрать `except` ->
   `test_v2_exception_code_not_raised`; убрать ветку отказа -> `test_v2_refused_code`; убрать `"safe_stop"` из Protocol ->
   `test_protocol_member_list`.
 
