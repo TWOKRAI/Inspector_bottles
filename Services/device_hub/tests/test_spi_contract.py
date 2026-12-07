@@ -504,6 +504,7 @@ def test_protocol_member_list() -> None:
         "reset_reconnect",
         "request_disconnect",
         "set_degraded",
+        "safe_stop",
     }
     assert _protocol_members(spi.StopAwareDriver) == {"request_stop"}
 
