@@ -24,6 +24,10 @@ Stability: lite
     * Часы драйвера в сценариях на настоящем драйвере — ``FakeClock`` (стоят): срок самого park не истекает, а
       ``safe_stop`` меряет время по реальным ``time.monotonic()``.
     Ожидаемые значения — литералы критериев, не вычисления по коду.
+
+Правка лида (2026-12-07, согласие владельца): прежний критерий «park получает остаток срока, зажатый в 1..60 с» был
+ошибкой задания — park истекал вместе с ``safe_stop``. Теперь в ``call("park")`` уходит ``{}``: срок park свой.
+Изменены только две проверки аргументов ``park``.
 """
 
 from __future__ import annotations
@@ -217,7 +221,7 @@ def _assert_error(result: dict, code: str) -> None:
 def test_accepted_park_with_done_terminal_gives_ok_after_one_park_call() -> None:
     probe = _Probe(call_reply=_accepted(3), wait_reply=_done(3))
     assert _run(probe, 100.0) == {"status": "ok"}
-    assert probe.calls == [("park", {"timeout_s": 60.0})]
+    assert probe.calls == [("park", {})]
     assert probe.waits and {seq for seq, _timeout in probe.waits} == {3}
 
 
@@ -262,11 +266,11 @@ def test_exception_in_call_or_wait_gives_error_code_and_does_not_raise(failing: 
     assert result["message"].startswith("RuntimeError"), result
 
 
-@pytest.mark.parametrize(("deadline_in", "timeout_s"), [(100.0, 60.0), (0.3, 1.0)], ids=["clamped_up", "clamped_down"])
-def test_park_timeout_is_remaining_time_clamped_to_1_and_60_seconds(deadline_in: float, timeout_s: float) -> None:
+@pytest.mark.parametrize("deadline_in", [100.0, 0.3], ids=["long_deadline", "short_deadline"])
+def test_park_keeps_its_own_timeout_whatever_the_deadline(deadline_in: float) -> None:
     probe = _Probe(call_reply=_accepted(3), wait_reply=_done(3))
     _run(probe, deadline_in)
-    assert probe.calls == [("park", {"timeout_s": timeout_s})]
+    assert probe.calls == [("park", {})]
 
 
 @pytest.mark.parametrize("deadline_in", [-1.0, -0.001], ids=["a_second_ago", "a_millisecond_ago"])
