@@ -211,6 +211,18 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         """«Отключить» нажато (C-29): умолчание — ничего; без ввода-вывода."""
         return None
 
+    def safe_stop(self, deadline: float) -> dict | None:
+        """Безопасная остановка прибора до срока (F1s). Умолчание — None: безопасной остановки у вида нет.
+
+        Pre: ``deadline`` — абсолютный ``time.monotonic()``, может быть <= now; зовёт поток исполнителя, не тик
+        и не под замками драйвера. Post: ``None``, либо dict со ``status`` в {"ok","error"}; при ``error`` —
+        ``code`` из ``spi.SAFE_STOP_CODES``; возврат не позже ``deadline`` плюс небольшой запас; не бросает.
+        Хаб прибор с ответом ``None`` пропускает. Мгновенный стоп нового вида зовётся ``stop`` или ``abort``
+        (``PAUSE_OPS``, ``base.py:37``); ``pause_action`` с другим именем (``halt``) -> ``TypeError``
+        (``base.py:152-153``).
+        """
+        return None
+
     def set_degraded(self) -> bool:
         """Носитель моста отключён. True — драйвер перешёл в деградацию (менеджер публикует ``disconnected``).
 

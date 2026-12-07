@@ -305,7 +305,11 @@ def _stand(scope: Any) -> Iterator[tuple[RobotDriverV2, E2eRig]]:
 
 
 def test_real_driver_park_outlives_safe_stop_deadline_and_finishes(scope: Any) -> None:
-    """Ход домой дольше срока: ``safe_stop`` вернул код ``deadline`` не позже срока, park доехал после."""
+    """Park переживает срок ``safe_stop``: возврат с кодом ``deadline`` не позже срока, park доезжает после тика.
+
+    Без тика park не кончается (ход домой и серво делает тик) — ``safe_stop`` уходит по сроку; тик запускается
+    после возврата, и тот же ``seq`` доезжает до ``done/moved``: срок ``safe_stop`` park не прерывает.
+    """
     with _stand(scope) as (drv, rig):
         assert bounded(lambda: drv.call("jog_step", {"dx": 80, "dy": 0, "spd": 50}), _CALL_S)["status"] == "ok"
         end = time.monotonic() + 10
@@ -313,26 +317,13 @@ def test_real_driver_park_outlives_safe_stop_deadline_and_finishes(scope: Any) -
             assert time.monotonic() < end, "робот не встал в x == 380"
             time.sleep(0.02)
         deadline = time.monotonic() + 0.5
-        box: dict[str, Any] = {}
-
-        def body() -> None:
-            try:
-                box["answer"] = drv.safe_stop(deadline)
-            except BaseException as exc:  # noqa: BLE001 — исключение уходит в тест как есть
-                box["error"] = exc
-
-        thread = threading.Thread(target=body, name="safe-stop-short-deadline", daemon=True)
+        answer = bounded(lambda: drv.safe_stop(deadline), _BOUND_S)  # тика нет — park не кончается
+        returned = time.monotonic()
+        assert returned <= deadline + 0.3, returned - deadline
+        _assert_error(answer, CODE_DEADLINE)
+        seq = drv.park_current_seq()
+        assert seq == 1  # park начал сам safe_stop (первый park драйвера)
+        assert drv.park_wait(seq, 0.0) is None  # итога к сроку нет — park идёт дальше своим ходом
         with pulse(drv.tick, 0.05):
-            thread.start()
-            thread.join(_BOUND_S)
-            assert not thread.is_alive()
-            if "error" in box:
-                raise box["error"]
-            returned = time.monotonic()
-            _assert_error(box["answer"], CODE_DEADLINE)
-            assert returned <= deadline + 0.3, returned - deadline
-            seq = drv.park_current_seq()
-            assert seq == 1  # park начал сам safe_stop (первый park драйвера)
-            assert drv.park_wait(seq, 0.0) is None  # итога к сроку нет — park идёт дальше своим ходом
             terminal = bounded(lambda: drv.park_wait(seq, 30.0), 35.0)
         assert (terminal["seq"], terminal["state"], terminal["home"]) == (seq, "done", "moved"), terminal

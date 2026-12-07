@@ -16,22 +16,24 @@ Purpose:
     ``tests/contract/`` в репозитории нет).
 
 Public API:
-    ``OpSpec``, ``OpSource``, ``command_table``, ``DeviceDriver``, ``StopAwareDriver``, ``ROBOT_V2_OPS``,
-    ``ROBOT_V1_OPS``, ``ROBOT_DATA_OPS``, ``VFD_OPS``.
+    ``OpSpec``, ``OpSource``, ``command_table``, ``DeviceDriver``, ``StopAwareDriver``, ``SAFE_STOP_CODES``,
+    ``ROBOT_V2_OPS``, ``ROBOT_V1_OPS``, ``ROBOT_DATA_OPS``, ``VFD_OPS``.
 
 Stability: lite
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Protocol
 
 __all__ = [
     "ROBOT_DATA_OPS",
     "ROBOT_V1_OPS",
     "ROBOT_V2_OPS",
+    "SAFE_STOP_CODES",
     "VFD_OPS",
     "DeviceDriver",
     "OpSource",
@@ -151,11 +153,34 @@ class DeviceDriver(Protocol):
         """Носитель моста отключён; True — драйвер перешёл в деградацию."""
         ...
 
+    def safe_stop(self, deadline: float) -> dict | None:
+        """Безопасная остановка прибора до срока (F1s). ``None`` — «безопасной остановки нет», хаб прибор пропускает.
+
+        Pre: ``deadline`` — абсолютный ``time.monotonic()``, может быть <= now; зовёт поток исполнителя, не тик
+            и не под замками драйвера (как ``park_wait``, ``drivers/robot_driver_v2/driver.py:907-909``).
+        Post: ``None``, либо dict со ``status`` в {"ok","error"}; при ``error`` — ``code`` из
+            ``SAFE_STOP_CODES``; возврат не позже ``deadline`` плюс небольшой запас; не бросает.
+        """
+        ...
+
 
 class StopAwareDriver(DeviceDriver, Protocol):
     """Драйвер со стопом фазы 1 остановки процесса (``stop_aware`` истинно)."""
 
     def request_stop(self, deadline: float | None = None) -> None: ...
+
+
+#: Коды ответа-ошибки ``safe_stop`` (F1s, решение лида 2026-12-06): ровно четыре кода, описания — дословно.
+#: Приборные коды живут в слое Services: framework-таблица ``FRAMEWORK_CODES`` не правится, потребитель
+#: объединяет таблицы ``merge_codes``. ``status`` ответа: ``"ok"`` или ``"error"``; исходы различают по ``code``.
+SAFE_STOP_CODES: Mapping[str, str] = MappingProxyType(
+    {
+        "device.safe_stop.park_failed": "park завершился отказом, подробности в message",
+        "device.safe_stop.deadline": "срок safe_stop вышел, park прибора идёт дальше",
+        "device.safe_stop.refused": "park не принят прибором (не «уже идёт»)",
+        "device.safe_stop.error": "safe_stop прервало исключение драйвера",
+    }
+)
 
 
 # --------------------------------------------------------------------------------------------------
