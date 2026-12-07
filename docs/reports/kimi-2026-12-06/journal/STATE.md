@@ -1,9 +1,12 @@
 # STATE — журнал до 1.0, Kimi (2026-12-06)
 
+**ЗАКРЫТО 2026-12-07 (Claude): задание отменено, чаты Kimi можно закрыть.** Блокировки ниже верны: код трёх задач уже в
+`main` с 2026-12-02 (`f4da4a4a5`). Приёмку ведёт Claude, не Kimi.
+
 Порядок жёсткий: 1.5a → 1.5i → 1.5j. Каждый обновляет свою строку при каждом переходе. Протокол — `docs/handoffs/2026-12-06_kimi-journal-1.0-prompt.md`, раздел 1.
 
 | Задача | Стадия | Ветка | Последний коммит | Кто кого ждёт | Время |
 |---|---|---|---|---|---|
-| 1.5a | тесты не начаты (T) | tests/journal-15a-blind → feat/journal-15a-protected | — | T пишет RED | 2026-12-06 |
-| 1.5i | ждёт «ВЛИТО 1.5a» | tests/journal-15i-blind → feat/journal-15i-sweeper | — | — | 2026-12-06 |
-| 1.5j | ждёт «ВЛИТО 1.5i» | tests/journal-15j-blind → feat/journal-15j-loss-summary | — | — | 2026-12-06 |
+| 1.5a | STATUS: BLOCKED — T: на метке 10/10 RED уже зелёные; D остановлен | tests/journal-15a-blind → feat/journal-15a-protected | D 18f5e81ed; T 714e92247 | владелец: метка уже содержит реализацию и тесты 1.5a | 2026-12-07 09:23 |
+| 1.5i | STATUS: BLOCKED (T): на метке 35/35 тестов с 10 RED уже зелёные | tests/journal-15i-blind → feat/journal-15i-sweeper | T cfc8263bf | владелец: метка уже содержит реализацию и тесты 1.5i | 2026-12-07 09:23 |
+| 1.5j | STATUS: BLOCKED (T): на метке Р1–Р10 уже зелёные | tests/journal-15j-blind → feat/journal-15j-loss-summary | T 050ad0504 | владелец: метка уже содержит реализацию и тесты 1.5j | 2026-12-07 09:23 |
