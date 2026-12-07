@@ -5,12 +5,15 @@
 
     python pc_probe.py all               # всё за один визит: safe, затем motion (спросит yes)
     python pc_probe.py safe              # без движения: адреса, часы, API, ПЧ, CVT…
+    python pc_probe.py safe --accur-rough --rsmaster   # опасные вызовы (в VRC вешают/рвут связь)
     python pc_probe.py motion            # тесты с движением (спросит yes)
     python pc_probe.py globals           # только список функций контроллера
     python pc_probe.py call os.clock     # вызвать функцию без аргументов (опасные имена запрещены)
     python pc_probe.py clock SysTime     # скорость часов против часов ПК
     python pc_probe.py vfdread 0x0E00 6  # регистры ПЧ через мост RS-485
-    python pc_probe.py servo on|off
+    python pc_probe.py servo on|off      # без «on» проба отказывает в любом движении
+    python pc_probe.py back              # вытянутая рука: где она, затем отвод вдоль X (спросит yes)
+    python pc_probe.py axis              # только чтение: motion.GetAxisStatus по осям 1..4
 
 Опции: ``--host 192.168.1.7 --port 502 --unit 2`` (по умолчанию — как в pc_cvt.py).
 
@@ -306,7 +309,7 @@ def rate(probe: Probe, key: str, seconds: float = 3.0) -> float:
 
 def clock_verdict(delta: float, wall_s: float) -> str:
     """Пригодны ли часы для сторожевого таймера: идут в реальном времени, шаг мельче секунды."""
-    if float(delta).is_integer() and 0 < delta <= 3 and abs(delta - wall_s) <= 1.0:
+    if float(delta).is_integer() and delta > 0 and abs(delta - wall_s) <= 1.0:
         return "реальное время, но шаг 1 с — грубо для таймера"
     ratio = delta / wall_s if wall_s else 0.0
     for units, name in (
@@ -540,7 +543,7 @@ def check_atomic(p: Probe, rep: Report) -> None:
         rep.note(f"второе TCP-соединение НЕ работает: {stats} — драйвер обязан держать одно соединение")
 
 
-def check_robot(p: Probe, rep: Report) -> None:
+def check_robot(p: Probe, rep: Report, *, accur_rough: bool = False, rsmaster: bool = False) -> None:
     print("\n[робот] оси WritePoint, рука, лента, входы, сеттеры")
     axes = p.run(13, text=True)
     rep.data["axes"] = axes.text
@@ -564,10 +567,14 @@ def check_robot(p: Probe, rep: Report) -> None:
     di = p.run(19, text=True)
     rep.data["di"] = {"status": STATUS_TEXT.get(di.status), "text": di.text}
     rep.note(f"DI: {STATUS_TEXT.get(di.status)} {di.text or ''}")
-    setters = p.run(21, text=True)
+    setters = p.run(21, [1 if accur_rough else 0], text=True)
     rep.data["setters"] = setters.text
     rep.note("сеттеры режимов: " + (setters.text or "").replace("\n", ", "))
-    rs = p.run(22, timeout=15, text=True)
+    if not rsmaster:
+        rep.data["rsmaster"] = {"status": "пропущен", "vals": [], "text": "нужен флаг --rsmaster"}
+        rep.note("встроенный мастер RS-485 (RSmasterRead): пропущен — в VRC рвёт связь; флаг --rsmaster")
+        return
+    rs = p.run(22, [1], timeout=15, text=True)
     rep.data["rsmaster"] = {"status": STATUS_TEXT.get(rs.status), "vals": [u16(v) for v in rs.vals], "text": rs.text}
     rep.note(
         f"встроенный мастер RS-485 (RSmasterRead к ПЧ): {STATUS_TEXT.get(rs.status)} {rs.text or ''}"
@@ -614,7 +621,7 @@ def check_vfd(p: Probe, rep: Report) -> None:
     rep.note(f"ПЧ, адреса 0x0E00..0x0E05 (у INVT GD20 — группа P14, сверить по мануалу): {rep.data['vfd_p14']}")
 
 
-def run_safe(p: Probe, rep: Report | None = None) -> Report:
+def run_safe(p: Probe, rep: Report | None = None, *, accur_rough: bool = False, rsmaster: bool = False) -> Report:
     rep = rep or Report()
     step(rep, "цикл", lambda: check_loop(p, rep))
     names = step(rep, "api", lambda: check_api(p, rep)) or []
@@ -623,7 +630,7 @@ def run_safe(p: Probe, rep: Report | None = None) -> Report:
     step(rep, "блоки", lambda: check_blocks(p, rep))
     step(rep, "dw", lambda: check_dw(p, rep))
     step(rep, "атомарность", lambda: check_atomic(p, rep))
-    step(rep, "робот", lambda: check_robot(p, rep))
+    step(rep, "робот", lambda: check_robot(p, rep, accur_rough=accur_rough, rsmaster=rsmaster))
     step(rep, "переинициализация", lambda: check_reinit(p, rep))
     step(rep, "пч", lambda: check_vfd(p, rep))
     rep.data["live"] = step(rep, "снимок", p.live)
@@ -639,15 +646,38 @@ def move_rel(p: Probe, dx: int, dy: int = 0, dz: int = 0, spd: int = 5, timeout:
     return p.run(30, [u16(dx), u16(dy), u16(dz), spd], timeout=timeout, text=True)
 
 
+def live_settled(p: Probe, reads: int = 3, limit: int = 50) -> dict[str, int]:
+    """Поза LIVE, не ушедшая дальше 0.1 мм (°) `reads` свежих чтений подряд: MovL (а в тесте 35 и
+    сам ответ пробы) приходит раньше, чем рука доехала."""
+    ref = p.live_fresh()
+    same = 1
+    for _ in range(limit):
+        now = p.live_fresh()
+        if all(abs(now[k] - ref[k]) <= 1 for k in ("x", "y", "z", "rz")):
+            same += 1
+            if same >= reads:
+                return now
+        else:
+            ref, same = now, 1
+    raise MotionAbort(f"поза не успокоилась за {limit} чтений — робот всё ещё движется?")
+
+
+def settled_pose(res: Result) -> list[int] | None:
+    """Поза X/Y/Z/RZ ×0.1 после успокоения из ответа теста 30; None — проба её не дождалась."""
+    if len(res.vals) < 12 or res.vals[11] != 1:
+        return None
+    return [s16(v) for v in res.vals[7:11]]
+
+
 def go_back(p: Probe, start: dict[str, int]) -> None:
     """Вернуться в исходную позу и УБЕДИТЬСЯ в этом; иначе набор прерывается."""
-    now = p.live_fresh()
-    dx, dy, dz = start["x"] - now["x"], start["y"] - now["y"], start["z"] - now["z"]
-    if abs(dx) + abs(dy) + abs(dz) > POSE_TOL // 2:
-        res = move_rel(p, dx, dy, dz, spd=10)
+    now = live_settled(p)
+    dx, dy = start["x"] - now["x"], start["y"] - now["y"]
+    if abs(dx) + abs(dy) > POSE_TOL // 2:
+        res = move_rel(p, dx, dy, 0, spd=10)  # Z набор не меняет: возврат не должен поднимать инструмент
         if not (res.ok and res.vals[:1] == [1]):
             raise MotionAbort(f"возврат в исходную позу не выполнен: {STATUS_TEXT.get(res.status)} {res.text}")
-    now = p.live_fresh()
+    now = live_settled(p)
     off = max(abs(now["x"] - start["x"]), abs(now["y"] - start["y"]), abs(now["z"] - start["z"]))
     if off > POSE_TOL or abs(now["rz"] - start["rz"]) > POSE_TOL:
         raise MotionAbort(f"робот не в исходной позе: отклонение {off / 10} мм, RZ {now['rz']} против {start['rz']}")
@@ -681,13 +711,41 @@ def _moving(samples: list[tuple[float, dict]]) -> list[tuple[float, dict]]:
     return [(t, s) for t, s in samples if s.get("moving") and "x" in s]
 
 
+FREEZE_TICKS = 4  # столько РАЗНЫХ тиков Mirror подряд с тем же X …
+FREEZE_SPAN_S = 0.2  # … и не меньше стольких секунд между первым и последним = робот стоит
+
+
 def _freeze_time(samples: list[tuple[float, dict]], after: float) -> float | None:
-    """Первый момент после `after`, с которого X не меняется в трёх сэмплах подряд."""
-    pts = [(t, s["x"]) for t, s in samples if "x" in s and t >= after]
-    for i in range(len(pts) - 2):
-        if pts[i][1] == pts[i + 1][1] == pts[i + 2][1]:
-            return pts[i][0]
+    """Первый момент после `after`, с которого X не меняется на FREEZE_TICKS тиках Mirror подряд
+    и не менее FREEZE_SPAN_S секунд.
+
+    Позу в ходе публикует Mirror (на VRC ≈ 15 Гц), ПК читает чаще: берётся только сэмпл, где
+    hb_mirror сменился. Вне хода (moving = 0) Mirror тикает, но позу не пишет — такие не в счёт.
+    None — измерить нечем (ход кончился раньше, чем набралось тиков)."""
+    ticks: list[tuple[float, int]] = []
+    last_hb = None
+    for t, s in _moving(samples):
+        if t >= after and s["hb_mirror"] != last_hb:
+            last_hb = s["hb_mirror"]
+            ticks.append((t, s["x"]))
+    first = 0  # начало текущего отрезка с одним X
+    for i, (t, x) in enumerate(ticks):
+        if x != ticks[first][1]:
+            first = i
+        elif i - first + 1 >= FREEZE_TICKS and t - ticks[first][0] >= FREEZE_SPAN_S:
+            return ticks[first][0]
     return None
+
+
+def _movl_return_time(samples: list[tuple[float, dict]], wall_s: float) -> float:
+    """Когда MovL вернулся после действия ПК: первый сэмпл с moving = 0. Ответ теста приходит позже
+    (проба ждёт успокоения позы), поэтому wall_s — только запасное значение."""
+    acted = False
+    for t, s in samples:
+        acted = acted or s.get("event") == "action"
+        if acted and s.get("moving") == 0:
+            return t
+    return wall_s
 
 
 def _check_ok(res: Result, what: str) -> None:
@@ -719,6 +777,8 @@ def _stop_test(p: Probe, rep: Report, key: str, fast: bool) -> None:
         return
     stopped = len(res.vals) > 1 and res.vals[1] == 1
     moved = (s16(res.vals[2]) - start["x"]) / 10 if len(res.vals) > 2 else None
+    calm = settled_pose(res)
+    moved_calm = None if calm is None else (calm[0] - start["x"]) / 10
     freeze = _freeze_time(samples, t_stop["t"])
     fast_res = {0: "не вызывался", 1: "DecL из Mirror ок", 2: "DecL из Mirror — ошибка"}.get(
         res.vals[6] if len(res.vals) > 6 else 0, "?"
@@ -726,40 +786,192 @@ def _stop_test(p: Probe, rep: Report, key: str, fast: bool) -> None:
     rep.data[key] = {
         "mirror_saw_stop": stopped,
         "moved_mm_of_45": moved,
+        "moved_mm_of_45_settled": moved_calm,
         "stop_to_freeze_s": None if freeze is None else round(freeze - t_stop["t"], 3),
-        "stop_to_return_s": round(res.wall_s - t_stop["t"], 3),
+        "stop_to_return_s": round(_movl_return_time(samples, res.wall_s) - t_stop["t"], 3),
         "movl_ok": res.vals[:1],
         "decl_in_mirror": fast_res,
         "err": res.text,
     }
+    frozen = rep.data[key]["stop_to_freeze_s"]
     rep.note(
-        f"{label}: MotionStop из Mirror {'сработал' if stopped else 'НЕ сработал'}, робот прошёл {moved} мм из 45;"
-        f" до замирания позы ≈ {rep.data[key]['stop_to_freeze_s']} с, до возврата MovL"
+        f"{label}: MotionStop из Mirror {'сработал' if stopped else 'НЕ сработал'}, робот прошёл {moved} мм из 45"
+        f" к возврату MovL и {moved_calm} мм после успокоения позы;"
+        f" до замирания позы {'не измерено' if frozen is None else f'≈ {frozen} с'}, до возврата MovL"
         f" ≈ {rep.data[key]['stop_to_return_s']} с (включая опрос ПК ~10–20 мс); {fast_res};"
         " MovL после стопа вернул " + ("норму" if res.vals[:1] == [1] else "ошибку: " + str(res.text))
     )
     go_back(p, start)
 
 
+def back_step(p: Probe, rep: Report, move: bool) -> Result:
+    """Тест 36. move=False — только чтение: где рука, цель отвода вдоль X и чем он поедет."""
+    res = p.run(36, [1 if move else 0], timeout=60, text=True)
+    v = [s16(x) for x in res.vals]
+    data: dict[str, Any] = {"status": STATUS_TEXT.get(res.status), "text": res.text}
+    line = f"{'отвод вдоль X' if move else 'перед отводом (без движения)'}: {data['status']}"
+    if len(v) >= 10:
+        data.update(
+            need=v[0] == 1,
+            x_mm=v[1] / 10,
+            y_mm=v[2] / 10,
+            z_mm=v[3] / 10,
+            rz_deg=v[4] / 10,
+            hand=v[5],
+            target_x_mm=v[6] / 10,
+            moved=v[7] == 1,
+            points_declared=v[8] == 1,
+            way=("", "MovL", "MovP")[v[9]],
+        )
+        line += f"; X {v[1] / 10} Y {v[2] / 10} Z {v[3] / 10} RZ {v[4] / 10}, рука {v[5]}"
+        if not move and res.ok and v[0] == 1:
+            line += f"; цель X {v[6] / 10} (Y, Z, RZ не меняются)"
+    rep.data["back" if move else "back_preview"] = data
+    rep.note(f"{line}; {res.text or ''}")
+    return res
+
+
 def run_motion(p: Probe, rep: Report | None = None) -> Report:
     rep = rep or Report()
-    print("\n⚠️  Тесты с ДВИЖЕНИЕМ: цели в пределах ±50 мм от текущей позы, скорость ≤ 30 %,")
-    print("   поворот RZ на +5° и обратно. Серво должно быть включено (pc_probe.py servo on),")
-    print("   зона ±50 мм вокруг инструмента — свободна, рука оператора — на аварийной кнопке.")
+    preview = back_step(p, rep, move=False)  # без движения: оператор видит цель ДО своего yes
+    if not preview.ok:
+        rep.errors["движение"] = str(preview.text)
+        rep.note("НАБОР С ДВИЖЕНИЕМ НЕ НАЧАТ: отвод невозможен, серво не включалось")
+        return rep
+    print("\n⚠️  Тесты с ДВИЖЕНИЕМ: цели в пределах ±50 мм от рабочей позы, скорость ≤ 30 %,")
+    print("   поворот RZ на +5° и обратно. Скрипт САМ включит серво (servo on). Если выше названа цель")
+    print("   отвода, первым ходом рука уедет к ней — это БОЛЬШОЙ ход, оболочка ±50 мм на него не действует.")
+    print("   Зона вокруг всей руки — свободна, рука оператора — на аварийной кнопке.")
     if input("   Продолжить? Напиши yes: ").strip().lower() != "yes":
         rep.note("движение отменено оператором")
         return rep
+    servo_asked = done = False
     try:
+        p.write(CTRL + 7, 0)  # быстрый стоп от прошлого прогона не должен действовать и на отвод
+        servo_asked = True
+        servo = p.run(20, [1], text=True)
+        if not servo.ok:
+            raise MotionAbort(f"серво не включилось: {STATUS_TEXT.get(servo.status)} {servo.text}")
+        res = back_step(p, rep, move=True)
+        if not res.ok:
+            raise MotionAbort(f"отвод вдоль X: {res.text}")
         _motion_suite(p, rep)
+        if not p.run(20, [0]).ok:
+            raise MotionAbort("серво не выключилось")
+        done = True
+        rep.note("серво выключено (набор с движением дошёл до конца)")
     except MotionAbort as exc:
         rep.errors["движение"] = str(exc)
         rep.note(f"НАБОР С ДВИЖЕНИЕМ ПРЕРВАН: {exc}")
     finally:
+        if servo_asked and not done:  # и при обрыве связи: молча серво не выключаем
+            rep.note("СЕРВО ОСТАЛОСЬ ВКЛЮЧЁННЫМ: проверь робота и выключи сам (pc_probe.py servo off)")
         p.write(CTRL + 2, 0)
     return rep
 
 
+def _axis4_record(label: str, res: Result) -> tuple[dict[str, Any], str]:
+    """Запись и строка отчёта по ответу тестов 33/34 (поворот RZ)."""
+    v = res.vals + [0] * (13 - len(res.vals))
+    settled = v[12] == 1
+    record = {
+        "status": STATUS_TEXT.get(res.status),
+        "moved": v[0] == 1,
+        "d_rz_deg": s16(v[1]) / 10,
+        "d_xyz_mm": [s16(v[2]) / 10, s16(v[3]) / 10, s16(v[4]) / 10],
+        "back_ok": v[5] == 1,
+        "rz_after_deg": s16(v[6]) / 10,
+        "d_rz_settled_deg": s16(v[7]) / 10 if settled else None,
+        "d_xyz_settled_mm": [s16(v[8]) / 10, s16(v[9]) / 10, s16(v[10]) / 10] if settled else None,
+        "rz_after_settled_deg": s16(v[11]) / 10 if settled else None,
+        "settled": settled,
+        "err": res.text,
+    }
+    note = (
+        f"RZ через {label}: {record['status']}, ΔRZ {record['d_rz_deg']}°,"
+        f" ΔXYZ {record['d_xyz_mm']} мм, возврат {'ок' if record['back_ok'] else 'НЕТ'}"
+    )
+    if res.ok:
+        calm = f"после успокоения ΔRZ {record['d_rz_settled_deg']}°" if settled else "поза не успокоилась"
+        note += f"; {calm}"
+    if res.ok and not record["back_ok"] and res.text:
+        note += f"; {res.text.strip()}"
+    return record, note
+
+
+def _unwind_record(res: Result) -> tuple[dict[str, Any], str]:
+    """Запись и строка отчёта по ответу теста 32 (error после MovL)."""
+    caught, back, skipped = (res.vals + [0, 0, 0])[:3]
+    data = {"caught": caught == 1, "move_after": back == 1, "err": res.text or ""}
+    if back == 1:
+        after = "работает"
+    elif skipped == 1:
+        after = f"не проверен, возврат не командовался: {res.text}"
+    else:
+        after = f"НЕ работает: {res.text}"
+    return data, (
+        f"error(таблица) после MovL внутри pcall: {'пойман' if caught == 1 else 'НЕ пойман'}; следующий MovL {after}"
+    )
+
+
+def _run_chain(
+    p: Probe, args: list[int], action_at: float | None = None, action=None, timeout: float = 60
+) -> tuple[Result, float | None]:
+    """Тест 31 и секунды от отправки до возврата MovL (LIVE moving 1 → 0); None — перехода не видели.
+
+    Ответ пробы приходит позже на ожидание доезда, поэтому res.wall_s длиннее. Время берётся там же,
+    где в прогонах 2026-12-07 приходил ответ, — цифры остаются сравнимы."""
+    t0 = time.monotonic()
+    seq = p.send(31, args)
+    started = fired = False
+    back = None
+    while time.monotonic() - t0 < timeout:
+        moving = p.live()["moving"]
+        t = time.monotonic() - t0
+        if moving:
+            started = True
+            if action and not fired and action_at is not None and t >= action_at:
+                action()
+                fired = True
+        elif started and back is None:
+            back = t
+        res = p.poll(seq)
+        if res is not None:
+            res.wall_s = time.monotonic() - t0
+            if res.status != 1 or res.vals[:1] != [1]:
+                res.text = p.fetch_text()
+            return res, back
+        time.sleep(0.005)
+    raise MotionAbort(f"PASS-цепочка не закончилась за {timeout:.0f} с")
+
+
+def _pass_chain_times(p: Probe) -> dict[str, Any]:
+    times: dict[str, Any] = {}
+    for mode, label in ((0, "без записей"), (1, "Mirror пишет позу"), (2, "Motion пишет между точками")):
+        start = p.live_fresh()
+        res, movl_s = _run_chain(p, [20, 20, 10, mode])
+        _check_ok(res, f"PASS {label}")
+        if res.vals[:1] != [1]:
+            times[label] = f"ошибка {res.status} {res.text}"
+        else:
+            times[label] = "не измерено" if movl_s is None else round(movl_s, 2)
+        go_back(p, start)
+    return times
+
+
+def _pass_stop_verdict(off_mm: float | None, movl_s: float | None, full_s: Any) -> tuple[bool | None, str]:
+    """Прервал ли стоп очередь PASS-ходов. None — по этому прогону сказать нельзя."""
+    if off_mm is None or abs(off_mm) <= 0.5:
+        return False, "робот вернулся в старт: MotionStop НЕ сбросил очередь PASS-ходов — v2 обязан это учесть"
+    if movl_s is None or not isinstance(full_s, (int, float)) or movl_s >= 0.8 * full_s:
+        return None, "сказать нельзя: робот не в старте, но цепочка шла не заметно меньше полной"
+    return True, "стоп ПРЕРЫВАЕТ очередь PASS-ходов"
+
+
 def _motion_suite(p: Probe, rep: Report) -> None:
+    # Остатки прошлого прогона: Mirror реагирует на ИЗМЕНЕНИЕ 0x1451, а 0x1457 включает быстрый стоп.
+    p.write(CTRL + 1, 0)
+    p.write(CTRL + 7, 0)
     anchor = p.run(29, text=True)
     _check_ok(anchor, "якорь")
     rep.note(f"якорь (центр оболочки ±50 мм), поза ×0.1: {[s16(v) for v in anchor.vals]}")
@@ -782,7 +994,19 @@ def _motion_suite(p: Probe, rep: Report) -> None:
         f"Mirror видит состояние Motion: через local — {'да' if shared[0] == token else 'НЕТ'},"
         f" через глобал — {'да' if shared[1] == token else 'НЕТ'}"
     )
-    rep.data["move_20mm"] = {"vals": res.vals, "wall_s": round(res.wall_s, 3), "err": res.text}
+    calm = settled_pose(res)
+    rep.data["move_20mm"] = {
+        "vals": res.vals,
+        "at_return_x10": [s16(v) for v in res.vals[2:6]],
+        "settled_x10": calm,
+        "settled": calm is not None,
+        "wall_s": round(res.wall_s, 3),
+        "err": res.text,
+    }
+    rep.note(
+        f"ход 20 мм, поза ×0.1: в момент возврата MovL {rep.data['move_20mm']['at_return_x10']},"
+        f" после успокоения {calm}"
+    )
     timer_seen = (p.read(CTRL + 8) or [0])[0]
     rep.data["timer_in_mirror"] = timer_seen not in (0, 32767)
     rep.note(
@@ -795,6 +1019,7 @@ def _motion_suite(p: Probe, rep: Report) -> None:
     _stop_test(p, rep, "stop_fast", fast=True)
 
     # 3. Override из Mirror (function2): 3 % → 20 %
+    p.write(CTRL + 1, 0)  # иначе повтор прежнего значения не считается новым запросом
     start = p.live_fresh()
     seq = p.send(30, [450, 0, 0, 3])
     res, samples = watch_move(p, seq, action_at=0.3, action=lambda: p.write(CTRL + 1, 20))
@@ -820,46 +1045,33 @@ def _motion_suite(p: Probe, rep: Report) -> None:
     # 4. error(таблица) после хода внутри pcall
     res = p.run(32, timeout=30, text=True)
     _check_ok(res, "unwind")
-    caught, back = (res.vals + [0, 0])[:2]
-    rep.data["unwind"] = {"caught": caught == 1, "move_after": back == 1, "err": res.text or ""}
-    rep.note(
-        f"error(таблица) после MovL внутри pcall: {'пойман' if caught == 1 else 'НЕ пойман'};"
-        f" следующий MovL {'работает' if back == 1 else 'НЕ работает: ' + str(res.text)}"
-    )
+    rep.data["unwind"], note = _unwind_record(res)
+    rep.note(note)
 
     # 5. PASS-цепочка: без записей / Mirror пишет / Motion пишет между точками; затем — со стопом
-    times: dict[str, Any] = {}
-    for mode, label in ((0, "без записей"), (1, "Mirror пишет позу"), (2, "Motion пишет между точками")):
-        start = p.live_fresh()
-        res = p.run(31, [20, 20, 10, mode], timeout=60, text=True)
-        _check_ok(res, f"PASS {label}")
-        times[label] = round(res.wall_s, 2) if res.vals[:1] == [1] else f"ошибка {res.status} {res.text}"
-        go_back(p, start)
+    times = _pass_chain_times(p)
     rep.data["pass_chain_s"] = times
     rep.note(f"PASS-цепочка 20 точек × 2 мм, время: {times} (рост = запись рвёт упреждение)")
     start = p.live_fresh()
-    seq = p.send(31, [20, 20, 10, 0])
-    res, _ = watch_move(p, seq, action_at=0.2, action=lambda: p.write(CTRL + 0, (p.read(CTRL) or [0])[0] + 1))
+    res, movl_s = _run_chain(
+        p, [20, 20, 10, 0], action_at=0.2, action=lambda: p.write(CTRL + 0, (p.read(CTRL) or [0])[0] + 1)
+    )
     _check_ok(res, "PASS со стопом")
     off_mm = s16(res.vals[3]) / 10 if len(res.vals) > 3 else None
     full_s = times.get("без записей")
-    interrupted = off_mm is not None and abs(off_mm) > 0.5
+    interrupted, verdict = _pass_stop_verdict(off_mm, movl_s, full_s)
+    wall_s = None if movl_s is None else round(movl_s, 2)
     rep.data["pass_stop"] = {
         "stop_seen": len(res.vals) > 1 and res.vals[1] == 1,
         "stopped_off_start_mm": off_mm,
         "interrupted": interrupted,
-        "wall_s": round(res.wall_s, 2),
+        "wall_s": wall_s,
         "full_chain_s": full_s,
         "issued_points": res.vals[2] if len(res.vals) > 2 else -1,  # MovL+PASS возвращается до конца хода
     }
     rep.note(
-        f"стоп посреди PASS-цепочки (туда-обратно, кончается в старте): робот встал в {off_mm} мм от старта"
-        f" за {res.wall_s:.2f} с (полная цепочка {full_s} с) → "
-        + (
-            "стоп ПРЕРЫВАЕТ очередь PASS-ходов"
-            if interrupted
-            else "робот вернулся в старт: MotionStop НЕ сбросил очередь PASS-ходов — v2 обязан это учесть"
-        )
+        f"стоп посреди PASS-цепочки (туда-обратно, кончается в старте): робот встал в {off_mm} мм от старта,"
+        f" MovL вернулся через {wall_s} с (полная цепочка {full_s} с) → {verdict}"
     )
     go_back(p, start)
 
@@ -884,6 +1096,7 @@ def _motion_suite(p: Probe, rep: Report) -> None:
 
     # 7. 4-я ось: поворот RZ на +5° и обратно — каким способом задаётся ось
     rot: dict[str, Any] = {}
+    rep.data["axis4"] = rot  # сразу: go_back может прервать набор, записанное не должно пропасть
     for label, test, args in (
         ("SetGlobalPoint", 33, []),
         ("WritePoint RZ", 34, text_regs("RZ")),  # по мануалу RL 5-10
@@ -891,22 +1104,9 @@ def _motion_suite(p: Probe, rep: Report) -> None:
     ):
         start = p.live_fresh()
         res = p.run(test, args, timeout=30, text=True)
-        v = res.vals + [0] * 7
-        rot[label] = {
-            "status": STATUS_TEXT.get(res.status),
-            "moved": v[0] == 1,
-            "d_rz_deg": s16(v[1]) / 10,
-            "d_xyz_mm": [s16(v[2]) / 10, s16(v[3]) / 10, s16(v[4]) / 10],
-            "back_ok": v[5] == 1,
-            "rz_after_deg": s16(v[6]) / 10,
-            "err": res.text,
-        }
-        rep.note(
-            f"RZ через {label}: {rot[label]['status']}, ΔRZ {rot[label]['d_rz_deg']}°,"
-            f" ΔXYZ {rot[label]['d_xyz_mm']} мм, возврат {'ок' if v[5] == 1 else 'НЕТ'}"
-        )
+        rot[label], note = _axis4_record(label, res)
+        rep.note(note)
         go_back(p, start)
-    rep.data["axis4"] = rot
 
 
 # =====================  СОХРАНЕНИЕ И CLI  ===========================
@@ -964,19 +1164,27 @@ def call_allowed(name: str) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # консоль cp1251 не печатает «≈ → ↔»
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="Проба платформы Delta SCARA (пара к probe.lua)")
     ap.add_argument("--host", default=ROBOT_IP)
     ap.add_argument("--port", type=int, default=ROBOT_PORT)
     ap.add_argument("--unit", type=int, default=ROBOT_UNIT)
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("all", "safe", "motion", "globals", "retain-write", "retain-check"):
-        sub.add_parser(name)
+        cmd = sub.add_parser(name)
+        if name in ("all", "safe"):
+            cmd.add_argument("--accur-rough", action="store_true", help='звать Accur("ROUGH"): VRC зависает')
+            cmd.add_argument("--rsmaster", action="store_true", help="звать RSmasterRead: VRC рвёт связь")
     sub.add_parser("call").add_argument("name")
     sub.add_parser("clock").add_argument("name")
     vr = sub.add_parser("vfdread")
     vr.add_argument("addr", type=lambda s: int(s, 0))
     vr.add_argument("qty", type=int)
     sub.add_parser("servo").add_argument("state", choices=["on", "off"])
+    sub.add_parser("back")
+    sub.add_parser("axis")
     a = ap.parse_args(argv)
 
     p = Probe(a.host, a.port, a.unit)
@@ -986,7 +1194,13 @@ def main(argv: list[str] | None = None) -> int:
         p.connect()
         p.wait_alive()
         if a.cmd in ("all", "safe"):
-            run_safe(p, rep)
+            if a.accur_rough:
+                print('ВНИМАНИЕ: --accur-rough зовёт Accur("ROUGH"). В VRC вызов не возвращается: проба зависнет,')
+                print("   остальные проверки не пройдут, программу придётся остановить и запустить заново.")
+            if a.rsmaster:
+                print("ВНИМАНИЕ: --rsmaster зовёт RSmasterRead. В VRC связь рвалась и порт переставал принимать")
+                print("   соединения: понадобится переподключить Virtual Robot.")
+            run_safe(p, rep, accur_rough=a.accur_rough, rsmaster=a.rsmaster)
         if a.cmd in ("all", "motion"):
             run_motion(p, rep)
         if a.cmd == "globals":
@@ -1013,7 +1227,24 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd in ("retain-write", "retain-check"):
             return retain(p, a.cmd)
         if a.cmd == "servo":
-            print(STATUS_TEXT.get(p.run(20, [1 if a.state == "on" else 0]).status))
+            res = p.run(20, [1 if a.state == "on" else 0])
+            print(STATUS_TEXT.get(res.status), res.text or "")
+            return 0 if res.ok else 1
+        if a.cmd == "back":
+            if not back_step(p, rep, move=False).ok:  # только чтение: координаты и цель до вопроса
+                return 1
+            print("⚠️  Рука поедет к названной цели на малой скорости — это БОЛЬШОЙ ход, оболочка ±50 мм на него")
+            print("   не действует; при ходе точка-точка путь не прямой. Зона свободна, рука на аварийной кнопке:")
+            print("   Ctrl+C на ПК робота НЕ останавливает. Серво включается отдельно: pc_probe.py servo on.")
+            if input("   Продолжить? Напиши yes: ").strip().lower() != "yes":
+                print("отменено оператором")
+                return 1
+            p.write(CTRL + 7, 0)
+            return 0 if back_step(p, rep, move=True).ok else 1
+        if a.cmd == "axis":
+            for axis in (1, 2, 3, 4):
+                res = p.run(37, [axis], text=True)
+                print(f"ось {axis}: {STATUS_TEXT.get(res.status)} {res.text or ''}")
             return 0
         return 0 if not rep.errors else 3
     except (ProbeError, ModbusException, OSError) as exc:
