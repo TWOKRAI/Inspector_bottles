@@ -1,0 +1,392 @@
+{
+  "meta": {
+    "host": "127.0.0.1",
+    "port": 504,
+    "unit": 2,
+    "time": "2026-12-07 14:13:05"
+  },
+  "errors": {
+    "робот": "ProbeError: нет ответа на запрос 21778 за 10 с",
+    "переинициализация": "ProbeError: нет ответа на запрос 21779 за 15 с",
+    "пч": "ProbeError: нет ответа на запрос 21780 за 30 с"
+  },
+  "loop": {
+    "motion_hz": 19.0,
+    "mirror_idle_hz": 1179.4
+  },
+  "boot": {
+    "vfd_boot_stop": "НЕ подтверждён",
+    "pose_ok": true
+  },
+  "lua_info": "Lua 5.2\nos=table\nio=table\nbit=nil\nbit32=table\nstring=table\ntable=table\nmath=table\ncoroutine=table\ndebug=table\npairs=function\nipairs=function\nnext=function\nerror=function\nselect=function\nunpack=function\nload=function\nloadstring=function\nsetfenv=nil\ncollectgarbage=function\n_G=table",
+  "globals_count": 2540,
+  "time_like_functions": [
+    "CVT_GetEndLineTime",
+    "CVT_SetCamTrigTime",
+    "CVT_SetDOTrigTimeOut",
+    "GetCcdDetectTime",
+    "GetDoTrigTime",
+    "RABDHandEyeTechLib.GetCcdDetectTime",
+    "RABDHandEyeTechLib.GetDoTrigTime",
+    "RABDHandEyeTechLib.SetCcdDetectTime",
+    "RABDHandEyeTechLib.SetDoTrigTime",
+    "SetCcdDetectTime",
+    "SetDoTrigTime",
+    "SetOverlapTime",
+    "SetTimeOutMBC",
+    "TimerOn",
+    "TimerRead",
+    "VS_CamTrigDelayTime",
+    "VS_CamTrigTimes",
+    "VS_SetCamTrigTime",
+    "motion.SetOverlapTime",
+    "os.clock",
+    "os.difftime",
+    "os.time",
+    "socket.gettime",
+    "sys.SetMinAMFtime_C",
+    "timerInit",
+    "timerPass"
+  ],
+  "point_functions": [
+    "CopyPoint",
+    "GetCOP_MCS_Pos",
+    "GetCOP_PCS_Pos",
+    "GetOnFlyRobotPos",
+    "GetOutOfBoundPos",
+    "GetPointData",
+    "GetTCP_PCS_Pos",
+    "Point",
+    "PosModeTest",
+    "RABDHandEyeTechLib.GetCOP_MCS_Pos",
+    "RABDHandEyeTechLib.GetCOP_PCS_Pos",
+    "RABDHandEyeTechLib.GetTCP_PCS_Pos",
+    "RSG_GetMechPos",
+    "RSG_GetUserPos",
+    "ReadPoint",
+    "RobotPOS",
+    "SLS_LoadPoints",
+    "SPP_GetPoseData",
+    "SetGlobalPoint",
+    "SetLocalPoint",
+    "SetPointIndex",
+    "SetPosErr",
+    "SetPosMode",
+    "Sync_SetConfig_StaticCoord_Pos",
+    "TF_Position_Calibrate",
+    "TrqLimit_CHG_TO_PosMode_FBAlignment",
+    "UpdatePointFromFile",
+    "VS_CalMotionPoint",
+    "VS_CalRobotPos",
+    "VS_GetMotionPoint",
+    "VS_MovTargetVisionPos",
+    "WritePoint",
+    "motion.GetCommandPosition",
+    "motion.GetFeedbackPosition",
+    "motion.GetJointCommandPosition",
+    "motion.GetJointFeedbackPosition",
+    "motion.GetPoint",
+    "motion.GetPointData",
+    "motion.GetPointDataArch",
+    "motion.GetPointDataAux",
+    "motion.InPosition",
+    "nPoint_Calibrate",
+    "nPoint_Trans",
+    "sys.GetPointRange",
+    "sys.LoadPointFile",
+    "sys.SetPointRange",
+    "sys.UpdatePointFromFile",
+    "xRL.getpoint"
+  ],
+  "delay_5ms_real_ms": 17.03,
+  "clocks": {
+    "TimerRead": {
+      "delta": 7303.0,
+      "wall_s": 7.391,
+      "verdict": "годны (миллисекунды)"
+    },
+    "os.clock": {
+      "delta": 8.546999999999997,
+      "wall_s": 8.11,
+      "verdict": "годны (секунды)"
+    },
+    "os.time": {
+      "delta": 8.0,
+      "wall_s": 8.25,
+      "verdict": "годны (секунды)"
+    }
+  },
+  "addresses": {
+    "0x1000": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1001": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x100F": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1010": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x101F": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1020": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1021": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1040": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x105F": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x107F": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x10FF": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1300": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1320": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1363": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x137F": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x154C": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1560": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1600": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x16FF": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x1700": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x17FF": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x3000": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x3100": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x3FFF": {
+      "pc_read": true,
+      "pc_write": true,
+      "lua_sees_pc": true,
+      "pc_sees_lua": true,
+      "restored": true
+    },
+    "0x0000": {
+      "pc_read": true,
+      "ro": true
+    },
+    "0x0FFF": {
+      "pc_read": true,
+      "ro": true
+    },
+    "0x1800": {
+      "pc_read": true,
+      "ro": true
+    },
+    "0x1FFF": {
+      "pc_read": true,
+      "ro": true
+    },
+    "0x2000": {
+      "pc_read": true,
+      "ro": true
+    },
+    "0x2FFF": {
+      "pc_read": true,
+      "ro": true
+    },
+    "0x4000": {
+      "pc_read": true,
+      "ro": true
+    },
+    "0xFFFF": {
+      "pc_read": true,
+      "ro": true
+    }
+  },
+  "blocks": {
+    "pc_fc16": {
+      "30": true,
+      "60": true,
+      "100": true,
+      "123": true
+    },
+    "pc_fc3": {
+      "60": true,
+      "125": true
+    },
+    "lua_multi": {
+      "30": true,
+      "60": true,
+      "125": true
+    }
+  },
+  "dw_order": "little [lo, hi]",
+  "atomic_lua_write": {
+    "pc_reads": 1010,
+    "torn": 0
+  },
+  "second_connection": {
+    "accepted": true,
+    "ok": 397,
+    "err": 0,
+    "exc": ""
+  },
+  "atomic_pc_write": {
+    "lua_reads": 1500,
+    "torn": 16
+  },
+  "axes": "ReadPoint=function\nX: принято, ReadPoint X=301.5 → ЗАПИСАНО\nY: принято, ReadPoint Y=-211.5 → ЗАПИСАНО\nZ: принято, ReadPoint Z=-41.5 → ЗАПИСАНО\nRZ: принято, ReadPoint RZ=12.5 → ЗАПИСАНО\nR: ошибка __temp__\\MS.lua:2891: Error : The command is not correct,Valid CMD:X,Y,Z,A,B,C,RX,RY,RZ,H,E,S,F,UF,TF,JRC,COORD,J1,J2,J3,J4,J5,J6,\nC: принято, ReadPoint RZ=34.5 → ЗАПИСАНО",
+  "setglobal_runtime": {
+    "status": "ок",
+    "all_match": true,
+    "text": "X=305.5 Y=-215.5 Z=-45.5 RZ=45.5 H=0 "
+  },
+  "local_point": {
+    "status": "ок",
+    "ok": true,
+    "text": "SetLocalPoint 1001 принята; ReadPoint X=502.493125"
+  },
+  "hand": {
+    "text": "RobotHand=0\nCVT_GetCVSpeed=0\npose=ok",
+    "pose_x10": [
+      5025,
+      2214,
+      -495,
+      930
+    ]
+  },
+  "di": {
+    "status": "ок",
+    "text": "1=OFF 2=OFF 3=OFF 4=OFF 5=OFF 6=OFF 7=OFF 8=OFF 9=OFF 10=OFF 11=OFF 12=OFF 13=OFF 14=OFF 15=OFF 16=OFF"
+  },
+  "live": {
+    "hb_motion": 3049,
+    "hb_mirror": 23630,
+    "moving": 0,
+    "x": 5025,
+    "y": 2214,
+    "z": -495,
+    "rz": 930,
+    "hand": 0,
+    "enc": 0,
+    "mirror_err": 0,
+    "last_test": 21,
+    "vfd_boot_stop": 2,
+    "pose_ok": 1
+  }
+}
