@@ -67,6 +67,8 @@ FILES (complete list — nothing else; need another file -> stop and ask the lea
   5. `Services/device_hub/tests/test_safe_stop_driver.py` — новый
   6. `Services/device_hub/tests/test_spi_contract.py` — в множество `test_protocol_member_list` (строки ~484-508) вписать `"safe_stop"` (после `"set_degraded"`); иначе тест краснеет
   7. `Services/device_hub/README.md` — Д5
+  8. `Services/device_hub/tests/test_no_private_driver_state.py` — `_SCANNED_FILES` 94 -> 96 (два новых тестовых файла;
+     пропущено в круге 1, правит лид)
 
 REDS (predicted red tests; потолок 12 — решение лида, у F1s тест на настоящем драйвере и три исхода срока; `path::test_name`):
   - Services/device_hub/tests/test_safe_stop_driver.py::test_base_default_none · ::test_safe_stop_codes_exact (`set(SAFE_STOP_CODES)` равно
