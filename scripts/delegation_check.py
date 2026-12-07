@@ -3,9 +3,14 @@
 Правила, формат строки находки, счётчики и коды выхода — раздел 7 задания
 ``docs/handoffs/2026-12-03_camera-prep-delegation-prompt.md``.
 
-    python scripts/delegation_check.py --base <ref> [--repo <дерево>] [--reports <папка>] [--protect <путь>]...
+    python scripts/delegation_check.py --base <ref> [--repo <дерево>] [--reports <папка>]
+                                       [--protect <путь>]... [--allow <путь>]...
 
 Код 0 — находок нет, 1 — есть, 2 — неверные аргументы или ошибка git (сообщение в stderr).
+
+``--allow`` снимает защиту ``frozen`` с поддерева: для потоков, которым задание разрешает менять файлы
+в защищённом корне (например ``Services/journal``). Список ``--allow`` обязан совпадать с разделом FILES задания
+и перечисляется в отчёте сдачи.
 
 Внимание: правило ``readme`` ЗАПУСКАЕТ python-блоки из изменённых ``README.md``.
 
@@ -400,11 +405,12 @@ def check_quotes(root: Path, reports: str) -> tuple[list[Finding], int]:
     return findings, quotes
 
 
-def check_frozen(changed: list[str], protected: list[str]) -> list[Finding]:
+def check_frozen(changed: list[str], protected: list[str], allowed: list[str] = []) -> list[Finding]:
     return [
         Finding("frozen", path, 0, "изменён защищённый файл")
         for path in changed
         if any(PurePosixPath(path).is_relative_to(guard) for guard in protected)
+        and not any(PurePosixPath(path).is_relative_to(ok) for ok in allowed)
     ]
 
 
@@ -427,6 +433,13 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--repo", help="дерево (по умолчанию — корень git текущей папки)")
     parser.add_argument("--reports", type=tree_path, default=DEFAULT_REPORTS, help="папка отчётов от корня дерева")
     parser.add_argument("--protect", type=tree_path, action="append", default=[], help="ещё один защищённый путь")
+    parser.add_argument(
+        "--allow",
+        type=tree_path,
+        action="append",
+        default=[],
+        help="снять защиту frozen с поддерева, разрешённого заданием",
+    )
     return parser.parse_args(argv)
 
 
@@ -441,7 +454,7 @@ def check(args: argparse.Namespace) -> tuple[list[Finding], str]:
     }
     name_findings, names = check_names(root, docs, args.reports)
     quote_findings, quotes = check_quotes(root, args.reports)
-    frozen_findings = check_frozen(changed, [*PROTECTED, *args.protect])
+    frozen_findings = check_frozen(changed, [*PROTECTED, *args.protect], args.allow)
     # Примеры из README — последними: чужой код не должен менять то, что читают остальные правила.
     readme_findings, blocks = check_readmes(root, docs)
     findings = [*name_findings, *readme_findings, *quote_findings, *frozen_findings]

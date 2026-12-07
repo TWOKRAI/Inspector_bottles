@@ -982,3 +982,35 @@ def test_protect_option_adds_paths(repo):
         ("frozen", "extra/one.txt", 0),
     ]
     assert result.count("protected") == 3
+
+
+def test_allow_lifts_frozen_for_listed_path(repo):
+    repo.write("Services/journal/j.py", "old")
+    repo.base()
+    repo.write("Services/journal/j.py", "new")
+
+    result = check(repo, "--allow", "Services")
+
+    assert result.findings == []
+    assert (result.count("protected"), result.code) == (0, 0)
+
+
+def test_allow_keeps_other_paths_frozen(repo):
+    repo.write("Services/journal/j.py", "old")
+    repo.write("Plugins/io/p.py", "old")
+    repo.base()
+    repo.write("Services/journal/j.py", "new")
+    repo.write("Plugins/io/p.py", "new")
+
+    result = check(repo, "--allow", "Services/journal")
+
+    assert result.findings == [("frozen", "Plugins/io/p.py", 0)]
+    assert result.count("protected") == 1
+
+
+def test_allow_bad_path_is_argument_error(repo):
+    repo.base()
+
+    result = invoke(repo, ["--base", "base", "--repo", str(repo.root), "--allow", "../Services"])
+
+    assert result.code == 2
