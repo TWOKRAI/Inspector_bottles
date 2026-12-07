@@ -12,7 +12,6 @@
 | `dry_run.py` | сухой прогон без робота: `probe.lua` в Lua 5.1/5.4 (lupa) + локальный Modbus |
 | `test_dry_run.py` | тесты пары на сухом прогоне (114 шт., обе версии Lua) |
 | `reports/` | появляется после прогона: `report.json`, `report.md`, `globals.txt` |
-| [`VRC_SIMULATOR.md`](VRC_SIMULATOR.md) | как связать Virtual Robot со своим симулятором: находки, каналы связи, энкодер, идеи |
 
 ## Что уже известно из мануала и что проба перепроверяет
 
