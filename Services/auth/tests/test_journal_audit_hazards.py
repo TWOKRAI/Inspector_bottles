@@ -13,6 +13,7 @@ Purpose: закрыть дыры слепой приёмки ``test_journal_audi
 
 from __future__ import annotations
 
+import builtins
 import copy
 import json
 import os
@@ -803,3 +804,62 @@ def test_recover_warning_that_calls_recover_does_not_recurse(tmp_path):
     assert _result(*_spawn(writer.recover)) == 0
     assert logger.inner == [0]
     assert len(logger.warnings) == 1
+
+
+# ---------------------------------------------------------------------------
+# 13. Из исключения в предупреждение идёт только имя типа
+# ---------------------------------------------------------------------------
+
+
+def test_file_failure_warning_names_the_exception_type_only(tmp_path, monkeypatch):
+    """Дозапись бросает ``OSError``: в тексте исключения бывают путь и значения, в предупреждение он не идёт."""
+    folder = tmp_path / "sub"
+    real_makedirs = os.makedirs
+
+    def makedirs(target, *args, **kwargs):
+        if str(target) == str(folder):
+            raise OSError("LEAKMARK-53a")
+        return real_makedirs(target, *args, **kwargs)
+
+    monkeypatch.setattr(os, "makedirs", makedirs)
+    logger = _CountingLogger()
+    writer = JournalAuditWriter(_refusing(), logger, fallback_path=folder / "fallback.jsonl")
+
+    writer.log(_entry_id("e1"))
+
+    assert (writer.deferred, writer.dropped) == (0, 1)
+    (message,) = logger.warnings
+    assert "OSError" in message
+    assert "LEAKMARK-53a" not in message
+
+
+@pytest.mark.parametrize("step", ["rename", "read", "write_back", "remove"])
+def test_recover_failure_warning_names_the_exception_type_only(tmp_path, monkeypatch, step):
+    """То же правило на каждом шаге ``recover``, где сбой файла уходит в предупреждение."""
+    path = tmp_path / "fallback.jsonl"
+    replaying = _beside(path, ".replaying")
+    (replaying if step == "read" else path).write_bytes(_stored_line("e1") + b"\n")
+    owner, name, target = {
+        "rename": (os, "replace", path),
+        "read": (builtins, "open", replaying),
+        "write_back": (os, "makedirs", tmp_path),
+        "remove": (os, "remove", replaying),
+    }[step]
+    real = getattr(owner, name)
+
+    def failing(first, *args, **kwargs):
+        if str(first) == str(target):
+            raise OSError("LEAKMARK-53a")
+        return real(first, *args, **kwargs)
+
+    journal = _refusing() if step == "write_back" else _AnswerJournal()
+    logger = _CountingLogger()
+    writer = JournalAuditWriter(journal, logger, fallback_path=path)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(owner, name, failing)
+        writer.recover()
+
+    (message,) = logger.warnings
+    assert "OSError" in message
+    assert "LEAKMARK-53a" not in message
