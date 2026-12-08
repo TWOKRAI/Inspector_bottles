@@ -363,6 +363,7 @@ def test_system_yaml_enables_journal_factory() -> None:
                     "delivery": "sync",
                     "retention_sec": 31536000,
                     "protected": True,
+                    "columns": ["ts", "process", "summary"],
                 },
                 "auth_audit": {
                     "title": "Аудит входа",

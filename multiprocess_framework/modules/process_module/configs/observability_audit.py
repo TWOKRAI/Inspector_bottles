@@ -159,6 +159,68 @@ def _document_cuts(document: Dict[str, Any]) -> Dict[str, Any]:
     return cuts
 
 
+#: Потолок одного имени в ``summary`` (знаков, вместе с «…») и число имён в списке (Task 2.10). Журнал
+#: ``summary`` по длине не режет, а :func:`_fit_document` его не трогает: эти два потолка — единственные.
+_NAME_CAP = 80
+_NAMES_SHOWN = 5
+#: Действия, у которых ``keys`` — всё содержимое слоя или сессии, а не изменённое: в ``summary`` не идёт.
+_WHOLE_CONTENT_ACTIONS = frozenset({ACTION_LAYER, ACTION_REBUILD})
+
+
+def _flat_name(name: Any) -> str:
+    """Имя одной строкой: пробельные (и переводы строк) схлопнуты, пустое → ``""``."""
+    return " ".join(str(name).split())
+
+
+def _cut_name(name: str) -> str:
+    return name if len(name) <= _NAME_CAP else name[: _NAME_CAP - 1] + "…"
+
+
+def _name_list(names: List[str]) -> str:
+    """Первые :data:`_NAMES_SHOWN` имён через запятую, остаток — числом `` +N``."""
+    text = ", ".join(_cut_name(name) for name in names[:_NAMES_SHOWN])
+    rest = len(names) - _NAMES_SHOWN
+    return f"{text} +{rest}" if rest > 0 else text
+
+
+def _build_summary(entry: Dict[str, Any]) -> str:
+    """Строка ``summary`` из записи кольца: действие, ``key``, имена изменённых ключей, пометка исхода.
+
+    Только имена, значения сюда не идут. Запись не меняется. Может бросить (``str()`` чужого объекта в
+    ``removed``) — вызывать через :func:`_summary`.
+    """
+    action = entry.get("action", "?")
+    # С ``key`` элемент сравнивается ДО обрезки по длине: иначе разные длинные имена совпали бы.
+    key = _flat_name(entry.get("key", ""))
+    text = f"{action} {_cut_name(key)}" if key else action
+    if action not in _WHOLE_CONTENT_ACTIONS:
+        names = [name for name in map(_flat_name, entry.get("keys", ())) if name and name != key]
+        if names:
+            text += (": " if key else " ") + _name_list(names)
+    # ``removed`` только у ``touch``: у ``set`` это снятые сроки, а не снятые настройки.
+    if action == ACTION_TOUCH and "removed" in entry:
+        removed = entry["removed"]
+        if isinstance(removed, list):
+            names = [name for name in map(_flat_name, removed) if name]
+            if names:
+                text += "; removed " + _name_list(names)
+        else:  # маркер обрезки :func:`_clip` — имён в нём нет
+            text += "; removed …"
+    if not entry.get("ok", True):
+        text += " (failed)"
+    elif action == ACTION_RESET and entry.get("keys") == []:
+        text += " (nothing removed)"
+    return text.strip()
+
+
+def _summary(entry: Dict[str, Any]) -> str:
+    """:func:`_build_summary`, который не бросает: сбой здесь отменил бы документ уже случившейся смены."""
+    try:
+        return _build_summary(entry)
+    except Exception:  # noqa: BLE001 — отказ назван в самой строке, сырые поля уходят в документ как есть
+        return f"{entry.get('action', '?')} (summary failed)"
+
+
 #: Поля, принадлежащие САМОМУ аудиту, а не описываемой смене: они меняются от
 #: вхождения к вхождению по построению и в сравнении условий не участвуют.
 #: ``log_failed`` дописывается уже после публикации (``_announce``), поэтому тоже
@@ -414,7 +476,7 @@ class ObservabilityAudit:
             "kind": "audit",
             "ts": entry.get("ts", self.clock()),
             "source": self.source,
-            "summary": f"{entry.get('action', '?')} {entry.get('key', '')}".strip(),
+            "summary": _summary(entry),  # из записи, а не из подогнанного ниже документа
             "mechanism": mechanism,
             "origin": "" if str(mechanism).startswith("command:") else "system",
         }
