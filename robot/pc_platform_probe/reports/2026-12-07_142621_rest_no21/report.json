@@ -1,0 +1,32 @@
+{
+  "meta": {
+    "host": "127.0.0.1",
+    "port": 504,
+    "unit": 2,
+    "time": "2026-12-07 14:26:21"
+  },
+  "errors": {
+    "rsmaster": "ConnectionResetError: [WinError 10054] Удаленный хост принудительно разорвал существующее подключение",
+    "снимок": "ConnectionResetError: [WinError 10054] Удаленный хост принудительно разорвал существующее подключение"
+  },
+  "cvt_reinit": {
+    "ok": true,
+    "enc_before": 0,
+    "enc_after": 0,
+    "err": ""
+  },
+  "port_reopen": {
+    "ok": true,
+    "rtn": 0,
+    "vfd_answers": false,
+    "vfd_status": null,
+    "err": ""
+  },
+  "vfd_timing": {
+    "ok": 0,
+    "fail": 20,
+    "per_read_ms": 235.1
+  },
+  "vfd_p14": "ошибка теста ПЧ не ответил",
+  "live": null
+}

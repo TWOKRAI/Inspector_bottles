@@ -1,0 +1,62 @@
+{
+  "probe_id": 241,
+  "state": 3,
+  "step": 99,
+  "sys_block_w": false,
+  "sys_single_dw": false,
+  "sys_single_w": false,
+  "sys_zero": false,
+  "sys_pose": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "getter_pose": [
+    600.0,
+    0.0,
+    -64.3,
+    -29.7
+  ],
+  "diff": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "joints_ok": false,
+  "joints": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "fk_error_mm": 0.0,
+  "n_sys": 0,
+  "ms_sys": 0,
+  "n_get": 100,
+  "ms_get": 2883,
+  "hand": -1,
+  "anchor_hand0": true,
+  "anchor_hand1": true,
+  "anchor_readback0": true,
+  "anchor_readback1": true,
+  "api": {
+    "registerErrorHandleFile": true,
+    "MArchL": true,
+    "MArchP": true,
+    "MovLR": true,
+    "OpenWorkSpace": true,
+    "WorkSpace": true,
+    "SafetyStatus": true,
+    "GetUF": true,
+    "ConnectMBC": true,
+    "SocketServer": true,
+    "AuxTasksAdd": true,
+    "ContinueCartesianJOG": true
+  },
+  "getters_ok": true,
+  "run": 3,
+  "anchor_x0": 423,
+  "anchor_x1": 423
+}

@@ -17,6 +17,16 @@
 --      меняются только X/Y/Z (WritePoint X/Y/Z доказан v1). Если RZ ушёл от стартового
 --      больше чем на 1°, ход отклоняется. Ось RZ меняют только тесты 33/34 (±5°, с возвратом).
 --    • Стоп с ПК прерывает и одиночный ход, и PASS-цепочку (проверка после каждого MovL).
+--      После стопа с ПК тесты оси возврат не командуют; не командуют и если поза не успокоилась.
+--      Тесты 30..34 принимают стоп и во время доезда (MovL уже вернулся, рука ещё едет).
+--    • Любое движение — только после включения серво тестом 20 (`pc_probe.py servo on`). Флаг не
+--      видит выключения серво из DRAStudio или по аварии.
+--    • ИСКЛЮЧЕНИЕ из оболочки ±50 мм: тест 36 отводит руку вдоль X, уменьшая |X| шагами по 100 мм,
+--      пока (|X|+50)² + (|Y|+50)² > 590² (мм). Y, Z, RZ не меняются, знак X сохраняется. Рука
+--      читается 0 или 1 — прямая MovL (Override 10 %), иначе (вытянута, -1) — точка-точка MovP
+--      (SPD 10). Рука не читается как 0, 1 или -1 — отказ. Стоп с ПК действует. Точки объявляются,
+--      только если рука пришла в цель (1 мм / 1°); якорь после отвода надо ставить заново.
+--    • RobotHand не тот, с которым объявлены точки, — движения нет.
 --
 --  Факты из мануала RL (DELTA_IA-ROBOT_DRAStudio_RL_EN_20240920, далее «RL»), которые проба
 --  ПОДТВЕРЖДАЕТ на железе, а не принимает на веру: пользовательский Modbus 0x1000..0x1FFF
@@ -94,7 +104,16 @@ local shared_local = 0          -- то же значение в local: пров
 -- ── состояние Motion ──
 local hb_motion, last_seq = 0, -1
 local boot_pose = nil           -- {x, y, z, r, hand} ×0.1 на момент старта
+local boot_why = "поза при старте не прочиталась"   -- почему boot_pose пуст (идёт в отказ)
 local anchor = nil              -- {x, y, z} ×0.1 — центр разрешённой оболочки
+local servo_on = false          -- ставит только тест 20; состояние самого серво проба не читает
+local NO_SERVO = "серво не включено командой `pc_probe.py servo on` — движение запрещено"
+-- Отвод вдоль X (тест 36). «Слишком далеко» — то же правило, что на старте extra/x4. Мм ×0.1.
+local BACK_REACH, BACK_MARGIN, BACK_STEP, BACK_SPD = 5900, 500, 1000, 10
+local BACK_TOL = 10                                -- допуск прибытия в цель: 1 мм (1°)
+local BACK_ID, BACK_NAME = 83, "GL_BACK"
+local BACK_NONE, BACK_LINE, BACK_JOINT = 0, 1, 2   -- чем ехать: не нужно / MovL / MovP
+local BACK_HOW = {"прямая (MovL)", "точка-точка (MovP): рука вытянута, читается не 0 и не 1"}
 
 -- =====================  УТИЛИТЫ  ===================================
 local function s16(v)                         -- целое → знаковое слово
@@ -170,7 +189,28 @@ local function pose()
   end
   local x, y, z, r = g(RobotX), g(RobotY), g(RobotZ), g(RobotRZ)
   if not (x and y and z and r) then return nil end
-  return {x = x * 10, y = y * 10, z = z * 10, r = r * 10, hand = g(RobotHand)}
+  -- mm — ровно то, что отдали геттеры: пересчёт ×10 / 10 может дать другое число.
+  return {x = x * 10, y = y * 10, z = z * 10, r = r * 10, hand = g(RobotHand), mm = {y = y, z = z, r = r}}
+end
+
+-- MovL возвращается раньше, чем рука доехала (VRC 2026-12-07: ≈ 0.4 мм при 5 %, ≈ 3 мм при 20 %).
+-- Ждём, пока X/Y/Z/RZ не останутся в пределах 0.05 мм (°) от первого чтения окна 5 чтений подряд;
+-- чтение раз в 20 мс, не больше 100 чтений. Возврат: поза (или nil), true — успокоилась.
+local function settle()
+  local tol = 0.5                                -- поза ×0.1: 0.05 мм (°)
+  local ref, same, c = nil, 0, nil
+  for _ = 1, 100 do
+    DELAY(0.02)
+    c = pose()
+    if c and ref and abs(c.x - ref.x) <= tol and abs(c.y - ref.y) <= tol
+       and abs(c.z - ref.z) <= tol and abs(c.r - ref.r) <= tol then
+      same = same + 1
+    else
+      ref, same = c, c and 1 or 0
+    end
+    if same >= 5 then return c, true end
+  end
+  return c, false
 end
 
 -- =====================  RS-485 к ПЧ (мост v1, ответ FC6 — строгое эхо)  ============
@@ -276,13 +316,17 @@ local function initCVT()
     vuXYExchgFlag, CRotatSwFlag, NGZoneRadius, zoneEndLine, robotTrigLine, CV_instSlotIdx)
 end
 
--- =====================  ДВИЖЕНИЕ (только тесты 30..34)  ============
+-- =====================  ДВИЖЕНИЕ (только тесты 30..36)  ============
 -- Проверка цели. Возвращает текст отказа или nil.
 local function guard(p, tx, ty, tz, spd)
+  if not servo_on then return NO_SERVO end
   if not p then return "поза не читается (геттер вернул nil) — движение запрещено" end
-  if not boot_pose then return "поза при старте не прочиталась — движение запрещено" end
+  if not boot_pose then return boot_why .. " — движение запрещено" end
   if not anchor then return "нет якоря — сначала тест 29 (anchor)" end
   if abs(p.r - boot_pose.r) > RZ_TOL then return "RZ ушёл от стартового больше чем на 1°" end
+  if p.hand ~= boot_pose.hand then
+    return "RobotHand=" .. tostring(p.hand) .. ", а точки объявлены с " .. tostring(boot_pose.hand) .. " — движение запрещено"
+  end
   if abs(tx - anchor.x) > ENVELOPE or abs(ty - anchor.y) > ENVELOPE or abs(tz - anchor.z) > ENVELOPE then
     return "цель дальше 50 мм от якоря"
   end
@@ -327,6 +371,21 @@ local function end_move()
   pcall(DecL, 5000)                             -- вернуть замедление после быстрого стопа
 end
 
+-- Рабочие точки по позе bp (nil — запасные числа: точки есть, но двигаться по ним нельзя).
+-- Возврат: true | false, текст ошибки. Вытянутая рука (J2 = 0): VRC отдаёт RobotHand() = -1 и
+-- отвечает на SetGlobalPoint «wrong hand parameter» — без pcall программа умирала на старте.
+local function declare_points(bp)
+  bp = bp or {x = 3000, y = -2100, z = -400, r = -1000, hand = 1}
+  local hand = bp.hand or 1
+  return pcall(function()
+    SetGlobalPoint(PT_ID, PT_NAME, bp.x / 10, bp.y / 10, bp.z / 10, bp.r / 10, hand, 0, 0, POSTURE)
+    SetGlobalPoint(82, "GL_AXTEST", bp.x / 10, bp.y / 10, bp.z / 10, bp.r / 10, hand, 0, 0, POSTURE)
+    for i = 1, POOL_N do
+      SetGlobalPoint(POOL_BASE + i, "GL_PB" .. i, bp.x / 10, bp.y / 10, bp.z / 10, bp.r / 10, hand, 0, 0, POSTURE)
+    end
+  end)
+end
+
 -- =====================  ТЕСТЫ  =====================================
 -- Каждый тест: function(seq) → status, vals[, text]. Текст уходит в PB_text (тест 3 листает).
 local TESTS = {}
@@ -341,6 +400,7 @@ TESTS[1] = function()                          -- INFO: версия Lua, биб
     if names[i] == "_G" then v = _G end
     s = s .. "\n" .. names[i] .. "=" .. type(v)
   end
+  s = s .. "\nprobe_rev=6"                       -- редакция пробы: её проверяют живые скрипты
   return ST_OK, {}, s
 end
 
@@ -400,11 +460,16 @@ TESTS[7] = function()                          -- MB_READ(addr): что види
   local ok, v = pcall(ReadModbus, arg(0), "W")
   if not ok then return ST_ERR, {}, tostring(v) end
   if v == nil then return ST_NOFUNC, {}, "nil" end
-  return ST_OK, {s16(v)}, nil
+  -- Слово в ответе приводится s16(), поэтому знак числа внутри Lua виден только из текста.
+  local text = "tostring=" .. tostring(v) .. "|type=" .. type(v)
+  if type(math.type) == "function" then text = text .. "|math.type=" .. tostring(math.type(v)) end
+  return ST_OK, {s16(v)}, text
 end
 
-TESTS[8] = function()                          -- MB_WRITE(addr, value): запись из Lua
-  local ok, e = pcall(WriteModbus, arg(0), "W", s16(arg(1)))
+TESTS[8] = function()                          -- MB_WRITE(addr, value, raw): запись из Lua
+  local v = s16(arg(1))
+  if arg(2) == 1 then v = arg(1) end             -- raw=1: положительное число 0..65535 без s16
+  local ok, e = pcall(WriteModbus, arg(0), "W", v)
   if not ok then return ST_ERR, {}, tostring(e) end
   return ST_OK, {}, nil
 end
@@ -503,7 +568,9 @@ TESTS[24] = function()                         -- LOCAL_POINT: есть ли л�
   return ST_OK, {ok and 1 or 0}, (ok and "SetLocalPoint 1001 принята" or ("ошибка " .. tostring(e))) .. "; " .. back
 end
 
-TESTS[22] = function()                         -- RSMASTER: встроенный мастер RS-485 (RL 12-6) к ПЧ
+TESTS[22] = function()                         -- RSMASTER(1): встроенный мастер RS-485 (RL 12-6) к ПЧ
+  -- В VRC этот вызов разорвал связь: только по явному ARG0=1 (pc_probe.py --rsmaster).
+  if arg(0) ~= 1 then return ST_REFUSED, {}, "только с ARG0=1 (pc_probe.py safe --rsmaster)" end
   if type(RSmasterRead) ~= "function" then return ST_NOFUNC, {}, "RSmasterRead " .. type(RSmasterRead) end
   local ok, a, b, c, d = pcall(RSmasterRead, SLAVE, VFD_REG_STATUS, 4)
   if not ok then return ST_ERR, {}, tostring(a) end
@@ -582,13 +649,22 @@ TESTS[19] = function()                         -- DI(1..16): как читают
 end
 
 TESTS[20] = function()                         -- SERVO(on)
-  if arg(0) == 1 then RobotServoOn() else RobotServoOff() end
+  servo_on = false                             -- флаг движения; true — только если ServoOn не упал
+  if arg(0) == 1 then
+    RobotServoOn()
+    servo_on = true
+  else
+    RobotServoOff()
+  end
   return ST_OK, {}, nil
 end
 
-TESTS[21] = function()                         -- SETTERS: режимы движения, которые нужны v2
+TESTS[21] = function()                         -- SETTERS(rough): режимы движения, которые нужны v2
+  -- Accur("ROUGH") в VRC не возвращается: только по явному ARG0=1 (pc_probe.py --accur-rough).
+  local rough = nil
+  if arg(0) == 1 then rough = Accur end
   local checks = {
-    {"Accur HIGH", Accur, "HIGH"}, {"Accur ROUGH", Accur, "ROUGH"},
+    {"Accur HIGH", Accur, "HIGH"}, {"Accur ROUGH", rough, "ROUGH"},
     {"PassMode", PassMode, "DISTANT", "PLON"}, {"SetOverlapDistance", SetOverlapDistance, 0.5},
     {"SpdL", SpdL, 500}, {"AccL", AccL, 5000}, {"DecL", DecL, 5000},
     {"SpdJ", SpdJ, 30}, {"AccJ", AccJ, 50}, {"DecJ", DecJ, 50}, {"Override", Override, 100},
@@ -597,6 +673,7 @@ TESTS[21] = function()                         -- SETTERS: режимы движ
   for i = 1, #checks do
     local c = checks[i]
     local ok, e = false, "нет функции"
+    if c[1] == "Accur ROUGH" and arg(0) ~= 1 then e = "пропущен (нужен ARG0=1)" end
     if type(c[2]) == "function" then ok, e = pcall(c[2], c[3], c[4]) end
     parts[#parts + 1] = c[1] .. "=" .. (ok and "ok" or ("err " .. tostring(e)))
   end
@@ -606,7 +683,7 @@ end
 TESTS[29] = function()                         -- ANCHOR: текущая поза = центр оболочки ±50 мм
   local p = pose()
   if not p then return ST_REFUSED, {}, "поза не читается — якорь не поставлен" end
-  if not boot_pose then return ST_REFUSED, {}, "поза при старте не прочиталась" end
+  if not boot_pose then return ST_REFUSED, {}, boot_why end
   if abs(p.r - boot_pose.r) > RZ_TOL then return ST_REFUSED, {}, "RZ ушёл от стартового — вернись в стартовую ориентацию" end
   anchor = {x = p.x, y = p.y, z = p.z}
   return ST_OK, {s16(p.x), s16(p.y), s16(p.z), s16(p.r)}, nil
@@ -623,11 +700,16 @@ TESTS[30] = function(seq)                      -- MOVE_REL(dx, dy, dz, spd): Mov
   Override(spd)
   begin_move(seq % 30000 + 1)
   local ok, err = pcall(function() MovL(PT_NAME) end)
-  end_move()
-  local f = pose() or {x = 0, y = 0, z = 0, r = 0}
+  -- ПК видит возврат MovL по LIVE+2, а блок движения (стоп из Mirror) держим, пока рука доезжает.
+  wr(B.LIVE + 2, 0)
+  local f = pose() or {x = 0, y = 0, z = 0, r = 0}  -- поза в момент возврата MovL
+  local c, calm = settle()
+  c = c or {x = 0, y = 0, z = 0, r = 0}
+  end_move()                                        -- Override/DecL — только после доезда
   local fast = (PB_fast_ok == nil) and 0 or (PB_fast_ok and 1 or 2)
   PB_fast_ok = nil
-  return ST_OK, {ok and 1 or 0, PB_stop_seen and 1 or 0, s16(f.x), s16(f.y), s16(f.z), s16(f.r), fast},
+  return ST_OK, {ok and 1 or 0, PB_stop_seen and 1 or 0, s16(f.x), s16(f.y), s16(f.z), s16(f.r), fast,
+                 s16(c.x), s16(c.y), s16(c.z), s16(c.r), calm and 1 or 0},
          ok and "" or tostring(err)
 end
 
@@ -645,6 +727,7 @@ TESTS[31] = function(seq)                      -- PASS_CHAIN(n, step, spd, mode)
     local bad = verify_point(POOL_BASE + i, p.x + step * k, p.y, p.z, p.r)
     if bad then return ST_REFUSED, {}, bad end
   end
+  local mirror_pose = rd(B.CTRL + 2) or 0        -- флаг ПК: вернуть после цепочки
   wr(B.CTRL + 2, (mode == 1) and 1 or 0)
   PassMode("DISTANT", "PLON")
   SetOverlapDistance(0.5)
@@ -659,11 +742,13 @@ TESTS[31] = function(seq)                      -- PASS_CHAIN(n, step, spd, mode)
       done = i
     end
   end)
+  wr(B.LIVE + 2, 0)                              -- возврат MovL: по нему ПК меряет время цепочки
+  settle()                                       -- стоп из Mirror принимается и в доезде
+  local f = pose() or p                          -- поза покоя
   end_move()
-  wr(B.CTRL + 2, 0)
+  wr(B.CTRL + 2, mirror_pose)
   -- Цепочка «туда-обратно» кончается в старте: остановка вдали от старта = стоп прервал очередь
   -- PASS-ходов. Счётчик done этого не показывает: MovL+PASS возвращается до конца хода.
-  local f = pose() or p
   return ST_OK, {ok and 1 or 0, PB_stop_seen and 1 or 0, done, s16(f.x - p.x)}, ok and "" or tostring(err)
 end
 
@@ -680,12 +765,20 @@ TESTS[32] = function(seq)                      -- UNWIND: error(таблица) 
   if bad then end_move(); return ST_REFUSED, {}, bad end
   local ok, err = pcall(function() MovL(PT_NAME); error(MARK) end)
   local caught = (not ok) and (err == MARK)
+  local _, calm = settle()
   set_xyz(PT_NAME, p.x, p.y, p.z)
   local bad2 = verify_point(PT_NAME, p.x, p.y, p.z, p.r)
+  local skipped = false                          -- возврат не командовался (не то же, что «MovL не работает»)
+  if PB_stop_seen then
+    bad2, skipped = "стоп с ПК: возврат не командуется", true
+  elseif not calm then
+    bad2, skipped = "поза не успокоилась после хода вперёд", true
+  end
   local ok2, err2 = false, bad2
   if not bad2 then ok2, err2 = pcall(function() MovL(PT_NAME) end) end
+  settle()
   end_move()
-  return ST_OK, {caught and 1 or 0, ok2 and 1 or 0}, ok2 and "" or tostring(err2)
+  return ST_OK, {caught and 1 or 0, ok2 and 1 or 0, skipped and 1 or 0}, ok2 and "" or tostring(err2)
 end
 
 -- Поворот RZ на +5° и обратно; способ задания 4-й оси — параметр. Возвращает dRZ ×0.1.
@@ -708,17 +801,36 @@ local function rotate_test(seq, apply)
   begin_move(seq % 30000 + 1)
   local okm, errm = pcall(function() MovL(PT_NAME) end)
   local mid = pose() or {x = 0, y = 0, z = 0, r = 0}
+  local mid_c, mid_calm = settle()               -- доехать до возврата точки
+  mid_c = mid_c or {x = 0, y = 0, z = 0, r = 0}
   local okb = pcall(apply, p, p.r / 10)
   local bad2 = "точка возврата не задана"      -- не «a and f() or b»: f() == nil значит «сверка прошла»
   if okb then bad2 = verify_point(PT_NAME, p.x, p.y, p.z, p.r) end
+  -- Точка уже возвращена (apply выше), но ход назад не командуем: после стопа с ПК и по руке,
+  -- которая ещё движется.
+  if PB_stop_seen then
+    bad2 = "стоп с ПК — робот оставлен там, где остановлен"
+  elseif not mid_calm then
+    bad2 = "поза не успокоилась после хода вперёд"
+  end
   local okm2 = false
   if not bad2 then okm2 = pcall(function() MovL(PT_NAME) end) end
-  end_move()
+  wr(B.LIVE + 2, 0)
   local f = pose() or {x = 0, y = 0, z = 0, r = 0}
+  local f_c, f_calm = settle()
+  f_c = f_c or {x = 0, y = 0, z = 0, r = 0}
+  end_move()
   local text = okm and "" or tostring(errm)
-  if bad2 then text = text .. " возврат НЕ выполнен: " .. bad2 end
+  if bad2 then
+    text = text .. " возврат НЕ выполнен: " .. bad2
+  elseif PB_stop_seen then
+    okm2 = false
+    text = text .. " стоп с ПК во время возврата: робот не доехал"
+  end
   return ST_OK, {okm and 1 or 0, s16(mid.r - p.r), s16(mid.x - p.x), s16(mid.y - p.y), s16(mid.z - p.z),
-                 okm2 and 1 or 0, s16(f.r - p.r)}, text
+                 okm2 and 1 or 0, s16(f.r - p.r),
+                 s16(mid_c.r - p.r), s16(mid_c.x - p.x), s16(mid_c.y - p.y), s16(mid_c.z - p.z), s16(f_c.r - p.r),
+                 (mid_calm and f_calm) and 1 or 0}, text
 end
 
 TESTS[33] = function(seq)                      -- ROT_SETGLOBAL: RZ через SetGlobalPoint на ходу программы
@@ -766,6 +878,123 @@ TESTS[35] = function(seq)                      -- JOG_CONT(dir, spd мм/с, м�
   if not ok then left_ok = false end
   return ST_OK, {ok and 1 or 0, s16(f.x - p.x), s16(f.y - p.y), s16(f.r - p.r)},
          (left_ok and "" or tostring(err)) .. (ok and ("остановлено: " .. reason) or "")
+end
+
+local function too_far(x, y)
+  local a, b = abs(x) + BACK_MARGIN, abs(y) + BACK_MARGIN
+  return a * a + b * b > BACK_REACH * BACK_REACH
+end
+
+-- |X| уменьшается шагами по 100 мм: знак сохраняется, ноль не пересекаем. nil — не помог и X = 0.
+local function back_target(x, y)
+  local ax = abs(x)
+  while ax > 0 and too_far(ax, y) do
+    ax = ax - BACK_STEP
+    if ax < 0 then ax = 0 end
+  end
+  if too_far(ax, y) then return nil end
+  if x < 0 then return -ax end
+  return ax
+end
+
+-- Объявить рабочие точки по позе p и принять её как стартовую. Возврат: nil или текст отказа.
+local function adopt(p)
+  if not p then
+    boot_why = "точки не объявлены: поза не читается"
+    return boot_why
+  end
+  local ok, err = declare_points(p)
+  if not ok then
+    boot_why = "точки не объявлены (RobotHand=" .. tostring(p.hand) .. "): " .. tostring(err)
+    return boot_why
+  end
+  boot_pose, anchor = p, nil
+  return nil
+end
+
+TESTS[36] = function(seq)                      -- BACK(go): отвод из вытянутой позы вдоль X
+  -- ARG0 = 0 — только чтение; 1 — ход. Ответ: {нужен, X, Y, Z, RZ ×0.1, рука, цель X ×0.1, двигал,
+  -- точки объявлены, способ 0 не нужен / 1 MovL / 2 MovP}; поза и рука — на момент ответа.
+  local go = arg(0) == 1
+  if go and not servo_on then return ST_REFUSED, {}, NO_SERVO end
+  local p = pose()
+  if not p then return ST_REFUSED, {}, "поза не читается — отвода нет" end
+  local need, tx = too_far(p.x, p.y), back_target(p.x, p.y)
+  local how = BACK_NONE
+  if need and tx then
+    if p.hand == 0 or p.hand == 1 then how = BACK_LINE
+    elseif p.hand == -1 then how = BACK_JOINT end -- точка-точка только из вытянутой позы
+  end
+  local moved = 0
+  local function reply(status, text)
+    local c = pose() or {x = 0, y = 0, z = 0, r = 0}
+    return status, {need and 1 or 0, s16(c.x), s16(c.y), s16(c.z), s16(c.r), s16(c.hand or -9),
+                    s16(tx or p.x), moved, boot_pose and 1 or 0, how}, text
+  end
+  if not tx then
+    return reply(ST_REFUSED, "отвод вдоль X не поможет: даже при X = 0 рука слишком далеко — уведи её из DRAStudio")
+  end
+  if need and how == BACK_NONE then
+    return reply(ST_REFUSED, "RobotHand=" .. tostring(p.hand) .. ": рука не читается как 0, 1 или -1 — отвода нет")
+  end
+  if not go then
+    return reply(ST_OK, how == BACK_NONE and "отвод не нужен" or ("ход: " .. BACK_HOW[how]))
+  end
+  if how == BACK_NONE then
+    if boot_pose then return reply(ST_OK, "отвод не нужен, точки объявлены: движения нет") end
+    local why = adopt(pose())
+    if why then return reply(ST_REFUSED, why) end
+    return reply(ST_OK, "отвод не нужен, точки объявлены без движения")
+  end
+  if type(MovL) ~= "function" or type(MovP) ~= "function" or type(SPD) ~= "function" then
+    return ST_NOFUNC, {}, "MovL " .. type(MovL) .. ", MovP " .. type(MovP) .. ", SPD " .. type(SPD)
+  end
+  local hand = (how == BACK_LINE) and p.hand or 1
+  local y, z, r = p.mm.y, p.mm.z, p.mm.r        -- не меняются: ровно значения геттеров
+  local okp, errp = pcall(SetGlobalPoint, BACK_ID, BACK_NAME, tx / 10, y, z, r, hand, 0, 0, POSTURE)
+  if not okp then return reply(ST_REFUSED, "точка отвода не объявлена: " .. tostring(errp)) end
+  local bad = verify_point(BACK_NAME, tx, p.y, p.z, p.r)
+  if bad then return reply(ST_REFUSED, bad) end
+  -- Поза сменится: старые точки и якорь не годятся, пока новые не объявлены.
+  boot_pose, anchor = nil, nil
+  boot_why = "точки не объявлены: отвод вдоль X не закончен"
+  moved = 1
+  if how == BACK_LINE then Override(BACK_SPD) end -- у MovL SPD задаётся в мм/с, поэтому Override
+  begin_move(seq % 30000 + 1)
+  local ok, err = pcall(function()
+    if how == BACK_LINE then MovL(BACK_NAME) else MovP(BACK_NAME, SPD(BACK_SPD)) end
+  end)
+  wr(B.LIVE + 2, 0)
+  local c, calm = settle()
+  end_move()
+  local why = nil
+  if PB_stop_seen then why = "стоп с ПК во время отвода"
+  elseif not ok then why = (how == BACK_LINE and "MovL: " or "MovP: ") .. tostring(err)
+  elseif not calm then why = "поза не успокоилась после отвода"
+  elseif not c or abs(c.x - tx) > BACK_TOL or abs(c.y - p.y) > BACK_TOL
+         or abs(c.z - p.z) > BACK_TOL or abs(c.r - p.r) > BACK_TOL then
+    why = "рука не пришла в цель отвода"
+  end
+  if why then
+    boot_why = "точки не объявлены: " .. why
+    return reply(ST_REFUSED, why)
+  end
+  why = adopt(c)
+  if why then return reply(ST_REFUSED, why) end
+  return reply(ST_OK, "отведена, " .. BACK_HOW[how] .. "; точки объявлены")
+end
+
+TESTS[37] = function()                         -- AXIS_STATUS(ось 1..4): только чтение, ничего не двигает
+  -- Выясняем, следит ли motion.GetAxisStatus за серво. В проверку перед движением пока НЕ входит.
+  local axis = arg(0)
+  if axis < 1 or axis > 4 then return ST_REFUSED, {}, "ось 1..4" end
+  local f = resolve("motion.GetAxisStatus")
+  if type(f) ~= "function" then return ST_NOFUNC, {}, "motion.GetAxisStatus " .. type(f) end
+  local ok, a, b, c, d = pcall(f, axis)
+  local text = "GetAxisStatus=" ..
+    (ok and (tostring(a) .. "|" .. tostring(b) .. "|" .. tostring(c) .. "|" .. tostring(d)) or ("err " .. tostring(a)))
+  local okm, m = pcall(function() return GetMotionStatus() end)
+  return ST_OK, {}, text .. "; GetMotionStatus=" .. (okm and tostring(m) or ("err " .. tostring(m)))
 end
 
 -- =====================  ЦИКЛ ПРОБЫ  ================================
@@ -881,15 +1110,19 @@ pcall(SpdL, 500); pcall(AccL, 5000); pcall(DecL, 5000)
 pcall(SpdJ, 30); pcall(AccJ, 50); pcall(DecJ, 50)
 
 boot_pose = pose()
-local bp = boot_pose or {x = 3000, y = -2100, z = -400, r = -1000, hand = 1}
-local hand = bp.hand or 1
-SetGlobalPoint(PT_ID, PT_NAME, bp.x / 10, bp.y / 10, bp.z / 10, bp.r / 10, hand, 0, 0, POSTURE)
-SetGlobalPoint(82, "GL_AXTEST", bp.x / 10, bp.y / 10, bp.z / 10, bp.r / 10, hand, 0, 0, POSTURE)
-for i = 1, POOL_N do
-  SetGlobalPoint(POOL_BASE + i, "GL_PB" .. i, bp.x / 10, bp.y / 10, bp.z / 10, bp.r / 10, hand, 0, 0, POSTURE)
+-- Точки не объявились — проба остаётся жить без движения (boot_pose = nil → guard); тест 36 может
+-- отвести руку вдоль X и объявить их заново.
+local pts_ok, pts_err = declare_points(boot_pose)
+if not pts_ok then
+  if boot_pose then
+    boot_why = "точки не объявлены (рука вытянута? выполни `pc_probe.py back` или отверни J2 и перезапусти)"
+  end
+  boot_pose = nil
+  print("probe: точки НЕ объявлены (" .. tostring(pts_err) .. "). Рука вытянута? Выполни pc_probe.py back " ..
+        "или отверни J2 от нуля и перезапусти программу. Движение запрещено.")
 end
 for a = B.CMD_FLAG, B.CTRL + 8 do wr(a, 0) end
 wr(B.LIVE + 12, vfd_stopped and 1 or 2)
-print("probe: готова, поза при старте " .. (boot_pose and "прочитана" or "НЕ прочитана (движение запрещено)") ..
+print("probe: готова, поза при старте " .. (boot_pose and "прочитана" or "НЕ принята (движение запрещено)") ..
       ", ждёт команд pc_probe.py (канал 0x1400)")
 MultiTask(Motion, Mirror)

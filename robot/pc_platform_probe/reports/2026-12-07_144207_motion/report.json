@@ -1,0 +1,124 @@
+{
+  "meta": {
+    "host": "127.0.0.1",
+    "port": 504,
+    "unit": 2,
+    "time": "2026-12-07 14:42:07"
+  },
+  "errors": {},
+  "mirror_moving_hz": 13.9,
+  "shared_state": {
+    "local_seen": true,
+    "global_seen": true
+  },
+  "move_20mm": {
+    "vals": [
+      1,
+      0,
+      4192,
+      3433,
+      64059,
+      2436,
+      0
+    ],
+    "wall_s": 0.89,
+    "err": null
+  },
+  "timer_in_mirror": true,
+  "stop": {
+    "mirror_saw_stop": true,
+    "moved_mm_of_45": 6.9,
+    "stop_to_freeze_s": 0.015,
+    "stop_to_return_s": 0.046,
+    "movl_ok": [
+      1
+    ],
+    "decl_in_mirror": "не вызывался",
+    "err": null
+  },
+  "stop_fast": {
+    "mirror_saw_stop": true,
+    "moved_mm_of_45": 6.7,
+    "stop_to_freeze_s": 0.0,
+    "stop_to_return_s": 0.078,
+    "movl_ok": [
+      1
+    ],
+    "decl_in_mirror": "DecL из Mirror ок",
+    "err": null
+  },
+  "override_in_mirror": {
+    "result": "ок",
+    "speed_mm_s": {
+      "до": 2.9,
+      "после": 78.8
+    }
+  },
+  "unwind": {
+    "caught": true,
+    "move_after": true,
+    "err": ""
+  },
+  "pass_chain_s": {
+    "без записей": 1.45,
+    "Mirror пишет позу": 2.22,
+    "Motion пишет между точками": 1.42
+  },
+  "pass_stop": {
+    "stop_seen": true,
+    "stopped_off_start_mm": 1.8,
+    "interrupted": true,
+    "wall_s": 0.33,
+    "full_chain_s": 1.45,
+    "issued_points": 1
+  },
+  "jog_cont": {
+    "status": "ок",
+    "started": true,
+    "dx_mm": 4.0,
+    "dy_mm": 0.0,
+    "drz_deg": 0.0,
+    "text": "остановлено: время"
+  },
+  "axis4": {
+    "SetGlobalPoint": {
+      "status": "ок",
+      "moved": true,
+      "d_rz_deg": 4.6,
+      "d_xyz_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "back_ok": true,
+      "rz_after_deg": 0.1,
+      "err": ""
+    },
+    "WritePoint RZ": {
+      "status": "ок",
+      "moved": true,
+      "d_rz_deg": 4.8,
+      "d_xyz_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "back_ok": true,
+      "rz_after_deg": 0.1,
+      "err": ""
+    },
+    "WritePoint R": {
+      "status": "ошибка теста",
+      "moved": false,
+      "d_rz_deg": 0.0,
+      "d_xyz_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "back_ok": false,
+      "rz_after_deg": 0.0,
+      "err": "задание оси: __temp__\\MS.lua:2891: Error : The command is not correct,Valid CMD:X,Y,Z,A,B,C,RX,RY,RZ,H,E,S,F,UF,TF,JRC,COORD,J1,J2,J3,J4,J5,J6,"
+    }
+  }
+}

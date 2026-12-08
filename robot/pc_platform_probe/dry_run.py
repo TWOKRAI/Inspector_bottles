@@ -4,7 +4,8 @@
 Зачем. Визит к роботу дорог; ошибку в Lua или в протоколе пары лучше поймать дома.
 Здесь исполняется ТОТ ЖЕ файл probe.lua, что уйдёт в контроллер, а функции DRAS
 заменены заглушками. По умолчанию заглушки воспроизводят только известное из v1:
-  • function2 (Mirror) получает управление только во время хода function1;
+  • function2 (Mirror) получает управление только во время хода function1: внутри MovL и внутри
+    DELAY, пока проба держит блок движения (PB_moving);
   • MotionStop прерывает текущий MovL/MovP; Override действует на ходу;
   • ПЧ отвечает на Modbus RTU (FC3/FC6) с правильным CRC.
 Флаги ``FakeRobot`` включают неудобные варианты контроллера, которые нашло ревью:
@@ -12,7 +13,13 @@
   • ``axis4`` — имя 4-й оси в WritePoint/ReadPoint (по мануалу RL — «RZ»); ``permissive_axes`` —
     WritePoint молча принимает любое имя и ничего не пишет;
   • ``drop_point_writes`` — WritePoint не падает, но и не пишет (ловится только сверкой ReadPoint);
-  • ``tearing``         — блочная запись видна читателю наполовину.
+  • ``tearing``         — блочная запись видна читателю наполовину;
+  • ``early_mm``        — MovL возвращается, не доехав столько мм (на повороте — градусов); остаток
+    доезжает, пока Lua сидит в DELAY (так ведёт себя VRC, прогон 2026-12-07);
+  • ``stretched_arm``   — старт с вытянутой рукой (X = 600, Y = 0): на таком радиусе RobotHand() = -1 и
+    SetGlobalPoint отвергает такую руку (VRC). MovJ пробе больше не нужен: заглушка только пишет в журнал.
+``os.clock`` здесь всегда процессорное время потока Lua: C-библиотека Windows отдаёт вместо него
+настенное, и вердикт «часы не годны» зависел бы от ОС, на которой идёт сухой прогон.
 Зелёный сухой прогон доказывает пару, а не платформу: как ведёт себя НАСТОЯЩИЙ контроллер,
 выясняет проба на железе.
 
@@ -44,6 +51,7 @@ SPACE = 0x4000  # адреса ≥ 0x4000 отвечают исключение�
 UNIT = 2
 SPEED_MM_S = 100.0  # скорость хода при Override 100 %
 ROT_DEG_S = 100.0  # скорость поворота RZ при Override 100 %
+TAIL_SPEED = 20.0  # мм/с (°/с) доезда после раннего возврата MovL (флаг early_mm)
 
 
 def crc16(data: bytes) -> int:
@@ -71,12 +79,37 @@ class FakeRobot:
         permissive_axes: bool = False,
         drop_point_writes: bool = False,
         tearing: bool = False,
+        early_mm: float = 0.0,
+        stretched_arm: bool = False,
     ) -> None:
         self.nil_pose, self.axis4, self.permissive_axes, self.tearing = nil_pose, axis4, permissive_axes, tearing
         self.drop_point_writes = drop_point_writes
+        self.early_mm = early_mm
+        self.stretched_arm = stretched_arm
+        self.movp_error = False
+        self.movl_error = False
+        self.move_overrides: list[int] = []  # Override в момент начала каждого хода
+        self.movp_calls: list[tuple] = []  # (точка, опции)
+        self.point_hands: dict[object, int] = {}  # имя точки → рука, с которой объявлена
+        self.fixed_hand: int | None = None
+        self.nil_hand = False  # RobotHand() не отдаёт число
+        self.frozen = False  # контроллер принял ход, но не поехал
+        self.miss: dict[str, float] = {}  # ход закончился мимо цели на столько (мм, °)
+        self.servo_calls: list[str] = []
+        self.tail: dict[str, float] | None = None  # цель, до которой робот ещё доезжает
+        self.tail_speed = TAIL_SPEED
+        self.shake = 0.0  # мм: X геттера прыгает через раз — поза не «успокаивается» никогда
+        self._shaken = False
+        self.motion_log: list[str] = []  # порядок команд "MovL" / "MotionStop"
+        self.raw_writes: dict[int, int] = {}  # адрес → число, как его передала Lua (до маски)
+        self.accur_calls: list[str] = []
+        self.rsmaster_calls = 0
+        self.console: list[str] = []  # строки print из Lua
         self.regs: list[int] = [0] * SPACE
         self.points: dict[object, dict[str, float]] = {}
         self.pose = {"X": 300.0, "Y": -210.0, "Z": -40.0, "R": -100.0}
+        if stretched_arm:
+            self.pose.update(X=600.0, Y=0.0)
         self.override = 100
         self.stop = False
         self.mirror = None
@@ -98,6 +131,7 @@ class FakeRobot:
     def write(self, addr, typ, value):
         addr, value = int(addr), int(value)
         self._log(("W", addr))
+        self.raw_writes[addr] = value
         if typ == "DW":
             value &= 0xFFFFFFFF
             self.regs[addr], self.regs[addr + 1] = value & 0xFFFF, value >> 16
@@ -125,7 +159,32 @@ class FakeRobot:
             del self.writes[:2000]
 
     # ---- точки и движение ----
-    def set_global_point(self, pid, name, x, y, z, r, *_rest):
+    def axis_status(self, axis):
+        return int(axis), 0
+
+    def hand(self):
+        if self.nil_hand:
+            return None
+        if self.fixed_hand is not None:
+            return self.fixed_hand
+        return -1 if math.hypot(self.pose["X"], self.pose["Y"]) >= 599.0 else 1
+
+    def move_p(self, pt, *opts):
+        """MovP(точка, SPD(n)): точка-точка. Путь модель считает прямым — проверяется только цель."""
+        self.movp_calls.append((pt, tuple(opts)))
+        if self.movp_error:
+            self.motion_log.append("MovP")
+            raise ValueError("MovP: target out of range")
+        spd = float(str(opts[0])[3:]) if opts else 100.0
+        self.move(pt, kind="MovP", rate=spd / 100 * 5)
+
+    def move_j(self, *_args):
+        self.motion_log.append("MovJ")
+
+    def set_global_point(self, pid, name, x, y, z, r, hand=1, *_rest):
+        if int(hand) not in (0, 1):
+            raise ValueError("Input wrong hand parameter!Please check input parameters")
+        self.point_hands[name] = int(hand)
         pt = {"X": float(x), "Y": float(y), "Z": float(z), "R": float(r)}
         self.points[int(pid)] = pt
         self.points[name] = pt
@@ -156,7 +215,16 @@ class FakeRobot:
         if int(pid) not in self.points:  # RL 5-5: локальная точка должна быть заведена в проекте
             raise ValueError(f"SetLocalPoint: point {int(pid)} not established")
 
+    def accur(self, mode, *_rest):
+        self.accur_calls.append(str(mode))
+
+    def lua_print(self, *args):
+        line = "\t".join(str(a) for a in args).encode("latin-1").decode("utf-8", errors="replace")
+        self.console.append(line)
+        print(line, flush=True)
+
     def rsmaster_read(self, slave, addr, qty):
+        self.rsmaster_calls += 1
         return tuple((int(addr) + i) & 0xFFFF for i in range(int(qty)))
 
     def timer_on(self):
@@ -166,19 +234,36 @@ class FakeRobot:
         return int((time.monotonic() - self.timer0) * 1000)
 
     def get(self, key):
-        return None if self.nil_pose else self.pose[key]
+        if self.nil_pose:
+            return None
+        if key == "X" and self.shake:
+            self._shaken = not self._shaken
+            return self.pose[key] + self.shake * self._shaken
+        return self.pose[key]
 
-    def move(self, pt, *_pass):
+    def move(self, pt, *_pass, kind="MovL", rate=1.0):
         """Ход: путь копится каждые 10 мс по ТЕКУЩЕЙ скорости (Override на ходу действует)."""
+        self.motion_log.append(kind)
+        self.move_overrides.append(self.override)
+        if kind == "MovL" and pt == "GL_BACK":
+            rate *= 5  # модель быстрее: при Override 10 % отвод иначе идёт в сухом прогоне 15 с
+        if kind == "MovL" and self.movl_error:
+            raise ValueError("MovL: target out of range")
         target = dict(self.points[pt if isinstance(pt, str) else int(pt)])
+        if self.frozen:
+            return
+        for axis, off in self.miss.items():
+            target[axis] += off
         start = dict(self.pose)
         dist = math.dist([start[k] for k in "XYZ"], [target[k] for k in "XYZ"])
         span = max(dist / SPEED_MM_S, abs(target["R"] - start["R"]) / ROT_DEG_S)  # «секунды при 100 %»
         done = 0.0
-        self.stop = False
-        while done < span:
+        self.stop, self.tail = False, None
+        reach = max(dist, abs(target["R"] - start["R"]))
+        until = span * (1 - min(1.0, self.early_mm / reach)) if self.early_mm and reach else span
+        while done < until:
             time.sleep(0.01)
-            done = min(span, done + self.override / 100 * 0.01)
+            done = min(until, done + self.override / 100 * 0.01 * rate)
             frac = done / span
             for k in self.pose:
                 self.pose[k] = start[k] + (target[k] - start[k]) * frac
@@ -186,11 +271,15 @@ class FakeRobot:
                 self.mirror()  # MultiTask: function2 работает во время хода function1
             if self.stop:
                 return
-        self.pose.update(target)
+        if until < span:
+            self.tail = target  # MovL вернулся раньше: доезд идёт в delay()
+        else:
+            self.pose.update(target)
 
     def motion_stop(self):
+        self.motion_log.append("MotionStop")
         self.stop = True
-        self.jog_v = None
+        self.jog_v = self.tail = None
 
     def continue_jog(self, direction, spd=100):
         axis, sign = direction[0], (1 if direction.endswith("+") else -1)
@@ -199,14 +288,28 @@ class FakeRobot:
     def delay(self, s):
         """DELAY: во время непрерывного jog поза едет по времени (команда не блокирующая, RL 1-52)."""
         end = time.monotonic() + float(s)
+        prev = time.perf_counter()  # доезд идёт по РЕАЛЬНОМУ времени: sleep на Windows грубый
         while True:
             dt = min(0.005, end - time.monotonic())
             if dt <= 0:
                 return
             time.sleep(dt)
+            # Вне блока движения Mirror всё равно только считал бы тики — их заглушка не моделирует.
+            if self.mirror is not None and self.lua.globals().PB_moving:
+                self.mirror()
             if self.jog_v is not None:
                 axis, v = self.jog_v
                 self.pose[axis] += v * dt
+            now = time.perf_counter()
+            real, prev = now - prev, now
+            tail = self.tail
+            if tail is not None:
+                for k, goal in tail.items():
+                    left = goal - self.pose[k]
+                    step = self.tail_speed * real
+                    self.pose[k] = goal if abs(left) <= step else self.pose[k] + math.copysign(step, left)
+                if self.pose == tail:
+                    self.tail = None
 
     def set_override(self, v):
         self.override = max(1, int(v))
@@ -241,12 +344,15 @@ class FakeRobot:
             "SetGlobalPoint": self.set_global_point, "WritePoint": self.write_point,
             "ReadPoint": self.read_point, "SetLocalPoint": self.set_local_point,
             "TimerOn": self.timer_on, "TimerRead": self.timer_read, "RSmasterRead": self.rsmaster_read,
-            "MovL": self.move, "MovP": self.move, "PASS": lambda: "PASS",
+            "MovL": self.move, "MovP": self.move_p, "PASS": lambda: "PASS",
             "MotionStop": self.motion_stop, "Override": self.set_override,
             "RobotX": lambda: self.get("X"), "RobotY": lambda: self.get("Y"),
-            "RobotZ": lambda: self.get("Z"), "RobotRZ": lambda: self.get("R"), "RobotHand": lambda: 1,
-            "RobotServoOn": noop, "RobotServoOff": noop, "DO": noop, "DI": lambda ch: 0,
-            "PassMode": noop, "SetOverlapDistance": noop, "Accur": noop,
+            "RobotZ": lambda: self.get("Z"), "RobotRZ": lambda: self.get("R"), "RobotHand": self.hand,
+            "MovJ": self.move_j, "SPD": lambda n: f"SPD{int(n)}",
+            "RobotServoOn": lambda: self.servo_calls.append("on"),
+            "RobotServoOff": lambda: self.servo_calls.append("off"), "DO": noop, "DI": lambda ch: 0,
+            "PassMode": noop, "SetOverlapDistance": noop, "Accur": self.accur,
+            "print": self.lua_print,
             "SpdL": noop, "AccL": noop, "DecL": noop, "SpdJ": noop, "AccJ": noop, "DecJ": noop,
             "SCM_FreePort": lambda *a: 0, "SCM_Tx": self.scm_tx, "SCM_Rx": self.scm_rx,
             "CVT_ChangeMotion": noop, "CVT_SelectMode": noop, "CVT_SetTriggerMode": noop,
@@ -260,6 +366,9 @@ class FakeRobot:
         as_lua = lua.eval("function(f) return function(...) return f(...) end end")
         for name, fn in stubs.items():
             g[name] = as_lua(fn)
+        g["os"]["clock"] = as_lua(time.thread_time)
+        g["motion"] = lua.table_from({"GetAxisStatus": as_lua(self.axis_status)})
+        g["GetMotionStatus"] = as_lua(lambda: 3)
 
     def multitask(self, motion, mirror):
         self.mirror = mirror

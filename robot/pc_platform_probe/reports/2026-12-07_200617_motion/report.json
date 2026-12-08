@@ -1,0 +1,192 @@
+{
+  "meta": {
+    "host": "127.0.0.1",
+    "port": 504,
+    "unit": 2,
+    "time": "2026-12-07 20:06:17"
+  },
+  "errors": {},
+  "back_preview": {
+    "status": "ок",
+    "text": "отвод не нужен",
+    "need": false,
+    "x_mm": 437.0,
+    "y_mm": -266.9,
+    "z_mm": 0.0,
+    "rz_deg": 0.0,
+    "hand": 0,
+    "target_x_mm": 437.0,
+    "moved": false,
+    "points_declared": true,
+    "way": ""
+  },
+  "back": {
+    "status": "ок",
+    "text": "отвод не нужен, точки объявлены: движения нет",
+    "need": false,
+    "x_mm": 437.0,
+    "y_mm": -266.9,
+    "z_mm": 0.0,
+    "rz_deg": 0.0,
+    "hand": 0,
+    "target_x_mm": 437.0,
+    "moved": false,
+    "points_declared": true,
+    "way": ""
+  },
+  "mirror_moving_hz": 19.7,
+  "shared_state": {
+    "local_seen": true,
+    "global_seen": true
+  },
+  "move_20mm": {
+    "vals": [
+      1,
+      0,
+      4568,
+      62867,
+      0,
+      0,
+      0,
+      4570,
+      62867,
+      0,
+      0,
+      1
+    ],
+    "at_return_x10": [
+      4568,
+      -2669,
+      0,
+      0
+    ],
+    "settled_x10": [
+      4570,
+      -2669,
+      0,
+      0
+    ],
+    "settled": true,
+    "wall_s": 1.61,
+    "err": null
+  },
+  "timer_in_mirror": false,
+  "stop": {
+    "mirror_saw_stop": true,
+    "moved_mm_of_45": 6.2,
+    "moved_mm_of_45_settled": 6.4,
+    "stop_to_freeze_s": null,
+    "stop_to_return_s": 0.078,
+    "movl_ok": [
+      1
+    ],
+    "decl_in_mirror": "не вызывался",
+    "err": null
+  },
+  "stop_fast": {
+    "mirror_saw_stop": true,
+    "moved_mm_of_45": 7.5,
+    "moved_mm_of_45_settled": 7.7,
+    "stop_to_freeze_s": null,
+    "stop_to_return_s": 0.063,
+    "movl_ok": [
+      1
+    ],
+    "decl_in_mirror": "DecL из Mirror ок",
+    "err": null
+  },
+  "override_in_mirror": {
+    "result": "ок",
+    "speed_mm_s": {
+      "до": 22.9,
+      "после": 76.2
+    }
+  },
+  "unwind": {
+    "caught": true,
+    "move_after": true,
+    "err": ""
+  },
+  "pass_chain_s": {
+    "без записей": 1.14,
+    "Mirror пишет позу": 1.81,
+    "Motion пишет между точками": 1.3
+  },
+  "pass_stop": {
+    "stop_seen": true,
+    "stopped_off_start_mm": 3.5,
+    "interrupted": true,
+    "wall_s": 0.27,
+    "full_chain_s": 1.14,
+    "issued_points": 2
+  },
+  "jog_cont": {
+    "status": "ок",
+    "started": true,
+    "dx_mm": 3.6,
+    "dy_mm": 0.0,
+    "drz_deg": 0.0,
+    "text": "остановлено: время"
+  },
+  "axis4": {
+    "SetGlobalPoint": {
+      "status": "ок",
+      "moved": true,
+      "d_rz_deg": 4.9,
+      "d_xyz_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "back_ok": true,
+      "rz_after_deg": 0.0,
+      "d_rz_settled_deg": 5.0,
+      "d_xyz_settled_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rz_after_settled_deg": 0.0,
+      "settled": true,
+      "err": ""
+    },
+    "WritePoint RZ": {
+      "status": "ок",
+      "moved": true,
+      "d_rz_deg": 4.6,
+      "d_xyz_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "back_ok": true,
+      "rz_after_deg": 0.0,
+      "d_rz_settled_deg": 5.0,
+      "d_xyz_settled_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rz_after_settled_deg": 0.0,
+      "settled": true,
+      "err": ""
+    },
+    "WritePoint R": {
+      "status": "ошибка теста",
+      "moved": false,
+      "d_rz_deg": 0.0,
+      "d_xyz_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "back_ok": false,
+      "rz_after_deg": 0.0,
+      "d_rz_settled_deg": null,
+      "d_xyz_settled_mm": null,
+      "rz_after_settled_deg": null,
+      "settled": false,
+      "err": "задание оси: __temp__\\MS.lua:2891: Error : The command is not correct,Valid CMD:X,Y,Z,A,B,C,RX,RY,RZ,H,E,S,F,UF,TF,JRC,COORD,J1,J2,J3,J4,J5,J6,"
+    }
+  }
+}
