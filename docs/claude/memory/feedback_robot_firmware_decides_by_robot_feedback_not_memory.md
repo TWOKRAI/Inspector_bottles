@@ -19,3 +19,7 @@ real servo state had changed.
 exists, do not rely on memory: send the safe command again (servo off, belt stop) on every request.
 Untested sources to probe: `registerErrorHandleFile` (RL manual p.177, 11.5), `SafetyStatus()`
 (p.148, functional pause only). The second point is my derivation, not the owner's words.
+
+**Приоритет владельца (2026-12-08):** «главное чтоб потом с реальными роботами работало всё».
+**How to apply:** факт, проверенный только на Virtual Robot, называть так; опору прошивки на него
+проверять на настоящем роботе до кода фазы, а прошивка при отказе не двигается и говорит причину.

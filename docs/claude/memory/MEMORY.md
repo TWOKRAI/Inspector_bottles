@@ -69,6 +69,7 @@
 - [qex runbook](feedback_qex_full_rebuild_runbook.md) — полный реиндекс; [модель по платформам](project_qex_model.md)
 - [graphify MCP](project_graphify_mcp_setup.md) — `uv tool install --with mcp`
 - [Запуск qt-mcp](reference_qt_mcp_launch.md) — зонд только с env
+- [Карта Modbus Delta DCS](reference_delta_dcs_modbus_address_map.md) — есть Excel с адресами; не искать регистры опытом
 - [GUI-стенд боевым входом](project_gui_stand_production_entry_only.md) — `INSPECTOR_GUI_UNATTENDED=1`
 - [Бэкенд через backend_ctl](feedback_backend_ctl_for_agents.md) — не GUI, не qt-mcp
 
@@ -77,3 +78,4 @@
 ## 4. Как писать
 Урок = ловушка + замер (вход→выход) + триггер; теги `module:` и `mechanism:` во frontmatter; `/core:memory:remember` (только лид; субагент — блок MEMORY LESSON, project-rules §8).
 Состояние плана — в plan.md, не сюда. Поиск (все уроки, и ролей тоже): `python scripts/memory/search.py <3-5 слов> [--module id] [--mechanism id]`; словарь механизмов — `TAGS.yaml`.
+- [Робот: один фундамент](project_robot_driver_one_foundation_many_vendors.md) — Delta SCARA только первая реализация; KUKA, Fanuc и др. без переписывания ядра
