@@ -541,7 +541,7 @@
 - [feedback_wired_harness_missing_introspect_commands](feedback_wired_harness_missing_introspect_commands.md)
 - [project_backend_ctl_fake_fidelity_gap](project_backend_ctl_fake_fidelity_gap.md)
 
-## test-infra (21)
+## test-infra (22)
 
 - [feedback_a_background_chain_does_not_see_the_coordinator_pause](feedback_a_background_chain_does_not_see_the_coordinator_pause.md)
 - [feedback_a_late_test_edit_needs_the_whole_test_dir](feedback_a_late_test_edit_needs_the_whole_test_dir.md)
@@ -557,6 +557,7 @@
 - [feedback_pytest_import_order_hides_a_cycle](feedback_pytest_import_order_hides_a_cycle.md)
 - [feedback_pytest_owns_threading_excepthook_for_the_session](feedback_pytest_owns_threading_excepthook_for_the_session.md)
 - [feedback_pytest_shows_captured_output_only_for_failures](feedback_pytest_shows_captured_output_only_for_failures.md)
+- [feedback_rc0_without_pytest_summary_is_not_green](feedback_rc0_without_pytest_summary_is_not_green.md)
 - [feedback_save_the_full_test_log_of_a_gate_run](feedback_save_the_full_test_log_of_a_gate_run.md)
 - [feedback_taskstop_may_leave_a_gate_waiter_alive](feedback_taskstop_may_leave_a_gate_waiter_alive.md)
 - [feedback_tests_of_process_global_state_run_in_own_process](feedback_tests_of_process_global_state_run_in_own_process.md)
