@@ -1,0 +1,12 @@
+....................                                                     [100%]
+============================== warnings summary ===============================
+process_module/tests/test_plugin_command_options.py::test_without_hook_exactly_two_positional_args_literal
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=20 collected_objects=2111 enabled_violations=0 foreign_collections=0 max_pause_ms=29.889 total_pause_ms=30.6
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+20 passed, 1 warning in 1.19s

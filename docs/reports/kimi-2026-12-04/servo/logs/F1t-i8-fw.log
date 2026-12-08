@@ -1,0 +1,26 @@
+......FF..                                                               [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert [(('alpha', <...ets': 'all'})] == [(('alpha', <...ets': 'all'})]
+
+      At index 0 diff: (('alpha', <bound method _Plugin.cmd_alpha of <multiprocess_framework.modules.process_module.tests.test_plugin_command_options._plugin.<locals>.WithOptions object at 0x0000020B6B482C30>>), {'executor': 'io', 'targets': 'all', 'preempts': 'io2'}) != (('alpha', <bound method _Plugin.cmd_alpha of <multiprocess_framework.modules.process_module.tests.test_plugin_command_options._plugin.<locals>.WithOptions object at 0x0000020B6B482C30>>), {'executor': 'io', 'targets': 'all', 'preempts': 'io2', 'expects_full_message': True})
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\process_module\tests\test_plugin_command_options.py:157: AssertionError: assert [(('alpha', <...ets': 'all'})] == [(('alpha', <...ets': 'all'})]
+E   AssertionError: assert (('alpha', <b...ption': 'd'}}) == (('alpha', <b...ption': 'd'}})
+
+      At index 1 diff: {'metadata': {'description': 'd'}} != {'metadata': {'description': 'd'}, 'expects_full_message': True}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\process_module\tests\test_plugin_command_options.py:167: AssertionError: assert (('alpha', <b...ption': 'd'}}) == (('alpha', <b...ption': 'd'}})
+============================== warnings summary ===============================
+process_module/tests/test_plugin_command_options.py::test_without_hook_exactly_two_positional_args_literal
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=10 collected_objects=85 enabled_violations=0 foreign_collections=0 max_pause_ms=27.123 total_pause_ms=27.4
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED process_module/tests/test_plugin_command_options.py::test_expects_full_message_option_reaches_register_command
+FAILED process_module/tests/test_plugin_command_options.py::test_executor_refused_fallback_keeps_metadata_and_expects_full_message
+2 failed, 8 passed, 1 warning in 0.85s

@@ -1,0 +1,179 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 84 items
+
+Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py .... [  4%]
+..F...FFF..................F.............                                [ 53%]
+Plugins\hub\device_hub\tests\test_safe_stop_all.py F.F..............FFFF [ 78%]
+.F.F..F.FFFF.FFFFF                                                       [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: {'devices': {'a': {'code': 'device.safe_stop.deadline', 'message': 'нет ответа к сроку', 'status': 'error'}, 'b': {'st... 'error': 'безопасная остановка не выполнена: a', 'message': 'безопасная остановка не выполнена: a', 'status': 'error'}
+    assert {'a', 'b'} == {'a', 'b', 'g1', 'p1'}
+
+      Extra items in the right set:
+      'g1'
+      'p1'
+      Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['device_hub/safe-stop-a-3']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:386: AssertionError: {'devices': {'a': {'code': 'device.safe_stop.deadline', 'message': 'нет ответа к сроку', 'status': 'error'}, 'b': {'st... 'error': 'безопасная остановка не выполнена: a', 'message': 'безопасная остановка не выполнена: a', 'status': 'error'}
+E   AssertionError: [[4523.812], [4523.812], []]
+    assert [1, 1, 0] == [1, 1, 1]
+
+      At index 2 diff: 0 != 1
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:440: AssertionError: [[4523.812], [4523.812], []]
+E   AssertionError: [[4500.968], [4500.968], []]
+    assert [1, 1, 0] == [1, 1, 1]
+
+      At index 2 diff: 0 != 1
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:440: AssertionError: [[4500.968], [4500.968], []]
+E   AssertionError: assert {'b': {'status': 'ok'}} == {'b': {'statu...': 'skipped'}}
+
+      Omitting 1 identical items, use -vv to show
+      Right contains 2 more items:
+      {'g1': {'status': 'ok'}, 'p1': {'reason': 'no_safe_stop', 'status': 'skipped'}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:455: AssertionError: assert {'b': {'status': 'ok'}} == {'b': {'statu...': 'skipped'}}
+E   KeyError: 'p1'
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.error
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:619: KeyError: 'p1'
+E   AssertionError: assert {'a', 'b'} == {'a', 'b', 'g1', 'p1'}
+
+      Extra items in the right set:
+      'g1'
+      'p1'
+      Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['device_hub/safe-stop-a-52']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:317: AssertionError: assert {'a', 'b'} == {'a', 'b', 'g1', 'p1'}
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'b': {'status': 'ok'}, 'p1': {'reason': 'no_safe_stop', 'status': 'skipped'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:342: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'b': {'status': 'ok'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:414: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'b': {'status': 'ok'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:414: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'b': {'status': 'ok'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:414: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'b': {'status': 'ok'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:414: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   AssertionError: assert False
+     +  where False = wait(15.0)
+     +    where wait = <threading.Event at 0x21870c430b0: unset>.wait
+     +      where <threading.Event at 0x21870c430b0: unset> = _Dev(name='driver_a', initialized=False).entered
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:435: AssertionError: assert False
+E   KeyError: 'b'
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:477: KeyError: 'b'
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'p1': {'reason': 'no_safe_stop', 'status': 'skipped'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:540: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'a': {'status': 'ok'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:589: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'a': {'status': 'ok'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:601: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   KeyError: 'a'
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:614: KeyError: 'a'
+E   KeyError: 'a'
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:625: KeyError: 'a'
+E   AssertionError: assert False
+     +  where False = wait(15.0)
+     +    where wait = <threading.Event at 0x21870e49e20: unset>.wait
+     +      where <threading.Event at 0x21870e49e20: unset> = _Dev(name='driver_a', initialized=False).entered
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:646: AssertionError: assert False
+E   KeyError: 'a'
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:671: KeyError: 'a'
+E   KeyError: 'a'
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:683: KeyError: 'a'
+E   AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'devices': {}} != {'devices': {'a': {'status': 'ok'}, 'b': {'status': 'ok'}}}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:699: AssertionError: assert {'devices': {...status': 'ok'} == {'devices': {...status': 'ok'}
+E   assert 0 == 1
+     +  where 0 = len([])
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:710: assert 0 == 1
+============================== warnings summary ===============================
+Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_harness_robot_stop_is_written_on_the_wire
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_1_literals_per_device_and_total
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_1_one_common_deadline_is_passed_to_every_device[default30]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_1_one_common_deadline_is_passed_to_every_device[seven]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_2_without_a_total_status_is_ok
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_6_exception_does_not_break_neighbours
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_literals_a_b_p1_g1
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_total_status
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_timeout_s_bounds_accepted[1]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_timeout_s_bounds_accepted[1.0]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_timeout_s_bounds_accepted[32]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_timeout_s_bounds_accepted[32.0]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_hub_stopping_during_wait_cuts_reply
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_exception_does_not_break_neighbours
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_waiting_device_io_preempted
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_never_touches_pause_inflight
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_safe_stop_reaches_device_while_pause_hangs
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_no_spawn_driver_not_called
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_spawn_refusal_driver_not_called
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_two_concurrent_calls_one_driver_call
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_connection_lost_between_filter_and_call
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_late_result_does_not_mutate_returned_dict
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_devices_run_in_parallel
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_one_warning_per_failed_device
+================== 23 failed, 61 passed, 1 warning in 44.57s ==================

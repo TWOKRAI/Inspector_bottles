@@ -1,0 +1,75 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 84 items
+
+Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py .... [  4%]
+...........FF......................F.....                                [ 53%]
+Plugins\hub\device_hub\tests\test_safe_stop_all.py ..F.FF............... [ 78%]
+.................F                                                       [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: {'devices': {'a': {'status': 'ok'}, 'd': {'reason': 'stopped', 'status': 'skipped'}}, 'status': 'ok'}
+    assert 'ok' == 'error'
+
+      - error
+      + ok
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:497: AssertionError: {'devices': {'a': {'status': 'ok'}, 'd': {'reason': 'stopped', 'status': 'skipped'}}, 'status': 'ok'}
+E   AssertionError: {'devices': {'b': {'status': 'ok'}, 'd': {'reason': 'stopped', 'status': 'skipped'}}, 'status': 'ok'}
+    assert 'ok' == 'error'
+
+      - error
+      + ok
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:513: AssertionError: {'devices': {'b': {'status': 'ok'}, 'd': {'reason': 'stopped', 'status': 'skipped'}}, 'status': 'ok'}
+E   AssertionError: assert {'alpha7'} == {'alpha7', 'bravo7'}
+
+      Extra items in the right set:
+      'bravo7'
+      Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['device_hub/safe-stop-alpha7-63']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка alpha7 не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:678: AssertionError: assert {'alpha7'} == {'alpha7', 'bravo7'}
+E   AssertionError: assert 'безопасная о... выполнена: c' == 'безопасная о...полнена: b, c'
+
+      - безопасная остановка не выполнена: b, c
+      ?                                    ---
+      + безопасная остановка не выполнена: c
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка c не выполнена: device.safe_stop.refused
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:352: AssertionError: assert 'безопасная о... выполнена: c' == 'безопасная о...полнена: b, c'
+E   KeyError: 'message'
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:376: KeyError: 'message'
+E   AssertionError: assert 'ok' == 'error'
+
+      - error
+      + ok
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:386: AssertionError: assert 'ok' == 'error'
+E   assert 0 == 1
+     +  where 0 = len([])
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['f1t_test/safe-stop-alpha7-114']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка alpha7 не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:711: assert 0 == 1
+============================== warnings summary ===============================
+Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_harness_robot_stop_is_written_on_the_wire
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_3_t1_second_common_skips_stopped_device
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_3_t2_stop_while_common_waits_for_worker
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_6_one_warning_per_failed_device
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_total_status
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_t1_t2_t3_stop_after_accept[t1]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_t1_t2_t3_stop_after_accept[t2]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_one_warning_per_failed_device
+================== 7 failed, 77 passed, 1 warning in 17.36s ===================
