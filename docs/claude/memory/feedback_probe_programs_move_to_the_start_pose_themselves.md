@@ -2,7 +2,7 @@
 name: feedback-probe-programs-move-to-the-start-pose-themselves
 description: "Owner does not want to JOG the simulator arm by hand before a probe: the probe program brings the arm to its start pose itself. / проба на VRC сама выводит руку в стартовую позу, без ручного JOG"
 module: [services/robot_comm, prototype/robot]
-mechanism: [process]
+mechanism: [probes]
 metadata:
   node_type: memory
   type: feedback

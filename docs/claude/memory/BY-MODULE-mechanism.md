@@ -37,7 +37,7 @@
 - [feedback_subagents_share_the_leads_scratchpad](feedback_subagents_share_the_leads_scratchpad.md)
 - [project_haiku_classifier_failed_memory_tagging](project_haiku_classifier_failed_memory_tagging.md)
 
-## architecture (18)
+## architecture (20)
 
 - [feedback_a_dedup_marker_is_an_assertion_about_someone_else](feedback_a_dedup_marker_is_an_assertion_about_someone_else.md)
 - [feedback_base_guard_dead_in_heir](feedback_base_guard_dead_in_heir.md)
@@ -46,6 +46,7 @@
 - [feedback_lazy_import_for_layer0_data_schema_files](feedback_lazy_import_for_layer0_data_schema_files.md)
 - [feedback_logger_error_stats_managers](feedback_logger_error_stats_managers.md)
 - [feedback_one_function_two_positions](feedback_one_function_two_positions.md)
+- [feedback_robot_firmware_decides_by_robot_feedback_not_memory](feedback_robot_firmware_decides_by_robot_feedback_not_memory.md)
 - [project_camera_settings_feature](project_camera_settings_feature.md)
 - [project_config_voice_belongs_to_the_apply_stage](project_config_voice_belongs_to_the_apply_stage.md)
 - [project_crossmodule_move_shim_cycle](project_crossmodule_move_shim_cycle.md)
@@ -54,6 +55,7 @@
 - [project_memory_module_consolidation](project_memory_module_consolidation.md)
 - [project_pipeline_recipe_driven_launch](project_pipeline_recipe_driven_launch.md)
 - [project_processes_workers_runtime](project_processes_workers_runtime.md)
+- [project_robot_driver_one_foundation_many_vendors](project_robot_driver_one_foundation_many_vendors.md)
 - [project_robot_view_as_display_service](project_robot_view_as_display_service.md)
 - [project_topology_event_ordering](project_topology_event_ordering.md)
 - [project_vfd_bridge_robot_reboot](project_vfd_bridge_robot_reboot.md)
@@ -177,9 +179,10 @@
 - [reference_delta_rl_manual](reference_delta_rl_manual.md)
 - [reference_tech_stack_2026](reference_tech_stack_2026.md)
 
-## error-handling (11)
+## error-handling (12)
 
 - [feedback_a_shared_throttle_swallows_the_record_not_the_line](feedback_a_shared_throttle_swallows_the_record_not_the_line.md)
+- [feedback_a_target_beyond_an_axis_limit_is_a_controller_alarm_not_a_lua_error](feedback_a_target_beyond_an_axis_limit_is_a_controller_alarm_not_a_lua_error.md)
 - [feedback_broad_except_in_frame_loop_hides_dead_mechanism](feedback_broad_except_in_frame_loop_hides_dead_mechanism.md)
 - [feedback_modbus_device_raw_oserror_keeps_connected](feedback_modbus_device_raw_oserror_keeps_connected.md)
 - [feedback_side_effect_must_not_undo_the_transaction](feedback_side_effect_must_not_undo_the_transaction.md)
@@ -422,7 +425,7 @@
 - [project_storage_stack_verdict](project_storage_stack_verdict.md)
 - [project_store_retention_bounds_rows_not_bytes](project_store_retention_bounds_rows_not_bytes.md)
 
-## probes (15)
+## probes (17)
 
 - [feedback_a_measurement_capped_by_its_own_limit_proves_nothing](feedback_a_measurement_capped_by_its_own_limit_proves_nothing.md)
 - [feedback_a_probe_green_on_the_suite_needs_a_live_axis_first](feedback_a_probe_green_on_the_suite_needs_a_live_axis_first.md)
@@ -435,10 +438,12 @@
 - [feedback_discriminator_switch_must_be_verified](feedback_discriminator_switch_must_be_verified.md)
 - [feedback_no_regression_proved_by_identical_build](feedback_no_regression_proved_by_identical_build.md)
 - [feedback_one_control_proves_sufficiency_not_exclusivity](feedback_one_control_proves_sufficiency_not_exclusivity.md)
+- [feedback_probe_programs_move_to_the_start_pose_themselves](feedback_probe_programs_move_to_the_start_pose_themselves.md)
 - [feedback_status_snapshot_lags_program_done](feedback_status_snapshot_lags_program_done.md)
 - [feedback_the_off_half_of_a_pair_can_be_done_by_a_timer](feedback_the_off_half_of_a_pair_can_be_done_by_a_timer.md)
 - [feedback_two_tests_enter_from_both_sides_and_miss_the_connector](feedback_two_tests_enter_from_both_sides_and_miss_the_connector.md)
 - [project_router_errors_attribution](project_router_errors_attribution.md)
+- [reference_delta_dcs_modbus_address_map](reference_delta_dcs_modbus_address_map.md)
 
 ## qt (7)
 
@@ -467,7 +472,7 @@
 - [project_overview_blind_to_loss](project_overview_blind_to_loss.md)
 - [project_task_4_11_ttl_sweep_voice_verdict_2026_09_08](project_task_4_11_ttl_sweep_voice_verdict_2026_09_08.md)
 
-## spec-scope (20)
+## spec-scope (21)
 
 - [feedback_a_cross_track_dependency_can_name_the_wrong_plane](feedback_a_cross_track_dependency_can_name_the_wrong_plane.md)
 - [feedback_a_fix_on_a_finding_must_not_outgrow_it](feedback_a_fix_on_a_finding_must_not_outgrow_it.md)
@@ -487,6 +492,7 @@
 - [project_f48_diff_scope_mismatch](project_f48_diff_scope_mismatch.md)
 - [project_gorynych_pypi_deferred](project_gorynych_pypi_deferred.md)
 - [project_log_error_inventory_task_1_3](project_log_error_inventory_task_1_3.md)
+- [project_robot_fw_opus_review_after_stop_servo_merge](project_robot_fw_opus_review_after_stop_servo_merge.md)
 - [project_rs7_workers_semantics](project_rs7_workers_semantics.md)
 - [project_run_state_fresh_review_advice_queue](project_run_state_fresh_review_advice_queue.md)
 
@@ -535,13 +541,14 @@
 - [feedback_wired_harness_missing_introspect_commands](feedback_wired_harness_missing_introspect_commands.md)
 - [project_backend_ctl_fake_fidelity_gap](project_backend_ctl_fake_fidelity_gap.md)
 
-## test-infra (20)
+## test-infra (21)
 
 - [feedback_a_background_chain_does_not_see_the_coordinator_pause](feedback_a_background_chain_does_not_see_the_coordinator_pause.md)
 - [feedback_a_late_test_edit_needs_the_whole_test_dir](feedback_a_late_test_edit_needs_the_whole_test_dir.md)
 - [feedback_a_plugin_in_addopts_runs_before_conftest_and_needs_pythonpath](feedback_a_plugin_in_addopts_runs_before_conftest_and_needs_pythonpath.md)
 - [feedback_a_process_wide_throttle_turns_neighbours_vacuous](feedback_a_process_wide_throttle_turns_neighbours_vacuous.md)
 - [feedback_a_registry_scanner_test_needs_a_clean_singleton](feedback_a_registry_scanner_test_needs_a_clean_singleton.md)
+- [feedback_a_renamed_patch_target_sends_a_test_to_the_live_robot](feedback_a_renamed_patch_target_sends_a_test_to_the_live_robot.md)
 - [feedback_coverage_holds_settrace_not_setprofile](feedback_coverage_holds_settrace_not_setprofile.md)
 - [feedback_full_suite_only_when_branch_is_ready](feedback_full_suite_only_when_branch_is_ready.md)
 - [feedback_gate_extend_adds_minutes](feedback_gate_extend_adds_minutes.md)

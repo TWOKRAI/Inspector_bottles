@@ -2,7 +2,7 @@
 name: project_robot_fw_opus_review_after_stop_servo_merge
 description: "Owner decision 2026-12-08: the Opus review of the robot firmware stop/servo rules (plans/robot-protocol-v2/fw-fable) is postponed until it is merged together with the stop-and-servo lane / ревью прошивки робота отложено до слияния с полосой стоп и серво"
 module: [services/robot_comm, services/device_hub]
-mechanism: [protocol, architecture]
+mechanism: [spec-scope, architecture]
 role: developer
 metadata:
   type: project

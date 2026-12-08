@@ -2,7 +2,7 @@
 name: reference_delta_dcs_modbus_address_map
 description: "Delta DCS/DRS: карта регистров Modbus — Excel 'DCS, DCV Modbus Address Manual (User)' (из папки Manual DRAStudio); серво 0006/0007, аварии 014C..014F, System DI/DO 9800/9C00, User DI/DO 02FA/02FC / Delta robot controller Modbus register map, servo status, alarm codes, system IO addresses"
 module: [services/robot_comm]
-mechanism: [modbus, probes]
+mechanism: [probes, docs]
 role: developer
 metadata:
   type: reference

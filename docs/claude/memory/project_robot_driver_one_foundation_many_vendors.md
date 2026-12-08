@@ -2,7 +2,7 @@
 name: project_robot_driver_one_foundation_many_vendors
 description: "Owner requirement: the robot driver and protocol need one vendor-neutral foundation; Delta SCARA is only the first implementation, KUKA/Fanuc and others may follow / универсальный драйвер робота, один фундамент для разных роботов"
 module: [services/robot_comm, services/device_hub]
-mechanism: [architecture, protocol]
+mechanism: [architecture]
 role: developer
 metadata:
   type: project
