@@ -69,8 +69,9 @@ class _Recording(DeviceHubPlugin):
 
 def test_device_hub_plugin_has_77_commands_59_generated() -> None:
     names = set(DeviceHubPlugin.commands)
-    assert len(names) == 77
-    generated = names - _DEVICE_AND_HIK - {"robot_park_all"}  # ручная команда T5.3e.5 — не из описаний операций
+    assert len(names) == 78
+    # ручные команды T5.3e.5 и F1t — не из описаний операций
+    generated = names - _DEVICE_AND_HIK - {"robot_park_all", "device_safe_stop_all"}
     assert generated == set(command_table(DEFAULT_SOURCES)) and len(generated) == 59
     assert all(
         DeviceHubPlugin.commands[n] == f"cmd_{n}" and callable(getattr(DeviceHubPlugin, f"cmd_{n}")) for n in names
@@ -212,6 +213,7 @@ def test_command_options_executor_on_all_nonimmediate_commands_and_park_all() ->
         "hik_get_params",
         "hik_set_params",
         "robot_park_all",
+        "device_safe_stop_all",
         "robot_get_telemetry",
         "robot_enqueue_job",
         "robot_return_job",
@@ -261,7 +263,7 @@ def test_command_options_executor_on_all_nonimmediate_commands_and_park_all() ->
         "vfd_reset_fault",
         "vfd_get_status",
     ]
-    assert len(expected) == 55 and len(set(expected)) == 55
+    assert len(expected) == 56 and len(set(expected)) == 56
     assert with_executor == sorted(expected)
 
 

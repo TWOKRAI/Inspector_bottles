@@ -63,8 +63,9 @@ tests/
   `command_sources` / `DEFAULT_SOURCES` — из `OP_SPECS` классов драйверов, не из кортежей `spi.py`. Импорты пакета:
   `spi` <- `drivers` <- `kinds` <- `manager` / плагин.
 - Команды `robot_*` / `vfd_*` ставит `install_op_commands(DeviceHubPlugin, command_sources(device_kinds))` при импорте
-  модуля плагина (copy-on-write `commands`); вручную остались 11 `device_*`, 6 `hik_*` и `robot_park_all` (T5.3e.5;
-  опции регистрации — ветка `command_options`, не `OpSpec`). Всего 77 команд: 59 из каталогов и 18 вручную.
+  модуля плагина (copy-on-write `commands`); вручную остались 11 `device_*`, 6 `hik_*`, `robot_park_all` (T5.3e.5) и
+  `device_safe_stop_all` (F1t; опции регистрации — ветка `command_options`, не `OpSpec`). Всего 78 команд: 59 из
+  каталогов и 19 вручную.
 - **Калибровка v2 (T5.4, `Services/robot_comm/calibration/`):** `robot_calib_belt {device_id, marks[{x_mm, y_mm, encoder}] x2, base_rev, dry_run?}` пишет `P_BELT_DIR` и `P_BELT_FACTOR` под одним `_param_lock`, затем `PARAM_APPLY`. Откат первой записи — только при NAK на вторую; сбой хранилища на второй — без отката (тик вернёт значения файла). `dry_run` ничего не пишет. `robot_calib_frame {device_id, name, points[{point, local[x, y, z]}] ≥ 3, base_rev}` — СК по наименьшим квадратам, отказ при невязке > 0,5 мм; при N = 3 проверка почти пуста, смысл с N ≥ 4. `robot_calib_tools {device_id}` — только чтение. Тексты отказов — `calibration/belt.py`, `robot_driver_v2/texts.py`.
 
 **Новый вид устройства = класс драйвера + одна строка `DeviceKind` в `DEFAULT_KINDS` (правка хаба в одну строку
@@ -243,6 +244,40 @@ max_pending: 64}` — умолчания `ExecutorSpec`, не замер), кл�
   35}` (35 с > 31,5 с плюс остаток отправки). Шаг вписывает полоса Оператор (gui-graceful-close, задача 1.4,
   `plans/2026-10-20_gui-graceful-close/tasks/1.4.md`); на дату записи в коде PM `pre_stop` нет, манифест пуст. Ответ
   `status: "error"` — PM пишет WARNING и идёт к `process.stop`: аварийный стоп роботам запишет хук `request_stop`.
+  **С F1t (2026-12-08) шаг `pre_stop` в `system.yaml` зовёт `device_safe_stop_all` (ниже); `robot_park_all` остаётся
+  командой хаба, тело — FREEZE.**
+
+### Все приборы: `device_safe_stop_all` (F1t, ADR-PH-007)
+
+Команда хаба для шага `pre_stop` «Стоп»: `safe_stop(deadline)` каждого подключённого прибора своим потоком, один общий
+срок. Код: `DeviceManager.safe_stop_all` (`manager.py`), обвязка — `DeviceHubPlugin.cmd_device_safe_stop_all`.
+
+- **Запрос.** `device_safe_stop_all {timeout_s?}`: число 1–32 с, умолчание 30. Отказы без касания приборов:
+  `{"status": "error", "message": "timeout_s: число от 1 до 32"}`, «идёт остановка хаба», «device_safe_stop_all: нет
+  исполнителя device_stop». Регистрация: `device_stop`, `targets: "all"`, `preempts: "device_io"` (ждущие команды
+  приборов получают `preempted`), всё сообщение (номер приёма для `stopped_after`).
+- **Ответ.** `{"status": "ok" | "error", "devices": {<id>: запись}}`; запись — `{"status": "ok"}` (или dict драйвера
+  как есть), `{"status": "skipped", "reason": "no_safe_stop"}` (у вида нет безопасной остановки — успех не портит),
+  `{"status": "skipped", "reason": "stopped"}` (СТОП прибора принят после общей команды — `safe_stop` не звался),
+  `{"status": "error", "code": <из spi.SAFE_STOP_CODES>, "message": ...}`; не ответил к сроку —
+  `device.safe_stop.deadline`. Общий `error` — есть `error` или `skipped/stopped`; тогда `message` = `error` =
+  «безопасная остановка не выполнена: <id>, <id>» и по одной WARNING на прибор. Неподключённых в `devices` нет.
+- **Потоки.** Ответ приходит к сроку, даже если `safe_stop` прибора висит. Нет `spawn` или он отказал — драйвер не
+  зовётся (`device.safe_stop.error`). Идущий `safe_stop` драйвера параллельно не повторяется: следующий вызов ждёт
+  его итог; если это `device.safe_stop.deadline`, а свой срок впереди, — один свой вызов после него (не после
+  `stopped` и не при остановке хаба), итог — как есть. Ответ драйвера `error` без `code`/`message` дополняется
+  кодом `device.safe_stop.error` и причиной.
+  Зависший `safe_stop` не мешает паузе слать прибору `stop` (`_pause_inflight` не общий).
+
+**Что видит оператор при «Стоп»** (поведение F1t не меняет):
+
+- Робот не дошёл к сроку, `refused`, `park_failed`: проход паузы шлёт `stop SOFT` и отменяет park. Замер на sim v2
+  (3 из 3): park принят без тика -> домой не едет; ход домой уже идёт -> доезжает, серво остаётся включённым. На
+  настоящем роботе не проверено (стенд S1). Робот на уже законченном park пауза не трогает по итогу: x дома, серво off.
+- До задачи N7 на экране нет сообщения «робот не дошёл домой», только WARNING в журнале.
+- Робот без связи при «Стоп» — не ошибка (как сегодня `skipped not_connected`): его нет в `devices`.
+- Срок хаба 30 с; park робота берёт свой `params.park_timeout_s` (1..60): меньшее значение теперь действует, большее
+  по-прежнему обрежет проход паузы.
 
 Общего механизма хаба для долгих операций нет, пока потребитель один: форма ответа и путь стора заданы `park`
 (`robot_park_all` — оболочка над `robot_park`, не вторая долгая операция). Второй потребитель — повод выделить общее.

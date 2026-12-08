@@ -61,7 +61,7 @@ def topology_path(tmp_path: Path) -> Path:
 def test_reds4a_real_pre_stop_reaches_orchestrator_config(topology_path: Path) -> None:
     """Список П2 из настоящего system.yaml лежит в ``orchestrator_config["pre_stop"]`` буквально."""
     cfg = load_system_config()
-    list_p2 = [{"process": "devices", "command": "robot_park_all", "args": {}, "timeout_s": 35}]
+    list_p2 = [{"process": "devices", "command": "device_safe_stop_all", "args": {}, "timeout_s": 35}]
     # Предусловие: сам конфиг отдаёт ожидаемый список (иначе сверка ниже о другом).
     assert cfg.shutdown.pre_stop == list_p2
 

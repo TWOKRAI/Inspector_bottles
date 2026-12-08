@@ -4245,6 +4245,14 @@ Free-threaded Python — пересмотреть.
 **Refs:** `plans/robot-protocol-v2/tasks/SPI.framework.md` (D7, правка framework), ADR-CMD-007, ADR-PM-055,
 `process_module/tests/test_plugin_command_options.py`, `process_module/tests/test_plugin_command_options_acceptance.py`.
 
+*Дописка 2026-12-08 (F1t, план `2026-11-30_device-signal-foundation`).* В белый список добавлен ключ
+`expects_full_message`: без него хук молча (одной ERROR) отбрасывал его, и общая стоп-команда хаба
+`device_safe_stop_all` не получала номер приёма `_preempt_accept` для `CommandManager.stopped_after`. Запасная
+регистрация (исполнитель не принят) сохраняет `metadata` И `expects_full_message`: это свойства обработчика (его
+подписи), а не исполнителя — без ключа обработчик получил бы `data` вместо сообщения. Обход в плагине отвергнут
+(принцип «чинить framework вперёд»). Тесты: `test_expects_full_message_option_reaches_register_command`,
+`test_executor_refused_fallback_keeps_metadata_and_expects_full_message`.
+
 
 ### ADR-PM-057 — Хук `ProcessModulePlugin.request_stop`: весть плагину о стопе до ожиданий `work` (2026-10-28, C-60)
 

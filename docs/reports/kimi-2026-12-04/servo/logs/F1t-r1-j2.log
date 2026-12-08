@@ -1,0 +1,45 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 91 items
+
+Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py .... [  4%]
+.........................................                                [ 49%]
+Plugins\hub\device_hub\tests\test_safe_stop_all.py ..................... [ 72%]
+...................FF....                                                [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: assert {'a': {'status': 'ok'}} == {'a': {'reaso...': 'skipped'}}
+
+      Differing items:
+      {'a': {'status': 'ok'}} != {'a': {'reason': 'stopped', 'status': 'skipped'}}
+      Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['f1t_test/safe-stop-a-119']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:779: AssertionError: assert {'a': {'status': 'ok'}} == {'a': {'reaso...': 'skipped'}}
+E   AssertionError: assert 2 == 1
+     +  where 2 = len([7375.062, 7376.078])
+     +    where [7375.062, 7376.078] = _Dev(name='driver_a', initialized=False).deadlines
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['f1t_test/safe-stop-a-121']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:794: AssertionError: assert 2 == 1
+============================== warnings summary ===============================
+Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_harness_robot_stop_is_written_on_the_wire
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_join_retry_skipped_when_device_stopped_meanwhile
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_join_retry_skipped_when_own_deadline_passed
+================== 2 failed, 89 passed, 1 warning in 32.73s ===================

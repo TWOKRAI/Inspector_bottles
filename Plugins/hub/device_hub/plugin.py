@@ -162,15 +162,16 @@ class DeviceHubPlugin(ProcessModulePlugin):
     _scope: IScope | None = None
     # Защёлка остановки: supervisor не создаёт воркеры и не разбирает очередь connect (К1, р.2 п.7)
     _shutting_down = False
-    # Таблица видов (Services/device_hub/kinds.py): фабрики драйверов менеджера и команды robot_* / vfd_* (55; +1 ручная
-    # robot_park_all в commands).
+    # Таблица видов (Services/device_hub/kinds.py): фабрики драйверов менеджера и команды robot_* / vfd_* (55; ручные
+    # robot_park_all и device_safe_stop_all — в commands).
     # Подкласс со своим device_kinds получает команды новых строк сам (__init_subclass__, install_kind_commands)
     device_kinds: tuple[DeviceKind, ...] = DEFAULT_KINDS
     # Команды из описаний операций: имя -> (источник, операция); заполняет install_op_commands (copy-on-write)
     _op_commands: dict[str, tuple[OpSource, OpSpec]] = {}
 
     # ------------------------------------------------------------------ #
-    # Таблица команд (Р7): имя_команды -> имя_метода (+1 ручная robot_park_all). Команды robot_* / vfd_* (55)
+    # Таблица команд (Р7): имя_команды -> имя_метода (+2 ручные: robot_park_all, device_safe_stop_all). Команды
+    # robot_* / vfd_* (55)
     # генерирует install_op_commands
     # сразу после класса из OP_SPECS классов драйверов таблицы видов (command_sources(device_kinds)).
     # ------------------------------------------------------------------ #
@@ -188,6 +189,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         "device_disconnect": "cmd_device_disconnect",
         # Основная остановка всех роботов v2: отдельный device_stop, снятие ждущих device_io
         "robot_park_all": "cmd_robot_park_all",
+        # Безопасная остановка всех подключённых приборов (F1t, шаг pre_stop «Стоп»): device_stop, снятие device_io
+        "device_safe_stop_all": "cmd_device_safe_stop_all",
         # Универсальные регистры
         "device_read": "cmd_device_read",
         "device_write": "cmd_device_write",
@@ -363,6 +366,20 @@ class DeviceHubPlugin(ProcessModulePlugin):
                     "args": ["timeout_s?"],
                 },
             }
+        if command_name == "device_safe_stop_all":
+            # Обработчик берёт всё сообщение: номер приёма нужен stopped_after (СТОП прибора после общей команды)
+            return {
+                "executor": _DEVICE_STOP,
+                "targets": "all",
+                "preempts": _DEVICE_IO,
+                "expects_full_message": True,
+                "metadata": {
+                    "description": (
+                        "Безопасная остановка всех подключённых приборов параллельно {timeout_s?}; ответ — итог каждого"
+                    ),
+                    "args": ["timeout_s?"],
+                },
+            }
         if command_name in _KEYED_DEVICE_COMMANDS:
             return {"executor": _DEVICE_IO, "key_from": "device_id"}
         found = self._op_commands.get(command_name)
@@ -403,7 +420,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
             return metadata if isinstance(metadata, dict) else {}
 
         stop_commands = list(name for name, (_source, spec) in self._op_commands.items() if spec.preempts)
-        stop_commands.append("robot_park_all")
+        stop_commands.extend(("robot_park_all", "device_safe_stop_all"))
         bad = [name for name in stop_commands if metadata_of(name).get("preempts") != _DEVICE_IO]
 
         services = getattr(ctx, "services", None)
@@ -1468,6 +1485,31 @@ class DeviceHubPlugin(ProcessModulePlugin):
         if not (isinstance(info, dict) and isinstance(info.get("metadata"), dict) and info["metadata"].get("executor")):
             return {"status": "error", "message": "robot_park_all: нет исполнителя device_io"}
         return self._manager.robot_park_all(data, should_stop=lambda: self._shutting_down)
+
+    def cmd_device_safe_stop_all(self, message: dict) -> dict:
+        """Безопасная остановка всех подключённых приборов (F1t); ответ — ``DeviceManager.safe_stop_all``.
+
+        Регистрация с ``expects_full_message``: аргументы — ``message["data"]``, ``{timeout_s?}``. Прибор, чей СТОП
+        принят после этой команды (``stopped_after`` по ``device_io``), пропускается. Сторож исполнителя — раньше
+        чтения ``message["data"]``: без ``device_stop`` команда заняла бы поток приёма до 30 с. Исключение (и сторожа) —
+        ответом ``status: "error"`` (``_safe_call``), не наружу.
+        """
+        return self._safe_call(self._safe_stop_all, message)
+
+    def _safe_stop_all(self, message: dict) -> dict:
+        """Сторож исполнителя ``device_stop``, затем ``DeviceManager.safe_stop_all`` с ``stopped`` / ``should_stop``."""
+        get_info = getattr(self._ctx.command_manager, "get_command_info", None)
+        info = get_info("device_safe_stop_all") if callable(get_info) else None
+        if not (isinstance(info, dict) and isinstance(info.get("metadata"), dict) and info["metadata"].get("executor")):
+            return {"status": "error", "message": "device_safe_stop_all: нет исполнителя device_stop"}
+        data = message.get("data") if isinstance(message, dict) else None
+        timeout_s = data.get("timeout_s", 30.0) if isinstance(data, dict) else 30.0
+        command_manager = self._ctx.command_manager
+        return self._manager.safe_stop_all(
+            timeout_s,
+            stopped=lambda dev_id: command_manager.stopped_after(message, _DEVICE_IO, dev_id),
+            should_stop=lambda: self._shutting_down,
+        )
 
     # ------------------------------------------------------------------ #
     # КОМАНДЫ — Универсальные регистры

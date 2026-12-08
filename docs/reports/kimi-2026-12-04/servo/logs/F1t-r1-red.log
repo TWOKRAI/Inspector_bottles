@@ -1,0 +1,78 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 46 items
+
+Plugins\hub\device_hub\tests\test_safe_stop_all.py ..................... [ 45%]
+..................FF.FFFF                                                [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: assert {'devices': {...tus': 'error'} == {'devices': {...status': 'ok'}
+
+      Differing items:
+      {'devices': {'a': {'code': 'device.safe_stop.deadline', 'message': 'park идёт дальше', 'status': 'error'}}} != {'devices': {'a': {'status': 'ok'}}}
+      {'status': 'error'} != {'status': 'ok'}
+      Left contains 2 more items:
+      {'error': 'безопасная остановка не выполнена: a',
+       'message': 'безопасная остановка не выполнена: a'}
+      Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['f1t_test/safe-stop-a-51']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:767: AssertionError: assert {'devices': {...tus': 'error'} == {'devices': {...status': 'ok'}
+E   AssertionError: assert {'a': {'code'...us': 'error'}} == {'a': {'reaso...': 'skipped'}}
+
+      Differing items:
+      {'a': {'code': 'device.safe_stop.deadline', 'message': 'park идёт дальше', 'status': 'error'}} != {'a': {'reason': 'stopped', 'status': 'skipped'}}
+      Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['f1t_test/safe-stop-a-53']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:779: AssertionError: assert {'a': {'code'...us': 'error'}} == {'a': {'reaso...': 'skipped'}}
+E   AssertionError: assert 1 == 2
+     +  where 1 = len([7143.843])
+     +    where [7143.843] = _Dev(name='driver_a', initialized=False).deadlines
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['f1t_test/safe-stop-a-57']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:813: AssertionError: assert 1 == 2
+E   AssertionError: assert [{'devices': ...us': 'error'}] == [{'devices': ...tatus': 'ok'}]
+
+      At index 0 diff: {'status': 'error', 'devices': {'a': {'status': 'error', 'code': 'device.safe_stop.deadline', 'message': 'park идёт дальше'}}, 'message': 'безопасная остановка не выполнена: a', 'error': 'безопасная остановка не выполнена: a'} != {'status': 'ok', 'devices': {'a': {'status': 'ok'}}}
+      Use -v to get more diff
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: поток безопасной остановки не вышел к сроку: ['f1t_test/safe-stop-a-59']
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: device.safe_stop.deadline
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:826: AssertionError: assert [{'devices': ...us': 'error'}] == [{'devices': ...tatus': 'ok'}]
+E   KeyError: 'code'
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка a не выполнена: None
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:838: KeyError: 'code'
+E   RuntimeError: сбой реестра команд
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:849: RuntimeError: сбой реестра команд
+============================== warnings summary ===============================
+Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_literals_a_b_p1_g1
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_join_deadline_result_retries_once_with_own_deadline
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_join_retry_skipped_when_device_stopped_meanwhile
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_join_retry_deadline_again_is_returned_as_is
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_join_two_waiters_one_owner_of_the_retry
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_driver_error_without_code_gets_code_and_reason
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_guard_exception_becomes_error_reply
+================== 6 failed, 40 passed, 1 warning in 16.41s ===================

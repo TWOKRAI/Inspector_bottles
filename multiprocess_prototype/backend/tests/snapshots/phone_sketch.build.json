@@ -1329,7 +1329,7 @@
     "pre_stop": [
       {
         "args": {},
-        "command": "robot_park_all",
+        "command": "device_safe_stop_all",
         "process": "devices",
         "timeout_s": 35
       }
@@ -1636,7 +1636,7 @@
         "pre_stop": [
           {
             "args": {},
-            "command": "robot_park_all",
+            "command": "device_safe_stop_all",
             "process": "devices",
             "timeout_s": 35
           }

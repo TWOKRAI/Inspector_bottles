@@ -39,7 +39,9 @@ from .interfaces import IProcessServices
 from .manifest import PLUGIN_API_VERSION
 
 # Ключи опций регистрации команды (хук command_options) — именованные аргументы CommandManager.register_command
-_COMMAND_OPTION_KEYS: frozenset[str] = frozenset({"executor", "key_from", "targets", "metadata", "preempts"})
+_COMMAND_OPTION_KEYS: frozenset[str] = frozenset(
+    {"executor", "key_from", "targets", "metadata", "preempts", "expects_full_message"}
+)
 #: Task 2.7d M1 (ADR-PM-062): хвост текста причины ``failure`` (``source: "config"``) при ``run_locked_invalid``;
 #: полный текст — ``"<плагин>: неверный run_locked_commands"`` (собирает оркестратор).
 RUN_LOCKED_INVALID_REASON: str = "неверный run_locked_commands"
@@ -1872,10 +1874,14 @@ class ProcessModulePlugin(ABC):
         """Опции регистрации команды плагина в ``CommandManager`` (хук; умолчание — опций нет).
 
         Pre: ``command_name`` — ключ ``self.commands``. Зовётся из ``_auto_register_commands`` один раз на команду.
-        Post: подмножество ключей ``{"executor", "key_from", "targets", "metadata", "preempts"}`` (именованные
-        аргументы ``CommandManager.register_command``). Пусто / ``None`` — регистрация как без хука. Прочие ключи
-        отбрасываются с одной строкой ERROR; исполнитель, не принятый менеджером команд, — запасной путь: команда
-        регистрируется без исполнителя (с одним ``metadata``) и строкой INFO.
+        Post: подмножество ключей ``{"executor", "key_from", "targets", "metadata", "preempts",
+        "expects_full_message"}`` (именованные аргументы ``CommandManager.register_command``). Пусто / ``None`` —
+        регистрация как без хука. Прочие ключи отбрасываются с одной строкой ERROR; исполнитель, не принятый
+        менеджером команд, — запасной путь: команда регистрируется без исполнителя (с ``metadata`` и
+        ``expects_full_message`` — это свойства обработчика, а не исполнителя) и строкой INFO.
+
+        ``expects_full_message`` (F1t) — обработчик получает всё сообщение, а не ``data``: так общая стоп-команда
+        видит номер приёма ``_preempt_accept`` для ``CommandManager.stopped_after``.
 
         ``preempts`` (F1c, правило П-СТОП) — команда стоп-класса: имя исполнителя, чьи ждущие операции
         снимаются (``preempts`` + ``key_from`` без ``executor`` или ``preempts`` + ``targets="all"``). Если
@@ -1924,7 +1930,8 @@ class ProcessModulePlugin(ABC):
             ctx.log_info(
                 f"Plugin '{self.name}': команда {cmd_name}: исполнитель не принят — регистрация без исполнителя"
             )
-        fallback = {"metadata": options["metadata"]} if "metadata" in options else {}
+        # F1t Д2а: metadata и expects_full_message — свойства обработчика (его подписи), не исполнителя: сохраняются
+        fallback = {key: options[key] for key in ("metadata", "expects_full_message") if key in options}
         cm.register_command(cmd_name, method, **fallback)
 
     def cmd_set_config(self, data: dict) -> dict:
