@@ -1,6 +1,6 @@
 # 5.3a: предсказания поломок (записаны до прогона)
 
-Код: `8d7fa0303`, ветка `feat/journal-53a-fallback`. Мутируется только `Services/auth/journal_audit.py`.
+Код: `5f673a964` (тот же коммит после rebase; прежний SHA `8d7fa0303`, в ветках его нет), ветка `feat/journal-53a-fallback`. Мутируется только `Services/auth/journal_audit.py`.
 Наборы: `test_journal_audit_fallback.py` (слепой тестер, далее Т), `test_journal_audit_hazards.py` (автор, далее А).
 Приёмка 5.3 `test_journal_audit.py` гоняется в той же матрице, но поимённо для неё не предсказываю: её красные
 записываются как наблюдение. Сокращения ниже — имя теста без `test_`.
