@@ -710,3 +710,150 @@ def test_one_warning_per_failed_device(mrig: Callable[..., _MgrRig], caplog: pyt
     assert len([t for t in texts if "alpha7" in t and "device.safe_stop.deadline" in t]) == 1
     assert len([t for t in texts if "bravo7" in t and "stopped" in t]) == 1
     assert [t for t in texts if "okey7" in t] == []
+
+
+# --------------------------------------------------------------------------------------------------
+# Ревью F1t, круг 1: присоединившийся вызов и итог deadline чужого вызова
+# --------------------------------------------------------------------------------------------------
+
+_DEADLINE_REPLY = {"status": "error", "code": "device.safe_stop.deadline", "message": "park идёт дальше"}
+
+
+def _slow_park(dev: _Dev, *, accept_s: float, end_s: float) -> None:
+    """Модель park робота: первый приём длится ``accept_s`` без оглядки на срок; park кончается в ``t0 + end_s``;
+    ``safe_stop`` ждёт конца park до своего срока: кончился -> ``ok``, нет -> код ``device.safe_stop.deadline``."""
+    t0 = time.monotonic()
+    accepted = threading.Event()
+
+    def answer() -> dict:
+        deadline = dev.deadlines[-1]
+        if not accepted.is_set():
+            time.sleep(accept_s)
+            accepted.set()
+        end = t0 + end_s
+        while time.monotonic() < min(end, deadline):
+            time.sleep(0.01)
+        return dict(_OK) if time.monotonic() >= end else dict(_DEADLINE_REPLY)
+
+    dev.answer = answer
+
+
+def _second_call_true(sleep_until: Callable[[], float] | None = None) -> Callable[[str], bool]:
+    """``stopped`` второй команды: первый вопрос (в начале её потока) — ``False``; следующий — ``True``, либо (если
+    задано ``sleep_until``) сон до этого момента и ``False``."""
+    asked: list[str] = []
+
+    def stopped(dev_id: str) -> bool:
+        asked.append(dev_id)
+        if len(asked) == 1:
+            return False
+        if sleep_until is None:
+            return True
+        while time.monotonic() < sleep_until():
+            time.sleep(0.01)
+        return False
+
+    return stopped
+
+
+def test_join_deadline_result_retries_once_with_own_deadline(mrig: Callable[..., _MgrRig]) -> None:
+    """(а) Сценарий ревьюера: первый вызов кончился сроком, у второго срок впереди -> один свой вызов, ``ok``."""
+    rig = mrig()
+    a = rig.add("a")
+    _slow_park(a, accept_s=2.0, end_s=4.0)
+    first = rig.mgr.safe_stop_all(1.0)
+    assert first["devices"]["a"]["code"] == "device.safe_stop.deadline"
+    second = rig.mgr.safe_stop_all(10.0)
+    assert second == {"status": "ok", "devices": {"a": _OK}}
+    assert len(a.deadlines) == 2
+    assert a.deadlines[1] - a.deadlines[0] > 5.0  # второй вызов драйвера — со сроком второй команды
+
+
+def test_join_retry_skipped_when_device_stopped_meanwhile(mrig: Callable[..., _MgrRig]) -> None:
+    """(б) СТОП прибора принят после второй команды, пока она ждала первую: повтора нет, ``skipped/stopped``."""
+    rig = mrig()
+    a = rig.add("a")
+    _slow_park(a, accept_s=2.0, end_s=4.0)
+    rig.mgr.safe_stop_all(1.0)
+    second = rig.mgr.safe_stop_all(10.0, stopped=_second_call_true())
+    assert second["devices"] == {"a": _STOPPED}
+    assert second["status"] == "error"
+    assert len(a.deadlines) == 1
+
+
+def test_join_retry_skipped_when_own_deadline_passed(mrig: Callable[..., _MgrRig]) -> None:
+    """(в) Свой срок второй команды вышел к моменту решения о повторе: драйвер второй раз не зовётся."""
+    rig = mrig()
+    a = rig.add("a")
+    _slow_park(a, accept_s=1.5, end_s=6.0)
+    rig.mgr.safe_stop_all(1.0)
+    t_second = time.monotonic()
+    second = rig.mgr.safe_stop_all(1.0, stopped=_second_call_true(lambda: t_second + 1.2))
+    assert second["devices"]["a"]["code"] == "device.safe_stop.deadline"
+    time.sleep(0.6)  # решение о повторе принято после сна в stopped (до t_second + 1,2)
+    assert len(a.deadlines) == 1
+
+
+def test_join_retry_deadline_again_is_returned_as_is(mrig: Callable[..., _MgrRig]) -> None:
+    """(г) Драйвер оба раза отвечает ``deadline``: вызовов ровно 2, итог повтора — как есть."""
+    rig = mrig()
+    a = rig.add("a")
+    replies: list[float] = []
+
+    def answer() -> dict:
+        replies.append(time.monotonic())
+        if len(replies) == 1:
+            time.sleep(1.5)  # приём park первого вызова длиннее его срока
+        return dict(_DEADLINE_REPLY)
+
+    a.answer = answer
+    rig.mgr.safe_stop_all(1.0)
+    second = rig.mgr.safe_stop_all(5.0)
+    assert second["devices"]["a"] == _DEADLINE_REPLY
+    assert len(a.deadlines) == 2
+
+
+def test_join_two_waiters_one_owner_of_the_retry(mrig: Callable[..., _MgrRig]) -> None:
+    """Два присоединившихся: повтор делает один (владелец записи), второй ждёт его итог; вызовов драйвера 2."""
+    rig = mrig()
+    a = rig.add("a")
+    _slow_park(a, accept_s=2.0, end_s=4.0)
+    rig.mgr.safe_stop_all(1.0)
+    one, out1 = rig.in_thread(lambda: rig.mgr.safe_stop_all(10.0))
+    two, out2 = rig.in_thread(lambda: rig.mgr.safe_stop_all(10.0))
+    one.join(_WAIT_S)
+    two.join(_WAIT_S)
+    assert out1 == out2 == [{"status": "ok", "devices": {"a": _OK}}]
+    assert len(a.deadlines) == 2
+
+
+def test_driver_error_without_code_gets_code_and_reason(
+    mrig: Callable[..., _MgrRig], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Ревью п.4: ``{"status": "error"}`` без ``code``/``message`` -> код ``device.safe_stop.error`` и причина."""
+    rig = mrig()
+    rig.add("a").answer = lambda: {"status": "error"}
+    answer = rig.mgr.safe_stop_all(5.0)
+    record = answer["devices"]["a"]
+    assert (record["status"], record["code"]) == ("error", "device.safe_stop.error")
+    assert isinstance(record["message"], str) and record["message"]
+    texts = [r.getMessage() for r in caplog.records if r.levelname == "WARNING" and " a " in f" {r.getMessage()} "]
+    assert len(texts) == 1 and "device.safe_stop.error" in texts[0] and "None" not in texts[0], texts
+
+
+def test_guard_exception_becomes_error_reply(hub: _HubRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ревью п.3: исключение сторожа исполнителя -> ответ ``status: "error"``, ``data`` не прочитано, приборы целы."""
+    b = hub.add("b")
+
+    def boom(_name: str) -> Any:
+        raise RuntimeError("сбой реестра команд")
+
+    monkeypatch.setattr(hub.cm, "get_command_info", boom)
+    message = _NoDataMessage()
+    try:
+        result = bounded(lambda: hub.plugin.cmd_device_safe_stop_all(message))
+    finally:
+        monkeypatch.undo()
+    assert result["status"] == "error", result
+    assert message.reads == []
+    assert (b.deadlines, b.wire) == ([], [])
