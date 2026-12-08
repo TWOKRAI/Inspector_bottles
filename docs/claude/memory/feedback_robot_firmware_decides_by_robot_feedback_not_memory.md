@@ -1,10 +1,10 @@
 ---
 name: feedback-robot-firmware-decides-by-robot-feedback-not-memory
-description: "Owner's rule for robot firmware design: act on what the robot reports now (feedback, messages), not on what the program remembers it did"
+description: "Owner's rule for robot firmware design: act on what the robot reports now (feedback, messages), not on what the program remembers it did / прошивка робота решает по тому, что робот сообщает сейчас, а не по памяти программы"
 metadata:
   type: feedback
-  module: robot
-  mechanism: stop-and-fault
+  module: services/robot_comm
+  mechanism: architecture
 ---
 
 Owner, 2026-12-08, on the stop-rule hole in `plans/robot-protocol-v2/fw-fable/design.md`: it matters
