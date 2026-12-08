@@ -148,6 +148,39 @@ def test_executor_refused_fallback_with_metadata_one_info() -> None:
     assert log.of("WARNING") == []  # свойство 30 SPI: WARNING об отказе пишет только CommandManager, не хук
 
 
+def test_expects_full_message_option_reaches_register_command() -> None:
+    """F1t Д2а: ``expects_full_message`` — из белого списка: доходит до ``register_command``, ERROR нет."""
+    options = {"executor": "io", "targets": "all", "preempts": "io2", "expects_full_message": True}
+    plugin = _plugin(options)
+    cm = _RecordingCM()
+    log = _register(plugin, cm)
+    assert cm.calls == [(("alpha", plugin.cmd_alpha), options)]
+    assert log.records == []
+
+
+def test_executor_refused_fallback_keeps_metadata_and_expects_full_message() -> None:
+    """F1t Д2а: запасная регистрация сохраняет ``metadata`` И ``expects_full_message`` (свойство обработчика)."""
+    meta = {"description": "d"}
+    plugin = _plugin({"executor": "io", "targets": "all", "expects_full_message": True, "metadata": meta})
+    cm = _RecordingCM(result=False)
+    _register(plugin, cm)
+    assert cm.calls[1] == (("alpha", plugin.cmd_alpha), {"metadata": meta, "expects_full_message": True})
+
+    real = CommandManager("f1t_options")
+    assert real.initialize() is True
+    try:
+        plugin = _plugin({"executor": "io", "targets": "all", "expects_full_message": True, "metadata": meta})
+        plugin.cmd_alpha = lambda message: {"got": message}  # type: ignore[method-assign]
+        log = _register(plugin, real)
+        info = real.get_command_info("alpha")
+        assert info is not None and (info.get("metadata") or {}).get("description") == "d"
+        message = {"command": "alpha", "data": {"x": 1}}
+        assert real.handle_command(message) == {"got": message}
+        assert len(log.of("INFO")) == 1 and log.of("ERROR") == []
+    finally:
+        real.shutdown()
+
+
 def test_stub_returning_none_is_not_a_refusal() -> None:
     """``testing.MockCommandManager`` возвращает None: это не отказ (``is False``), повтора нет; опции записаны."""
     plugin = _plugin({"executor": "io", "key_from": "device_id"})
