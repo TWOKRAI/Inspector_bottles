@@ -278,13 +278,13 @@ def test_stop_during_program_after_drop(
         stop_returned = threading.Event()
         waits: list[bool] = []
         if how == "request_stop":
-            program_finished = rig.drv._state.program_finished
+            program_finished = rig.drv.state.program_finished
 
             def held_program_finished(*args: object) -> None:
                 waits.append(stop_returned.wait(_ORDER_WAIT_S))
                 program_finished(*args)
 
-            monkeypatch.setattr(rig.drv._state, "program_finished", held_program_finished)
+            monkeypatch.setattr(rig.drv.state, "program_finished", held_program_finished)
         mark = rig.srv.mark()
         try:
             _drop(rig, kind)

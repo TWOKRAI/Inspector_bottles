@@ -469,6 +469,6 @@ def test_draw_polyline_shared_spec_without_executor() -> None:
         [f"robot_{op}" for op in data_ops + robot_ops]
         + ["vfd_run", "vfd_set_freq", "vfd_reset_fault", "vfd_get_status"]
         + ["device_read", "device_write", "hik_open", "hik_close", "hik_get_params", "hik_set_params"]
-        + ["robot_park_all"]
+        + ["robot_park_all", "device_safe_stop_all"]
     )
-    assert len(with_executor) == 55
+    assert len(with_executor) == 56
