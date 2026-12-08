@@ -7,6 +7,9 @@
   `command_manager.py:524`; есть в `feat/kimi-servo`, в `main` не влит). Перед F1b (`plugin.py`) и F1o. Решение —
   `design.md` §8в
 - **Стадия 0 пройдена 2026-12-08** (CHANGES REQUESTED, все правки внесены в этот текст).
+- **Слепая приёмка готова:** `adeb90cfd`, ветка `tests/f1t-blind`, файл
+  `Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py` (45 случаев; на дереве без F1t 39 failed, 6 passed).
+  Исполнитель берёт его cherry-pick и не правит.
 
 TASK: F1t — `device_safe_stop_all {timeout_s?}` зовёт `safe_stop` всех подключённых приборов параллельно с общим сроком; шаг `pre_stop` в `system.yaml` зовёт её     PLAN: plans/2026-11-30_device-signal-foundation/plan.md
 ROLE: teamlead
@@ -46,6 +49,10 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       "device_io", d)`; `should_stop = lambda: self._shutting_down`. Нет исполнителя в metadata (образец `plugin.py:1467-1469`)
       -> `{"status": "error", "message": "device_safe_stop_all: нет исполнителя device_stop"}`, приборы не тронуты (без
       сторожа обработчик занял бы поток приёма до 30 с). Имя команды — в `stop_commands` у `_check_stop_protection`.
+  Д2а. Framework (находка слепого тестера, воспроизведена): хук `command_options` отбрасывает `expects_full_message` —
+      ключа нет в `_COMMAND_OPTION_KEYS` (`process_module/plugins/base.py:42`). Добавить ключ в белый список и в докстринг хука
+      (~:1875). В запасной регистрации (исполнитель не принят, `_register_command_with_options`) сохранять `metadata` И
+      `expects_full_message`: это свойство сигнатуры обработчика, а не исполнителя. Плагин чинить обходом нельзя.
   Д3. `system.yaml` (шаг `pre_stop`, строка ~388) -> `{process: devices, command: device_safe_stop_all, args: {}, timeout_s: 35}`;
       комментарий над шагом переписать. `robot_park_all` остаётся зарегистрированной, тело — FREEZE.
   Д4. Порядок «Стоп» в PM не меняется: шаг `pre_stop` -> снятие `run_event` -> проход П-ПАУЗА. Настраиваемый порядок — F1o.
@@ -75,6 +82,10 @@ FILES (complete list — nothing else; need another file -> stop and ask the lea
   11. `multiprocess_prototype/backend/config/tests/test_shutdown_section.py` (~26)
   12. `multiprocess_prototype/backend/tests/test_launch_pre_stop.py` (~64)
   13. `multiprocess_prototype/backend/tests/snapshots/hikvision_letter_robot.build.json`, `phone_sketch.build.json`
+  Framework (Д2а):
+  13а. `multiprocess_framework/modules/process_module/plugins/base.py`
+  13б. `multiprocess_framework/modules/process_module/tests/test_plugin_command_options.py` (новые тесты в этот файл)
+  13в. `multiprocess_framework/modules/process_module/README.md` (~1034) и `DECISIONS.md` (~4230, дописка к тому же ADR)
   Документы:
   14. `multiprocess_prototype/backend/config/README.md` (~52), `Services/device_hub/README.md`,
       `docs/contracts/CAPABILITIES.md` и `.yaml` (перегенерировать, а не править руками; нет способа -> сказать лиду)
@@ -84,9 +95,12 @@ REDS (predicted red tests, `path::test_name`; файл `Plugins/hub/device_hub/t
   - ::test_timeout_s_validation · ::test_pause_reaches_device_with_hanging_safe_stop · ::test_exception_does_not_break_neighbours
   - ::test_registered_device_stop_targets_all · ::test_no_executor_guard · ::test_waiting_device_io_preempted
   - ::test_system_yaml_step
+  - framework `test_plugin_command_options.py`: опция `expects_full_message` доходит до `register_command`; в запасной
+    регистрации она сохраняется вместе с `metadata`
 
 ACCEPTANCE (литералы; тексты `message` у `code`-записей не сравнивать):
-  Приборы — двойники, наследники `BaseDeviceDriver`, через `register_driver_factory` до `initialize()`. A и B вида `robot`
+  Приборы — двойники, наследники `BaseDeviceDriver`, через `register_driver_factory` после `configure` плагина (менеджер
+  создаётся внутри него). Id в реестре строчные (`a`, `b`, `d`): `DeviceEntry.id` — slug. A и B вида `robot`
   (`safe_stop` у A спит 3,0 с, у B сразу `{"status": "ok"}`), `p1` — вида ПЧ (`safe_stop` -> `None`), `g1` — вида `gate`,
   его `safe_stop` пишет на свой провод `close` и отвечает `ok`.
   1. `device_safe_stop_all {timeout_s: 1.0}`: `devices.B == {"status": "ok"}`; `devices.A["status"] == "error"` и
@@ -107,7 +121,8 @@ ACCEPTANCE (литералы; тексты `message` у `code`-записей н
   6. Двойник, бросивший `RuntimeError` -> его `code == "device.safe_stop.error"`, соседи `ok`.
   7. Ждущий `vfd_run` в `device_io` получает `{"success": False, "error": "preempted"}`; `run` на проводе `p1` нет.
   8. Нет исполнителя `device_stop` -> `{"status": "error", "message": "device_safe_stop_all: нет исполнителя device_stop"}`,
-     вызовов `safe_stop` — 0.
+     вызовов `safe_stop` — 0 (сторож срабатывает раньше, чем код читает
+     `message["data"]`).
   9. `get_command_info("device_safe_stop_all")["metadata"]["executor"] == "device_stop"`; `yaml.safe_load` `system.yaml` ->
      шаг `pre_stop` с `command == "device_safe_stop_all"` и `timeout_s == 35`.
   `g1` проходит без строки `gate` в `plugin.py`, `manager.py`, `system.yaml` — это проверяет ревьюер по диффу, не тест.
