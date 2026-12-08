@@ -125,6 +125,39 @@ docstring сторожа тоже называет `device_io`. Дыра «park 
 **Остаток:** команда, прошедшая проверку `held` прямо перед закрытием приёма, исполнится.
 **Тесты:** `Plugins/hub/device_hub/tests/test_hold_immediate.py` (J1-J7, fail-closed), `test_stop_not_blocked.py`.
 
+## ADR-PH-007: «Стоп» зовёт одну команду `device_safe_stop_all` — `safe_stop` всех подключённых приборов параллельно
+
+**Статус:** принято (2026-12-08), задача F1t плана `2026-11-30_device-signal-foundation` (проект `cto`, `design.md`
+§8в; владелец «согласен» 2026-11-30). Договор драйвера `safe_stop(deadline)` — F1s.
+**Контекст:** шаг `pre_stop` «Стоп» звал `robot_park_all`: только роботы v2, другие виды приборов (затвор, ПЧ)
+безопасной остановки не получали, а новый вид требовал правки хаба и `system.yaml`.
+**Решение:**
+1. Команда хаба `device_safe_stop_all {timeout_s?}` -> `DeviceManager.safe_stop_all`: `safe_stop(deadline)` каждого
+   подключённого прибора своим потоком области, один общий срок `monotonic() + timeout_s` (1..32, по умолчанию 30).
+   Итог каждого прибора — в ответе (`ok`, `skipped/no_safe_stop`, `skipped/stopped`, `error` с кодом из
+   `spi.SAFE_STOP_CODES`); общий `error` — есть `error` или `skipped/stopped`; ответ приходит к сроку, даже если
+   `safe_stop` прибора висит (приём park синхронный и сроком не ограничен — срок держит только ожидание хаба).
+2. Регистрация: `executor "device_stop"`, `targets "all"`, `preempts "device_io"`, `expects_full_message True`
+   (номер приёма для `CommandManager.stopped_after`: прибор, чей СТОП принят после общей команды, пропускается,
+   `skipped/stopped`). Сторож исполнителя стоит раньше чтения `message["data"]`. Имя — в проверке защиты СТОП.
+3. Запуск потоков и ожидание до срока — один метод менеджера `_run_threads`, общий с `pause_all` (поведение паузы
+   прежнее: при отказе `spawn` пауза идёт в этом потоке). Учёт занятых приборов — свой у каждой операции:
+   `safe_stop_all` не читает и не пишет `_pause_inflight`, зависший `safe_stop` не мешает паузе слать `stop`.
+   Свой учёт `safe_stop_all`: идущий вызов `safe_stop` драйвера второй раз не делается, следующий вызов ждёт его итог
+   до своего срока (повторное «Стоп» не плодит потоки на зависшем драйвере).
+4. Нет `spawn` или он отказал — драйвер НЕ зовётся, запись `error` `device.safe_stop.error`: по очереди звать нельзя,
+   зависший прибор съел бы срок соседей.
+5. `system.yaml`: шаг `pre_stop` -> `{process: devices, command: device_safe_stop_all, args: {}, timeout_s: 35}`.
+   `robot_park_all` остаётся зарегистрированной, тело — FREEZE. Порядок «Стоп» в PM прежний: шаг `pre_stop` ->
+   снятие `run_event` -> проход паузы (настраиваемый порядок — F1o).
+6. Сроки: срок хаба 30 с; park робота берёт свой `params.park_timeout_s` (1..60): меньшее значение теперь действует,
+   большее по-прежнему обрежет проход паузы.
+**Отвергнуто:** вызов драйвера в этом потоке при отказе `spawn` (зависший прибор съест срок соседей); общий с паузой
+`_pause_inflight` (висящий `safe_stop` не дал бы паузе слать `stop`); отбор «только роботы v2» (новый вид снова
+потребовал бы правки хаба); обход белого списка опций в плагине вместо правки framework (ADR-PM-056, дописка F1t).
+**Тесты:** `Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py` (слепая приёмка),
+`test_safe_stop_all.py` (тесты рисков исполнителя), `process_module/tests/test_plugin_command_options.py`.
+
 ## См. также
 
 - ADR-DH-014 (`Services/device_hub/DECISIONS.md`): итог основной остановки всех роботов — в ответе `robot_park_all` на исполнителе `device_io`; стоп хаба — в хуке `DeviceHubPlugin.request_stop` (C-60.b). Реализация в этом плагине: `plugin.py` (`request_stop`, `cmd_robot_park_all`, `command_options`).
