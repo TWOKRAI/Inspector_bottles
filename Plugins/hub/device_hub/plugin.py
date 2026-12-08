@@ -1491,8 +1491,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
         Регистрация с ``expects_full_message``: аргументы — ``message["data"]``, ``{timeout_s?}``. Прибор, чей СТОП
         принят после этой команды (``stopped_after`` по ``device_io``), пропускается. Сторож исполнителя — раньше
-        чтения ``message["data"]``: без ``device_stop`` команда заняла бы поток приёма до 30 с.
+        чтения ``message["data"]``: без ``device_stop`` команда заняла бы поток приёма до 30 с. Исключение (и сторожа) —
+        ответом ``status: "error"`` (``_safe_call``), не наружу.
         """
+        return self._safe_call(self._safe_stop_all, message)
+
+    def _safe_stop_all(self, message: dict) -> dict:
+        """Сторож исполнителя ``device_stop``, затем ``DeviceManager.safe_stop_all`` с ``stopped`` / ``should_stop``."""
         get_info = getattr(self._ctx.command_manager, "get_command_info", None)
         info = get_info("device_safe_stop_all") if callable(get_info) else None
         if not (isinstance(info, dict) and isinstance(info.get("metadata"), dict) and info["metadata"].get("executor")):
@@ -1500,8 +1505,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         data = message.get("data") if isinstance(message, dict) else None
         timeout_s = data.get("timeout_s", 30.0) if isinstance(data, dict) else 30.0
         command_manager = self._ctx.command_manager
-        return self._safe_call(
-            self._manager.safe_stop_all,
+        return self._manager.safe_stop_all(
             timeout_s,
             stopped=lambda dev_id: command_manager.stopped_after(message, _DEVICE_IO, dev_id),
             should_stop=lambda: self._shutting_down,

@@ -79,6 +79,7 @@ if not {_SAFE_STOP_ERROR, _SAFE_STOP_DEADLINE} <= SAFE_STOP_CODES.keys():  # pra
 _TEXT_SAFE_STOP_NOT_DONE = "безопасная остановка не выполнена: "
 _TEXT_SAFE_STOP_BAD_REPLY = "негодный ответ"
 _TEXT_SAFE_STOP_NO_REPLY = "нет ответа к сроку"
+_TEXT_SAFE_STOP_NO_REASON = "драйвер не назвал причину"
 
 
 def _run_marked(job: Callable[[], None], exited: threading.Event) -> None:
@@ -521,8 +522,9 @@ class DeviceManager(BaseManager, ObservableMixin):
         ``{"status": "error", "code": "device.safe_stop.error", "message": ...}``; поток не
         вернулся к сроку ответа -> код ``device.safe_stop.deadline``. ``should_stop()`` стал истинен в ожидании -> срок
         ответа ``min(deadline, now + 0.5)``. Нет ``spawn`` или он отказал -> драйвер НЕ зовётся (по очереди нельзя),
-        запись ``device.safe_stop.error``. Драйвер, чей ``safe_stop`` ещё идёт с прошлого вызова, второй раз не зовётся:
-        вызов ждёт его итог до своего срока. Поздний итог потока возвращённый словарь не меняет.
+        запись ``device.safe_stop.error``. Драйвер, чей ``safe_stop`` ещё идёт с прошлого вызова, параллельно не
+        зовётся: вызов ждёт его итог до своего срока; итог ``deadline`` при своём сроке впереди — один свой вызов после
+        него (``_safe_stop_driver``). Поздний итог потока возвращённый словарь не меняет: наружу — копия под замком.
 
         Ответ: ``{"status": "ok" | "error", "devices": {<id>: запись}}``, id по возрастанию; ``"error"`` — есть запись
         ``error`` или ``skipped/stopped``, тогда ещё ``message`` и ``error`` =
@@ -546,8 +548,8 @@ class DeviceManager(BaseManager, ObservableMixin):
         deadline = time.monotonic() + float(t)
         with self._registry_lock:
             drivers = sorted(self._drivers.items(), key=lambda item: item[0])
+        # Поздний поток пишет в results и после возврата, но наружу уходит копия, снятая под замком
         results: dict[str, dict] = {}
-        sealed = threading.Event()  # ответ собран: поздний поток итог не пишет
         jobs: list[tuple[str, Callable[[], None]]] = []
         for dev_id, drv in drivers:
             try:
@@ -557,7 +559,7 @@ class DeviceManager(BaseManager, ObservableMixin):
                 continue
             if connected:
                 jobs.append(
-                    (dev_id, lambda d=dev_id, v=drv: self._safe_stop_job(d, v, deadline, stopped, results, sealed))
+                    (dev_id, lambda d=dev_id, v=drv: self._safe_stop_job(d, v, deadline, stopped, should_stop, results))
                 )
 
         def refused(dev_id: str, _job: Callable[[], None], exc: Exception | None) -> None:
@@ -579,7 +581,6 @@ class DeviceManager(BaseManager, ObservableMixin):
             should_stop=should_stop,
         )
         with self._safe_stop_lock:
-            sealed.set()
             for dev_id, _job in jobs:
                 results.setdefault(
                     dev_id, {"status": "error", "code": _SAFE_STOP_DEADLINE, "message": _TEXT_SAFE_STOP_NO_REPLY}
@@ -606,40 +607,69 @@ class DeviceManager(BaseManager, ObservableMixin):
         drv: DeviceDriver,
         deadline: float,
         stopped: Callable[[str], bool],
+        should_stop: Callable[[], bool],
         results: dict[str, dict],
-        sealed: threading.Event,
     ) -> None:
-        """Поток ``safe-stop-<id>-<k>``: исход одного прибора (Д1б) — в ``results``, если ответ ещё не собран."""
+        """Поток ``safe-stop-<id>-<k>``: исход одного прибора (Д1б) — в ``results`` (наружу уходит копия)."""
         try:
             if stopped(dev_id):
                 outcome: dict = {"status": "skipped", "reason": "stopped"}
             else:
-                outcome = self._safe_stop_driver(drv, deadline)
+                outcome = self._safe_stop_driver(dev_id, drv, deadline, stopped, should_stop)
         except Exception as exc:  # исключение stopped: запись этого прибора, соседи идут дальше
             outcome = {"status": "error", "code": _SAFE_STOP_ERROR, "message": type(exc).__name__}
         with self._safe_stop_lock:
-            if not sealed.is_set():
-                results[dev_id] = outcome
+            results[dev_id] = outcome
 
-    def _safe_stop_driver(self, drv: DeviceDriver, deadline: float) -> dict:
-        """``drv.safe_stop(deadline)`` -> запись прибора; идущий вызов того же драйвера не повторяется, ждётся итог."""
+    def _safe_stop_driver(
+        self,
+        dev_id: str,
+        drv: DeviceDriver,
+        deadline: float,
+        stopped: Callable[[str], bool],
+        should_stop: Callable[[], bool],
+    ) -> dict:
+        """``drv.safe_stop(deadline)`` -> запись прибора. Идущий вызов того же драйвера не повторяется: ждётся итог.
+
+        Итог чужого вызова с кодом ``device.safe_stop.deadline`` (у него срок раньше) при своём сроке впереди — ровно
+        один свой вызов, последовательно. Перед ним те же отказы, что и перед обычным: ``stopped(id)`` ->
+        ``skipped/stopped``; ``should_stop()`` или свой срок вышел -> итог чужого вызова, драйвер не зовётся. Из
+        нескольких ждавших вызов делает один — новый владелец записи ``_safe_stop_runs``, прочие ждут его итог. Итог
+        повтора — как есть, даже снова ``deadline``. Прочие итоги чужого вызова берутся без повтора.
+        """
         key = id(drv)
-        with self._safe_stop_lock:
-            run = self._safe_stop_runs.get(key)
-            joined = run is not None
-            if run is None:
-                run = self._safe_stop_runs[key] = _SafeStopRun(drv)
-        if joined:
-            if run.done.wait(max(0.0, deadline - time.monotonic())):
-                return dict(run.outcome)
-            return {"status": "error", "code": _SAFE_STOP_DEADLINE, "message": _TEXT_SAFE_STOP_NO_REPLY}
+        retried = False
+        while True:
+            with self._safe_stop_lock:
+                run = self._safe_stop_runs.get(key)
+                joined = run is not None
+                if run is None:
+                    run = self._safe_stop_runs[key] = _SafeStopRun(drv)
+            if not joined:
+                return self._safe_stop_own(drv, deadline, run, key)
+            if not run.done.wait(max(0.0, deadline - time.monotonic())):
+                return {"status": "error", "code": _SAFE_STOP_DEADLINE, "message": _TEXT_SAFE_STOP_NO_REPLY}
+            outcome = dict(run.outcome)
+            if retried or outcome.get("code") != _SAFE_STOP_DEADLINE:
+                return outcome
+            if stopped(dev_id):
+                return {"status": "skipped", "reason": "stopped"}
+            if should_stop() or time.monotonic() >= deadline:
+                return outcome
+            retried = True  # следующий круг: стать владельцем и звать драйвер либо ждать того, кто стал
+
+    def _safe_stop_own(self, drv: DeviceDriver, deadline: float, run: _SafeStopRun, key: int) -> dict:
+        """Свой вызов ``drv.safe_stop(deadline)`` владельца записи ``run``: итог — в ``run``, запись снимается."""
         outcome: dict = {"status": "error", "code": _SAFE_STOP_ERROR, "message": "safe_stop прерван"}
         try:
             reply = drv.safe_stop(deadline)
             if reply is None:
                 outcome = {"status": "skipped", "reason": "no_safe_stop"}
             elif isinstance(reply, dict) and reply.get("status") in ("ok", "error"):
-                outcome = reply
+                outcome = dict(reply)
+                if outcome["status"] == "error":  # ревью п.4: без кода и причины WARNING писал бы None
+                    outcome["code"] = outcome.get("code") or _SAFE_STOP_ERROR
+                    outcome["message"] = outcome.get("message") or _TEXT_SAFE_STOP_NO_REASON
             else:
                 outcome = {"status": "error", "code": _SAFE_STOP_ERROR, "message": _TEXT_SAFE_STOP_BAD_REPLY}
         except Exception as exc:  # no-health: исключение драйвера — его запись в ответе команды и WARNING
