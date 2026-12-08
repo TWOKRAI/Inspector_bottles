@@ -19,3 +19,16 @@
  i10 call devices one after another instead of a thread each -> the parallelism case and "< 1.5 s" red.
  i11 call the driver inline when spawn refuses -> your spawn-refusal test only.
 ```
+
+## Круг 1 ревью (2026-12-08) — предсказания лида, дословно, до первого прогона
+
+Прогон каждой инъекции — мой файл + слепой файл, без `-k`; (а)-(г) — тесты
+`test_join_deadline_result_retries_once_with_own_deadline`, `test_join_retry_skipped_when_device_stopped_meanwhile`,
+`test_join_retry_skipped_when_own_deadline_passed`, `test_join_retry_deadline_again_is_returned_as_is`.
+
+```
+j1 убрать повторный вызов -> красные (а) и (г); остальные зелёные.
+j2 повтор без проверки stopped -> красный (б) только.
+j3 повтор без проверки своего срока -> красный (в) только.
+j4 повторять в цикле, пока deadline и срок впереди -> красный (г) только.
+```
