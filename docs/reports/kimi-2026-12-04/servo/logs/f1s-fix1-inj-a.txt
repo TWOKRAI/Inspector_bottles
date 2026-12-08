@@ -1,0 +1,142 @@
+diff --git a/Services/device_hub/drivers/robot_driver_v2/park.py b/Services/device_hub/drivers/robot_driver_v2/park.py
+index d4cfc551e..0ccd07a68 100644
+--- a/Services/device_hub/drivers/robot_driver_v2/park.py
++++ b/Services/device_hub/drivers/robot_driver_v2/park.py
+@@ -445,7 +445,7 @@ def safe_stop_via_park(
+                 "code": "device.safe_stop.deadline",
+                 "message": "срок safe_stop уже вышел",
+             }
+-        reply = call("park", {})  # срок park — свой, не остаток safe_stop
++        reply = call("park", {"timeout_s": float(min(60, max(1, deadline - time.monotonic())))})  # INJECTION a
+         if reply.get("accepted") is True:
+             seq = reply["seq"]
+         elif reply.get("message") == TEXT_PARKING:
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0 -- D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.venv\Scripts\python.exe
+hypothesis profile 'default'
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 39 items
+
+Services/device_hub/tests/test_safe_stop_driver.py::test_joined_park_failed_terminal_maps_to_park_failed[reason_text] PASSED [  2%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_joined_park_failed_terminal_maps_to_park_failed[reason_none_empty_message] PASSED [  5%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_current_seq_exception_maps_to_error_and_wait_not_called PASSED [  7%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_wait_exception_of_joined_park_maps_to_error PASSED [ 10%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_join_already_finished_park_returns_ok_without_new_park_call PASSED [ 12%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_deadline_equal_now_is_already_late_and_park_not_called PASSED [ 15%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_two_overlapping_safe_stops_each_get_the_terminal_of_own_seq PASSED [ 17%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_second_entry_after_done_starts_new_park_with_new_seq PASSED [ 20%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_current_seq_is_read_after_the_park_call_not_before PASSED [ 23%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_wait_gets_the_time_remaining_after_park_acceptance PASSED [ 25%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_nan_and_minus_inf_deadline_do_not_call_park[nan] PASSED [ 28%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_nan_and_minus_inf_deadline_do_not_call_park[minus_inf] PASSED [ 30%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_huge_deadline_waits_not_longer_than_60_seconds[plus_inf] PASSED [ 33%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_huge_deadline_waits_not_longer_than_60_seconds[1e12] PASSED [ 35%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_real_clock_park_outlives_safe_stop_deadline_and_finishes FAILED [ 38%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_real_driver_safe_stop_joins_the_second_park_not_the_first PASSED [ 41%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_safe_stop_codes_are_the_four_codes_with_verbatim_descriptions PASSED [ 43%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_safe_stop_codes_fit_health_grammar_and_merge_with_framework_codes PASSED [ 46%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_device_driver_protocol_declares_safe_stop_with_deadline_argument PASSED [ 48%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_default_safe_stop_returns_none_and_does_not_raise[base-future] PASSED [ 51%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_default_safe_stop_returns_none_and_does_not_raise[base-past] PASSED [ 53%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_default_safe_stop_returns_none_and_does_not_raise[robot_v1-future] PASSED [ 56%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_default_safe_stop_returns_none_and_does_not_raise[robot_v1-past] PASSED [ 58%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_accepted_park_with_done_terminal_gives_ok_after_one_park_call FAILED [ 61%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_terminal_outcome_maps_to_code[no_terminal_by_deadline] PASSED [ 64%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_terminal_outcome_maps_to_code[terminal_failed] PASSED [ 66%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_refusal_other_than_already_parking_gives_refused_without_waiting[stopping] PASSED [ 69%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_refusal_other_than_already_parking_gives_refused_without_waiting[not_connected] PASSED [ 71%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_refusal_already_parking_joins_operator_park_without_second_park_call PASSED [ 74%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_exception_in_call_or_wait_gives_error_code_and_does_not_raise[call] PASSED [ 76%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_exception_in_call_or_wait_gives_error_code_and_does_not_raise[wait] PASSED [ 79%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_park_keeps_its_own_timeout_whatever_the_deadline[long_deadline] FAILED [ 82%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_park_keeps_its_own_timeout_whatever_the_deadline[short_deadline] FAILED [ 84%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_past_deadline_does_not_call_park_and_gives_deadline[a_second_ago] PASSED [ 87%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_past_deadline_does_not_call_park_and_gives_deadline[a_millisecond_ago] PASSED [ 89%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_wait_timeout_does_not_exceed_remaining_time[own_park] PASSED [ 92%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_wait_timeout_does_not_exceed_remaining_time[operator_park] PASSED [ 94%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_real_driver_safe_stop_joins_operator_park_and_finishes_it_once PASSED [ 97%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_real_driver_safe_stop_returns_by_deadline_when_park_cannot_finish PASSED [100%]
+
+================================== FAILURES ===================================
+________ test_real_clock_park_outlives_safe_stop_deadline_and_finishes ________
+Services\device_hub\tests\test_safe_stop_driver.py:411: in test_real_clock_park_outlives_safe_stop_deadline_and_finishes
+    assert (terminal["seq"], terminal["state"], terminal["home"]) == (1, "done", "moved"), terminal
+E   AssertionError: {'dropped': {'jobs': 0, 'returns': 0}, 'elapsed_s': 2.125, 'home': None, 'reason': 'срок вышел', ...}
+E   assert (1, 'failed', None) == (1, 'done', 'moved')
+E
+E     At index 1 diff: 'failed' != 'done'
+E
+E     Full diff:
+E       (
+E           1,
+E     +     'failed',...
+E
+E     ...Full output truncated (6 lines hidden), use '-vv' to show
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.drivers.base:std_facade.py:450 робот 'f1sown': основная остановка 1 не выполнена: срок вышел
+_____ test_accepted_park_with_done_terminal_gives_ok_after_one_park_call ______
+Services\device_hub\tests\test_safe_stop_blind_acceptance.py:224: in test_accepted_park_with_done_terminal_gives_ok_after_one_park_call
+    assert probe.calls == [("park", {})]
+E   AssertionError: assert [('park', {'t...ut_s': 60.0})] == [('park', {})]
+E
+E     At index 0 diff: ('park', {'timeout_s': 60.0}) != ('park', {})
+E
+E     Full diff:
+E       [
+E           (
+E               'park',...
+E
+E     ...Full output truncated (7 lines hidden), use '-vv' to show
+____ test_park_keeps_its_own_timeout_whatever_the_deadline[long_deadline] _____
+Services\device_hub\tests\test_safe_stop_blind_acceptance.py:273: in test_park_keeps_its_own_timeout_whatever_the_deadline
+    assert probe.calls == [("park", {})]
+E   AssertionError: assert [('park', {'t...ut_s': 60.0})] == [('park', {})]
+E
+E     At index 0 diff: ('park', {'timeout_s': 60.0}) != ('park', {})
+E
+E     Full diff:
+E       [
+E           (
+E               'park',...
+E
+E     ...Full output truncated (7 lines hidden), use '-vv' to show
+____ test_park_keeps_its_own_timeout_whatever_the_deadline[short_deadline] ____
+Services\device_hub\tests\test_safe_stop_blind_acceptance.py:273: in test_park_keeps_its_own_timeout_whatever_the_deadline
+    assert probe.calls == [("park", {})]
+E   AssertionError: assert [('park', {'timeout_s': 1.0})] == [('park', {})]
+E
+E     At index 0 diff: ('park', {'timeout_s': 1.0}) != ('park', {})
+E
+E     Full diff:
+E       [
+E           (
+E               'park',...
+E
+E     ...Full output truncated (7 lines hidden), use '-vv' to show
+============================== warnings summary ===============================
+Services\device_hub\tests\test_safe_stop_driver.py:46
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Services\device_hub\tests\test_safe_stop_driver.py:46: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Services\device_hub\tests\test_safe_stop_blind_acceptance.py:58
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Services\device_hub\tests\test_safe_stop_blind_acceptance.py:58: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Services/device_hub/tests/test_safe_stop_driver.py::test_joined_park_failed_terminal_maps_to_park_failed[reason_text]
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Services/device_hub/tests/test_safe_stop_driver.py::test_real_clock_park_outlives_safe_stop_deadline_and_finishes
+FAILED Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_accepted_park_with_done_terminal_gives_ok_after_one_park_call
+FAILED Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_park_keeps_its_own_timeout_whatever_the_deadline[long_deadline]
+FAILED Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_park_keeps_its_own_timeout_whatever_the_deadline[short_deadline]
+================== 4 failed, 35 passed, 3 warnings in 15.59s ==================
