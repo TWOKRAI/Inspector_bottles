@@ -79,3 +79,4 @@
 Урок = ловушка + замер (вход→выход) + триггер; теги `module:` и `mechanism:` во frontmatter; `/core:memory:remember` (только лид; субагент — блок MEMORY LESSON, project-rules §8).
 Состояние плана — в plan.md, не сюда. Поиск (все уроки, и ролей тоже): `python scripts/memory/search.py <3-5 слов> [--module id] [--mechanism id]`; словарь механизмов — `TAGS.yaml`.
 - [Робот: один фундамент](project_robot_driver_one_foundation_many_vendors.md) — Delta SCARA только первая реализация; KUKA, Fanuc и др. без переписывания ядра
+- [Ревью прошивки робота отложено](project_robot_fw_opus_review_after_stop_servo_merge.md) — Opus после слияния с полосой «стоп и серво»; кода фазы B до него нет
