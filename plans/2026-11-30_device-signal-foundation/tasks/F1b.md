@@ -5,6 +5,7 @@
 - **Gate:** `pre_report_gate.py`
 - **Dependencies:** F1a, F1s, F1t уже в `feat/kimi-servo` (`ea5c7a2ce`); RIO1 там нет. ДО журнала 4.1. Дефект C-138, путь 3
 - **Редакция 2** (2026-12-08): переписано по стадии 0 (`../reports/F1b.stage0.md`) и ответам владельца 2026-12-08
+- **Редакция 3** (2026-12-08): правки круга 2 стадии 0 внесены лидом; третьего круга нет (лимит 2 итерации)
 
 TASK: F1b — стоп ленты через мост не ждёт чужой обмен носителя дольше 0,2 с и не врёт об успехе     PLAN: ../plan.md
 ROLE: teamlead
@@ -17,6 +18,10 @@ CHAIN: lead(DESIGN) -> tester(слепой, до кода) -> you(REDS, hazard, 
 2. Пока стоп не записан, «Пуск» и смена частоты отклоняются.
 3. Видно во вкладке ПЧ, в причине паузы и строкой лога. Пульт — не в этой задаче.
 4. Робот v1 в режиме рисования (`ok` + `deferred`) — не менять.
+5. Связь с мостом пропала ЕЩЁ ДО «Стоп» (идёт переподключение) -> пауза не подтверждается, стоп дописывается после
+   возврата связи, пуск до этого отклоняется. Уточняет п.1: «отключённый» — это отключённый намеренно.
+6. Явное отключение ПЧ снимает незаписанный стоп, с предупреждением в логе. («Подключить»/«Отключить» затвором
+   паузы не проверяются.)
 
 ## Что известно из кода (проверено на `ea5c7a2ce`)
 
@@ -35,21 +40,26 @@ CHAIN: lead(DESIGN) -> tester(слепой, до кода) -> you(REDS, hazard, 
     кадра: `_fail`, счётчики, `session`, `on_error` не тронуты. Взятый замок отпускается в `finally`.
 Д2. Аргумент проходит насквозь: `RegisterTransport` / протоколы `robot_comm`, `RobotClient.transaction`,
     `ExchangeLogTransport.transaction`, `FakeTransport`. Во всех обёртках передаётся вниз ТОЛЬКО когда задан (образец —
-    `expected_session`, `exchange_log.py:446`). `VfdClient.stop(lock_timeout_s: float | None = None)` — то же правило.
+    `expected_session`, `exchange_log.py:446`). `VfdClient.stop(lock_timeout_s: float | None = None)` — то же правило; тот же аргумент в объявлении
+    `Services/vfd_comm/interfaces.py:27`.
 Д3. `VfdDriver`: срок `0.2` только когда `entry.transport["type"] == "bridge"`; у `tcp`/`rtu` вызов `stop()` без
     аргумента (у прямого ПЧ свой замок, носитель его не занимает).
-Д4. Стоп подтверждён только если запись вернула истину и не бросила. Иначе ответ
+Д4. Стоп подтверждён только если запись вернула истину и не бросила. Если клиент есть, запись пытаются ВСЕГДА,
+    `is_connected` заранее не проверяется (`test_r2s1a_link_drop_acceptance.py:532`, A14: после обрыва стоп через мост
+    пишет два кадра и отвечает `ok`). Иначе ответ
     `{"status": "error", "code": "stop_unconfirmed", "message": T, "error": T}`, где T:
-    - замок не взят: `ПЧ <id>: стоп не подтверждён — мост занят`
-    - запись бросила другое или вернула ложь: `ПЧ <id>: стоп не подтверждён — запись не прошла`
-    - клиента нет или связи нет: `ПЧ <id>: стоп не подтверждён — нет связи с мостом`
+    - `ModbusBusyError`: `ПЧ <id>: стоп не подтверждён — мост занят`
+    - любое другое исключение или ложь: `ПЧ <id>: стоп не подтверждён — запись не прошла`
+    - только когда клиента нет: `ПЧ <id>: стоп не подтверждён — нет связи с мостом`
     Успех — прежний ответ, включая ветку DRAW.
 Д5. Вместе с отказом ставятся «стоп ждёт записи», `stop_unconfirmed = True`, `stop_unconfirmed_text = T`. Исключение:
-    `desired_connected is False` (прибор отключил оператор или попытки исчерпаны до стопа) -> ответ из Д4, но «стоп ждёт
-    записи» НЕ ставится.
+    `desired_connected is False` (прибор отключил оператор или попытки исчерпаны до стопа) -> ответ из Д4, но НЕ ставится
+    ничего из трёх (ни «стоп ждёт записи», ни `stop_unconfirmed`, ни `stop_unconfirmed_text`).
 Д6. `OpSpec` `stop` ПЧ получает `needs_link=False`: стоп доходит до драйвера и без связи.
-Д7. `BaseDeviceDriver.stop_write_pending` (свойство, `False`); `VfdDriver` отдаёт «стоп ждёт записи». В
-    `DeviceManager._pause_pick`: прибор неподключён И `stop_write_pending` ->
+Д7. В `BaseDeviceDriver` — атрибут класса `stop_write_pending: bool = False` (правило модуля `base.py:60-61`, не
+    `property`); свойство только в `VfdDriver`, отдаёт «стоп ждёт записи». В `Protocol` не добавлять
+    (`test_protocol_member_list`). В `DeviceManager._pause_pick` читать как
+    `getattr(driver, "stop_write_pending", False) is True` (образец `manager.py:963`): прибор неподключён И флаг ->
     `{"status": "error", "op": "stop", "message": <stop_unconfirmed_text>}` вместо `skipped`. Эта проверка раньше
     `skip` («уже остановлен»). Без флага — как сегодня.
 Д8. Такт: САМЫМ ПЕРВЫМ, раньше выходов «poll выключен», «носитель занят» и троттлинга: стоп ждёт записи и клиент
@@ -57,7 +67,9 @@ CHAIN: lead(DESIGN) -> tester(слепой, до кода) -> you(REDS, hazard, 
     исключение из «приоритет у робота». Удача — снять всё из Д5 и лог `ПЧ <id>: отложенный стоп записан`. Неудача —
     флаг остаётся, такт не бросает. Без связи такт переподключается как сегодня; пишет следующим тактом.
 Д9. Любая удачная запись стопа снимает всё из Д5: прямой `stop`, повторный `pause()`, такт, `reset_fault` (он пишет
-    RUN=0). Флаг переживает `set_degraded`, `disconnect`, переподключение; теряется с самим драйвером.
+    RUN=0). Флаг переживает `set_degraded` и переподключение. Явный `VfdDriver.disconnect()` (кнопка, остановка хаба,
+    удаление записи; переподключение его не зовёт) снимает всё из Д5 и, если стоп ждал записи, пишет WARNING
+    `ПЧ <id>: незаписанный стоп снят отключением ПЧ`. Теряется также с самим драйвером.
 Д10. Потоки (приём, пауза, такт, `device_io`): замок состояния и номер запроса. Замок НЕ держится во время обмена.
     Прямой `stop` берёт новый номер; такт и `reset_fault` читают текущий. По итогу записи состояние меняет только тот,
     чей номер всё ещё последний: старый успех не снимает флаг нового запроса, старый отказ не ставит флаг после нового
@@ -68,18 +80,29 @@ CHAIN: lead(DESIGN) -> tester(слепой, до кода) -> you(REDS, hazard, 
 Д12. Код `stop_unconfirmed` объявить в `spi.py` отдельной константой для приборных кодов, НЕ в `SAFE_STOP_CODES`.
 Д13. Пуск, уже идущий в момент стопа (проверку флага прошёл, ждёт замок), может записать RUN позже отложенного стопа.
     Закрывают это существующие повторы: F1k/F1c повторяет `vfd_stop` после занявшей ключ команды, `pause()` повторяется.
-    Под замком транспорта флаг НЕ проверять. Это доказывается тестом (REDS 10); красный после Д1-Д12 — стоп, лиду.
+    Под замком транспорта флаг НЕ проверять. Это доказывается сторожем
+    `test_run_in_flight_then_stop_last_write_is_stop`; красный после Д1-Д12 — стоп, лиду.
+Д14. (решение 5) В `BaseDeviceDriver` атрибут класса `stop_without_link: bool = False`; в `VfdDriver` свойство:
+    транспорт `bridge` И `desired_connected` И не `disconnect_pending`. Читать только как
+    `getattr(driver, "stop_without_link", False) is True`. `_pause_pick`: драйвер есть, не подключён, флаг и
+    действие паузы — `stop` -> отбор как у подключённого, НЕ `skipped` (эта ветка раньше ветки Д7). `_pause_one`:
+    для такого прибора и `op == "stop"` зовёт `driver.call`, а не `manager.call` (тот отказывает неподключённому;
+    это же закрывает обрыв между отбором и вызовом). Дальше по Д4/Д5; `message` результата паузы содержит T.
+    Прибор, ни разу не подключённый с запуска, и ПЧ после исчерпания попыток имеют `desired_connected = False` ->
+    как сегодня. Прямой `tcp`/`rtu` — как сегодня.
 
 ## FILES (complete list — nothing else; need another file -> stop and ask the lead)
 
 1. `Services/modbus/core/device.py`, `sdk/errors.py`, `interfaces.py`, экспорт в `__init__.py` пакета
 2. `Services/modbus/tests/test_transaction_lock_timeout.py` — новый, контракт Д1
-3. `Services/vfd_comm/core/client.py` (и его тесты)
+3. `Services/vfd_comm/core/client.py`, `interfaces.py` (и тесты пакета)
 4. `Services/robot_comm/core/client.py`, `interfaces.py`, `testing/fake_transport.py`
-5. `Services/device_hub/drivers/exchange_log.py`, `vfd_driver.py`, `base.py` (только свойство Д7)
-6. `Services/device_hub/manager.py` (только Д7), `spi.py` (Д6, Д12)
+5. `Services/device_hub/drivers/exchange_log.py`, `vfd_driver.py`, `base.py` (только атрибуты Д7, Д14)
+6. `Services/device_hub/manager.py` (только Д7, Д14), `spi.py` (Д6, Д12)
 7. `Services/device_hub/tests/test_vfd_stop_bridge_busy.py` — новый
-8. `Services/device_hub/tests/test_vfd_draw_lock_hazards.py` — двойник транспорта принимает новый аргумент
+8. `Services/device_hub/tests/test_vfd_draw_lock_hazards.py`, `test_vfd_draw_lock_acceptance.py` (двойник `:40`),
+   `test_vfd_driver_reconnect.py` (двойник `:30`) — ТОЛЬКО сигнатура `transaction` двойника принимает новый аргумент.
+   Первый из двух последних — слепая приёмка C-125: лид разрешает только эту правку, ассерты не трогать
 9. `Services/device_hub/tests/test_spi_contract.py` — литерал про `needs_link` стопа ПЧ
 10. `Services/device_hub/tests/test_no_private_driver_state.py` — `_SCANNED_FILES` 98 -> 100 (файл исполнителя и файл
     слепой приёмки `test_vfd_stop_unconfirmed_acceptance.py`)
@@ -90,31 +113,43 @@ CHAIN: lead(DESIGN) -> tester(слепой, до кода) -> you(REDS, hazard, 
 
 Замок держать НАСТОЯЩИМ `ModbusDevice` с фейковым SDK-клиентом, чьё чтение спит 3,0 с (для v2 — через настоящий
 `ExchangeLogTransport`). Двойник транспорта со своим замком запрещён. Драйвер — настоящий `VfdDriver`.
+До стопа выставить `driver.desired_connected = True` (по умолчанию `False`, в жизни ставит супервизор,
+`plugin.py:840`). `manager.connect` моста требует подключённого носителя в реестре.
 
 1. `test_vfd_stop_bridge_busy.py::test_stop_answers_fast_unconfirmed` — ответ < 0,5 с, literal Д4 «мост занят»
 2. `::test_tick_writes_pending_stop_with_poll_off_and_carrier_busy` — после освобождения первая запись ПЧ — стоп
 3. `::test_run_and_set_freq_refused_while_pending` — literal Д11, записей нет
 4. `::test_direct_stop_and_reset_fault_clear_pending`
 5. `::test_pause_all_reports_error_while_pending_and_link_down`
-6. `::test_operator_disconnected_vfd_stays_skipped`
-7. `::test_newer_request_wins_over_older_write_outcome` — обе стороны Д10
-8. `Services/modbus/tests/test_transaction_lock_timeout.py::test_busy_raises_without_side_effects`
-9. `test_stop_not_blocked.py::test_vfd_stop_via_busy_bridge`
-10. `::test_run_in_flight_then_stop_last_write_is_stop`
+6. `::test_newer_request_wins_over_older_write_outcome` — обе стороны Д10. Только здесь разрешён двойник с воротами
+   на событиях БЕЗ своего замка: на настоящем `ModbusDevice` новый стоп не обгонит старый под тем же замком
+7. `::test_not_desired_stop_is_unconfirmed_but_pause_skips` — `desired_connected = False`, `vfd_stop` не прошёл:
+   ответ `stop_unconfirmed`, `pause_all` даёт `skipped`
+8. `::test_unconfirmed_text_write_failed_and_no_client` — literal Д4 «запись не прошла» и «нет связи с мостом»
+9. `Services/modbus/tests/test_transaction_lock_timeout.py::test_busy_raises_without_side_effects`
+10. `test_stop_not_blocked.py::test_vfd_stop_via_busy_bridge`
+11. `::test_vfd_stop_reaches_driver_when_bridge_link_down` — через хаб: `code: stop_unconfirmed`, не «не подключено»
+12. `test_vfd_stop_bridge_busy.py::test_pause_attempts_stop_when_link_lost_before` — связь пропала, стоп ещё не
+    пытались: `pause_all` даёт `error` с «нет связи с мостом»; после возврата носителя такт пишет стоп, до того
+    `run` отклонён
+13. `::test_explicit_disconnect_drops_pending_stop` — literal WARNING из Д9, `pause_all` даёт `skipped`
 
-Контроль, не RED (зелёный и до кода): прямой ПЧ (`tcp`) отвечает на стоп и зовёт транспорт без нового аргумента.
+Сторожа, не RED (зелёные и до кода): прямой ПЧ (`tcp`) отвечает на стоп и зовёт транспорт без нового аргумента;
+ПЧ, отключённый оператором до «Стоп», и ПЧ, ни разу не подключённый, в `pause_all` дают `skipped`; `::test_run_in_flight_then_stop_last_write_is_stop`
+(Д13).
 
 ## ACCEPTANCE (для слепого тестера)
 
 Транспорт носителя держит замок 3,0 с -> `vfd_stop` отвечает < 0,5 с с `code: stop_unconfirmed`; `pause_all` по этому
 прибору даёт `status: error`; пауза не подтверждена, пока стоп не записан тактом или повторным `pause()`; после записи
-`vfd_run` принят. Связь с мостом пропала после неудачной попытки -> `pause_all` по-прежнему `error`. ПЧ, отключённый
-оператором до «Стоп», -> `pause_all` `skipped/not_connected`, как сегодня.
+`vfd_run` принят. Связь с мостом пропала (до или после первой попытки) у ПЧ, который хотели подключённым, ->
+`pause_all` `error`; стоп дописывается сам после возврата связи. Явное отключение ПЧ снимает незаписанный стоп с
+WARNING. ПЧ, отключённый оператором до «Стоп», -> `pause_all` `skipped/not_connected`, как сегодня.
 
 ## Инъекции (прогнозы лид фиксирует коммитом до прогона)
 
 Убрать срок замка; не ставить флаг; не отказывать `run`; не снимать флаг после записи; не писать в такте раньше выхода
-«poll выключен»; не смотреть на `stop_write_pending` в `_pause_pick`; убрать номер запроса (Д10); убрать Д6.
+«poll выключен»; не смотреть на `stop_write_pending` в `_pause_pick`; убрать номер запроса (Д10); убрать Д6; убрать исключение `desired_connected` из Д5; убрать Д14; не снимать флаг в `disconnect`.
 
 TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(git rev-parse --show-toplevel)" bash $M/scripts/machine_gate.sh light|medium <session> $M/.venv/Scripts/python.exe -m pytest -q --tb=short <файлы>`.
 Радиус: новые файлы, `test_vfd_driver*.py`, `test_vfd_draw_lock_*.py`, `test_pause_all*.py`,
