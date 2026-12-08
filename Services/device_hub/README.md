@@ -40,7 +40,8 @@ tests/
   `stop_unconfirmed(_text)`, `last_io`, методы `request_disconnect()`, `set_degraded() -> bool` и
   `safe_stop(deadline) -> dict | None` (F1s: умолчание `None` — безопасной остановки у вида нет, хаб такой прибор
   пропускает; робот v2 — park и ожидание своего итога до срока; коды ответа-ошибки — `spi.SAFE_STOP_CODES`,
-  четыре кода `device.safe_stop.*`, потребитель объединяет их с `FRAMEWORK_CODES` через `merge_codes`). Менеджер
+  четыре кода `device.safe_stop.*`, потребитель объединяет их с `FRAMEWORK_CODES` через `merge_codes`; возврат не
+  позже `deadline` плюс синхронное, сроком не ограниченное время приёма park — общий срок держит вызывающий). Менеджер
   и плагин читают драйвер напрямую, без `getattr`. `stop_aware = True` — драйвер получает стоп фазы 1 остановки
   (`request_stop`), поток рассылки заводится только таким.
 - Пауза: `pause_action` — способность драйвера (атрибут класса `BaseDeviceDriver`, умолчание `None`): `(op, args)`,

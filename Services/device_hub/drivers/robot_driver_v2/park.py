@@ -420,27 +420,32 @@ def safe_stop_via_park(
     wait: Callable[[int, float], dict | None],
     deadline: float,
 ) -> dict:
-    """Безопасная остановка робота v2 до срока (F1s, Д3): park и ожидание своего итога до ``deadline``.
+    """Безопасная остановка робота v2 (F1s, Д3): park и ожидание своего итога до ``deadline``.
 
     ``call`` / ``current_seq`` / ``wait`` — вызываемые драйвера (``call``, ``park_current_seq``, ``park_wait``);
     ``deadline`` — абсолютный ``time.monotonic()``, может быть <= now. Блокирующая: зовут из потока исполнителя,
     не из тика и не под ``_mlock``, как ``wait_terminal``. Время — реальное (``time.monotonic()``): часы драйвера
     (``FakeClock``) здесь не годятся, ``park_wait`` ждёт реальное время.
-    Логика: срок уже вышел — park не зовём (код ``device.safe_stop.deadline``); ``call("park")`` принят — ждём
-    его ``seq``; отказ «идёт основная остановка робота» — присоединяемся к ``current_seq()`` (вторая запись PARK
-    на провод не уходит); иной отказ — ``device.safe_stop.refused``. Итога нет к сроку — ``...deadline`` (park
-    идёт дальше своим сроком); ``done`` — ``{"status": "ok"}``; ``failed`` — ``...park_failed``. Любое исключение
-    — ``device.safe_stop.error`` и запись в лог, наружу не бросает. Срок park — остаток до ``deadline``, зажатый
-    в 1..60 с (границы ``_PARK_TIMEOUT_MIN_S`` / ``_PARK_TIMEOUT_MAX_S``).
+    Логика: ``deadline`` не впереди (прошёл, равен now, ``NaN``, ``-inf``) — park не зовём (код
+    ``device.safe_stop.deadline``); ``call("park")`` принят — ждём его ``seq``; отказ «идёт основная остановка
+    робота» — присоединяемся к ``current_seq()`` (вторая запись PARK на провод не уходит); иной отказ —
+    ``device.safe_stop.refused``. Итога нет к сроку — ``...deadline`` (park идёт дальше своим сроком); ``done``
+    — ``{"status": "ok"}``; ``failed`` — ``...park_failed``. Любое исключение — ``device.safe_stop.error`` и
+    запись в лог, наружу не бросает.
+
+    Сроки: park идёт со своим сроком (``params.park_timeout_s``, иначе 30 с), от ``deadline`` он не зависит.
+    Возврат — не позже ``deadline`` плюс время приёма park: приём (``call``) синхронный и сроком не ограничен,
+    своего потока здесь нет — общий срок держит вызывающий. Один ``wait`` — не дольше 60 с, поэтому при
+    ``deadline`` дальше 60 с ответ ``...deadline`` придёт раньше срока.
     """
     try:
-        if deadline <= time.monotonic():
+        if not deadline > time.monotonic():  # прошёл, равен, NaN, -inf
             return {
                 "status": "error",
                 "code": "device.safe_stop.deadline",
                 "message": "срок safe_stop уже вышел",
             }
-        reply = call("park", {"timeout_s": float(min(60, max(1, deadline - time.monotonic())))})
+        reply = call("park", {})  # срок park — свой, не остаток safe_stop
         if reply.get("accepted") is True:
             seq = reply["seq"]
         elif reply.get("message") == TEXT_PARKING:
@@ -451,7 +456,8 @@ def safe_stop_via_park(
                 "code": "device.safe_stop.refused",
                 "message": str(reply.get("message")),
             }
-        value = wait(seq, max(0.0, deadline - time.monotonic()))
+        # остаток — после приёма park; потолок 60 с: +inf и 1e12 в Condition дают OverflowError
+        value = wait(seq, min(60.0, max(0.0, deadline - time.monotonic())))
         if value is None:
             return {
                 "status": "error",

@@ -216,7 +216,8 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
 
         Pre: ``deadline`` — абсолютный ``time.monotonic()``, может быть <= now; зовёт поток исполнителя, не тик
         и не под замками драйвера. Post: ``None``, либо dict со ``status`` в {"ok","error"}; при ``error`` —
-        ``code`` из ``spi.SAFE_STOP_CODES``; возврат не позже ``deadline`` плюс небольшой запас; не бросает.
+        ``code`` из ``spi.SAFE_STOP_CODES``; не бросает. Возврат не позже ``deadline`` плюс время приёма остановки
+        прибором (у робота v2 — приём park): приём синхронный и сроком не ограничен; общий срок держит вызывающий.
         Хаб прибор с ответом ``None`` пропускает. Мгновенный стоп нового вида зовётся ``stop`` или ``abort``
         (``PAUSE_OPS``, ``base.py:37``); ``pause_action`` с другим именем (``halt``) -> ``TypeError``
         (``base.py:152-153``).
