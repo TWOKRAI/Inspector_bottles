@@ -83,13 +83,21 @@ CHAIN: lead(DESIGN) -> tester(слепой, до кода) -> you(REDS, hazard, 
     Под замком транспорта флаг НЕ проверять. Это доказывается сторожем
     `test_run_in_flight_then_stop_last_write_is_stop`; красный после Д1-Д12 — стоп, лиду.
 Д14. (решение 5) В `BaseDeviceDriver` атрибут класса `stop_without_link: bool = False`; в `VfdDriver` свойство:
-    транспорт `bridge` И `desired_connected` И не `disconnect_pending`. Читать только как
+    транспорт `bridge` И `desired_connected`. Читать только как
     `getattr(driver, "stop_without_link", False) is True`. `_pause_pick`: драйвер есть, не подключён, флаг и
     действие паузы — `stop` -> отбор как у подключённого, НЕ `skipped` (эта ветка раньше ветки Д7). `_pause_one`:
     для такого прибора и `op == "stop"` зовёт `driver.call`, а не `manager.call` (тот отказывает неподключённому;
     это же закрывает обрыв между отбором и вызовом). Дальше по Д4/Д5; `message` результата паузы содержит T.
     Прибор, ни разу не подключённый с запуска, и ПЧ после исчерпания попыток имеют `desired_connected = False` ->
     как сегодня. Прямой `tcp`/`rtu` — как сегодня.
+    Находки слепого тестера (2026-12-08), так и задумано:
+    - плагин ставит `desired_connected = False` РАНЬШЕ `disconnect()` (`plugin.py:861-864`), `VfdDriver.disconnect()`
+      сам намерение не меняет; тест явного отключения повторяет этот порядок;
+    - `disconnect_pending` у ПЧ всегда `False` (`request_disconnect` не переопределён), поэтому его в условии нет;
+    - рецепты букв: `max_reconnect_attempts: 0`, решение 5 действует всё время без связи; где лимит по умолчанию (3,
+      шаг 3 с), примерно через 6 с `desired_connected` падает и неписаный ещё стоп паузой не требуется (стоп, уже
+      ждущий записи, держит Д7 до «Подключить» или «Отключить»);
+    - отключение НОСИТЕЛЯ оператором ПЧ не отключает: пауза `error`, выход — подключить носитель или отключить ПЧ.
 
 ## FILES (complete list — nothing else; need another file -> stop and ask the lead)
 
@@ -106,7 +114,7 @@ CHAIN: lead(DESIGN) -> tester(слепой, до кода) -> you(REDS, hazard, 
 9. `Services/device_hub/tests/test_spi_contract.py` — литерал про `needs_link` стопа ПЧ
 10. `Services/device_hub/tests/test_no_private_driver_state.py` — `_SCANNED_FILES` 98 -> 100 (файл исполнителя и файл
     слепой приёмки `test_vfd_stop_unconfirmed_acceptance.py`)
-11. `Plugins/hub/device_hub/tests/test_stop_not_blocked.py` — REDS 9, 10
+11. `Plugins/hub/device_hub/tests/test_stop_not_blocked.py` — REDS 10, 11 и сторож Д13
 12. README, STATUS, DECISIONS `Services/device_hub`; README, DECISIONS `Services/modbus` и `Services/vfd_comm`
 
 ## REDS (predicted red tests)
@@ -130,8 +138,9 @@ CHAIN: lead(DESIGN) -> tester(слепой, до кода) -> you(REDS, hazard, 
 10. `test_stop_not_blocked.py::test_vfd_stop_via_busy_bridge`
 11. `::test_vfd_stop_reaches_driver_when_bridge_link_down` — через хаб: `code: stop_unconfirmed`, не «не подключено»
 12. `test_vfd_stop_bridge_busy.py::test_pause_attempts_stop_when_link_lost_before` — связь пропала, стоп ещё не
-    пытались: `pause_all` даёт `error` с «нет связи с мостом»; после возврата носителя такт пишет стоп, до того
-    `run` отклонён
+    пытались: `pause_all` даёт `error`; после возврата носителя такт пишет стоп, до того `run` отклонён. Носитель
+    отключён через менеджер (клиента нет) — текст «нет связи с мостом»; обрыв на проводе (клиент есть, Д4) — «запись
+    не прошла»
 13. `::test_explicit_disconnect_drops_pending_stop` — literal WARNING из Д9, `pause_all` даёт `skipped`
 
 Сторожа, не RED (зелёные и до кода): прямой ПЧ (`tcp`) отвечает на стоп и зовёт транспорт без нового аргумента;
