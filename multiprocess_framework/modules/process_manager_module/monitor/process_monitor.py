@@ -113,14 +113,16 @@ class DroppedKeys:
         names = tuple(sorted(set(keys)))
         if self._series.get(process) == names:
             return
-        self._series[process] = names
         shown = ", ".join(repr(name[:_DROPPED_NAME_MAX_LEN]) for name in names[:_DROPPED_NAMES_MAX])
         more = len(names) - _DROPPED_NAMES_MAX
         tail = f" и ещё {more}" if more > 0 else ""
-        self._emit(
-            f"Monitor: процесс {process[:_DROPPED_NAME_MAX_LEN]!r}: "
+        process_name = str.__str__(process) if isinstance(process, str) else str(process)
+        message = (
+            f"Monitor: процесс {process_name[:_DROPPED_NAME_MAX_LEN]!r}: "
             f"срезаны ключи причин листа готовности: {shown}{tail}"
         )
+        self._series[process] = names  # серия открыта только после того, как текст сформирован
+        self._emit(message)
 
 
 def normalize_leaf(name: str, raw: dict, drops: DroppedKeys | None = None) -> dict:
@@ -151,18 +153,21 @@ def normalize_leaf(name: str, raw: dict, drops: DroppedKeys | None = None) -> di
         and type(raw.get("paused", False)) is bool
     )
     if valid:
-        leaf = dict(raw)
-        cut: list[str] = []
-        if "reasons" in raw:
-            known: list[dict] = []
-            for reason in reasons:
-                kept, dropped = known_reason(reason)
-                known.append(kept)
-                cut.extend(dropped)
-            leaf["reasons"] = known
-        if drops is not None:
-            drops.note(name, tuple(cut))
-        return leaf
+        try:
+            leaf = dict(raw)
+            cut: list[str] = []
+            if "reasons" in raw:
+                known: list[dict] = []
+                for reason in reasons:
+                    kept, dropped = known_reason(reason)
+                    known.append(kept)
+                    cut.extend(dropped)
+                leaf["reasons"] = known
+            if drops is not None:
+                drops.note(name, tuple(cut))
+            return leaf
+        except Exception:  # noqa: BLE001 — враждебный ключ причины (бросающий ``__eq__``) = негодный лист, не падение приёма
+            pass
     reason = {
         "node": name,
         "severity": "failure",

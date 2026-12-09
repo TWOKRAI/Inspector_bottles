@@ -883,7 +883,9 @@ class PluginOrchestrator:
             if key in (ReadinessReasonKey.SEVERITY, ReadinessReasonKey.REASON):
                 continue
             if key in (ReadinessReasonKey.NODE, ReadinessReasonKey.SOURCE):
-                cut.append(key)  # оркестратор пересобирает их сам
+                cut.append(
+                    str.__str__(key)
+                )  # оркестратор пересобирает их сам; ``node`` / ``source`` — ``str`` по равенству
             elif key in READINESS_REASON_OPTIONAL_KEYS and isinstance(value, str):
                 extras[key] = str.__str__(value)
             else:
@@ -916,14 +918,15 @@ class PluginOrchestrator:
         series = tuple(sorted(names))
         if self._readiness_drop_series.get(key) == series:
             return
-        self._readiness_drop_series[key] = series
         shown = ", ".join(repr(name[:_DROPPED_NAME_MAX_LEN]) for name in series[:_DROPPED_NAMES_MAX])
         more = len(series) - _DROPPED_NAMES_MAX
         tail = f" и ещё {more}" if more > 0 else ""
-        self._services.log_warning(
+        message = (
             f"PluginOrchestrator[{self._services.name}]: readiness() '{plugin.name}': "
             f"срезаны ключи причин: {shown}{tail}"
         )
+        self._readiness_drop_series[key] = series  # серия открыта только после того, как текст сформирован
+        self._services.log_warning(message)
 
     @property
     def readiness_keys_dropped(self) -> int:

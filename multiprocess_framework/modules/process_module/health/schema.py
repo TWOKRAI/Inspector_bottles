@@ -189,7 +189,8 @@ def known_reason(reason: dict) -> tuple[dict, tuple[str, ...]]:
         elif key in READINESS_REASON_OPTIONAL_KEYS and _optional_is_valid(key, value):
             kept[key] = value
         else:
-            cut.append(key if isinstance(key, str) else type(key).__name__)
+            # Имя — встроенный ``str``: подкласс плагина (враждебные ``__lt__`` / ``__getitem__``) дальше не доходит.
+            cut.append(str.__str__(key) if isinstance(key, str) else type(key).__name__)
     return kept, tuple(sorted(cut))
 
 
