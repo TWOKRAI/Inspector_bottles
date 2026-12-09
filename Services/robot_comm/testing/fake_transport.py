@@ -57,7 +57,8 @@ class FakeRobotTransport:
             self.core.tick()
         return self.core.read(address, count)
 
-    def transaction(self, ops: list[tuple]) -> bool:
+    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
+        # Замка у двойника нет: срок принимается ради сигнатуры (F1b) и ничего не меняет
         self._check("transaction")
         self.transactions.append(list(ops))
         for kind, address, value in ops:

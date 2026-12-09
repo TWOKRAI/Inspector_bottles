@@ -35,8 +35,8 @@ class DeviceTransport(Protocol):
         """Читать блок holding-регистров."""
         ...
 
-    def transaction(self, ops: list[tuple]) -> bool:
-        """Атомарная серия записей (маркер — последним)."""
+    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
+        """Атомарная серия записей (маркер — последним). ``lock_timeout_s`` — срок на замок (F1b)."""
         ...
 
 
@@ -121,6 +121,6 @@ class RobotClientProtocol(Protocol):
         """Читать регистры робота (мост для vfd_comm)."""
         ...
 
-    def transaction(self, ops: list[tuple]) -> bool:
-        """Атомарная серия записей (мост для vfd_comm)."""
+    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
+        """Атомарная серия записей (мост для vfd_comm). ``lock_timeout_s`` — срок на замок (F1b)."""
         ...

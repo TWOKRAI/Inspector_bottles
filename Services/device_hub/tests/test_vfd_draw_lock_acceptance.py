@@ -37,7 +37,7 @@ class _Transport:
     def __init__(self) -> None:
         self.writes: list[list[tuple]] = []
 
-    def transaction(self, ops: list[tuple]) -> bool:
+    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
         self.writes.append(list(ops))
         return True
 

@@ -66,6 +66,11 @@ register_map=DIRECT_MAP)` + клиентский код команд GD20 (1=FWD
 Полей heartbeat/comm_errors там нет — они существуют только в мосте
 (`VFDStatus` допускает None).
 
+## Срок на замок для стопа (F1b)
+
+`VfdClient.stop(lock_timeout_s=None)`: `None` — как раньше (транспорт зовётся без нового аргумента); иначе срок уходит
+в `transaction(ops, lock_timeout_s=...)`, и занятый замок носителя даёт `ModbusBusyError` без кадров.
+
 ## Масштабирование
 
 Новый регистр ПЧ = строка в `core/registers.py` (+ точечная ретрансляция в

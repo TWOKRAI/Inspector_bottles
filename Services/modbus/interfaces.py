@@ -38,8 +38,12 @@ class RegisterTransport(Protocol):
         """Читать блок holding-регистров."""
         ...
 
-    def transaction(self, ops: list[tuple]) -> bool:
-        """Атомарная серия записей: ("w", addr, value) | ("wm", addr, [vals])."""
+    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
+        """Атомарная серия записей: ("w", addr, value) | ("wm", addr, [vals]).
+
+        ``lock_timeout_s`` (F1b, Д1): ``None`` — ждать замок сколько нужно; иначе замок не взят за срок —
+        ``ModbusBusyError`` до первого кадра.
+        """
         ...
 
 

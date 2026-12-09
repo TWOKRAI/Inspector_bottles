@@ -24,8 +24,8 @@ class VfdClientProtocol(Protocol):
         """Сменить частоту на ходу."""
         ...
 
-    def stop(self) -> bool:
-        """Остановить."""
+    def stop(self, lock_timeout_s: float | None = None) -> bool:
+        """Остановить. ``lock_timeout_s`` — срок ожидания замка транспорта (F1b); ``None`` — ждать как раньше."""
         ...
 
     def reset_fault(self) -> bool:

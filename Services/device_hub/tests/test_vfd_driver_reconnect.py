@@ -27,7 +27,7 @@ class StubTransport:
     def read_registers(self, address: int, count: int = 1) -> list[int]:
         return [self.holding.get(address + i, 0) for i in range(count)]
 
-    def transaction(self, ops: list[tuple]) -> bool:
+    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
         for kind, addr, value in ops:
             if kind == "w":
                 self.holding[addr] = int(value)

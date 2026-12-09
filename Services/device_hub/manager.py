@@ -378,10 +378,30 @@ class DeviceManager(BaseManager, ObservableMixin):
         """Отбор устройства для паузы: ``(op, args)`` — слать; ``dict`` — готовый результат ``skipped``."""
         dev_id = entry.id
         driver = self.get_driver(dev_id)
-        if driver is None or not driver.is_connected:
+        if driver is None:
             return {"status": "skipped", "reason": "not_connected"}
+        if not driver.is_connected:
+            # F1b, Д14: ПЧ, который хотят подключённым, получает стоп и без связи (ответ честно скажет, записан ли).
+            # Эта ветка раньше Д7: отбор как у подключённого. Без флага — Д7, иначе как раньше.
+            # Флаги читаются как ``driver.<имя> is True`` (образец ``disconnect_pending``): атрибуты класса базы, а
+            # ``getattr`` к драйверу в менеджере запрещён сторожем ``test_no_duck_typing_on_drivers``.
+            if driver.stop_without_link is True and self._pause_choice(entry, driver)[0] == "stop":
+                pass
+            elif driver.stop_write_pending is True:
+                # Д7: стоп уже пытались записать и не смогли — пауза не подтверждается (раньше ``skip``)
+                return {"status": "error", "op": "stop", "message": driver.stop_unconfirmed_text or ""}
+            else:
+                return {"status": "skipped", "reason": "not_connected"}
         if dev_id in skip:
             return {"status": "skipped", "reason": "already_stopped"}
+        action = self._pause_choice(entry, driver)
+        if action is None:
+            return {"status": "skipped", "reason": "no_pause_action"}
+        return action
+
+    def _pause_choice(self, entry: DeviceEntry, driver: Any) -> tuple[str, dict] | None:
+        """Действие паузы прибора: годное ``params.pause_action``, иначе ``pause_action`` драйвера; ``None`` — нет."""
+        dev_id = entry.id
         cls = type(driver)
         action = getattr(cls, "pause_action", None)
         override = (getattr(entry, "params", None) or {}).get("pause_action")
@@ -395,8 +415,6 @@ class DeviceManager(BaseManager, ObservableMixin):
                     self._pause_warned.add((dev_id, repr(override)))
                 if first:
                     logger.warning(f"device_hub: {dev_id}: params.pause_action негоден — взято действие драйвера")
-        if action is None:
-            return {"status": "skipped", "reason": "no_pause_action"}
         return action
 
     @staticmethod
@@ -420,7 +438,13 @@ class DeviceManager(BaseManager, ObservableMixin):
     def _pause_one(self, dev_id: str, op: str, args: dict, results: dict[str, dict]) -> None:
         """Одна команда паузы устройству (поток ``pause-<id>-<k>`` или вызывающий поток); итог — в ``results``."""
         try:
-            reply = self.call(dev_id, op, dict(args))  # копия: dict внутри ClassVar общий, драйвер вправе его менять
+            driver = self.get_driver(dev_id)
+            if op == "stop" and driver is not None and driver.stop_without_link is True:
+                # Д14: ``call`` отказывает неподключённому — стоп ПЧ идёт мимо него (это же закрывает обрыв
+                # между отбором и вызовом); ответ драйвера честно говорит, записан ли стоп
+                reply = driver.call(op, dict(args))
+            else:
+                reply = self.call(dev_id, op, dict(args))  # копия: dict внутри ClassVar общий, драйвер вправе менять
             if isinstance(reply, dict) and reply.get("status") == "ok":
                 outcome = {"status": "ok", "op": op}
             else:
