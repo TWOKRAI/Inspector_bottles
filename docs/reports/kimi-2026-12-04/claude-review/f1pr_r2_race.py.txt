@@ -1,0 +1,16 @@
+"""Flag checked outside the executor lock (the wrapper in proto2 does exactly that and passes all 25 literals)."""
+import threading, proto2 as Q, r1proto as P
+from multiprocess_framework.modules.worker_module import keyed_executor as ke
+Q.patch(); P.V["n"] = 0; Q.V["n"] = 0
+gate = threading.Event(); inside = threading.Event(); Orig = ke._Op
+def slow_op(action, key, reply, sticky=None):
+    if threading.current_thread().name == "racer": inside.set(); gate.wait(3)
+    return Orig(action, key, reply, sticky)
+ke._Op = slow_op
+def X(r):
+    r.run("vfd_get_status", "p1", 0.6); k = P.Call()
+    t = threading.Thread(target=lambda: r.cm.handle_command({"command": "vfd_run", "data": {"device_id": "p2"}}, reply=k.reply), name="racer", daemon=True)
+    t.start(); assert inside.wait(1)
+    r.ev.clear(); r.tick(); held = r.em.describe()["executors"]["device_io"]["held"]; gate.set(); at = r.until(r.paused); k.done.wait(2)
+    raise AssertionError(f"held after tick 1={held}; vfd_run p2 reply={k.r}; p2 wire={r.d['p2'].wire}; PAUSED at {at:.2f}s")
+o = {}; t = threading.Thread(target=P.scen, args=(X, o), daemon=True); t.start(); t.join(20); print(o.get("X", "hang")[4:])

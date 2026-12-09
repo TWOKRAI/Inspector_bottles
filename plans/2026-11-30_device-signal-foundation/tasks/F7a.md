@@ -21,6 +21,9 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       `remove` `:646`). Новый метод `DeviceManager.rebuild_driver(dev_id)`: `disconnect` -> `self._drivers.pop(dev_id)` под
       `_registry_lock` -> `connect` (драйвер строится фабрикой заново и читает новые `params` в `__init__`). Носитель:
       зависимые мосты уходят в деградацию прежним каскадом (`:698`) и подключаются после носителя (Д3).
+  Д2а. (вердикт `cto` 2026-12-05 §7: дыра в брифе) Описать отказ `connect` в `rebuild_driver` ПОСЛЕ того, как старый
+      драйвер уже снят: что видит оператор, в каком состоянии прибор и зависимые мосты, кто повторяет подключение.
+      Вердикт поведение не задаёт — лид задаёт его и литерал до RED; тест обязателен.
   Д3. `plugin.py::cmd_device_sync_set` (`:1013` main) идёт на потоке приёма — пересоздание там НЕ делать (гонка с тактом
       прибора вне `_conn_queue`). Записям с `would_change -> True` и связью — `self._conn_queue.put(("rebuild", dev_id))`;
       `_process_conn_queue` (`:567`) на потоке супервизора связи зовёт `rebuild_driver` (новая ветка рядом с `"connect"`).

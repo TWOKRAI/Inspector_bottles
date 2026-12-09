@@ -1,0 +1,2 @@
+registry: defects.md
+| C-NN | **Плавающий тест `test_stop_during_program_after_drop[request_stop-*]`** (`Services/device_hub/tests/test_r2s1a_hazards.py`): тест не задавал, жив ли поток программы в момент `request_stop`; если поток кончился раньше, на проводе `[1]` вместо `[2]`. Родственник C-183, там вариант `disconnect` | один раз в полном наборе `Services/device_hub` 2026-12-08 (1507 passed, 1 failed, ветка `feat/kimi-servo` `0b6640426`); по отдельности 40/40 зелёных; навязанный порядок краснеет 2 из 2 | правка теста в `feat/kimi-servo`, закрывается слиянием волны 1б |

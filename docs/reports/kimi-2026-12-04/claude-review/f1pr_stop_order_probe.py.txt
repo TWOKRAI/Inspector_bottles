@@ -1,0 +1,42 @@
+"""Улика к F1p-R, решение лида 7. Прогон на 84f248c10 (cto-servo), 2026-12-06.
+
+Вывод:
+order: ['plugins-stop', 'submit_returned=False', 'workers', 'executors', 'plugins', 'hooks']
+answers: [{'success': False, 'error': 'system_stopping'}]
+complete=True, errors=()
+"""
+
+
+from multiprocess_framework.modules.base_manager import open_scope
+from multiprocess_framework.modules.worker_module import WorkerManager
+from multiprocess_framework.modules.worker_module.executor_manager import ExecutorManager
+
+order: list[str] = []
+answers: list = []
+
+wm = WorkerManager("w")
+wm.initialize()
+em = ExecutorManager("e", worker_manager=wm)
+em.initialize()
+
+root = open_scope("probe", budget_s=5.0)
+work = root.child("work", budget_s=4.0)
+work.own(lambda: order.append("hooks"), name="hooks", kind="callable")
+work.own(lambda: order.append("plugins"), name="plugins", kind="callable")
+work.own(lambda: (order.append("executors"), em.shutdown()), name="executors", kind="callable")
+em.attach_scope(work.child("executor_manager-scope"))
+em.create("device_io", {"max_workers": 4})
+work.own(lambda: (order.append("workers"), wm.shutdown()), name="workers", kind="callable")
+
+
+def plugins_stop() -> None:
+    order.append("plugins-stop")
+    ok = em.get("device_io").submit(lambda: {"status": "ran"}, frozenset({"p2"}), answers.append)
+    order.append(f"submit_returned={ok}")
+
+
+work.own(plugins_stop, name="plugins-stop", kind="callable")
+report = root.close()
+print("order:", order)
+print("answers:", answers)
+print("report:", report)

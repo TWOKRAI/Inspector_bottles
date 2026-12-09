@@ -25,6 +25,9 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       старте (загрузка реестра). Запись из файла, потом пришедшая в `device_sync_set`, — строго.
       `bad_value` известного ключа -> одна WARNING и умолчание (ключи безопасности закрывают, правило 2.7d M1).
   Д4. Поле версии формата и опечатка верхнего ключа записи — задача F7d (другие файлы).
+  **Одно правило для F7b и F7d (решение 32; вердикт `cto` 2026-12-05 §7):** неизвестный ключ в записи из рецепта — отказ
+  подключения; в записи из старого файла реестра — WARNING.
+      `device_upsert` — строгий путь, как в Д3.
 
 FILES (complete list — nothing else; need another file -> stop and ask the lead):
   1. `Services/device_hub/registry/check.py` — новый (Д2)

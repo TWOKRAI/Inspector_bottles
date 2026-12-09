@@ -6,6 +6,10 @@
 - **Dependencies:** F1k, F1c; R215 (2.15f правит `plugin_orchestrator.py` первой). Перед F1a (хаб ставит метку) и F4
   (общий оркестратор). `plugins/base.py`: F1c → F1p → F8f. Правило — `design.md` §8а (вердикт `cto`, круг 2)
 
+> **2026-12-06: CHANGES REQUESTED** (ревью `servo-f1.md`, вердикт `cto` 2026-12-05). Переделка — [`F1p-R.md`](F1p-R.md).
+> Д2, Д3, Д5 и источник меченых исполнителей в Д1 (`describe()`) **заменены**; барьера и двух захватов нет. Д4
+> (сигнатура `_do_pause`) действует, дополнен в F1p-R. Литералы R1–R7 на проводе действуют, остальное — по F1p-R.
+
 TASK: F1p — переход RUNNING -> PAUSED процесса снимает ждущие команды исполнителей с меткой `preempt_on_pause`; пауза подтверждена только проходом, при снятии которого ничего не исполнялось     PLAN: plans/2026-11-30_device-signal-foundation/plan.md
 ROLE: teamlead
 CHAIN: lead(DESIGN) -> tester(RED слепо по R1–R5) -> you(шаг 0, GREEN, хазард-тесты, break-injection) -> reviewer(concurrency)

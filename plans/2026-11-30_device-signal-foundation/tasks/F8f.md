@@ -15,6 +15,9 @@ DESIGN (decided by the lead — you type it, you do not derive it):
       `services.contract_registry.register(name, model, params_in_data=True)`. Ключ `contract` — в `_COMMAND_OPTION_KEYS`
       (`plugins/base.py:42`, иначе он уходит в «неизвестные опции»). Реестр создаётся только при `router_manager`
       (`builtin_commands.py:4343-4356`): нет реестра — WARNING один раз, команда регистрируется как прежде. Повтор того же ключа с той же моделью — без ошибки; с другой — ошибка регистрации плагина.
+  Уточнение (вердикт `cto` 2026-12-05 §7): `services` в `services.contract_registry` — объект сервисов процесса
+      (`IProcessServices`); реестр контрактов — объект ядра (`message_module/contracts/registry.py`), **не слой
+      `Services/`**. Задача из `Services/` ничего не импортирует.
   Д2. `introspect.capabilities` ничего не правит: `builtin_commands.py:1054-1073` уже берёт `params_schema` из реестра.
   Д3. Проверка по проводу остаётся «warn» (`message_module/DECISIONS.md:124`); отказ по аргументам — у владельца команды (F8).
   Д4. ADR в `process_module/DECISIONS.md`: одна форма типов аргументов — `params_schema` (12 §3.5 п.2); `OpSpec.args_schema`
