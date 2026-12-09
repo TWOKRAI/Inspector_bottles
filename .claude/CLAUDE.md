@@ -23,7 +23,7 @@ Covers the lead too: the main session does not load `project-rules`.
 
 Unclear which mode → ask the user.
 
-## Test authorship — three roles, three defect classes (STRICT)
+## Test authorship — three roles, three defect classes
 
 Green never means correct on its own. Full text: `docs/claude/LEAD_RULES.md` → «Test authorship».
 - Three roles: blind `tester` (acceptance criteria) / author (hazard tests: races, reentrancy, ordering) / `reviewer` (reproduces by running).
@@ -49,28 +49,33 @@ answer; follow it and only speak up when deviating.
 | 2. Implementation | `developer` (Middle) / `teamlead` (Senior+) | per the threshold rule in the global CLAUDE.md. Sonnet implements any task with a precise DESIGN, threaded ones included once stage 0 ran; `teamlead` keeps design-level concurrency decisions. I keep the spec, the acceptance and the measurements. |
 | 3. Break-injection | me for the predictions and the verdict; the mechanical run goes to an agent (owner 2026-10-12, section below) | against **both** test sets — the author's and the tester's. Predictions written before the run. |
 | 4. Live stand | me | numbers, not adjectives; `backend_ctl` over reading source. |
-| 5. Review | `reviewer`, **after every task with code** — no exceptions | synchronous (`run_in_background: false`), findings must carry input → observed output. Model by class (below). A plan may batch it into one review per wave on the combined diff, if nothing merges before that review. |
+| 5. Review | `reviewer`, **every task with code is reviewed before it merges** | synchronous (`run_in_background: false`), findings must carry input → observed output. Model by class (below). Default (owner, 2026-12-09): one review per wave on the combined diff, nothing merges before it — a fresh reviewer costs ~56k context whatever the diff size. A task gets its own review before the next one starts when later tasks build on its design or interfaces: a defect found after them costs rework of all of them. |
 | 6. Live defect that is not obvious | `investigator` | instead of digging in the main context; first a Haiku inventory of the run's logs (every directory, every process incarnation, first/last line, time gaps). |
 | 7. Mechanical runs and lookups | `haiku` agent (`junior` / `Explore` / `model: "haiku"`) | injection matrix from the lead's predictions, stand number collection, inventories; brief under ~100K context, effort ≥ medium, output pasted. |
 
-- **Model by class, stages 0 and 5:** Opus only for the branch review before merge and for verdicts on live defects. Everything else is `reviewer` with `model: "sonnet"`: per-task stage-5 review (threads, IPC, lifecycle included), stage 0 of every task, plan reviews, every repeat round — to the same agent via `SendMessage`. Senior+ stage 0 is under evaluation (owner, 2026-10-26): on the 6 Senior+ tasks the coordinator marks in its queue, run it twice in parallel — `sonnet` and `opus`, same brief; protocol, file names and the decision rule: `docs/reports/2026-10-26_stage0-eval.md` §2–§4. This sentence is removed when the 6th task is scored. History and evidence: `docs/claude/LEAD_RULES.md` → «Task launch convention».
+- **Model by class, stage 5 — the reviewer is never a lower tier than the author (owner, 2026-12-09).** A weaker reviewer misses what a stronger author got subtly wrong, so the author's model sets the floor:
+  - `developer` (Sonnet) or `junior` (Haiku) wrote it → `reviewer` with `model: "sonnet"`; `model: "opus"` when the task is complex: threads, IPC, process lifecycle, or a design later tasks build on.
+  - `teamlead`, the lead's own solo work, or any other Opus author → `reviewer` with `model: "opus"`, or `cto` when the task is a phase gate or an architecture decision. Never `sonnet`.
+  - A wave review takes the floor of the strongest author in the wave.
+  - The branch review before merge and verdicts on live defects: Opus. Repeat rounds go to the same agent via `SendMessage`, so they keep its model.
+- **Model by class, stage 0 and plan reviews:** `reviewer` with `model: "sonnet"`. Senior+ stage 0 is under evaluation (owner, 2026-10-26): on the 6 Senior+ tasks the coordinator marks in its queue, run it twice in parallel — `sonnet` and `opus`, same brief; protocol, file names and the decision rule: `docs/reports/2026-10-26_stage0-eval.md` §2–§4. This sentence is removed when the 6th task is scored. History and evidence: `docs/claude/LEAD_RULES.md` → «Task launch convention».
 - Never run the tester twice on one mechanism: a second acceptance pass = my injection matrix plus `reviewer`.
 - Name the forbidden paths in the tester prompt too; carry its file back into the main tree afterwards.
 - Solo (no subagent for stage 2) only for trivial work — 1–3 files, under ~80 lines, no new mechanism — and it must be said out loud. Stages 1, 3 and 5 have no solo variant.
 
 Refinements and history: `docs/claude/LEAD_RULES.md` → «Task launch convention».
 
-## The lead coordinates and controls — it does not execute (owner's decision, 2026-10-12, STRICT)
+## The lead coordinates and controls — it does not execute (owner's decision, 2026-10-12)
 
-The main session keeps its context for decisions, not for work. Everything that takes more than a few calls goes to an agent.
-- Pick the agent by the work: `haiku` (junior, docs-writer, memory-classifier, Explore, web-researcher) for mechanical edits, lookups, greps, format checks, simple docs — never design, review verdicts, blind tests or concurrency; `sonnet` (developer, tester, debugger, tech-writer, spec-writer) for ordinary code, tests, docs; `opus` (teamlead, reviewer, investigator, manager, integrator, ai-judge) for design, concurrency, verdicts — `reviewer` runs on `sonnet` by class (above); `cto` = Fable. Never the lead's own context for a run, a matrix of runs, a long read or a long edit.
+The main session keeps its context for decisions, not for work. Delegate when the work would fill that context with output the lead will not need again — a test run, a matrix of runs, a long read, a bulk edit — or when independent parts can run in parallel. A job of a handful of calls the lead does itself: a brief and a summary both lose detail, and a lookup the lead repeats after the agent costs twice.
+- Pick the agent by the work: `haiku` (junior, docs-writer, memory-classifier, Explore, web-researcher) for mechanical edits, lookups, greps, format checks, simple docs — never design, review verdicts, blind tests or concurrency; `sonnet` (developer, tester, debugger, tech-writer, spec-writer) for ordinary code, tests, docs; `opus` (teamlead, reviewer, investigator, manager, integrator, ai-judge) for design, concurrency, verdicts — `reviewer`'s model follows the author's tier (above); `cto` = Fable.
 - One executor per task (owner, 2026-10-26): the implementer owns its code, the diagnosis of every red against it (it never edits a blind tester's test: a red it judges a wrong test goes to the lead) and the injection patches on its files; re-summon it by agentId instead of adding a `debugger` or a second `developer` on the same files. `debugger` from the start for code no agent of the task wrote; on the author's 3rd iteration, one `debugger` diagnosis, still red → `teamlead`. `tester` and `reviewer` stay independent. A task past stage 2 when this text reaches your tree finishes under the old chain. If the author's agentId is lost or its spend passed the «Persistent agents» mark, a fresh developer briefed with the author's report file and the diff is the same executor. Rule: `project-rules` §5; reason: `docs/claude/LEAD_RULES.md` → «One executor per task».
 - A small fix (a few lines, one file) — the lead may do it itself. Larger — hand it to an agent that already holds the context of the topic (re-summon by agentId with `SendMessage`); a new agent only when none fits or the held context would bias the work (tester, round-1 reviewer stay fresh).
 - What stays with the lead: the spec and acceptance, the predictions written BEFORE any injection run, reading the verdict against them, merge decisions, the owner's questions. The mechanical run of an injection matrix, a stand measurement or a bulk edit is delegated with the lead's predictions in the prompt; the agent reports observed-versus-predicted in a short table.
 - Read agent reports as summaries: the full output lives in the report file the agent writes; the lead opens a file only to check a claim that decides something.
 - Keep the agentId table in the handoff; at a boundary prefer `/clear` + handoff over a long main context (`.claude/skills/project-rules/session-boundaries.md`).
 
-## Subagents are background by default (STRICT)
+## Subagents are background by default
 
 Three Claude Code behaviours sit underneath the rules above, and each one fails **silently** —
 nothing errors, the guarantee just stops holding. Rows 1 and 3 are in the docs (code.claude.com
@@ -85,7 +90,7 @@ nothing errors, the guarantee just stops holding. Rows 1 and 3 are in the docs (
 `/review` is a fast single-pass PR review; `/code-review` is the multi-agent one and **runs in
 the background** — for a verdict this project's rules will accept, drive `reviewer` directly instead.
 
-## Shared machine — one coordinator session gives out load windows (owner, 2026-10-13, STRICT)
+## Shared machine — one coordinator session gives out load windows (owner, 2026-10-13)
 
 - A **separate** coordinator session (skill `coordinator`) owns `D:\PROJECT_INNOTECH\Inspector_vision\machine.lock`; a lane takes its own window and merge slot from the gate (owner, 2026-10-27): `machine_gate.sh request|wait|release|extend <session> …` (only when it can start NOW) and `merge-begin|merge-end <session> …`. No message for a window, a merge or a report, no «принято»; messages only for a question to the owner, ownership of a file, a finding in foreign code. Details and the start-prompt template — skill `coordinator` §2, §4, §5.
 - Every test or stand command (yours and your agents') goes through `bash "$(git rev-parse --path-format=absolute --git-common-dir)/../scripts/machine_gate.sh" [--timed] heavy|medium|light <session> <cmd...>`;
@@ -122,6 +127,12 @@ Run `Skill: ponytail` before new code, a new dependency or a speculative "make i
 Subagent rules live in `project-rules`; change a rule in the skill, never in an agent. Edit the source in `.claude/plugins/<id>/`, then copy it to the mirror byte for byte.
 `claude-kit upgrade --apply` preserves only `.claude/CLAUDE.md`, `modes/_stack.md`, `settings.local.json`, `commit-layers.txt`; `project-rules`, `team-protocol`, `cto.md` in `.claude/plugins/` get overwritten — `diff` before an upgrade. History: `docs/claude/LEAD_RULES.md` → «Standing rules».
 
+Writing or editing a rule (owner, 2026-12-09, after claude.dev «Unhobbling agent harnesses»):
+- State the goal, why it matters and when the rule applies. Prescribe steps only where their order or completeness matters.
+- No booster words (STRICT, MUST, IMPORTANT, CRITICAL, «no exceptions»): current models read them as an uncalibrated effort signal. Work looks shallow → raise the agent's `effort` before adding a rule.
+- No «double-check your work» rituals and no checker on each step inside a task (each tool call, each edit): the stages above check finished results against acceptance criteria. Hard limits stay as backstops and say what they guard.
+- A rule the current models no longer need is deleted, not kept «just in case». After a large rules change, run `/doctor prompt-audit` (audits CLAUDE.md and skills).
+
 ## Team mode — agents that live in the session (`/dev:team`, since 2026-09-02)
 
 Protocol: `.claude/commands/dev/team.md`. Fable (`cto`) — only phase acceptance / merge gate / arbitration / escalation, never per task.
@@ -142,9 +153,9 @@ Roles, hooks, git, engine limits: `docs/claude/LEAD_RULES.md` → «Team mode».
 
 Measurements: `docs/claude/LEAD_RULES.md` → «Persistent agents».
 
-## Language policy (STRICT)
+## Language policy
 
-**All user-facing output MUST be in Russian. No exceptions.**
+All user-facing output is in Russian: the owner reads Russian. Files only a model reads stay English (last row).
 
 | What | Language | Why |
 |------|----------|-----|

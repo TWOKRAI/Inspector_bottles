@@ -62,7 +62,7 @@ Applies to every refactoring (rename, move, split, API or IPC change): implement
 ## 5. Subagents and scope
 
 - Default output: a report, no commit, no push.
-- Spawning an agent: `model` explicitly as a tier alias (teamlead `opus`, reviewer by class — `.claude/CLAUDE.md` «Model by class», developer/tester
+- Spawning an agent: `model` explicitly as a tier alias (teamlead `opus`, reviewer never below the author's tier — `.claude/CLAUDE.md` «Model by class», developer/tester
   `sonnet`, cto `fable`, junior/docs-writer/Explore/web-researcher `haiku`), `run_in_background: false`
   for reviewer/tester, and its prompt says: do not commit, do not push. Only for a sizeable independent
   track, never to verify your own work.

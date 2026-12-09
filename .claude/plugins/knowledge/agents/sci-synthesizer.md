@@ -30,7 +30,7 @@ Transform fragmented raw content and wiki drafts into comprehensive, comparative
 3. Read existing articles on the topic (Glob by tags and topic folder)
 4. Check `workspace/wiki_index_proposals.md` — see what curator/researcher proposed
 
-## Type -> Folder routing (STRICT)
+## Type -> Folder routing
 
 Before saving ANY wiki file, determine its `type:` and route to the correct folder:
 

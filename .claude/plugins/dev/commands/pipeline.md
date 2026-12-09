@@ -199,7 +199,7 @@ Launch the **tester** agent (Sonnet) in `MODE: regression` (pass it through the 
   - **Iteration 3 (still FAIL)**: one `debugger` diagnosis (report only, `project-rules` §5) → the author applies it → tester retry; still red → **STOP**, escalate to **teamlead** (Opus) — either the spec is inadequate or the architecture needs revisiting
 
 ### 4. Review
-Launch the **reviewer** agent (Opus, `run_in_background: false` — the verdict is needed before step 5):
+Launch the **reviewer** agent (`run_in_background: false` — the verdict is needed before step 5; model never below the author's tier, `.claude/CLAUDE.md` «Model by class»):
 - Pass: `git diff main...HEAD` + the plan + acceptance criteria
 - **reviewer runs, not reads** — reproduces the claimed tests and quotes the output;
   break-injection on every claimed property (revert the implementation → check the red set).
@@ -319,7 +319,7 @@ and around every stage export `PIPELINE_STAGE=S3` (S0…S7). The record per stag
 **Hard-stop rule.** Set the stage budget via `PIPELINE_STAGE_BUDGET=<tokens>`.
 If `tokens_in + tokens_out > budget` — the hook writes a warning to stderr (a Stop-hook cannot
 block the event). The orchestrator, upon seeing a breach (a warning or a jsonl record above
-the threshold), **MUST stop the stage** before moving to the next one and **escalate to
+the threshold), **stops the stage** before moving to the next one and **escalate to
 teamlead** (the stage went over budget → a loop/drift is likely; don't keep burning tokens).
 This is the same discipline as smart-zone (see `CLAUDE.md` → Behavioral additions): the budget is a
 preemptive gate, not a retrospective one.

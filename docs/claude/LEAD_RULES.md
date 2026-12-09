@@ -120,6 +120,7 @@ recorded as evidence for returning it to Opus (ledger:
 (25–29 % of one measured session). Evidence: `docs/reviews/2026-10-17_codereader-multicamera-opus-review.md`
 → «Оценка Sonnet» — the only real defect came from an unreviewed commit; Sonnet-reviewed commits added
 none; Opus at stage 0 would have saved a ~189k rework round.
+2026-12-09 (owner): stage-5 reviewer never below the author's tier; replaces «all per-task reviews on Sonnet».
 
 ## ponytail — when the laziness ladder applies
 

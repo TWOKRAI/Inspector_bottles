@@ -22,7 +22,7 @@ Run the final check before shipping the code:
    test outside the root testpaths (measured in Inspector_bottles, 2026-10-02: ~6.5k
    framework tests).
 
-   **A red gate refuses the ship. No exceptions, no "pre-existing failure".** Any
+   **A red gate refuses the ship, a "pre-existing failure" included** (a red shipped once becomes the new normal). Any
    failed / error / segfault in any gate component → stop, report the failing ids, do
    not continue to the next step. The only legal quarantine is
    `pytest.mark.xfail(strict=True, reason="<issue or OPEN_QUESTIONS link>")` committed

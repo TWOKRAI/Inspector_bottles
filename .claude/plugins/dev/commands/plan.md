@@ -51,7 +51,7 @@ After receiving the plan:
    refusal goes to the owner with the findings listed). Never set
    `Plan review: APPROVED` while it exits non-zero; for a plan directory
    finish step 4 with `python3 scripts/plans_ledger.py approve <plan>`.
-3. **Launch `reviewer` in `MODE: plan`** (subagent_type: "reviewer", model: opus,
+3. **Launch `reviewer` in `MODE: plan`** (subagent_type: "reviewer", model per `.claude/CLAUDE.md` «Model by class»,
    `run_in_background: false`) on the just-written plan file.
    - `CHANGES REQUESTED` → return the list of findings to `manager` for rework.
      One iteration; the second is fixed by the lead directly; there is no third —

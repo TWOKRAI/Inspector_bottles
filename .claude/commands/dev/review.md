@@ -1,8 +1,8 @@
 ---
-description: Run the reviewer agent (Opus) on the finished implementation. Call after every task.
+description: Run the reviewer agent on the finished implementation, its model never below the author's tier. Call after every task or wave.
 ---
 
-Launch the **reviewer** agent (subagent_type: "reviewer", model: opus, `run_in_background: false` — the result is needed in this same turn).
+Launch the **reviewer** agent (subagent_type: "reviewer", `run_in_background: false` — the result is needed in this same turn). Model by the author of the code: `.claude/CLAUDE.md` «Model by class» (Sonnet author → `sonnet`, `opus` for a complex task; Opus author → `opus` or `cto`).
 
 Pass to it:
 1. What to review: git diff, specific files, or a Task X.Y number
