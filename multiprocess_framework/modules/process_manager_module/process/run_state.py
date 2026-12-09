@@ -47,9 +47,12 @@ EVENTS: frozenset[str] = frozenset({"start", "stop", "ack", "apply", "shutdown",
 BLOCKING_SEVERITIES: frozenset[str] = frozenset(READINESS_BLOCKING_SEVERITIES)
 
 
-def _reason(node: str, reason: str, source: str, severity: str = "failure") -> dict:
-    """Причина от самого агрегата (форма — design.md §3.3, как у причин листа); умолчание — ``failure``."""
-    return {"node": node, "severity": severity, "reason": reason, "source": source}
+def _reason(node: str, reason: str, source: str, code: str, severity: str = "failure") -> dict:
+    """Причина от самого агрегата (форма — design.md §3.3, как у причин листа); умолчание — ``failure``.
+
+    ``code`` обязателен (F4 Д6): код из словаря F3 (``FRAMEWORK_CODES``); текст причины от кода не зависит.
+    """
+    return {"node": node, "severity": severity, "reason": reason, "source": source, "code": code}
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,16 +90,16 @@ def _process_reasons(name: str, inp: EvalInput) -> tuple[list[dict], bool]:
     готовности не доказывает.
     """
     if name in inp.restarting:
-        return [_reason(name, f"{name}: перезапускается супервизором", "liveness")], True
+        return [_reason(name, f"{name}: перезапускается супервизором", "liveness", "process.restarting")], True
     if not inp.alive.get(name, False):
-        return [_reason(name, "процесс не жив", "liveness")], True
+        return [_reason(name, "процесс не жив", "liveness", "process.not_alive")], True
     leaf = inp.leaves.get(name)
     at = leaf.get("at") if isinstance(leaf, dict) else None
     if not isinstance(at, (int, float)) or inp.now - at > inp.stale_s:
-        return [_reason(name, "нет отчёта о готовности", "liveness")], True
+        return [_reason(name, "нет отчёта о готовности", "liveness", "process.no_report")], True
     reasons = [dict(r) for r in (leaf.get("reasons") or []) if isinstance(r, dict)]
     if not leaf.get("ready", False) and not has_blocking(reasons):
-        reasons.append(_reason(name, f"{name} не готов", "report"))
+        reasons.append(_reason(name, f"{name} не готов", "report", "process.not_ready"))
     return reasons, False
 
 
@@ -159,15 +162,15 @@ def evaluate(inp: EvalInput) -> tuple[bool, list[dict]]:
 def restart_reason(name: str, elapsed_s: float, grace_s: float, given_up: bool) -> dict:
     """Итоговая причина процесса в перезапуске (см. ``evaluate``); ``elapsed_s`` — сколько идёт окно."""
     if given_up:
-        return _reason(name, f"{name}: супервизор отказался от перезапуска", "liveness")
+        return _reason(name, f"{name}: супервизор отказался от перезапуска", "liveness", "process.restart_given_up")
     if elapsed_s >= grace_s:
-        return _reason(name, f"{name}: перезапуск не завершён за {grace_s:g} с", "liveness")
-    return _reason(name, f"перезапуск {name}", "liveness", severity="out_of_spec")
+        return _reason(name, f"{name}: перезапуск не завершён за {grace_s:g} с", "liveness", "process.restart_timeout")
+    return _reason(name, f"перезапуск {name}", "liveness", "process.restart_pending", severity="out_of_spec")
 
 
 def auto_restart_config_reason(name: str) -> dict:
     """Причина «флаг ``run_auto_restart`` без ``enabled: true``»: супервизор такой процесс не поднимет (Task 1.8)."""
-    return _reason(name, f"{name}: `run_auto_restart` требует `enabled: true`", "config")
+    return _reason(name, f"{name}: `run_auto_restart` требует `enabled: true`", "config", "run.auto_restart_config")
 
 
 def restart_window(inp: EvalInput) -> dict[str, float]:
@@ -217,7 +220,7 @@ def unconfirmed_stop(
 
 def stop_unconfirmed_reason(name: str, timeout_s: float) -> dict:
     """Причина «<процесс> не подтвердил остановку за <N> с» (``{:g}``: 0.5 -> «0.5», 10.0 -> «10»)."""
-    return _reason(name, f"{name} не подтвердил остановку за {timeout_s:g} с", "report")
+    return _reason(name, f"{name} не подтвердил остановку за {timeout_s:g} с", "report", "process.stop_unconfirmed")
 
 
 def has_blocking(reasons: list[dict]) -> bool:
