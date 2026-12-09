@@ -513,6 +513,7 @@ _PARK_CONFIG_REASON = {
     "severity": "failure",
     "reason": "park: неверный run_locked_commands",
     "source": "config",
+    "code": "config.invalid",
 }
 
 

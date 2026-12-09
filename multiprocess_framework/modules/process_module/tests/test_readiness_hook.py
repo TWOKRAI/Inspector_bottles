@@ -104,8 +104,11 @@ def _booted(*classes: type) -> tuple[PluginOrchestrator, MockProcessServices]:
     return orch, services
 
 
-def _reason(node_plugin: str, severity: str, reason: str) -> dict[str, Any]:
-    return {"node": f"{_PROC}.{node_plugin}", "severity": severity, "reason": reason, "source": "readiness"}
+def _reason(node_plugin: str, severity: str, reason: str, code: str | None = None) -> dict[str, Any]:
+    item = {"node": f"{_PROC}.{node_plugin}", "severity": severity, "reason": reason, "source": "readiness"}
+    if code is not None:
+        item["code"] = code
+    return item
 
 
 def test_default_readiness_is_empty() -> None:
@@ -142,7 +145,9 @@ def test_raising_readiness_becomes_failure_reason_without_exception_text() -> No
     snap = orch.readiness_snapshot()
 
     assert snap["ready"] is False, snap
-    assert snap["reasons"] == [_reason("rh_raising", "failure", "readiness() упал: RuntimeError")], snap
+    assert snap["reasons"] == [
+        _reason("rh_raising", "failure", "readiness() упал: RuntimeError", "readiness.hook_failed")
+    ], snap
     assert "секрет-путь" not in repr(snap), (
         "текст исключения утёк в снимок (путь/значение входа не должны ехать наружу)"
     )

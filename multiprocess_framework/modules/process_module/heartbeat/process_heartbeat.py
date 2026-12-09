@@ -76,21 +76,27 @@ def _observation_port_of(services: Any) -> Any:
 def _readiness_signature(readiness: Any) -> tuple[Any, Any, frozenset] | None:
     """Подпись снимка готовности для решения «слать ли внеочередной heartbeat» (Task 3.3, 2.15f, ADR-PMM-048).
 
-    ``(paused, ready, {(node, severity, reason) всех причин})``. Степень не фильтруется: смена предупреждения
-    (``out_of_spec``, ``maintenance``) доходит до PM так же быстро, как смена блокирующей причины. Текст причины
-    входит: без него замена причины в той же паре ``(node, severity)`` ждала бы регулярного heartbeat. Не входят
-    ``at`` (растёт на каждом пересчёте: поток ~2 сообщения/с), ``stale_after_s``, ``source``, порядок причин и ключ
-    снимка ``out_of_spec``. ``ready`` отдельно от причин: защёлка boot даёт ``False -> True`` без единой причины.
-    Доступ только ``.get``; ``reasons`` не список и элементы не dict пропускаются, а не бросают. Не dict -> ``None``.
-    Нехэшируемые ``node`` / ``severity`` / ``reason`` бросят ``TypeError`` (производители дают только ``str``):
-    зовущий обязан держать вызов в ``try``.
+    ``(paused, ready, {(node, severity, reason, code, subject) всех причин})``. Степень не фильтруется: смена
+    предупреждения (``out_of_spec``, ``maintenance``) доходит до PM так же быстро, как смена блокирующей причины.
+    Текст причины входит: без него замена причины в той же паре ``(node, severity)`` ждала бы регулярного heartbeat.
+    ``code`` и ``subject`` входят (F4): смена кода при том же тексте тоже уходит сразу; у причины без них это
+    ``None``. Не входят ``at`` (растёт на каждом пересчёте: поток ~2 сообщения/с), ``stale_after_s``, ``source``,
+    порядок причин и ключ снимка ``out_of_spec``. ``ready`` отдельно от причин: защёлка boot даёт ``False -> True``
+    без единой причины. Доступ только ``.get``; ``reasons`` не список и элементы не dict пропускаются, а не бросают.
+    Не dict -> ``None``.
+    Нехэшируемые ``node`` / ``severity`` / ``reason`` / ``code`` / ``subject`` бросят ``TypeError``
+    (производители дают только ``str``): зовущий обязан держать вызов в ``try``.
     """
     if not isinstance(readiness, dict):
         return None
     reasons = readiness.get("reasons")
     found: frozenset = frozenset()
     if isinstance(reasons, list):
-        found = frozenset((r.get("node"), r.get("severity"), r.get("reason")) for r in reasons if isinstance(r, dict))
+        found = frozenset(
+            (r.get("node"), r.get("severity"), r.get("reason"), r.get("code"), r.get("subject"))
+            for r in reasons
+            if isinstance(r, dict)
+        )
     return (readiness.get("paused"), readiness.get("ready"), found)
 
 

@@ -22,7 +22,13 @@ import pytest
 
 from .test_run_commands import beat, make_readiness_pm
 
-_INVALID = {"node": "a", "severity": "failure", "reason": "лист готовности негоден: a", "source": "report"}
+_INVALID = {
+    "node": "a",
+    "severity": "failure",
+    "reason": "лист готовности негоден: a",
+    "source": "report",
+    "code": "readiness.leaf_invalid",
+}
 
 
 def _leaf(**fields: Any) -> dict:
