@@ -74,8 +74,8 @@ Applies to every refactoring (rename, move, split, API or IPC change): implement
   effort >= medium, and its report pastes the command output. Any agent with the Agent tool may hand
   such a sub-step to `junior`, `Explore` or `model: "haiku"`.
 - **Opus and Fable reason; helpers fetch** (owner, 2026-10-18). An Opus/Fable agent (reviewer, cto,
-  investigator, teamlead) **must** hand routine to a helper when it would take > ~5 tool calls or bulky
-  output: a log inventory of the run before any live-defect verdict (every directory, every incarnation),
+  investigator, teamlead) hands routine to a helper when it would take > ~5 tool calls and return output
+  you will not need again: a log inventory of the run before any live-defect verdict (every directory, every incarnation),
   callers/occurrences across the tree, test and matrix runs → Haiku; a repro script draft or routine code
   → Sonnet. A one-off grep or reading 2–3 files stays with you (a helper start costs ~50k context); try
   Grep / qex / sentrux before a helper. The helper's output is a map, not evidence: you read the decisive
@@ -89,8 +89,7 @@ Applies to every refactoring (rename, move, split, API or IPC change): implement
   injection patches on its files from the lead's predictions. The lead re-summons the author by
   agentId (`SendMessage`); no second role on the same files. `debugger` from the start for code no agent
   of this task wrote; on the author's 3rd iteration on the same red, one `debugger` diagnosis (report
-  only), still red → `teamlead` (§7). A task past stage 2 when this text reaches your tree finishes
-  under the old chain. `tester` and
+  only), still red → `teamlead` (§7). `tester` and
   `reviewer` stay independent and fresh. Split agents by context (a self-contained piece that
   returns a compact result), never by role over the same files.
 - **Brief = form** (DESIGN / FILES / REDS): first edit within 5 tool calls, never re-derive DESIGN,

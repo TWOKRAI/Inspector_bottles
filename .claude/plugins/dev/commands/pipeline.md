@@ -94,7 +94,7 @@ For every Task X.Y from the plan — **the order is mandatory**. Branch by the `
 **The brief for every executor (RED, GREEN, REFACTOR) — follows the form
 `.claude/plugins/dev/templates/executor-brief.md`:** DESIGN from the lead, FILES (allowed files),
 REDS ≤ 10, the first edit within the first 5 calls, TESTS — the task's radius in the foreground. Nothing to fill
-DESIGN with → `investigator` first, or a decision from the lead. Observation — `scripts/agent_report.py --live`,
+DESIGN with → `investigator` first, or a decision from the lead. Observation — read the tail of the agent's transcript,
 not a dialogue (Д45). The GREEN brief for part N+1 is written from the report/handoff of part N, not from the plan. <!-- lint-language: allow -->
 
 | Module contract | Stage 2 |
@@ -210,13 +210,10 @@ Launch the **reviewer** agent (`run_in_background: false` — the verdict is nee
   - **Iteration 2** (last): `developer`/`teamlead` gets a final chance → reviewer
   - **Iteration 3**: **STOP**, escalate to **teamlead** (Opus) to revisit the spec or the architecture
 
-**Model diversity (advisory).** Review is more valuable when the reviewer's errors **don't correlate**
-with the implementer's errors: the same model weights tend to repeat the author's blind spot
-("uncorrelated errors" — an independent reviewer catches what the author structurally cannot see).
-The ideal is review by a model of a **different family/version** than the one that wrote the code.
-- **Status — advisory-only:** Claude Code is tied to the `claude-*` family, cross-vendor
-  review is unavailable. Pick the **most different available** configuration: `reviewer` on the
-  `opus` alias (always the newest Opus), even if the implementer used the same tier.
+**Reviewer independence.** A reviewer catches what the author structurally cannot see only when it
+does not share the author's blind spots, and a weaker tier misses what a stronger author got subtly
+wrong. Claude Code is tied to the `claude-*` family, so cross-vendor review is unavailable: choose the
+reviewer's tier by the author's, per `.claude/CLAUDE.md` «Model by class».
 
 ### 7. Integration (S7)
 

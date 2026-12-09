@@ -59,8 +59,7 @@ Files (paths from the project root; laid down by the skeleton on `claude-kit-pro
 > Paths are deliberately not relative links: this file lives both as the plugin source
 > (`.claude/plugins/mcp-sentrux/commands/`) and as the materialized mirror
 > (`.claude/commands/mcp-sentrux/`) — their depth to the project root differs, so one
-> relative link cannot be correct in both. Delivery of these two files is guarded by
-> `tests/e2e/test_consumer_smoke.py`.
+> relative link cannot be correct in both.
 
 After installation the hook works locally (it does not travel with the repository). On a new
 machine it needs to be reinstalled.

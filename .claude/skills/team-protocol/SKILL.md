@@ -76,7 +76,7 @@ first; more than ten reds → split by decision. Measured (2026-09-15, Task 2.7)
 free reconnaissance — 207k tokens, 60 calls, **zero files written**; two allowed files — 98k,
 25 calls, done. (2026-09-16, Task 4.1): two briefs without a design — 181k / 175k, zero code;
 the lead's design in the brief — 167k, 17 reds green. The lead watches the transcript
-(`agent_report.py --live`, three stop rules in the form) and does not talk to the agent.
+(its tail, three stop rules in the form) and does not talk to the agent.
 
 ## 4. Escalation
 
@@ -123,10 +123,9 @@ restated in another file drifts from the list it counts — read the rows, not a
 | **A. One writer** | everyone in the shared tree, writers strictly sequential, readers in parallel | **default** — every sequential chain, RED → GREEN → review included; dependent tasks; ≤ 2 Task. Cheaper: no merge-back, no worktree tax |
 | **B. Fan-out** | a worktree per writer, hand-made ones **beside the repo**; creation, base ref, writer cap, who merges — `core/agents/_WORKTREE_PATTERN.md` | two or more writers at once on disjoint `Files:`, when time beats tokens |
 
-**Sequential is not fan-out.** Task 4.1 (2026-09-16) ran five agents strictly one after another,
-each in its own worktree: the isolation blinded nothing (RED runs before GREEN exists by order)
-and cost the nested-memory tax five times (+19…28k per agent on its first read), two lead
-mistakes and the gate log — Д45 revoked "a worktree per writer" for sequential chains.
+**Sequential is not fan-out.** Strictly sequential agents, each in its own worktree, blind nothing
+(RED runs before GREEN exists by order) and pay the nested-memory tax each time (+19…28k per agent
+on its first read) — Д45 revoked "a worktree per writer" for sequential chains.
 
 **A role that issues a verdict reviews a fixed SHA, never the working copy** — `git diff
 <base>..<sha>`, `git show <sha>:<path>` — and the lead names that SHA in the brief. Mode A puts
@@ -139,7 +138,7 @@ Worktree creation, base ref per transport, who commits, merge-back (only the lea
 branch at a time), cleanup, the venv false-green trap, and shared `.git/hooks` all live in one
 place — `core/agents/_WORKTREE_PATTERN.md`; read it there, do not restate it.
 
-**One agent = one task** (in mode B: one worktree). Do not keep a warm agent alive across tasks to save its startup context. Measured 2026-09-10 on four implementers: a single task drives an agent to a peak context of **287–371k**, with 96–99 % of its calls already above the ~100k degradation line; a second task would start there, not at zero. The billed quantity is context × number of calls (125 M cache-read tokens across those four), so a long agent is not cheaper — each of its steps costs more than the last. Subagent prompt caching is 5-minute, so an agent idle while the lead merges is not warm either. Re-entry is made cheap by the plan and by the memory search (project-rules §8), not by keeping the agent alive. **Exception, measured 2026-10-02 (pilots v2, v3):** a review fix or a review round 2 goes back to the same agent by agentId (`.claude/CLAUDE.md` → Persistent agents). The 125 M figure above counts cache-read tokens; the pilots count the tool's `total_tokens` (new tokens), so the two numbers measure different things.
+**One agent = one task** (in mode B: one worktree). Do not keep a warm agent alive across tasks to save its startup context: one task drives an implementer to a peak context of 287–371k, with 96–99 % of its calls already above the ~100k degradation line, so a second task would start there, not at zero. The billed quantity is context × number of calls, so a long agent is not cheaper — each of its steps costs more than the last. Subagent prompt caching is 5-minute, so an agent idle while the lead merges is not warm either. Re-entry is made cheap by the plan and by the memory search (project-rules §8), not by keeping the agent alive. **Exception:** a review fix or a review round 2 goes back to the same agent by agentId (`.claude/CLAUDE.md` → Persistent agents).
 
 **Cap and cleanup.** ≤ 3 concurrent writers (see `core/agents/_WORKTREE_PATTERN.md`); the lead removes every worktree **and its branch** at the wave's merge point — the engine only cleans a worktree that stayed unchanged, so any agent that commits leaves one behind. Clean before the next wave starts, never "later".
 

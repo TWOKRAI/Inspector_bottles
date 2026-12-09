@@ -228,9 +228,9 @@ with BackendHarness(with_base=True) as drv:      # старт → driver → г�
 
 Или фикстура `headless_backend`. Прогон: `python -m pytest backend_ctl -m harness_smoke`.
 
-> Регресс 1.1 ЗАКРЫТ (Ф1.1b): push `state.changed` доходит до внешнего сокет-driver'а
-> через мост push→канал в `RouterManager._deliver_by_targets` (у не-процесса нет
-> очереди → доставка через одноимённый `SocketChannel`).
+> Push `state.changed` доходит до внешнего сокет-driver'а через мост push→канал в
+> `RouterManager._deliver_by_targets` (у не-процесса нет очереди → доставка через
+> одноимённый `SocketChannel`).
 
 ## Подводные камни
 

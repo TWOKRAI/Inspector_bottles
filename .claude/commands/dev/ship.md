@@ -57,8 +57,8 @@ Run the final check before shipping the code:
      header, the `|---|` separator, and the `<placeholder>` from `PLAN.template.md`
      do not count as a record. A non-zero exit from the block below — **STOP**, do not
      ship. This block matches word for word the block in the installed pre-push hook
-     (`install_pre_push_hook.sh`); byte-identity is enforced by
-     `tests/unit/test_injections_gate.py` — edit both or neither.
+     (`install_pre_push_hook.sh`); no test in this repository checks that
+     the two copies stay identical — edit both or neither.
 
 ```bash
 # --- injections-record gate (Task 6.2) --------------------------------------
@@ -171,8 +171,8 @@ If the plan is found and every Task = [DONE] (the remainder is only backlog / a 
    Refs: plans/_archive/<YYYY-Qn>/<slug>(.md|/plan.md)"   # drop Layer if commit-layers.txt is empty
    ```
 
-**NEVER** delete a plan (`Refs:` history depends on it), and **do NOT** archive a plan
-with open items — keep it in "Active" (`plans/README.md`) with a note of what remains.
+Keep every plan file (`Refs:` history depends on it), and archive a plan only when it has
+no open items — otherwise keep it in "Active" (`plans/README.md`) with a note of what remains.
 
 ## Commit message format
 

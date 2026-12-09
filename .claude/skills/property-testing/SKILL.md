@@ -65,7 +65,7 @@ domain objects with `st.builds(MyClass, field=strategy)`, or `@st.composite` for
 inputs with internal constraints. Tune runs with
 `@settings(max_examples=..., deadline=...)`.
 
-See `tests/test_property_example.py` (shipped by the `lang-python` template) for
+See `.claude/plugins/lang-python/templates/test_property_example.py.template` for
 a runnable, copy-to-adapt starting point covering each property pattern above.
 
 ## Boundaries

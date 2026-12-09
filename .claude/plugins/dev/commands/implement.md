@@ -50,8 +50,7 @@ table; below is the orchestration for standalone mode.
   foreground (`timeout: 300000`, never in the background).
 
 Nothing to fill DESIGN with → `investigator` or a lead decision first, not
-the writer. While the agent works — watch
-`uv run --no-project python scripts/agent_report.py --live`, don't correspond with it (the three stop rules are in the
+the writer. While the agent works — read the tail of its transcript, don't correspond with it (the three stop rules are in the
 form).
 
 **INTERFACE** (only `new-*` / `public-api-change`) — launch **developer** (Sonnet) or

@@ -1,4 +1,4 @@
-# Explanation style — STE-80 (was project-rules §9)
+# Explanation style — STE-80
 
 For prose that explains: reports, ADR text, handoffs, answers to the owner. Not for code, commands,
 logs, quoted output, commit trailers. Source: ASD-STE100 (Simplified Technical English), relaxed for
@@ -12,7 +12,7 @@ still gets Russian (§6).
    before the step it protects.
 3. Active voice, simple tense. Name the actor: "the router drops the message", not "the message is dropped".
 4. One word, one meaning. Pick one term per thing and keep it through the whole text
-   (process ≠ channel — see `ROUTING_GLOSSARY.md`). Never vary a term for style.
+   (process ≠ channel — see `multiprocess_framework/docs/ROUTING_GLOSSARY.md`). Never vary a term for style.
 5. Repeat the noun instead of "it / this / that" when the referent is not in the same sentence.
 6. Answer first, reason after. No filler: no intro recap, no "it is worth noting", no closing summary
    of what the text just said, no closing offer ("if you want, I can…"); a real next step is stated as

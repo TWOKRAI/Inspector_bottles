@@ -1,4 +1,4 @@
-# Session boundaries — offer the reset, don't wait to be asked (was project-rules §8)
+# Session boundaries — offer the reset, don't wait to be asked
 
 A finished task is the cheapest moment to shed context. End your report with exactly one line:
 

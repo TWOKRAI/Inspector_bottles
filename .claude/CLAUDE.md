@@ -37,7 +37,7 @@ Green never means correct on its own. Full text: `docs/claude/LEAD_RULES.md` →
 - A fake-harness suite needs one test that wires the real objects.
 - Never write "impossible", "guaranteed" or "cannot" without a reproduction next to it.
 
-## Task launch convention (owner's decision, 2026-08-13 — do NOT ask before each task)
+## Task launch convention (owner's decision, 2026-08-13 — do not ask before each task)
 
 The owner does not want a "how should I run this one?" round per task. This is the standing
 answer; follow it and only speak up when deviating.
@@ -69,7 +69,7 @@ Refinements and history: `docs/claude/LEAD_RULES.md` → «Task launch conventio
 
 The main session keeps its context for decisions, not for work. Delegate when the work would fill that context with output the lead will not need again — a test run, a matrix of runs, a long read, a bulk edit — or when independent parts can run in parallel. A job of a handful of calls the lead does itself: a brief and a summary both lose detail, and a lookup the lead repeats after the agent costs twice.
 - Pick the agent by the work: `haiku` (junior, docs-writer, memory-classifier, Explore, web-researcher) for mechanical edits, lookups, greps, format checks, simple docs — never design, review verdicts, blind tests or concurrency; `sonnet` (developer, tester, debugger, tech-writer, spec-writer) for ordinary code, tests, docs; `opus` (teamlead, reviewer, investigator, manager, integrator, ai-judge) for design, concurrency, verdicts — `reviewer`'s model follows the author's tier (above); `cto` = Fable.
-- One executor per task (owner, 2026-10-26): the implementer owns its code, the diagnosis of every red against it (it never edits a blind tester's test: a red it judges a wrong test goes to the lead) and the injection patches on its files; re-summon it by agentId instead of adding a `debugger` or a second `developer` on the same files. `debugger` from the start for code no agent of the task wrote; on the author's 3rd iteration, one `debugger` diagnosis, still red → `teamlead`. `tester` and `reviewer` stay independent. A task past stage 2 when this text reaches your tree finishes under the old chain. If the author's agentId is lost or its spend passed the «Persistent agents» mark, a fresh developer briefed with the author's report file and the diff is the same executor. Rule: `project-rules` §5; reason: `docs/claude/LEAD_RULES.md` → «One executor per task».
+- One executor per task (owner, 2026-10-26): the implementer owns its code, the diagnosis of every red against it (it never edits a blind tester's test: a red it judges a wrong test goes to the lead) and the injection patches on its files; re-summon it by agentId instead of adding a `debugger` or a second `developer` on the same files. `debugger` from the start for code no agent of the task wrote; on the author's 3rd iteration, one `debugger` diagnosis, still red → `teamlead`. `tester` and `reviewer` stay independent. If the author's agentId is lost or its spend passed the «Persistent agents» mark, a fresh developer briefed with the author's report file and the diff is the same executor. Rule: `project-rules` §5; reason: `docs/claude/LEAD_RULES.md` → «One executor per task».
 - A small fix (a few lines, one file) — the lead may do it itself. Larger — hand it to an agent that already holds the context of the topic (re-summon by agentId with `SendMessage`); a new agent only when none fits or the held context would bias the work (tester, round-1 reviewer stay fresh).
 - What stays with the lead: the spec and acceptance, the predictions written BEFORE any injection run, reading the verdict against them, merge decisions, the owner's questions. The mechanical run of an injection matrix, a stand measurement or a bulk edit is delegated with the lead's predictions in the prompt; the agent reports observed-versus-predicted in a short table.
 - Read agent reports as summaries: the full output lives in the report file the agent writes; the lead opens a file only to check a claim that decides something.
@@ -192,10 +192,9 @@ Debug and test the backend through `backend_ctl` (`BACKEND_CTL=1`; the same rout
 Servers with docs: `docs/claude/LEAD_RULES.md` → «MCP routing».
 Refactoring (rename, move, split, API or IPC change) → every code tool: `project-rules` §3 «Refactoring: use every code tool».
 
-## Behavioral additions (Karpathy + Pocock gap-fill)
+## Scope and ambiguity
 
-- Think before coding: state assumptions; several readings → list them, never pick silently; unclear → ask.
-- Goal-driven: multi-step work gets a plan `1. step → verify: check`.
+- Deliver what was asked, at the scope intended. State the assumptions the work rests on; when readings would lead to materially different work, list them and ask instead of picking one silently; make routine judgment calls yourself.
 - Smart-zone: quality degrades past ~100k tokens; watch the budget early. Boundary protocol: `.claude/skills/project-rules/session-boundaries.md`.
 
 ## Token discipline (baseline & tool output)

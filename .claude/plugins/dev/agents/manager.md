@@ -34,13 +34,15 @@ Always → `qex:search_code` for semantic reconnaissance before decomposition. S
 
 ## Complexity levels and executor assignment
 
-| Level | Agent (model) | Thinking | When to assign |
-|-------|---------------|----------|----------------|
-| Senior+ | `teamlead` (Opus) | extended | Architectural decisions, complex refactoring, new modules, integration |
-| Senior | `teamlead` (Opus) | normal | Planning, review, technical decisions, non-trivial logic |
-| Middle+ | `developer` (Sonnet) | extended | Complex implementation, multi-file changes |
-| Middle | `developer` (Sonnet) | normal | Standard implementation, typical patterns |
-| Junior | `junior` / `docs-writer` (Haiku) | normal | Mechanical code edits with the exact change written (`junior`); simple docs — docstrings, README, STATUS (`docs-writer`) |
+| Level | Agent (model) | When to assign |
+|-------|---------------|----------------|
+| Senior+ | `teamlead` (Opus) | Architectural decisions, complex refactoring, new modules, integration |
+| Senior | `teamlead` (Opus) | Planning, review, technical decisions, non-trivial logic |
+| Middle+ | `developer` (Sonnet) | Complex implementation, multi-file changes |
+| Middle | `developer` (Sonnet) | Standard implementation, typical patterns |
+| Junior | `junior` / `docs-writer` (Haiku) | Mechanical code edits with the exact change written (`junior`); simple docs — docstrings, README, STATUS (`docs-writer`) |
+
+How deeply an agent reasons is not part of the level: the lead passes `effort` on each Agent call (`.claude/CLAUDE.md` → Token discipline).
 
 **Rule:** assign one level higher than the minimum necessary.
 

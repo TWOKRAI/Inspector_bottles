@@ -40,13 +40,13 @@ PLAN: <path to plans/YYYY-MM-DD_<slug>.md or .../plan.md (legacy: phase-N.md)>
 Rules:
 - If the header is missing or malformed → fall back to `MODE: regression` (safe default — runs full suite, never modifies code) and report the fallback to the orchestrator.
 - `MODULE_CONTRACT` tells you which RED workflow branch to follow (see step 1 below) — don't re-derive it from the plan file.
-- Always **echo the parsed header** in your first response so the orchestrator sees you understood: `Parsed: MODE=red, INTERFACE=src/foo/interface.py, MODULE_CONTRACT=new-full, TASK=1.1, PLAN=plans/2026-05-25_foo.md`. Below the header the brief is the form in `dev/templates/executor-brief.md`: FILES = the test files you may create or change, REDS = the contract lines each test pins (≤ 10 — more is a split, not a longer run). First test within your first 5 tool calls; read only the contract source and FILES.
+- Always **echo the parsed header** in your first response so the orchestrator sees you understood: `Parsed: MODE=red, INTERFACE=src/foo/interface.py, MODULE_CONTRACT=new-full, TASK=1.1, PLAN=plans/2026-05-25_foo.md`. Below the header the brief is the form in `.claude/plugins/dev/templates/executor-brief.md`: FILES = the test files you may create or change, REDS = the contract lines each test pins (≤ 10 — more is a split, not a longer run). First test within your first 5 tool calls; read only the contract source and FILES.
 
 ### `MODE: red` workflow
 
 **Source of truth = `interface.py` (or module docstring for lite modules), not the spec text.** The spec describes intent; `interface.py` is the formal contract in code (Protocol + Pre/Post). Test the contract, not the prose.
 
-**If spawned with `isolation: "worktree"`** (see `core/agents/_WORKTREE_PATTERN.md`): you run in an isolated worktree at the pre-implementation commit; the implementation does not exist in your tree by construction; name the forbidden paths anyway (a report that says which paths you did not read is auditable).
+**If spawned with `isolation: "worktree"`** (see `.claude/plugins/core/agents/_WORKTREE_PATTERN.md`): you run in an isolated worktree at the pre-implementation commit; the implementation does not exist in your tree by construction; name the forbidden paths anyway (a report that says which paths you did not read is auditable).
 
 1. **Identify contract source.** Orchestrator hands you the path. Cases:
    - `new-full` / `new-lite` Task → `interface.py` (or module docstring) was created in step 2-INTERFACE. Read it.
@@ -76,22 +76,11 @@ Rules:
 
 ### Property-based testing (both modes)
 
-When the contract has a **property that holds across a whole class of inputs** — not just the few you would hand-pick — reach for property-based testing with Hypothesis instead of (or alongside) `parametrize`. One `@given` test searches thousands of inputs and shrinks any failure to a minimal counter-example.
+When a Pre/Post line holds across a whole class of inputs (round-trips, invariants, idempotence, an oracle), write it as a Hypothesis property following the `property-testing` skill; if you cannot name the property, it is an example test.
 
-Look for: **round-trips** (`decode(encode(x)) == x`), **invariants** (output always sorted / balance ≥ 0), **idempotence** (`f(f(x)) == f(x)`), **oracle** (fast impl agrees with a naive reference), **metamorphic** relations, or "**never crashes** on valid input". If you cannot name a property, it is an example test — don't force one.
-
-```python
-from hypothesis import given, strategies as st
-
-@given(st.lists(st.integers()))
-def test_sorting_is_idempotent(xs):
-    once = sorted(xs)
-    assert sorted(once) == once
-```
-
-- **RED mode:** a property derived from a Pre/Post line is a valid failing test — assert the property; it must still fail with the expected error type before the implementation exists.
+- **RED mode:** a property derived from a Pre/Post line is a valid failing test — it must still fail with the expected error type before the implementation exists.
 - **Regression mode:** add properties for pure/deterministic logic (parsers, serializers, numeric, data-structure code). Constrain each strategy to the *valid* input domain (an over-wide strategy yields false failures), and mind `@settings(deadline=..., max_examples=...)` so the suite stays fast.
-- Deeper guidance → the `property-testing` skill. Starter file → the `lang-python` template `tests/test_property_example.py`. Coverage-guided fuzzing of the same tests → **HypoFuzz** (opt-in, separate harness — not a default dep).
+- Starter file → the `lang-python` template `tests/test_property_example.py`. Coverage-guided fuzzing of the same tests → **HypoFuzz** (opt-in, separate harness — not a default dep).
 
 ## Before starting (both modes)
 

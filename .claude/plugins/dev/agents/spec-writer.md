@@ -72,7 +72,7 @@ Documentation in the **project's UI language** (matching the app UI); technical 
 
 ## Compactness
 
-~100-200 lines per file (not a novel), ~800-1500 lines total; a small app (1 screen, no dialogs) can combine into 3-4 files.
+Each file covers one UI zone and is short enough to read in one sitting; a small app (1 screen, no dialogs) can combine into 3-4 files.
 
 ## What NOT to do
 

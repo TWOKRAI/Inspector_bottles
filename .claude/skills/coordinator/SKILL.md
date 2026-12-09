@@ -6,10 +6,8 @@ description: "Machine coordinator for parallel Claude sessions on one PC: owns m
 # Coordinator — one session watches the machine, the queue and the neighbours
 
 Owner's decision 2026-10-13: a **separate** session coordinates; it never runs a lane itself.
-Born from one day of practice (2026-10-13): 7 load windows, 0 overlaps, one false red caught (C-4),
-one polluted qex index stopped after 36 min instead of 80.
 Participant side: `.claude/CLAUDE.md` → «Shared machine», `project-rules` §8, gate `scripts/machine_gate.sh`
-(call it by the main checkout's absolute path — see §8; worktrees cut earlier lack the script).
+(call it by the main checkout's absolute path — see `project-rules` §8; worktrees cut earlier lack the script).
 Older stand rules (still the fallback): `docs/claude/memory/feedback_shared_stand_and_tests_protocol.md`.
 
 ## 1. What the coordinator owns — and what it does not
@@ -51,7 +49,7 @@ merging: <session> | <branch> | since <HH:MM>
   - `release <s>` — closes the caller's own window and opens the next `waiting:` (FIFO); on a queued request it cancels it (`CANCELLED`); a foreign window → rc 2. `extend <s> <min>` moves the caller's `until`.
   - `merge-begin <s> <branch>` / `merge-end <s>` — one `merging:` slot per lock; refused while the slot is taken or a `quiet` window is open. These replace «сливаю» / «ок».
   - An overdue window is never taken automatically (the holder may still run a process): only `grant` / `close` by the coordinator or the owner remove a foreign window. `promote` is not run by `grant`, `close` or `merge-end`: after a manual `close` the next `wait` or `request` promotes.
-  - The coordinator no longer holds a manual `waiting:` for a lane; before a lane merges it removes the stale ones (a `waiting:` left from the old protocol is promoted like any request).
+  - The coordinator holds no manual `waiting:` for a lane; before a lane merges it removes any stale ones (a `waiting:` written by hand is promoted like any request).
 - Hand edits stay for the coordinator only (a broken lock gives rc=2 to every lane): `machine_gate.sh grant|close <coordinator> …` (checks the format, writes atomically); never append from two sessions. `machine_gate.sh status` prints the lock with free RAM and CPU.
 - Holder gone from `ListAgents` while the coordinator lives → the coordinator closes the window and tells the queue.
 - Coordinator gone from `ListAgents` → any session may delete the file after telling the peers; if a `stand:`
@@ -90,7 +88,7 @@ bypasses the gate and prints the gated command to run instead.
 
 ## 4. Signals — fixed words, so a session can find them in its inbox
 
-Windows and merges are not signals any more (owner, 2026-10-27): a lane takes them from the gate (§2 self-service) and no
+Windows and merges are not signals (owner, 2026-10-27): a lane takes them from the gate (§2 self-service) and no
 message is sent. Sessions are messaged only for: a question for the owner, ownership of a file outside the lane's
 boundary, a finding in code the lane does not own. A timed `medium` asks for a `heavy` window; `light` and non-timed
 `medium` ask for none.

@@ -62,7 +62,7 @@ Role ↔ agent ↔ model — registry `.claude/plugins/dev/modes/dev.md`; who th
 `manager` are and what they don't do — skill [`team-protocol`](../skills/team-protocol/SKILL.md) §2;
 executor by task level — §2 above. Here, only what gets decided when assembling the team:
 
-- Always: you (lead/PM) and `reviewer` — once on the Task spec before the tester, and synchronously after every task.
+- Always: you (lead/PM) and `reviewer` — once on the Task spec before the tester, and synchronously at stage 5 (`.claude/CLAUDE.md` «Task launch convention»: one review per wave by default, per task when later tasks build on its design).
 - `tester` — **once per mechanism, before implementation**, in a worktree on a pre-impl commit.
 - A FAIL from the tester goes to the author (the same teammate), not to a new role; `debugger` from the start for code no agent of this task wrote, and one diagnosis on the 3rd iteration (`project-rules` §5 «One executor per task»). `cto` — phase acceptance, merge gate, `teamlead` ↔
   `reviewer` dispute; **not** per task.

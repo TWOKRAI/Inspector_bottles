@@ -99,7 +99,7 @@ Chose <A / B>. Justification: <1-3 sentences>.
 
 - **Write for your future self in 6 months** — explain WHY, not WHAT
 - **Alternatives are mandatory** in ADR — without them the decision looks like dogma
-- **Shorter than you think necessary** — ADR fits 1 page, ARCHITECTURE.md ≤200 lines
+- **Write only what the reader needs to decide or find their way** — an ADR a reader finishes in one sitting, an ARCHITECTURE.md that is a map of the module rather than a manual
 - **Code examples** only where essential for understanding — not decoration
 - **Code references** via Markdown paths: `src/<package>/<module>.py:42`
 - **Language**: follow §6 of `project-rules` / `.claude/modes/_stack.md` → "Language policy"

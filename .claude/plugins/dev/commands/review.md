@@ -13,7 +13,7 @@ If $ARGUMENTS is empty — review the latest changes (`git diff` from the last c
 
 After getting the result:
 - If APPROVED — inform the user
-- If CHANGES REQUESTED — show the list of fixes, ask the user: send it to Developer for correction?
+- If CHANGES REQUESTED — show the list of fixes and send it to the task's author (re-summon by agentId; `project-rules` §5 «One executor per task»). The iteration limit is `project-rules` §7
 - If Reviewer raises security questions — run `/dev:security-review`
 
 What to review: $ARGUMENTS

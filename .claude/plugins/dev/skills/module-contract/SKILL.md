@@ -179,7 +179,7 @@ until touched. When touched, raise the level if cheap; if not, document
 4. Create `tests/contract/test_<module>.py` with at least one given/when/then
    test per Pre/Post line in the docstring.
 5. Only then write the implementation.
-6. Smoke: `uv run python -m compileall src/<package>/<module>` + run contract tests.
+6. Smoke: `python -m compileall <module path>` (the main `.venv`; never a bare `uv run` in a worktree) + run contract tests.
 
 The slash-command `/dev:scaffold-module` is **not** required — it's a
 convenience wrapper (currently out of scope, see plan backlog). For now,
@@ -195,9 +195,10 @@ the agent generates files directly from the templates above.
 
 ## Notes on project layout
 
-This skill assumes **src-layout** (`src/<package>/...`). If the project
-uses flat layout or another structure, adapt paths accordingly. If unsure,
-read `.claude/modes/_stack.md` → "Layout" section, or ask the user.
+The scaffolds above use `src/<package>/...` paths as placeholders. This project is
+**not** src-layout (`.claude/modes/_stack.md` → "Layout"): a module lives in
+`multiprocess_framework/modules/<module>/` with `interfaces.py` (plural), `README.md`,
+`STATUS.md` and `tests/` (root `CLAUDE.md`, rule 2). Map the placeholders onto that layout.
 
 ## CONTEXT.md per-module — recommendation
 

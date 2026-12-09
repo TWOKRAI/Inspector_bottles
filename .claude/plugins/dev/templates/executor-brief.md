@@ -96,9 +96,8 @@ for part N+1 is written from part N's report or handoff, never from the plan alo
 
 ## While the agent runs — watch, do not talk (Д45)
 
-`uv run --no-project python scripts/agent_report.py --live` (this repo; elsewhere read the tail of the agent's
-transcript) prints context, tool calls, edits in `src|tests`, commits, last tool, idle seconds
-and a verdict per agent. Three rules, no conversation:
+Read the tail of the agent's transcript: context, tool calls, edits in `src|tests`, commits,
+last tool, idle time. Three rules, no conversation:
 
 - **zero edits in FILES at start + 40k** → stop; rewrite the brief with a real DESIGN;
 - **no transcript line for 300 s** → stop; the run waits on something it cannot see

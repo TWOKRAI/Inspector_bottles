@@ -4,7 +4,7 @@ description: Check agent .md files for consistency (frontmatter, model, tools, c
 
 # /quality:lint-agents — agent definition linter
 
-Runs `uv run --no-project python scripts/lint_agents.py` against `.claude/plugins/*/agents/`.
+Runs `uv run --no-project python .claude/plugins/core/scripts/lint_agents.py` against `.claude/plugins/*/agents/`.
 Checks the YAML frontmatter, the presence of required fields, model validity,
 name-to-filename match, and cross-references from CLAUDE.md.
 
@@ -51,7 +51,7 @@ uv run --no-project python .claude/plugins/core/scripts/lint_agents.py path/to/a
 
 Pure Python 3.9+, **no external dependencies** (no `pyyaml` — its own
 minimal parser for flat key:value). 200 lines, easy to read and
-extend. See `scripts/lint_agents.py`.
+extend. See `.claude/plugins/core/scripts/lint_agents.py`.
 
 Alternative (considered in ROADMAP § B.1): `agnix` — a comprehensive
 agent-file linter by a third-party author. Decided to write our own minimal one,

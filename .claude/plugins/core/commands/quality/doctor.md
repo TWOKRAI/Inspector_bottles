@@ -105,7 +105,7 @@ This command **only diagnoses**. For fixes, see the suggestions in the output:
 - `FAIL Settings lint` → fix `.claude/settings.json` by hand
 - `FAIL Routing sync` → edit agent routing blocks to mention only tools from ROUTING.md
 - `FAIL Language lint` → translate the Cyrillic in `agents/`/`modes/` to EN (or mark it `<!-- lint-language: allow -->`)
-- `FAIL Namespacing lint` → replace flat command names with namespaced ones (see `docs/plugin-namespacing.md`)
+- `FAIL Namespacing lint` → replace flat command names with namespaced ones (the lint is `.claude/plugins/core/scripts/lint_namespacing.py`)
 - `WARN Harness-bloat` → the project crossed the § J ceiling: collapse/merge the extra agents/hooks/skills or disable unused MCP in `enabled.yaml` (advisory — non-blocking)
 
 $ARGUMENTS

@@ -6,7 +6,7 @@ disable-model-invocation: true
 Run the `settings.json` invariant check:
 
 ```bash
-uv run --no-project python scripts/lint_settings.py
+uv run --no-project python .claude/plugins/core/scripts/lint_settings.py
 ```
 
 What it checks:
@@ -23,7 +23,7 @@ Exit codes:
 
 Run in strict mode (warnings → fail):
 ```bash
-uv run --no-project python scripts/lint_settings.py --strict
+uv run --no-project python .claude/plugins/core/scripts/lint_settings.py --strict
 ```
 
 **When to call:**
