@@ -25,7 +25,12 @@ class VfdClientProtocol(Protocol):
         ...
 
     def stop(self, lock_timeout_s: float | None = None) -> bool:
-        """Остановить. ``lock_timeout_s`` — срок ожидания замка транспорта (F1b); ``None`` — ждать как раньше."""
+        """Остановить. ``lock_timeout_s`` — срок ожидания замка транспорта (F1b); ``None`` — ждать как раньше.
+
+        Pre: ``lock_timeout_s`` — ``None`` или срок в секундах.
+        Post: ``True`` — команда стопа записана; ``False`` — запись не удалась; замок не взят за срок —
+        ``ModbusBusyError``, кадров не было.
+        """
         ...
 
     def reset_fault(self) -> bool:

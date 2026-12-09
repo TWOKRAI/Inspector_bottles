@@ -36,7 +36,12 @@ class DeviceTransport(Protocol):
         ...
 
     def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
-        """Атомарная серия записей (маркер — последним). ``lock_timeout_s`` — срок на замок (F1b)."""
+        """Атомарная серия записей (маркер — последним). ``lock_timeout_s`` — срок на замок (F1b).
+
+        Pre: ``ops`` — список операций записи; ``lock_timeout_s`` — ``None`` (ждать замок) или срок в секундах.
+        Post: ``True`` — серия записана под одним замком; ``False`` — прервана на первой ошибке;
+        замок не взят за срок — ``ModbusBusyError``, кадров не было.
+        """
         ...
 
 
@@ -122,5 +127,10 @@ class RobotClientProtocol(Protocol):
         ...
 
     def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
-        """Атомарная серия записей (мост для vfd_comm). ``lock_timeout_s`` — срок на замок (F1b)."""
+        """Атомарная серия записей (мост для vfd_comm). ``lock_timeout_s`` — срок на замок (F1b).
+
+        Pre: ``ops`` — список операций записи; ``lock_timeout_s`` — ``None`` (ждать замок) или срок в секундах.
+        Post: ``True`` — серия записана под одним замком; ``False`` — прервана на первой ошибке;
+        замок не взят за срок — ``ModbusBusyError``, кадров не было.
+        """
         ...

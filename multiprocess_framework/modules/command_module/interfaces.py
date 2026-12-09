@@ -102,6 +102,10 @@ class ICommandManager(IBaseManager, ABC):
         ``message`` — копия сообщения общей команды с ``preempts`` и ``targets="all"``; менеджер ставит
         в неё ``_preempt_accept: int`` на потоке приёма. ``True`` означает, что долю ключа в этой старой
         общей команде надо пропустить. Отсутствующий, булев, отрицательный или нечисловой номер — ``ValueError``.
+
+        Pre: ``message`` — копия общей команды с ``preempts``, ``targets="all"`` и ``_preempt_accept: int >= 0``.
+        Post: ``True`` — стоп ``(executor_name, key)`` принят позже общей команды; ``False`` — нет;
+        некорректный номер — ``ValueError``.
         """
         pass
 
