@@ -17,7 +17,7 @@ Purpose:
 
 Public API:
     ``OpSpec``, ``OpSource``, ``command_table``, ``DeviceDriver``, ``StopAwareDriver``, ``SAFE_STOP_CODES``,
-    ``ROBOT_V2_OPS``, ``ROBOT_V1_OPS``, ``ROBOT_DATA_OPS``, ``VFD_OPS``.
+    ``ROBOT_V2_OPS``, ``ROBOT_V1_OPS``, ``ROBOT_DATA_OPS``, ``VFD_OPS``, ``STOP_UNCONFIRMED_CODE``.
 
 Stability: lite
 """
