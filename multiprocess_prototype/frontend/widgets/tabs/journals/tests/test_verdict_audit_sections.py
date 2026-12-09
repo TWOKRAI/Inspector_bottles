@@ -31,6 +31,7 @@ _TS_TEXT = "2026-03-05 14:07:09"
 _TS1_TEXT = "2026-03-05 14:07:10"  # _TS + 1 секунда
 
 _HEADERS = ["Время", "Событие", "Объект", "Сводка"]
+_AUDIT_HEADERS = ["Время", "Процесс", "Сводка"]
 _NULL_REASON = "журнал не настроен в процессе GUI"
 
 
@@ -196,7 +197,7 @@ def test_verdict_and_audit_use_journal_panel(qtbot, make_journal, name):
     assert panel.objectName() == f"journal_panel_{name}"
     assert panel.isVisibleTo(tabs)
     assert [button.text() for button in panel.action_buttons()] == ["Обновить", "Дальше"]
-    assert _headers(panel, name) == _HEADERS
+    assert _headers(panel, name) == (_AUDIT_HEADERS if name == "audit" else _HEADERS)
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +237,7 @@ def test_audit_rows_after_refresh(qtbot, make_journal):
     _click_refresh(panel)
 
     _assert_status(panel, "audit", "")
-    assert _rows(panel, "audit") == [[_TS_TEXT, "", "", "set_level gui"]]
+    assert _rows(panel, "audit") == [[_TS_TEXT, "", "set_level gui"]]
 
 
 def test_audit_source_is_not_a_visible_column(qtbot, make_journal):

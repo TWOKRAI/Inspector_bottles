@@ -782,6 +782,11 @@
           },
           "journals": {
             "audit": {
+              "columns": [
+                "ts",
+                "process",
+                "summary"
+              ],
               "delivery": "sync",
               "protected": true,
               "retention_sec": 31536000,
@@ -1156,6 +1161,11 @@
             },
             "journals": {
               "audit": {
+                "columns": [
+                  "ts",
+                  "process",
+                  "summary"
+                ],
                 "delivery": "sync",
                 "protected": true,
                 "retention_sec": 31536000,
@@ -1466,6 +1476,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -2133,6 +2148,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -2795,6 +2815,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -3422,6 +3447,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -4029,6 +4059,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -4680,6 +4715,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -5304,6 +5344,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -5922,6 +5967,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -6564,6 +6614,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -7312,6 +7367,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
@@ -7999,6 +8059,11 @@
               },
               "journals": {
                 "audit": {
+                  "columns": [
+                    "ts",
+                    "process",
+                    "summary"
+                  ],
                   "delivery": "sync",
                   "protected": true,
                   "retention_sec": 31536000,
