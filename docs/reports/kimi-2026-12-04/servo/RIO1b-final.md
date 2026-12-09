@@ -1,6 +1,6 @@
 # RIO1b — пауза прогона снимает задания robot_io (отчёт исполнителя)
 
-Ветка `feat/rio1b-pause`, дерево `.claude/worktrees/rio1b-dev`. Не закоммичено (коммитит лид).
+Ветка `feat/rio1b-pause`, дерево `.claude/worktrees/rio1b-dev`. Коммиты: `f9a5f45ac` (код, тесты, ADR), `32abc6832` (инъекции). Ревью Sonnet: APPROVED.
 
 ## Что изменено
 
@@ -14,10 +14,10 @@
 
 ## Приёмка
 
-- `pytest -q Plugins/io/robot_io/tests` (gate medium servo-claude): 177 passed, 2 failed (оба — один тест слепого файла, см. ниже).
+- `pytest -q Plugins/io/robot_io/tests` (gate medium servo-claude): 179 passed (после поправки лида: в слепом файле `jobs_dropped` 2 → 3, см. ниже).
 - Старые файлы robot_io (кроме слепого и hazard): зелёные без правки.
 - `ruff check -q Plugins/io/robot_io`: чисто; `ruff format --check`: чисто.
-- Слепой файл 3 раза подряд: 37 passed / 2 failed, 37 passed / 2 failed, 37 passed / 2 failed — мигания нет, красные те же.
+- Слепой файл 3 раза подряд: 37 / 2 — до поправки лида; после неё 39 passed.
 - Импорт: `multiprocess_framework.__file__` лежит в дереве `rio1b-dev`.
 
 ## Красные до / после (слепой файл, 39 тестов)
@@ -30,7 +30,7 @@
 
 Остались красными: `test_after_pause_and_resume_new_job_goes_and_dropped_ones_do_not_return[pause]` и `[_do_pause]`.
 
-## ESCALATION -> lead (красный, который считаю ошибкой теста)
+## Поправка лида: красный, который был ошибкой модели тестера (решено, ожидание 2 → 3)
 
 Тест: `test_robot_io_pause_drop_blind.py:248-269`.
 Вход: `_hand_and_queue` (J1 в руках после `executor_busy`, J2 и J3 в очереди), `pause`, `resume`, `release`, `process(J3)`.
@@ -50,7 +50,7 @@ xs [1.0, 3.0] fwd 1 drop 3
 
 ## Что оставил открытым / ненадёжно
 
-- Красный выше — решение за лидом (поправить литерал 2 -> 3 в слепом файле или иначе).
+- Красный выше решён лидом: литерал 2 → 3 (J1 в руках + J2 + J3), ревью подтвердило.
 - `hub_busy_retry_limit` исчерпан к моменту паузы: ответ `executor_busy` не входит в ветку повтора и идёт по старому пути «отказ»
   (`hub_errors` +1), а не как «пауза прогона». Д5 говорит о повторе; этот случай не тестирован и не менялся.
 - Hazard-тест «поток заданий + pause» не ловит инъекцию «`_enqueue` не проверяет `_paused`»: страхует проверка форвардера (глубина

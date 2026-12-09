@@ -94,13 +94,14 @@
 - [feedback_yaml_safe_load_raises_more_than_yamlerror](feedback_yaml_safe_load_raises_more_than_yamlerror.md)
 - [project_metrics_freeze_s27](project_metrics_freeze_s27.md)
 
-## concurrency (15)
+## concurrency (16)
 
 - [feedback_barrier_at_entry_does_not_reproduce_the_race](feedback_barrier_at_entry_does_not_reproduce_the_race.md)
 - [feedback_ctrl_c_does_not_wake_thread_join_on_windows](feedback_ctrl_c_does_not_wake_thread_join_on_windows.md)
 - [feedback_deadlock_test_records_wait_inside_blocked_call](feedback_deadlock_test_records_wait_inside_blocked_call.md)
 - [feedback_gc_saveall_census_under_a_freezing_boundary_keeps_garbage_forever](feedback_gc_saveall_census_under_a_freezing_boundary_keeps_garbage_forever.md)
 - [feedback_protect_the_unit_of_contention](feedback_protect_the_unit_of_contention.md)
+- [feedback_race_window_via_property_getter](feedback_race_window_via_property_getter.md)
 - [feedback_reorder_after_event_set_is_invisible](feedback_reorder_after_event_set_is_invisible.md)
 - [feedback_thread_storm_does_not_prove_a_lock](feedback_thread_storm_does_not_prove_a_lock.md)
 - [feedback_thread_target_pins_its_owner](feedback_thread_target_pins_its_owner.md)
@@ -524,7 +525,7 @@
 - [feedback_test_raising_the_error_itself_guards_the_branch](feedback_test_raising_the_error_itself_guards_the_branch.md)
 - [project_fencing_test_race](project_fencing_test_race.md)
 
-## test-doubles (15)
+## test-doubles (16)
 
 - [feedback_a_faithful_fake_still_lacks_the_protocol](feedback_a_faithful_fake_still_lacks_the_protocol.md)
 - [feedback_a_fake_that_restarts_counters_hides_a_post_reconnect_baseline](feedback_a_fake_that_restarts_counters_hides_a_post_reconnect_baseline.md)
@@ -534,6 +535,7 @@
 - [feedback_emergency_log_reaches_stderr_not_the_log_files](feedback_emergency_log_reaches_stderr_not_the_log_files.md)
 - [feedback_fake_missing_attribute_vacuous_test](feedback_fake_missing_attribute_vacuous_test.md)
 - [feedback_fakes_feed_config_flat_so_key_address_defects_are_invisible](feedback_fakes_feed_config_flat_so_key_address_defects_are_invisible.md)
+- [feedback_frozen_fake_clock_hides_a_timeout](feedback_frozen_fake_clock_hides_a_timeout.md)
 - [feedback_macos_port_listener_is_a_spawn_child_fakes_hide_it](feedback_macos_port_listener_is_a_spawn_child_fakes_hide_it.md)
 - [feedback_node_page_harness_blind_to_browser_defaults](feedback_node_page_harness_blind_to_browser_defaults.md)
 - [feedback_positional_call_hides_parameter_name_drift](feedback_positional_call_hides_parameter_name_drift.md)
