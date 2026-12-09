@@ -25,7 +25,7 @@
 |---|---|---|
 | `multiprocess_framework/modules/process_module/DECISIONS.md` | полоса Ф-2 | не править; нужен ADR — текст в свой отчёт, номер у Ф-2. Номера ADR-PM: Ф-1 берёт **073**, Ф-2 — **074–076** |
 | `multiprocess_framework/modules/process_module/health/__init__.py` | Ф-2 | не править |
-| `Plugins/hub/device_hub/plugin.py`, `Services/device_hub/manager.py` | никто из этих полос | не трогать: порядок общего файла хаба — P5a/R2-A1d → журнал 4.1 → 4.4 → N7 → F7a; ждёт дизайна строки 0.5 |
+| `Plugins/hub/device_hub/plugin.py`, `Services/device_hub/manager.py` | полоса Ж (журнал 4.1 → 4.4 → 4.2), если владелец подтвердит «журнал первым»; иначе никто | не трогать. Дальше по общему файлу: дизайн P5a/R2-A1d (строка 0.5) на 4.1, затем N7 → F7a. Серво-хвосты (C-104, C-38, R2-C129, C-39) — после 4.1 или после проверки их файлов |
 | `plans/queue/ORDER.md`, `plans/queue/defects.md` | координатор | находка → файл в `plans/queue/inbox/` (формат — его README) |
 | `plan.md` своего плана | своя полоса: статус задачи отдельным коммитом `docs(plans)` | чужие планы не править |
 
