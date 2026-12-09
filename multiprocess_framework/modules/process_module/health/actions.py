@@ -55,13 +55,13 @@ def _check_command(command: object, commands: Collection[str] | None, errors: li
         return
     if commands is None:
         return
-    if isinstance(commands, Iterator):
-        # Одноразовый итератор: ``in`` его потребил бы. Не трогаем, отказ тот же, что у не-коллекции.
-        errors.append("commands: ожидалась коллекция имён")
-        return
     try:
-        # ``str`` — одно имя (сравнение, не поиск подстроки). Чужие ``__eq__`` / ``__contains__`` / ``__bool__``
-        # вызываются только здесь, под ``try``.
+        # Всё чужое (``__class__``, ``__eq__``, ``__contains__``, ``__bool__``) вызывается только здесь, под ``try``.
+        if isinstance(commands, Iterator):
+            # Одноразовый итератор: ``in`` его потребил бы. Не трогаем, отказ тот же, что у не-коллекции.
+            errors.append("commands: ожидалась коллекция имён")
+            return
+        # ``str`` — одно имя (сравнение, не поиск подстроки).
         found = bool(command == commands if isinstance(commands, str) else command in commands)
     except Exception:
         errors.append("commands: ожидалась коллекция имён")

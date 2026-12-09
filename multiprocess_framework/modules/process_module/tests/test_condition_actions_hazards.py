@@ -198,3 +198,17 @@ def test_metaclass_eq_does_not_make_value_scalar():
         pass
 
     assert check_action({"command": "a", "args": {"p": Weird()}}) == ["args.p: не скаляр"]
+
+
+def test_commands_with_raising_class_attribute():
+    """``isinstance`` читает ``__class__`` чужого объекта: бросающее свойство даёт ошибку commands, не исключение."""
+
+    class Hostile:
+        @property
+        def __class__(self):
+            raise ValueError("boom")
+
+        def __contains__(self, item):
+            return True
+
+    assert check_action({"command": "a", "args": {}}, Hostile()) == ["commands: ожидалась коллекция имён"]
