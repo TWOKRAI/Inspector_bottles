@@ -100,6 +100,7 @@ _BAD_SHAPE = {
     "severity": "failure",
     "reason": "readiness() вернул неверную форму",
     "source": "readiness",
+    "code": "readiness.malformed",
 }
 
 
@@ -141,6 +142,7 @@ def test_reason_length_and_count_capped() -> None:
         "severity": "out_of_spec",
         "reason": "причин больше 32",
         "source": "readiness",
+        "code": "readiness.truncated",
     }
     assert snap["ready"] is True  # одни out_of_spec не блокируют
 

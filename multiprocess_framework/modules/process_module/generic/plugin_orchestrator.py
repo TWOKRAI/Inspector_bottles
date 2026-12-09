@@ -34,8 +34,11 @@ from ..health.readiness_policy import (
 from ..health.schema import (
     READINESS_BLOCKING_SEVERITIES,
     READINESS_REASON_MAX_LEN,
+    READINESS_REASON_OPTIONAL_KEYS,
     READINESS_REASONS_MAX,
     READINESS_SEVERITIES,
+    ReadinessReasonKey,
+    known_reason,
 )
 from ..plugins.base import RUN_LOCKED_INVALID_REASON, PluginContext, PluginState, ProcessModulePlugin
 from ..plugins.interfaces import IProcessServices
@@ -47,6 +50,17 @@ _SEVERITIES = READINESS_SEVERITIES
 _BLOCKING_SEVERITIES = READINESS_BLOCKING_SEVERITIES
 _REASON_MAX_LEN = READINESS_REASON_MAX_LEN  # длиннее — обрезается
 _REASONS_MAX = READINESS_REASONS_MAX  # включая маркер «причин больше 32»
+#: Коды собственных причин оркестратора (словарь F3, ``health/codes.py``): тексты причин от кода не зависят.
+_CODE_HOOK_FAILED = "readiness.hook_failed"
+_CODE_MALFORMED = "readiness.malformed"
+_CODE_TRUNCATED = "readiness.truncated"
+_CODE_CONFIG_INVALID = "config.invalid"
+_CODE_NOT_UP = "plugin.not_up"
+_CODE_REQUIRES_MISSING = "plugin.requires_missing"
+_CODE_PAUSE_RESUME_FAILED = "plugin.pause_resume_failed"
+#: Не больше стольких имён срезанных ключей в тексте WARNING, длиннее ``_DROPPED_NAME_MAX_LEN`` имя обрезается.
+_DROPPED_NAMES_MAX = 8
+_DROPPED_NAME_MAX_LEN = 40
 #: Не чаще раза в это время сверка повторяет упавший ``pause()/resume()`` одного плагина, сек.
 _HOOK_RETRY_SEC = 1.0
 #: Сколько ``shutdown()`` ждёт замок сверки (медленный хук наблюдателя), сек.
@@ -96,6 +110,12 @@ class PluginOrchestrator:
         self._release_fault_logged = False  # то же для бросившего release()
         # Последний залогированный отказ readiness() плагина (id -> ключ): лог один раз на серию.
         self._readiness_logged: dict[int, str] = {}
+        # F4 (Л1): срезанные ключи причин плагинов. Счётчик — за жизнь экземпляра; ``_readiness_drop_series`` —
+        # набор имён срезанных ключей прошлого пересчёта по плагину (``id -> кортеж имён``): одна WARNING на серию.
+        # Отдельно от ``_readiness_logged``: тот закрывается при годной форме и раскрыл бы серию на каждом такте.
+        # Пишет только поток readiness_snapshot (как ``_readiness_policies`` ниже).
+        self._readiness_keys_dropped = 0
+        self._readiness_drop_series: dict[int, tuple[str, ...]] = {}
         self._clock = time.monotonic  # шов часов для hazards автора (Task 2.9)
         # Пишет только поток readiness_snapshot (process_module.py:1110-1115). Task 3.4 (readiness.refresh)
         # добавит второго писателя — тогда замок или вызов только из потока снимка.
@@ -365,7 +385,8 @@ class PluginOrchestrator:
         * ``reasons`` — по плагину: причины его ``readiness()`` (под собственным ``try``),
           «плагин не поднят (<состояние>)» для плагина вне ``RUNNING/PAUSED``
           (``readiness()`` у такого плагина не зовётся), причина упавшего
-          ``pause()/resume()``. Элемент — ровно ``node, severity, reason, source``.
+          ``pause()/resume()``. Элемент — ``node, severity, reason, source``; ``code`` и ``subject`` — только когда
+          они есть и годны (причина без них — ровно четыре ключа, как до F4).
         * ``ready`` — процесс объявил готовность и нет ``failure``/``check_function``;
           считается ДО обрезки списка причин.
         * ``paused`` — цель «пауза» (``run_event`` снято) и ни один плагин, к которому
@@ -390,15 +411,15 @@ class PluginOrchestrator:
             state = plugin.state
             if state not in (PluginState.RUNNING, PluginState.PAUSED):
                 # IDLE после упавшего configure, READY после упавшего start (design.md §3.3).
-                reasons.append(self._reason(node, "failure", f"плагин не поднят ({state.value})"))
+                reasons.append(self._reason(node, "failure", f"плагин не поднят ({state.value})", code=_CODE_NOT_UP))
                 continue
             reasons.extend(self._plugin_reasons(plugin, ctx, node))
             hook_reason = self._hook_failure_reason(plugin, state, target_pause)
             if hook_reason is not None:
-                reasons.append(self._reason(node, "failure", hook_reason))
+                reasons.append(self._reason(node, "failure", hook_reason, code=_CODE_PAUSE_RESUME_FAILED))
         # Task 1.6: пропущенные по REQUIRES — в ``_plugins`` их нет, причина ровно одна на плагин.
         for _index, plugin_name, text in self._skipped_requires:  # неизменяемый кортеж: чтение без замка
-            reasons.append(self._reason(f"{process_name}.{plugin_name}", "failure", text))
+            reasons.append(self._reason(f"{process_name}.{plugin_name}", "failure", text, code=_CODE_REQUIRES_MISSING))
 
         ready = bool(announced) and not any(r["severity"] in _BLOCKING_SEVERITIES for r in reasons)
         paused = target_pause is True and not any(
@@ -779,23 +800,29 @@ class PluginOrchestrator:
                 key, f"exc:{type(exc).__name__}", f"readiness() '{plugin.name}': {type(exc).__name__}: {exc}"
             )
             self._readiness_memory[key] = NEVER_CLEAN  # хук упал: следующая потеря не удерживается
-            return [self._reason(node, "failure", f"readiness() упал: {type(exc).__name__}")]
-        canonical = self._canonical_items(raw)
+            return [self._reason(node, "failure", f"readiness() упал: {type(exc).__name__}", code=_CODE_HOOK_FAILED)]
+        canonical = self._canonical_items(raw, plugin)
         if canonical is None:
             self._log_readiness_once(
                 key, "malformed", f"readiness() '{plugin.name}' вернул неверную форму: {type(raw).__name__}"
             )
             self._readiness_memory[key] = NEVER_CLEAN  # неверная форма: следующая потеря не удерживается
-            return [self._reason(node, "failure", "readiness() вернул неверную форму")]
+            return [self._reason(node, "failure", "readiness() вернул неверную форму", code=_CODE_MALFORMED)]
         self._readiness_logged.pop(key, None)  # серия отказов кончилась — следующий отказ снова в лог
         policy = self._readiness_policy_of(plugin, ctx)
         if isinstance(policy, str):
-            own = [self._reason(node, severity, reason) for severity, reason in canonical]
+            own = [
+                self._reason(node, severity, reason, code=code, subject=subject)
+                for severity, reason, code, subject in canonical
+            ]
             return [self._config_invalid(node, CONFIG_INVALID_REASON), *own]
         items, self._readiness_memory[key] = apply_policy(
             canonical, policy, self._readiness_memory.get(key, NEVER_CLEAN), self._clock()
         )
-        return [self._reason(node, severity, reason) for severity, reason in items]
+        return [
+            self._reason(node, severity, reason, code=code, subject=subject)
+            for severity, reason, code, subject in items
+        ]
 
     def _readiness_policy_of(self, plugin: ProcessModulePlugin, ctx: PluginContext) -> ReadinessPolicy | str:
         """Политика узла из ключа ``readiness`` его конфига: разбор и лог негодного — один раз на плагин (Task 2.9)."""
@@ -809,30 +836,102 @@ class PluginOrchestrator:
             self._readiness_policies[key] = policy
         return self._readiness_policies[key]
 
-    @staticmethod
-    def _canonical_items(raw: Any) -> list[tuple[str, str]] | None:
-        """Элементы ``readiness()`` как пары ``(severity, reason)`` ВСТРОЕННЫХ типов или ``None`` (неверная форма).
+    def _canonical_items(self, raw: Any, plugin: ProcessModulePlugin) -> list[tuple[str, str, str, str]] | None:
+        """Элементы ``readiness()`` как ``(severity, reason, code, subject)`` встроенных типов или ``None``.
+
+        ``None`` — неверная форма.
 
         Снимок уходит через границу процесса (heartbeat -> очередь PM, Dict at Boundary): подкласс
         ``str`` из плагина (``StrEnum`` и т.п.) пиклится ссылкой на класс плагина, и получатель без
         этого класса не распакует сообщение — потеряется liveness. Поэтому ``severity`` берётся
         из ``_SEVERITIES`` (литерал словаря, найденный по значению), а не объект плагина;
-        ``reason`` — ``str(...)``.
+        ``reason`` — ``str(...)``; ``code`` и ``subject`` — ``str.__str__(...)`` после ``isinstance(..., str)``
+        (``str(x)`` у ``class X(str, Enum)`` даёт ``'X.OFF'``), затем проверка по контракту. Негодный
+        или отсутствующий ``code`` / ``subject`` -> ``""``: форму причины это не роняет.
+
+        Ключи вне ``severity, reason, code, subject`` (в том числе ``node`` и ``source``: их собирает оркестратор)
+        и негодные ``code`` / ``subject`` срезаются: не молча — счётчик ``readiness_keys_dropped`` и одна
+        WARNING на серию (Л1, :meth:`_note_dropped_keys`). Неверная форма ничего не считает.
         """
         if not isinstance(raw, list):
             return None
         try:
-            items: list[tuple[str, str]] = []
+            items: list[tuple[str, str, str, str]] = []
+            dropped = 0
+            names: set[str] = set()
             for item in raw:
                 if not isinstance(item, dict):
                     return None
                 severity, reason = item.get("severity"), item.get("reason")
                 if not isinstance(reason, str) or severity not in _SEVERITIES:
                     return None
-                items.append((_SEVERITIES[_SEVERITIES.index(severity)], str(reason)))
+                code, subject, cut = self._optional_fields(item)
+                dropped += len(cut)
+                names.update(cut)
+                items.append((_SEVERITIES[_SEVERITIES.index(severity)], str(reason), code, subject))
         except Exception:  # noqa: BLE001 — враждебный __eq__/__str__ плагина = неверная форма, а не падение снимка
             return None
+        self._note_dropped_keys(plugin, dropped, names)
         return items
+
+    @staticmethod
+    def _optional_fields(item: dict) -> tuple[str, str, tuple[str, ...]]:
+        """``(code, subject, имена срезанных ключей)`` одной причины плагина; негодное и отсутствующее — ``""``."""
+        extras: dict = {}
+        cut: list[str] = []
+        for key, value in item.items():
+            if key in (ReadinessReasonKey.SEVERITY, ReadinessReasonKey.REASON):
+                continue
+            if key in (ReadinessReasonKey.NODE, ReadinessReasonKey.SOURCE):
+                cut.append(
+                    str.__str__(key)
+                )  # оркестратор пересобирает их сам; ``node`` / ``source`` — ``str`` по равенству
+            elif key in READINESS_REASON_OPTIONAL_KEYS and isinstance(value, str):
+                extras[key] = str.__str__(value)
+            else:
+                extras[key] = value
+        placeholder = dict.fromkeys(
+            (
+                ReadinessReasonKey.NODE,
+                ReadinessReasonKey.SEVERITY,
+                ReadinessReasonKey.REASON,
+                ReadinessReasonKey.SOURCE,
+            ),
+            "",
+        )
+        kept, bad = known_reason({**placeholder, **extras})
+        cut.extend(bad)
+        return kept.get(ReadinessReasonKey.CODE, ""), kept.get(ReadinessReasonKey.SUBJECT, ""), tuple(cut)
+
+    def _note_dropped_keys(self, plugin: ProcessModulePlugin, count: int, names: set[str]) -> None:
+        """Учесть срез одного пересчёта: счётчик и серия WARNING по плагину (Л1).
+
+        WARNING — когда набор имён непуст и отличается от набора прошлого пересчёта; пересчёт без срезанных ключей
+        серию закрывает. Текст — имя плагина и имена ключей (не длиннее ``_DROPPED_NAME_MAX_LEN``, не больше
+        ``_DROPPED_NAMES_MAX``), значений нет.
+        """
+        self._readiness_keys_dropped += count
+        key = id(plugin)
+        if not names:
+            self._readiness_drop_series.pop(key, None)
+            return
+        series = tuple(sorted(names))
+        if self._readiness_drop_series.get(key) == series:
+            return
+        shown = ", ".join(repr(name[:_DROPPED_NAME_MAX_LEN]) for name in series[:_DROPPED_NAMES_MAX])
+        more = len(series) - _DROPPED_NAMES_MAX
+        tail = f" и ещё {more}" if more > 0 else ""
+        message = (
+            f"PluginOrchestrator[{self._services.name}]: readiness() '{plugin.name}': "
+            f"срезаны ключи причин: {shown}{tail}"
+        )
+        self._readiness_drop_series[key] = series  # серия открыта только после того, как текст сформирован
+        self._services.log_warning(message)
+
+    @property
+    def readiness_keys_dropped(self) -> int:
+        """Сколько ключей причин плагинов срезано за жизнь экземпляра (+1 за ключ в причине за пересчёт, Л1)."""
+        return self._readiness_keys_dropped
 
     def _log_readiness_once(self, key: int, series_id: str, message: str) -> None:
         """Лог отказа ``readiness()`` — один раз на серию (снимок считается 2 раза в секунду)."""
@@ -842,9 +941,20 @@ class PluginOrchestrator:
         self._services.log_error(f"PluginOrchestrator[{self._services.name}]: {message}")
 
     @staticmethod
-    def _reason(node: str, severity: str, reason: str, source: str = "readiness") -> dict:
-        """Элемент ``reasons``: ровно ``node, severity, reason, source``; текст не длиннее ``_REASON_MAX_LEN``."""
-        return {"node": node, "severity": severity, "reason": reason[:_REASON_MAX_LEN], "source": source}
+    def _reason(
+        node: str, severity: str, reason: str, source: str = "readiness", *, code: str = "", subject: str = ""
+    ) -> dict:
+        """Элемент ``reasons``: ``node, severity, reason, source``; текст не длиннее ``_REASON_MAX_LEN``.
+
+        Непустые ``code`` и ``subject`` кладутся после ``source``; пустые — ключа нет (причина из четырёх ключей
+        остаётся прежней). Годность значений проверена выше по потоку (``_canonical_items``) или это свой код.
+        """
+        item = {"node": node, "severity": severity, "reason": reason[:_REASON_MAX_LEN], "source": source}
+        if code:
+            item["code"] = code
+        if subject:
+            item["subject"] = subject
+        return item
 
     @classmethod
     def _config_invalid(cls, node: str, reason: str) -> dict:
@@ -853,7 +963,7 @@ class PluginOrchestrator:
         Единое правило: ключ безопасности (``readiness``, ``run_locked_commands``) при негодном значении закрывает —
         узел не готов; ключ подстройки (``run_*``, ``conn_stale_s``) — WARNING и умолчание.
         """
-        return cls._reason(node, "failure", reason, source="config")
+        return cls._reason(node, "failure", reason, source="config", code=_CODE_CONFIG_INVALID)
 
     def _cap_reasons(self, reasons: list[dict], process_name: str) -> list[dict]:
         """Не больше ``_REASONS_MAX`` причин (с маркером): лишние отбрасываются, блокирующие причины остаются первыми.
@@ -867,7 +977,7 @@ class PluginOrchestrator:
             reasons, key=lambda r: r["severity"] not in _BLOCKING_SEVERITIES
         )  # устойчиво: блокирующие первыми
         kept = ordered[: _REASONS_MAX - 1]
-        kept.append(self._reason(process_name, "out_of_spec", f"причин больше {_REASONS_MAX}"))
+        kept.append(self._reason(process_name, "out_of_spec", f"причин больше {_REASONS_MAX}", code=_CODE_TRUNCATED))
         return kept
 
     # --- Properties ---

@@ -98,21 +98,23 @@ def parse_policy(raw: object) -> ReadinessPolicy | str:
 
 
 def apply_policy(
-    items: list[tuple[str, str]], policy: ReadinessPolicy, memory: NodeMemory, now: float
-) -> tuple[list[tuple[str, str]], NodeMemory]:
+    items: list[tuple[str, ...]], policy: ReadinessPolicy, memory: NodeMemory, now: float
+) -> tuple[list[tuple[str, ...]], NodeMemory]:
     """Применить политику к причинам узла; часы снаружи, вход не мутируется.
 
     Сначала переназначение степеней, потом удержание: переназначенная в блокирующую причина удерживается так же,
-    как собственная. Текст причины не меняется. Правило «был чист» и разрыв наблюдения — ADR-PM-061.
+    как собственная. Элементы — ``(severity, *rest)``: меняется только ``severity``, остальные поля (текст, ``code``,
+    ``subject``) переходят как есть; пары ``(severity, reason)`` работают. Правило «был чист» и разрыв наблюдения —
+    ADR-PM-061.
     """
     remap = dict(policy.remap)
-    mapped = [(remap.get(s, s), r) for s, r in items]
+    mapped = [(remap.get(item[0], item[0]), *item[1:]) for item in items]
     if memory.seen_at is not None and now - memory.seen_at > OBSERVATION_GAP_MAX_S:
         memory = NEVER_CLEAN
-    if not any(s in READINESS_BLOCKING_SEVERITIES for s, _ in mapped):
+    if not any(item[0] in READINESS_BLOCKING_SEVERITIES for item in mapped):
         kept = memory.clean_since is not None and memory.held_since is None
         return mapped, NodeMemory(clean_since=memory.clean_since if kept else now, seen_at=now)
-    held = [("out_of_spec" if s in READINESS_BLOCKING_SEVERITIES else s, r) for s, r in mapped]
+    held = [("out_of_spec" if item[0] in READINESS_BLOCKING_SEVERITIES else item[0], *item[1:]) for item in mapped]
     if policy.hold_s > 0 and memory.held_since is not None and now - memory.held_since < policy.hold_s:
         return held, NodeMemory(clean_since=memory.clean_since, held_since=memory.held_since, seen_at=now)
     armed = memory.clean_since is not None and now - memory.clean_since >= policy.hold_s

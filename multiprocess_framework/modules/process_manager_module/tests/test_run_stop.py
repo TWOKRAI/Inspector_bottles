@@ -99,6 +99,7 @@ def _unconfirmed_expected(node: str) -> dict:
         "severity": "failure",
         "reason": f"{node} не подтвердил остановку за {_TIMEOUT_S} с",
         "source": "report",
+        "code": "process.stop_unconfirmed",
     }
 
 

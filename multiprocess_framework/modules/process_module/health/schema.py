@@ -27,6 +27,8 @@ from __future__ import annotations
 
 from enum import Enum
 
+from .codes import is_valid_code
+
 #: Сегмент корня процесса в state-дереве (совпадает с телеметрией
 #: ``processes.<name>.state.*`` из ProcessHeartbeat — health живёт рядом).
 PROCESSES_ROOT = "processes"
@@ -104,6 +106,8 @@ class ReadinessReasonKey:
     SEVERITY = "severity"  # failure | check_function | out_of_spec | maintenance
     REASON = "reason"  # короткий текст без значений входа
     SOURCE = "source"  # "readiness"
+    CODE = "code"  # необязательный: код условия из словаря (grammar — ``codes.is_valid_code``)
+    SUBJECT = "subject"  # необязательный: субъект причины (``str``, 1..``READINESS_REASON_SUBJECT_MAX_LEN`` символов)
 
 
 #: Полный УПОРЯДОЧЕННЫЙ список ключей снимка (порядок — часть контракта, как у HEALTH_FIELDS).
@@ -114,13 +118,21 @@ READINESS_FIELDS: tuple[str, ...] = (
     ReadinessField.AT,
 )
 
-#: Ключи элемента причины — тоже часть контракта (лишних нет).
+#: Ключи элемента причины — тоже часть контракта (обязательные).
 READINESS_REASON_KEYS: tuple[str, ...] = (
     ReadinessReasonKey.NODE,
     ReadinessReasonKey.SEVERITY,
     ReadinessReasonKey.REASON,
     ReadinessReasonKey.SOURCE,
 )
+
+#: Необязательные ключи причины (F4): причина из четырёх обязательных ключей остаётся годной и неизменной.
+READINESS_REASON_OPTIONAL_KEYS: tuple[str, ...] = (
+    ReadinessReasonKey.CODE,
+    ReadinessReasonKey.SUBJECT,
+)
+#: Потолок длины ``subject``, символов (пустой и длиннее — негоден).
+READINESS_REASON_SUBJECT_MAX_LEN = 128
 
 #: Шкала ``severity`` причины готовности (NE 107; порядок — по убыванию тяжести).
 READINESS_SEVERITIES: tuple[str, ...] = ("failure", "check_function", "out_of_spec", "maintenance")
@@ -148,6 +160,38 @@ def readiness_reason_is_valid(reason: object) -> bool:
         reason[ReadinessReasonKey.SEVERITY] in READINESS_SEVERITIES
         and len(reason[ReadinessReasonKey.REASON]) <= READINESS_REASON_MAX_LEN
     )
+
+
+def _optional_is_valid(key: str, value: object) -> bool:
+    """Годен ли необязательный ключ причины: ``code`` — по грамматике F3, ``subject`` — ``str`` 1..128 символов."""
+    if key == ReadinessReasonKey.CODE:
+        return is_valid_code(value)
+    return type(value) is str and 1 <= len(value) <= READINESS_REASON_SUBJECT_MAX_LEN
+
+
+def known_reason(reason: dict) -> tuple[dict, tuple[str, ...]]:
+    """Копия причины только с известными ключами и имена срезанных ключей.
+
+    Pre:
+      - ``reason`` — ``dict`` (проверка формы — ``readiness_reason_is_valid``, не здесь).
+    Post:
+      - первый элемент — НОВЫЙ ``dict``: четыре обязательных ключа (если есть) и годные необязательные ``code`` /
+        ``subject``, порядок ключей входа сохранён; вход не изменён;
+      - второй — имена срезанных ключей по алфавиту: лишние и негодные необязательные; нестроковый ключ назван
+        ``type(k).__name__``; значения в список не попадают;
+      - причина из четырёх обязательных ключей -> копия, равная входу, и ``()``.
+    """
+    kept: dict = {}
+    cut: list[str] = []
+    for key, value in reason.items():
+        if key in READINESS_REASON_KEYS:
+            kept[key] = value
+        elif key in READINESS_REASON_OPTIONAL_KEYS and _optional_is_valid(key, value):
+            kept[key] = value
+        else:
+            # Имя — встроенный ``str``: подкласс плагина (враждебные ``__lt__`` / ``__getitem__``) дальше не доходит.
+            cut.append(str.__str__(key) if isinstance(key, str) else type(key).__name__)
+    return kept, tuple(sorted(cut))
 
 
 def readiness_reasons_are_valid(reasons: object) -> bool:

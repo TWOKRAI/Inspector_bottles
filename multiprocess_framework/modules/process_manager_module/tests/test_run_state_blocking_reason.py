@@ -84,7 +84,15 @@ def test_restart_window_reason_unchanged_for_stale_leaf_of_auto_restart_process(
 
     assert result == (
         True,
-        [{"node": "cam", "severity": "out_of_spec", "reason": "перезапуск cam", "source": "liveness"}],
+        [
+            {
+                "node": "cam",
+                "severity": "out_of_spec",
+                "reason": "перезапуск cam",
+                "source": "liveness",
+                "code": "process.restart_pending",
+            }
+        ],
     )
     assert window == {"cam": 100.0}
 

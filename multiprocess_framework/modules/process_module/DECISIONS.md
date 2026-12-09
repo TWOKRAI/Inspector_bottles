@@ -4949,6 +4949,55 @@ switch в `builtin_commands`, watcher спутника, `observability.persist`)
 рабочих); открытие приёма при `_stopping` (псевдокод `cto` §2 — защита держалась бы на порядке записей `ProcessModule`).
 **Refs:** `plans/2026-11-30_device-signal-foundation/tasks/F1p-R.md`.
 
+### ADR-PM-073 — `code` и `subject` в причине готовности: от плагина до `system.run.reasons`; коды у причин PM (2026-12-09, Task F4)
+
+**Статус:** принято по `plans/2026-11-30_device-signal-foundation/design.md` §8; слепой набор `test_reason_code_slice.py` (95 прогонов), хазард-набор `test_reason_code_slice_hazards.py` (8), матрица инъекций лида (12, выживших нет), ревью кода Opus (круг 1 — правки, круг 2 — APPROVED).
+**Слой:** framework (`process_module`, `process_manager_module`).
+
+**Контекст.** Причина готовности `{node, severity, reason, source}` не несла машинного кода: GUI и журнал различали причины по тексту.
+Словарь кодов (F3, `health/codes.py`) уже есть. Задача — провести `code` и `subject` сквозь плагин → оркестратор → heartbeat → PM → лист
+`system.run.reasons`, не ломая читателей четырёх ключей и не пропуская чужой или будущий лист молча (вердикт `cto` 2026-12-05 §7).
+
+**Решение.**
+1. **Контракт.** Два необязательных ключа причины: `code` (грамматика F3, `is_valid_code`) и `subject` (`type is str`, 1..128 символов).
+   `READINESS_REASON_KEYS` (4) не меняется; `READINESS_REASON_OPTIONAL_KEYS = ("code", "subject")`. `known_reason(r)` — копия 4 обязательных
+   и годных необязательных ключей плюс имена срезанных по алфавиту (имя ключа-подкласса `str` приводится `str.__str__`, не-`str` — именем типа).
+2. **Ребёнок (`PluginOrchestrator`).** `_canonical_items` отдаёт `(severity, reason, code, subject)`; подкласс `str` у `code`/`subject` приводится
+   `str.__str__` после `isinstance` (`str(x)` у `class X(str, Enum)` даёт `'X.OFF'` и код пропал бы молча). Срез не молчит: свойство
+   `readiness_keys_dropped` (+1 за каждый срезанный ключ каждой причины каждого пересчёта; срезаны лишние ключи, `node`/`source` плагина
+   и негодные необязательные) и серия WARNING по плагину: одна на новый непустой набор имён, чистый пересчёт серию закрывает, сбой хука или
+   неверная форма серию не закрывают и не продолжают. Серию ведёт отдельный словарь, не `_readiness_logged`. Свои причины несут коды F3:
+   `readiness.hook_failed`, `readiness.malformed`, `readiness.truncated`, `config.invalid`, `plugin.not_up`, `plugin.requires_missing`,
+   `plugin.pause_resume_failed`.
+3. **Политика и heartbeat.** `apply_policy` работает с элементами `(severity, *rest)`, меняется только `severity`. Подпись heartbeat —
+   `(node, severity, reason, code, subject)`: смена кода при том же тексте уходит внеочередным heartbeat.
+4. **Монитор PM.** `normalize_leaf(name, raw, drops=None)` пропускает причины листа через `known_reason`; `DroppedKeys` (`count`, `note`) —
+   счётчик за ключ и одна WARNING на (процесс, набор ключей), чистый лист серию закрывает; читать: `ProcessMonitor.leaf_drops.count`.
+   `emit` монитора — только `put` в `SimpleQueue`; запись в журнал идёт после выхода из `_readiness_lock`, очередь сливается в
+   `_on_heartbeat_received` после `_admit_heartbeat`. Негодная причина делает негодным весь лист: заменяющая причина несёт `readiness.leaf_invalid`
+   (в том числе когда `known_reason`/`note` бросили на враждебном ключе — исключение глотается без записи, отказ виден в `system.run.reasons`).
+5. **Коды причин PM.** `run_state._reason` получает обязательный `code`: `process.restarting`, `process.not_alive`, `process.no_report`,
+   `process.not_ready`, `process.restart_given_up`, `process.restart_timeout`, `process.restart_pending`, `run.auto_restart_config`,
+   `process.stop_unconfirmed` (тексты не менялись).
+6. **Принятые отступления исполнителя (подтверждены ревью).** Усечение имени ключа в WARNING — `repr(name[:40])`, а не `{k!r:.40}` (формула
+   дала бы 39 символов имени, а тест требует 40 подряд; полный `repr` 10-МБ-ключа не строится). Все отказы паузы и возобновления, включая
+   «пауза не подтверждена — команда ещё исполняется», несут `plugin.pause_resume_failed`. Заменяющий лист серию `DroppedKeys` не трогает
+   (закрывает её только чистый). `_config_invalid` всегда несёт `config.invalid` (негодная политика и негодный `run_locked_commands`).
+
+**Вне объёма (без кода).** Причина `restart_policy негоден` и две причины «оценка готовности не удалась» (`process_manager_process.py`);
+причины уровня процесса (`extra_reasons`): `_safe_process_reasons` режет `code` молча — так задумано. Коды хаба — N7.
+
+**Reversible:** да; новые ключи необязательны, читатели четырёх ключей не затронуты (проверено поиском по репозиторию и тестом `presence_watch`).
+**Rejected:** `extra="forbid"` по проводу (12 §3.5 п.3); запись в журнал под `_readiness_lock`; общая серия с `_readiness_logged` (раскрывала бы серию на каждом такте).
+**Остатки.** (а) Время под замком: лист в 640 000 ключей (8 МиБ) — `normalize_leaf` под `_readiness_lock` ≈ 478 мс (до F4 — 0): вырожденный вход, `known_reason`
+можно считать до замка — отложено. (б) Для «пауза не подтверждена — команда ещё исполняется» нужен отдельный код словаря F3 (`plugin.pause_unconfirmed`?):
+описание по коду «не удались» введёт оператора в заблуждение — вопрос владельцу. (в) Ветка `type(key).__name__` не приводится к `str`: класс плагина,
+подменивший собственный `__name__` подклассом `str` с бросающим `__lt__`, роняет снимок ребёнка (в мониторе перехватывается `try`); реального пути нет. (г) Sender не-`str` с
+бросающим `__str__` и лист с лишним ключом: f-строка заменяющего листа бросает вне `try` (до F4 она бросала на любом негодном листе). (д) При исключении внутри `note`
+`count` учитывает срез листа, который затем заменён. (е) Серии ребёнка ключуются `id(plugin)` и не чистятся — как `_readiness_logged` до F4; две WARNING из разных
+потоков монитора могут встать в журнал не по порядку. (ж) Причину исключения при враждебном листе в журнале не видно (можно положить текст в ту же очередь).
+**Refs:** `plans/2026-11-30_device-signal-foundation/tasks/F4.md`, ADR-PM-074, F3 (`health/codes.py`).
+
 ### ADR-PM-074 — Одна форма действия условия `{command, args, label}` и чистая проверка `check_action` (2026-12-09, Task F5)
 
 **Статус:** принято по `plans/2026-11-30_device-signal-foundation/design.md` §8б, §8г; слепые тесты `test_condition_actions.py` (451 прогон), матрица инъекций лида (13 мутаций, выживших нет), ревью кода — см. отчёт F5.

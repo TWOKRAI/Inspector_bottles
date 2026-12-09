@@ -9,14 +9,22 @@
 from __future__ import annotations
 
 import math
+import queue
 import random
 import threading
 import time
+from collections.abc import Callable
 from multiprocessing import Event
 from typing import Any
 
 from ...config_module.feature_flags import is_enabled
-from ...process_module.health.schema import HealthField, HealthStatus, health_path, readiness_reasons_are_valid
+from ...process_module.health.schema import (
+    HealthField,
+    HealthStatus,
+    health_path,
+    known_reason,
+    readiness_reasons_are_valid,
+)
 from ...worker_module import ThreadConfig, ThreadPriority
 from ..core.alert_rules import (
     DEFAULT_RULES,
@@ -71,8 +79,54 @@ def _state_snapshot_from_process_data(process_data: Any) -> dict[str, Any] | Non
     }
 
 
-def normalize_leaf(name: str, raw: dict) -> dict:
-    """Лист готовности процесса ``name`` с границы heartbeat: годный — копия как есть, негодный — заменяющий лист.
+#: Код заменяющей причины негодного листа готовности (словарь F3, ``process_module/health/codes.py``).
+_CODE_LEAF_INVALID = "readiness.leaf_invalid"
+#: Не больше стольких имён срезанных ключей в тексте WARNING; имя длиннее ``_DROPPED_NAME_MAX_LEN`` обрезается.
+_DROPPED_NAMES_MAX = 8
+_DROPPED_NAME_MAX_LEN = 40
+
+
+class DroppedKeys:
+    """Учёт ключей причин листа готовности, срезанных монитором (F4, Л2): счётчик и серия WARNING по процессу.
+
+    ``emit`` — приёмник текста WARNING; монитор подаёт добавление в потокобезопасную очередь, а не запись в журнал:
+    :meth:`note` зовётся под ``_readiness_lock``, а замок листов не держит ввод-вывод. Сам класс замка не имеет —
+    вызовы :meth:`note` сериализует зовущий (монитор — тем же замком). ``count`` читается без замка (целое).
+    """
+
+    def __init__(self, emit: Callable[[str], None]) -> None:
+        self._emit = emit
+        #: Срезано ключей за жизнь экземпляра: ``+len(keys)`` на каждый :meth:`note`.
+        self.count = 0
+        self._series: dict[str, tuple[str, ...]] = {}  # по одному набору имён на процесс, без пар
+
+    def note(self, process: str, keys: tuple[str, ...]) -> None:
+        """Учесть срез одного листа процесса: ``keys`` — имена срезанных ключей всех причин листа (повторы считаются).
+
+        ``emit`` вызывается один раз, когда набор имён непуст и отличается от набора прошлого листа ЭТОГО процесса;
+        ``keys == ()`` (чистый лист) серию процесса закрывает. Значений ключей здесь нет — только имена.
+        """
+        self.count += len(keys)
+        if not keys:
+            self._series.pop(process, None)
+            return
+        names = tuple(sorted(set(keys)))
+        if self._series.get(process) == names:
+            return
+        shown = ", ".join(repr(name[:_DROPPED_NAME_MAX_LEN]) for name in names[:_DROPPED_NAMES_MAX])
+        more = len(names) - _DROPPED_NAMES_MAX
+        tail = f" и ещё {more}" if more > 0 else ""
+        process_name = str.__str__(process) if isinstance(process, str) else str(process)
+        message = (
+            f"Monitor: процесс {process_name[:_DROPPED_NAME_MAX_LEN]!r}: "
+            f"срезаны ключи причин листа готовности: {shown}{tail}"
+        )
+        self._series[process] = names  # серия открыта только после того, как текст сформирован
+        self._emit(message)
+
+
+def normalize_leaf(name: str, raw: dict, drops: DroppedKeys | None = None) -> dict:
+    """Лист готовности процесса ``name`` с границы heartbeat: годный — копия, негодный — заменяющий лист.
 
     Форма (контракт ``readiness()``): ``at`` — конечное число (не ``bool``); ``reasons`` — список причин, каждая годна
     по ``readiness_reasons_are_valid`` (``node`` / ``severity`` / ``reason`` / ``source`` — ``str``, ``severity`` из
@@ -80,9 +134,14 @@ def normalize_leaf(name: str, raw: dict) -> dict:
     ``bool``, если присутствуют. Негодна одна причина — негоден весь лист: контракт нарушен, остальным причинам такого
     листа верить нельзя (отправитель сам обрезает и приводит поля, так что годный лист этого правила не касается).
     Негодная форма даёт лист ``ready: false`` с одной причиной ``failure`` / ``report`` «лист готовности негоден:
-    <процесс>» и ``at`` = сейчас (значений входа в причине нет): процесс
+    <процесс>» (``code: readiness.leaf_invalid``) и ``at`` = сейчас (значений входа в причине нет): процесс
     ``not_ready``, но оценка остальных процессов не падает на чужом мусоре (fix-B3, F1). ``paused`` у заменяющего листа
     ложен: остановку мусорный лист подтвердить не может.
+
+    F4: у годного листа каждая причина проходит ``known_reason`` — остаются четыре обязательных ключа и годные
+    ``code`` / ``subject``; лишние и негодные необязательные срезаются (защита от чужого или будущего отправителя,
+    12 §3.5 п.3: лист не отвергается). Срез учитывает ``drops`` (``None`` — срез без учёта); заменяющий лист серию
+    не трогает. Чистая по ``raw``: ничего не пишет, ``raw`` не меняет; журнал — дело зовущего (``drops.emit``).
     """
     at = raw.get("at")
     reasons = raw.get("reasons", [])
@@ -94,8 +153,28 @@ def normalize_leaf(name: str, raw: dict) -> dict:
         and type(raw.get("paused", False)) is bool
     )
     if valid:
-        return dict(raw)
-    reason = {"node": name, "severity": "failure", "reason": f"лист готовности негоден: {name}", "source": "report"}
+        try:
+            leaf = dict(raw)
+            cut: list[str] = []
+            if "reasons" in raw:
+                known: list[dict] = []
+                for reason in reasons:
+                    kept, dropped = known_reason(reason)
+                    known.append(kept)
+                    cut.extend(dropped)
+                leaf["reasons"] = known
+            if drops is not None:
+                drops.note(name, tuple(cut))
+            return leaf
+        except Exception:  # noqa: BLE001 — враждебный ключ причины (бросающий ``__eq__``) = негодный лист, не падение приёма
+            pass
+    reason = {
+        "node": name,
+        "severity": "failure",
+        "reason": f"лист готовности негоден: {name}",
+        "source": "report",
+        "code": _CODE_LEAF_INVALID,
+    }
     return {"ready": False, "reasons": [reason], "paused": False, "at": time.time()}
 
 
@@ -141,6 +220,10 @@ class ProcessMonitor:
         # листовой (держится только на копию/запись, никогда не на ожидание).
         self._readiness: dict[str, dict] = {}
         self._readiness_lock = threading.Lock()
+        # F4 (Л2): ключи причин листа, срезанные ``normalize_leaf``. ``leaf_drops.note`` зовётся под ``_readiness_lock``
+        # и только кладёт текст WARNING в очередь; в журнал её сливает ``_flush_leaf_warnings`` ПОСЛЕ выхода из замка.
+        self._leaf_warnings: queue.SimpleQueue[str] = queue.SimpleQueue()
+        self.leaf_drops = DroppedKeys(self._leaf_warnings.put)
 
         # Task 1.7c: воплощение процесса. ``{имя: pid воплощения на момент РЕШЕНИЯ о рестарте}`` — процесс
         # «перезапускается» с решения супервизора (``_try_auto_restart`` / ``_cascade_restart``) или ручного
@@ -320,7 +403,9 @@ class ProcessMonitor:
         if readiness is not None and not isinstance(readiness, dict):
             readiness = {}  # поле есть, но не dict — негодный лист (``normalize_leaf``), а не «поля нет»
         stamp = ts if isinstance(ts, (int, float)) else time.time()
-        if not self._admit_heartbeat(sender, msg.get("pid"), readiness, stamp):
+        admitted = self._admit_heartbeat(sender, msg.get("pid"), readiness, stamp)
+        self._flush_leaf_warnings()  # сразу после выхода из замка листов, до остального разбора (F4, Л2)
+        if not admitted:
             return
 
         # Сохраняем данные о воркерах процесса (для legacy full-status broadcast).
@@ -370,9 +455,18 @@ class ProcessMonitor:
             elif pid_is_int and registry_pid is not None and pid != registry_pid:
                 return False
             if readiness is not None:
-                self._readiness[sender] = normalize_leaf(sender, readiness)
+                self._readiness[sender] = normalize_leaf(sender, readiness, self.leaf_drops)
             self._last_heartbeat[sender] = stamp
         return True
+
+    def _flush_leaf_warnings(self) -> None:
+        """Записать в журнал накопленные WARNING о срезанных ключах листов; зовётся ВНЕ ``_readiness_lock``."""
+        while True:
+            try:
+                text = self._leaf_warnings.get_nowait()
+            except queue.Empty:
+                return
+            self.process._log_warning(text)
 
     def _registry_pid(self, process_name: str) -> int | None:
         """pid процесса в реестре PM (``None`` — нет записи / не стартован / сбой опроса)."""

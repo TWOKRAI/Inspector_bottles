@@ -83,8 +83,13 @@ def _snapshot(cls: type, raw: Any = _MISSING) -> dict:
     return orch.readiness_snapshot()
 
 
-def _item(plugin: str, severity: str, reason: str, source: str = "readiness") -> dict[str, Any]:
-    return {"node": f"{_PROC}.{plugin}", "severity": severity, "reason": reason, "source": source}
+def _item(
+    plugin: str, severity: str, reason: str, source: str = "readiness", code: str | None = None
+) -> dict[str, Any]:
+    item = {"node": f"{_PROC}.{plugin}", "severity": severity, "reason": reason, "source": source}
+    if code is not None:
+        item["code"] = code
+    return item
 
 
 def _run(policy: Any, steps: list[tuple[float, list[tuple[str, str]]]]) -> list[list[tuple[str, str]]]:
@@ -151,11 +156,15 @@ def test_framework_reasons_bypass_policy() -> None:
     raw = {"severity": {"failure": "out_of_spec"}}
 
     snap = _snapshot(RpRaise, raw)
-    assert snap["reasons"] == [_item("rp_raise", "failure", "readiness() упал: RuntimeError")]
+    assert snap["reasons"] == [
+        _item("rp_raise", "failure", "readiness() упал: RuntimeError", code="readiness.hook_failed")
+    ]
     assert snap["ready"] is False
 
     snap = _snapshot(RpBad, raw)
-    assert snap["reasons"] == [_item("rp_bad", "failure", "readiness() вернул неверную форму")]
+    assert snap["reasons"] == [
+        _item("rp_bad", "failure", "readiness() вернул неверную форму", code="readiness.malformed")
+    ]
     assert snap["ready"] is False
 
 
@@ -180,7 +189,7 @@ def test_invalid_policy_fails_closed_with_config_reason() -> None:
     for raw in bad_raws:
         snap = _snapshot(RpOos, raw)
         assert snap["reasons"] == [
-            _item("rp_oos", "failure", _CONFIG_REASON, source="config"),
+            _item("rp_oos", "failure", _CONFIG_REASON, source="config", code="config.invalid"),
             _item("rp_oos", "out_of_spec", "b"),
         ], raw
         assert snap["ready"] is False, raw
