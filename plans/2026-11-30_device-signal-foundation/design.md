@@ -76,8 +76,8 @@
 | `process_module/health/{schema,readiness_policy}.py`, `heartbeat/process_heartbeat.py`, `process_manager_module/monitor/process_monitor.py` | 2.15f (ветка серво) → F4 |
 | `process_module/health/codes.py` (новый) | F3 |
 | `process_module/health/actions.py` (новый) | F5 |
-| `process_module/health/__init__.py` | F3 → N7 (экспорт `LinkState`; коды `link.*` — в `codes.py`, LK1, 2026-12-06) |
-| `process_module/DECISIONS.md` | F8f → LK1 |
+| `process_module/health/__init__.py` | F3 → F5 → N7 (экспорт `LinkState`; коды `link.*` — в `codes.py`, LK1, 2026-12-06) |
+| `process_module/DECISIONS.md` | F5 (ADR-PM-074) → F4 (073) → F8f (075) → LK1 (076); писатель — полоса Ф (лид) |
 | `process_module/plugins/base.py` | F1c (`_COMMAND_OPTION_KEYS`, ERROR) → F1p (`_do_pause(commit=…)`) → F8f |
 | `app_module/builder.py` | F6 (отложена в 2.0) |
 | `process_manager_module/process/run_state.py` | F4 (бывшая F4b) |
