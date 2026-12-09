@@ -1,0 +1,37 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 67 items
+
+Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py .......FF....... [ 23%]
+......................                                                   [ 56%]
+Plugins\io\robot_io\tests\test_robot_io_hub_busy.py ...........          [ 73%]
+Plugins\io\robot_io\tests\test_stop_accounting_blind.py .........        [ 86%]
+Plugins\io\robot_io\tests\test_stop_accounting_hazards.py .........      [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: публикаций state за два задания: 5
+    assert 5 == 2
+     +  where 5 = <Plugins.io.robot_io.tests.test_rio1_blind_acceptance._Rig object at 0x0000018F79A4BBF0>.merges_before_stop
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:429: AssertionError: публикаций state за два задания: 5
+E   AssertionError: assert 1 == 3
+     +  where 1 = <built-in method get of dict object at 0x0000018F79AF74C0>('hub_busy_retries', '<нет поля>')
+     +    where <built-in method get of dict object at 0x0000018F79AF74C0> = {'forward_ok': True, 'hub_busy_retries': 1, 'hub_errors': 0, 'jobs_dropped': 0, ...}.get
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:438: AssertionError: assert 1 == 3
+============================== warnings summary ===============================
+Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l1_job_in_hands_blocks_queue_second_job_goes_after_first_succeeds
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l2_state_published_once_per_job_outcome_not_per_retry
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l2_state_after_first_job_already_carries_its_retry_count
+================== 2 failed, 65 passed, 1 warning in 23.21s ===================

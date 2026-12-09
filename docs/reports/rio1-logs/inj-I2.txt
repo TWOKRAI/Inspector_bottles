@@ -1,0 +1,78 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 67 items
+
+Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py .........F.FF... [ 23%]
+..............FF....F.                                                   [ 56%]
+Plugins\io\robot_io\tests\test_robot_io_hub_busy.py .....F.....          [ 73%]
+Plugins\io\robot_io\tests\test_stop_accounting_blind.py .........        [ 86%]
+Plugins\io\robot_io\tests\test_stop_accounting_hazards.py .........      [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: повторы ушли не командой robot_return_job
+    assert ['robot_retur..._enqueue_job'] == ['robot_retur...t_return_job']
+
+      At index 1 diff: 'robot_enqueue_job' != 'robot_return_job'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:452: AssertionError: повторы ушли не командой robot_return_job
+E   assert 'robot_enqueu...executor_busy' == "буква 'А', я...executor_busy"
+
+      - буква 'А', ячейка 1: executor_busy
+      + robot_enqueue_job: executor_busy
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:478: assert 'robot_enqueu...executor_busy' == "буква 'А', я...executor_busy"
+E   assert 'robot_enqueu...executor_busy' == "буква 'А', я...executor_busy"
+
+      - буква 'А', ячейка 1: executor_busy
+      + robot_enqueue_job: executor_busy
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:485: assert 'robot_enqueu...executor_busy' == "буква 'А', я...executor_busy"
+E   assert {'forward_ok'...овторов', ...} == {'forward_ok'...овторов", ...}
+
+      Omitting 5 identical items, use -vv to show
+      Differing items:
+      {'last_dropped_job': 'robot_enqueue_job: останов во время повторов'} != {'last_dropped_job': "буква 'А', ячейка 1: останов во время повторов"}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:753: assert {'forward_ok'...овторов', ...} == {'forward_ok'...овторов", ...}
+E   assert {'forward_ok'...ents': 1, ...} == {'forward_ok'...ents': 1, ...}
+
+      Omitting 6 identical items, use -vv to show
+      Differing items:
+      {'last_dropped_job': 'robot_enqueue_job: останов во время повторов'} != {'last_dropped_job': "буква 'А', ячейка 1: останов во время повторов"}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:795: assert {'forward_ok'...ents': 1, ...} == {'forward_ok'...ents': 1, ...}
+E   assert {'hub_errors'...'requests': 2} == {'hub_errors'...'requests': 2}
+
+      Omitting 3 identical items, use -vv to show
+      Differing items:
+      {'last_dropped_job': 'robot_enqueue_job: executor_busy'} != {'last_dropped_job': "буква 'А', ячейка 1: executor_busy"}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:898: assert {'hub_errors'...'requests': 2} == {'hub_errors'...'requests': 2}
+E   AssertionError: assert 'robot_enqueu...ремя повторов' == 'robot_return...ремя повторов'
+
+      - robot_return_job: останов во время повторов
+      ?       - ^ ^^
+      + robot_enqueue_job: останов во время повторов
+      ?        ^^ ^^^
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_robot_io_hub_busy.py:306: AssertionError: assert 'robot_enqueu...ремя повторов' == 'robot_return...ремя повторов'
+============================== warnings summary ===============================
+Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l1_job_in_hands_blocks_queue_second_job_goes_after_first_succeeds
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l3a_retries_of_return_job_keep_command_and_args_without_service_keys
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l3b_label_of_lost_job_survives_the_retries
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_guard_l3b_label_of_lost_job
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l10_stop_during_retry_wait_exits_fast_and_counts_loss_once
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l11_shutdown_without_stop_event_counts_loss_once_and_sends_nothing_after
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l14_limit_written_during_run_is_honoured_at_next_decision
+FAILED Plugins/io/robot_io/tests/test_robot_io_hub_busy.py::test_stopped_return_job_keeps_its_command_name_as_label
+================== 7 failed, 60 passed, 1 warning in 23.24s ===================

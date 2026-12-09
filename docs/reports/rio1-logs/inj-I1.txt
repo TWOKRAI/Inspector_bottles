@@ -1,0 +1,108 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 67 items
+
+Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py F.F........FF... [ 23%]
+.......FFFF..F.......F                                                   [ 56%]
+Plugins\io\robot_io\tests\test_robot_io_hub_busy.py FF....F....          [ 73%]
+Plugins\io\robot_io\tests\test_stop_accounting_blind.py .........        [ 86%]
+Plugins\io\robot_io\tests\test_stop_accounting_hazards.py .........      [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: порядок J1, J1, J1, J1, J2 нарушен
+    assert [1.0, 2.0, 1.0, 2.0, 1.0] == [1.0, 1.0, 1.0, 1.0, 2.0]
+
+      At index 1 diff: 2.0 != 1.0
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:366: AssertionError: порядок J1, J1, J1, J1, J2 нарушен
+E   assert [1.0, 2.0, 1.0, 2.0, 1.0] == [1.0, 1.0, 1.0, 1.0, 2.0]
+
+      At index 1 diff: 2.0 != 1.0
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:389: assert [1.0, 2.0, 1.0, 2.0, 1.0] == [1.0, 1.0, 1.0, 1.0, 2.0]
+E   AssertionError: запросов 13, ожидалось 2 (отказ и один повтор)
+    assert 13 == 2
+     +  where 13 = len([_Call(t=86159.312, command='robot_enqueue_job', args={'device_id': 'robot_main', 'x_mm': 1.0, 'y_mm': 0.0}, forwarded..._mm': 1.0, 'y_mm': 0.0}, forwarded=0, dropped=0, queue_len=0, hub_errors=0, last_dropped_job='', forward_ok=True), ...])
+     +    where [_Call(t=86159.312, command='robot_enqueue_job', args={'device_id': 'robot_main', 'x_mm': 1.0, 'y_mm': 0.0}, forwarded..._mm': 1.0, 'y_mm': 0.0}, forwarded=0, dropped=0, queue_len=0, hub_errors=0, last_dropped_job='', forward_ok=True), ...] = <Plugins.io.robot_io.tests.test_rio1_blind_acceptance._Rig object at 0x000002621FF449E0>.calls
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:476: AssertionError: запросов 13, ожидалось 2 (отказ и один повтор)
+E   assert "буква 'А', я...ремя повторов" == "буква 'А', я...executor_busy"
+
+      - буква 'А', ячейка 1: executor_busy
+      + буква 'А', ячейка 1: останов во время повторов
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:485: assert "буква 'А', я...ремя повторов" == "буква 'А', я...executor_busy"
+E   assert [1.0, 2.0, 1.0, 2.0, 1.0, 2.0] == [1.0, 1.0, 1.0, 2.0, 2.0]
+
+      At index 1 diff: 2.0 != 1.0
+      Left contains one more item: 2.0
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:613: assert [1.0, 2.0, 1.0, 2.0, 1.0, 2.0] == [1.0, 1.0, 1.0, 2.0, 2.0]
+E   AssertionError: assert {'hub_busy_re...forwarded': 2} == {'hub_busy_re...forwarded': 1}
+
+      Differing items:
+      {'hub_busy_retries': 4} != {'hub_busy_retries': 3}
+      {'hub_errors': 0} != {'hub_errors': 1}
+      {'jobs_forwarded': 2} != {'jobs_forwarded': 1}
+      {'jobs_dropped': 0} != {'jobs_dropped': 1}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:618: AssertionError: assert {'hub_busy_re...forwarded': 2} == {'hub_busy_re...forwarded': 1}
+E   AssertionError: задание не обработано за 12 с (при паузе 1 с поток идёт 25 с)
+    assert False
+     +  where False = <Plugins.io.robot_io.tests.test_rio1_blind_acceptance._Rig object at 0x000002621FF478C0>.reached
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:633: AssertionError: задание не обработано за 12 с (при паузе 1 с поток идёт 25 с)
+E   AssertionError: запросов 60, ожидалось 26
+    assert 60 == 26
+     +  where 60 = len([_Call(t=86165.875, command='robot_enqueue_job', args={'device_id': 'robot_main', 'x_mm': 1.0, 'y_mm': 0.0}, forwarded..._mm': 1.0, 'y_mm': 0.0}, forwarded=0, dropped=0, queue_len=0, hub_errors=0, last_dropped_job='', forward_ok=True), ...])
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:644: AssertionError: запросов 60, ожидалось 26
+E   AssertionError: запросов 19, ожидалось 3 (первый и два повтора)
+    assert 19 == 3
+     +  where 19 = len([_Call(t=86179.0, command='robot_enqueue_job', args={'device_id': 'robot_main', 'x_mm': 1.0, 'y_mm': 0.0}, forwarded=0..._mm': 1.0, 'y_mm': 0.0}, forwarded=0, dropped=0, queue_len=0, hub_errors=0, last_dropped_job='', forward_ok=True), ...])
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:710: AssertionError: запросов 19, ожидалось 3 (первый и два повтора)
+E   AssertionError: задание не обработано
+    assert False
+     +  where False = _wait_until(<function test_wire_start_builds_worker_that_retries_with_limit_from_config.<locals>.<lambda> at 0x000002621FF1F420>, 3.0)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:922: AssertionError: задание не обработано
+E   AssertionError: assert {'hub_busy_re...ents': 1, ...} == {'hub_busy_re...ents': 0, ...}
+
+      Differing items:
+      {'jobs_dropped': 1} != {'jobs_dropped': 0}
+      {'requests': 1} != {'requests': 3}
+      {'no_client_incidents': 1} != {'no_client_incidents': 0}
+      {'hub_busy_retries': 1} != {'hub_busy_retries': 2}
+      {'jobs_forwarded': 0} != {'jobs_forwarded': 1}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_robot_io_hub_busy.py:173: AssertionError: assert {'hub_busy_re...ents': 1, ...} == {'hub_busy_re...ents': 0, ...}
+E   assert False
+     +  where False = _wait(<function test_process_into_full_queue_during_retries_evicts_waiting_job_not_the_one_in_hands.<locals>.<lambda> at 0x000002621FF1FF60>)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_robot_io_hub_busy.py:191: assert False
+E   assert False
+     +  where False = _wait(<function test_limit_raised_during_retries_gives_more_retries.<locals>.<lambda> at 0x000002621FFB4400>, 4.0)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_robot_io_hub_busy.py:317: assert False
+============================== warnings summary ===============================
+Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l1_job_in_hands_blocks_queue_second_job_goes_after_first_succeeds
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l1_job_in_hands_blocks_queue_second_job_goes_after_first_succeeds
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l2_requests_are_j1_four_times_then_j2_with_identical_command_and_args
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l3b_label_of_lost_job_survives_the_retries
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_guard_l3b_label_of_lost_job
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l6_requests_are_j1_three_times_then_j2_twice
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l6_retry_count_restarts_for_second_job
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l7_default_limit_gives_26_requests_and_one_loss
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l7_25_retries_take_about_5_seconds
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l9_pause_holds_the_job_and_retry_goes_right_after_resume
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_wire_start_builds_worker_that_retries_with_limit_from_config
+FAILED Plugins/io/robot_io/tests/test_robot_io_hub_busy.py::test_vanishing_client_does_not_break_retries_of_the_job_in_hands
+FAILED Plugins/io/robot_io/tests/test_robot_io_hub_busy.py::test_process_into_full_queue_during_retries_evicts_waiting_job_not_the_one_in_hands
+FAILED Plugins/io/robot_io/tests/test_robot_io_hub_busy.py::test_limit_raised_during_retries_gives_more_retries
+================== 13 failed, 54 passed, 1 warning in 44.07s ==================

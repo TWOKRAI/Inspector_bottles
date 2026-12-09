@@ -1,0 +1,59 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 67 items
+
+Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py ................ [ 23%]
+...........FF.........                                                   [ 56%]
+Plugins\io\robot_io\tests\test_robot_io_hub_busy.py ...........          [ 73%]
+Plugins\io\robot_io\tests\test_stop_accounting_blind.py .........        [ 86%]
+Plugins\io\robot_io\tests\test_stop_accounting_hazards.py .F...F...      [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: assert {'hub_busy_re...ror': '', ...} == {'hub_busy_re...timeout', ...}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'hub_errors': 0} != {'hub_errors': 1}
+      {'last_error': ''} != {'last_error': 'timeout'}
+      {'hub_busy_retries': 7} != {'hub_busy_retries': 0}
+      {'requests': 8} != {'requests': 1}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:658: AssertionError: assert {'hub_busy_re...ror': '', ...} == {'hub_busy_re...timeout', ...}
+E   AssertionError: assert {'hub_errors'...'requests': 8} == {'hub_errors'...'requests': 1}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'hub_errors': 0} != {'hub_errors': 1}
+      {'last_error': ''} != {'last_error': 'timeout'}
+      {'requests': 8} != {'requests': 1}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:671: AssertionError: assert {'hub_errors'...'requests': 8} == {'hub_errors'...'requests': 1}
+E   assert False
+     +  where False = _wait(<function test_s9_finished_job_is_not_reported_in_flight_by_later_shutdown.<locals>.<lambda> at 0x000001DD274F37E0>)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_stop_accounting_hazards.py:134: assert False
+E   assert False
+     +  where False = wait(5.0)
+     +    where wait = <threading.Event at 0x1dd27521f40: unset>.wait
+     +      where <threading.Event at 0x1dd27521f40: unset> = <Plugins.io.robot_io.tests.test_stop_accounting_hazards._Services object at 0x000001DD27523FE0>.held
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_stop_accounting_hazards.py:167: assert False
+============================== warnings summary ===============================
+Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l1_job_in_hands_blocks_queue_second_job_goes_after_first_succeeds
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 1
+  Plugins/io/robot_io/tests/test_stop_accounting_hazards.py::test_s9_finished_job_is_not_reported_in_flight_by_later_shutdown[refused] :: Thread-59 (run)
+=========================== short test summary info ===========================
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l8_request_timeout_is_not_retried
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_guard_l8_request_timeout_is_not_retried_without_new_fields
+FAILED Plugins/io/robot_io/tests/test_stop_accounting_hazards.py::test_s9_finished_job_is_not_reported_in_flight_by_later_shutdown[refused]
+FAILED Plugins/io/robot_io/tests/test_stop_accounting_hazards.py::test_shutdown_during_failure_report_of_counted_job_does_not_call_it_unknown
+================== 4 failed, 63 passed, 1 warning in 32.39s ===================

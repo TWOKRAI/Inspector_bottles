@@ -461,10 +461,13 @@ robot_draw.trigger_source
 robot_io.device_id
 robot_io.forward_deque_maxlen
 robot_io.forward_ok
+robot_io.hub_busy_retries
+robot_io.hub_busy_retry_limit
 robot_io.hub_errors
 robot_io.job_source
 robot_io.jobs_dropped
 robot_io.jobs_forwarded
+robot_io.jobs_preempted
 robot_io.last_dropped_job
 robot_io.last_error
 robot_io.queue_len
