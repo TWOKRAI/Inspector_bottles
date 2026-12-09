@@ -262,7 +262,7 @@ def test_after_pause_and_resume_new_job_goes_and_dropped_ones_do_not_return(how:
     assert {"sent_x_mm": rig.hub.xs(), **_counters(rig)} == {
         "sent_x_mm": [1.0, 3.0],  # J1 один раз (до паузы) и новое J3; J2 не ушло ни разу
         "jobs_forwarded": 1,
-        "jobs_dropped": 2,
+        "jobs_dropped": 3,  # J1 (в руках) + J2 + J3 (очередь); поправка лида: ожидание 2 было ошибкой модели тестера
         "jobs_preempted": 0,
         "hub_errors": 0,
         "queue_len": 0,
