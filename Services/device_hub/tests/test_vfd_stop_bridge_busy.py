@@ -258,12 +258,26 @@ def _older_in_flight(driver: VfdDriver, transport: _GateTransport) -> threading.
     return thread
 
 
+def _newer_stop(driver: VfdDriver, transport: _GateTransport) -> dict:
+    """Второй ``stop`` при висящем первом: обязан дойти до транспорта (ворота 1 открыты) и вернуться быстро.
+
+    Замок состояния, удержанный на время обмена, не пустил бы его в транспорт: ``entered[1]`` не выставился бы.
+    """
+    box: dict[str, dict] = {}
+    thread = threading.Thread(target=lambda: box.update(reply=driver.call("stop", {})), daemon=True)
+    thread.start()
+    assert transport.entered[1].wait(1.0), "новый стоп не дошёл до транспорта: замок состояния держится во время обмена"
+    thread.join(1.0)
+    assert not thread.is_alive(), "новый стоп не вернулся за 1 с"
+    return box["reply"]
+
+
 def test_newer_request_wins_over_older_write_outcome() -> None:
     # Сторона 1: старый ОТКАЗ приходит после нового УСПЕХА — флаг не ставится
     driver, transport = _gated_driver([ModbusBusyError("занят"), True])
     older = _older_in_flight(driver, transport)
     transport.gates[1].set()
-    assert _timed(lambda: driver.call("stop", {}))[0] == {"status": "ok"}
+    assert _newer_stop(driver, transport) == {"status": "ok"}
     transport.gates[0].set()
     older.join(3.0)
     assert not older.is_alive()
@@ -274,7 +288,7 @@ def test_newer_request_wins_over_older_write_outcome() -> None:
     driver, transport = _gated_driver([True, ModbusBusyError("занят")])
     older = _older_in_flight(driver, transport)
     transport.gates[1].set()
-    reply = _timed(lambda: driver.call("stop", {}))[0]
+    reply = _newer_stop(driver, transport)
     assert reply == _unconfirmed(_T_BUSY)
     transport.gates[0].set()
     older.join(3.0)
@@ -285,13 +299,14 @@ def test_newer_request_wins_over_older_write_outcome() -> None:
 
 
 def test_state_lock_not_held_during_exchange() -> None:
-    """Пока запись стопа висит в транспорте, чтение состояния и ``run`` не ждут её (замок состояния не держится)."""
-    driver, transport = _gated_driver([True])
+    """Пока запись стопа висит в транспорте, второй стоп доходит до транспорта (замок состояния не держится)."""
+    driver, transport = _gated_driver([True, True])
     older = _older_in_flight(driver, transport)
+    transport.gates[1].set()
 
-    _value, elapsed = _timed(lambda: (driver.stop_unconfirmed, driver.stop_write_pending, driver.stop_without_link))
+    assert _newer_stop(driver, transport) == {"status": "ok"}
+    assert transport.entered[0].is_set() and not transport.gates[0].is_set()  # первый всё ещё висит
 
-    assert elapsed < 0.3
     transport.gates[0].set()
     older.join(3.0)
     assert not older.is_alive()

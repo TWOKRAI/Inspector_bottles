@@ -385,7 +385,8 @@ class DeviceManager(BaseManager, ObservableMixin):
             # Эта ветка раньше Д7: отбор как у подключённого. Без флага — Д7, иначе как раньше.
             # Флаги читаются как ``driver.<имя> is True`` (образец ``disconnect_pending``): атрибуты класса базы, а
             # ``getattr`` к драйверу в менеджере запрещён сторожем ``test_no_duck_typing_on_drivers``.
-            if driver.stop_without_link is True and self._pause_choice(entry, driver)[0] == "stop":
+            choice = self._pause_choice(entry, driver) if driver.stop_without_link is True else None
+            if choice is not None and choice[0] == "stop":
                 pass
             elif driver.stop_write_pending is True:
                 # Д7: стоп уже пытались записать и не смогли — пауза не подтверждается (раньше ``skip``)
