@@ -31,12 +31,12 @@ Not unit tests of pieces — the user-visible flow.
 - **Library:** import in a clean Python process, call the public API.
 - **Web:** hit the route in a browser or curl. Check status + body, not
   just that the server didn't crash.
-- **UI:** click through the actual change in the running app. **Для PyQt/PySide + qt-mcp** — `qt_batch` (click → wait_for → snapshot) или `qt_screenshot` вместо ручного клика.
+- **UI:** click through the actual change in the running app. **PyQt/PySide with qt-mcp** — `qt_batch` (click → wait_for → snapshot) or `qt_screenshot` instead of a manual click.
 
 If you cannot run the entry point in this environment, say so explicitly:
 "I cannot verify the UI runs because there is no display server here.
 Tests pass, but a human must run the app before this is truly done."
-Для desktop GUI: попробуй сначала qt-mcp (если подключён) — он работает даже без human-in-the-loop.
+Desktop GUI: try qt-mcp first (when connected) — it works without a human in the loop.
 
 ### 3. Edge cases the change should NOT break
 
@@ -52,19 +52,19 @@ Pick 2–3 concrete ones, not "various edge cases".
 - Did you leave temp / debug artifacts?
 - Is the git working tree what you expect?
 
-### 5. Architectural sanity (если MCP подключены)
+### 5. Architectural sanity (when MCP servers are connected)
 
-- **Если sentrux установлен** → CLI `sentrux check .` на свежие правки (MCP `check_rules` — quick signal, not a verdict: free tier проверяет только часть правил). Цель: нет новых нарушений архитектурных правил (cycles, layer violations). Если CLI ругается — verdict не "done".
-- **Если codegraph подключён** → `codegraph_explore` на изменённые символы. Цель: blast radius не пропущен (нет ли неучтённых call sites).
-- **Если playwright подключён И проект веб** → `browser_navigate` к golden-path URL + `screenshot`. Проверка визуально, не только HTTP-status.
-- **Если qt-mcp подключён И проект PyQt/PySide** → поднять приложение (`/core:infra:run-proto` или эквивалент), затем:
-  - `qt_snapshot` — структура дерева валидна, новый/изменённый виджет на месте.
-  - `qt_thread_check` — нет cross-thread UI violations.
-  - `qt_messages` — нет новых Qt warnings/errors после прогона golden-path сценария.
-  - `qt_screenshot` — visual evidence для UI-изменений.
-  - `qt_batch` — если нужен полный click-through scenario (click → wait → snapshot → assert).
-  - Закрывает дыру «не могу проверить UI вручную в этой среде» для desktop-проектов.
-- Если MCP не подключены → пропусти эту секцию (не блокируй verdict).
+- **sentrux installed** → CLI `sentrux check .` on the fresh changes (MCP `check_rules` is a quick signal, not a verdict: the free tier checks only part of the rules). Goal: no new architecture-rule violations (cycles, layer violations). The CLI complains → the verdict is not "done".
+- **codegraph connected** → `codegraph_explore` on the changed symbols. Goal: no blast radius missed (no unaccounted call sites).
+- **playwright connected AND a web project** → `browser_navigate` to the golden-path URL + `screenshot`. Check visually, not only the HTTP status.
+- **qt-mcp connected AND a PyQt/PySide project** → start the app (`/core:infra:run-proto` or equivalent), then:
+  - `qt_snapshot` — the widget tree is valid, the new or changed widget is in place.
+  - `qt_thread_check` — no cross-thread UI violations.
+  - `qt_messages` — no new Qt warnings or errors after the golden-path scenario.
+  - `qt_screenshot` — visual evidence for UI changes.
+  - `qt_batch` — when a full click-through scenario is needed (click → wait → snapshot → assert).
+  - This closes the "cannot check the UI by hand in this environment" gap for desktop projects.
+- No MCP servers connected → skip this section (do not block the verdict).
 
 ## Output format
 

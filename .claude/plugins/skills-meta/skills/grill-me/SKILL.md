@@ -11,7 +11,7 @@ question at a time — until you both see the same picture.
 
 This skill is **not** about writing a document. The artifact is the shared mental
 model. A summary at the end is optional (and the user may not even read it —
-Pocock: «PRD — это квитанция о синхронизации, а не руководство»).
+Pocock: "a PRD is a receipt of synchronisation, not a manual").
 
 ## Workflow
 
@@ -53,7 +53,7 @@ Wait for the user. They will: (a) accept your default, (b) override with their a
 If a question can be answered by reading the code, **read the code** instead of
 asking the user. Same for MCP-backed questions:
 - Callers / impact of changing a signature → `codegraph_explore` on the symbol
-- Architectural fit (cycles, layer violations) → `sentrux:dsm` / `sentrux:check_rules`
+- Architectural fit (cycles, layer violations) → `sentrux:dsm` / CLI `sentrux check .` (MCP `check_rules` is partial)
 - Library API / version-specific behavior → `context7:query-docs`
 - Semantic neighborhood ("where else does this concept live") → `qex:search_code`
 

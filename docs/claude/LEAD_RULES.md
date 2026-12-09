@@ -230,7 +230,7 @@ until one re-summoned subtask is measured in cache_read tokens, re-summon for re
 
 - **Address = agentId, never the name.** Names stop resolving after a 429 or the next day; agentIds do.
   The lead keeps an `agentId` table in its handoff (`docs/handoffs/<date>_<track>-lead.md`).
-- **Developer: one per track.** Review fixes go to the AUTHOR before its
+- **Developer: one per track, under ~150k.** Review fixes go to the AUTHOR before its
   handoff — a fresh successor paid 175k to apply 8 small fixes the author would have done for +8…30k.
   Set the handoff threshold (~150k) *after* the review nits are closed, not before.
 - **Reviewer round 2: re-summon the round-1 reviewer by agentId** — even when someone else wrote the
