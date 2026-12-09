@@ -1,0 +1,2 @@
+NOT OK: worktree
+pytest: resolves OUTSIDE the worktree (D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.venv\Lib\site-packages\pytest\__init__.py) — run `uv sync --extra dev` inside D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo and re-invoke via `uv run python`

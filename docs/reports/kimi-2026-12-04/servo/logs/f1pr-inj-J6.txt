@@ -1,0 +1,123 @@
+FFFF.FFFFFFF.F..FFF.......FFF......                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert ['run', 'stop'] == ['stop', 'run', 'stop']
+
+      At index 0 diff: 'run' != 'stop'
+      Right contains one more item: 'stop'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:386: AssertionError: assert ['run', 'stop'] == ['stop', 'run', 'stop']
+E   AssertionError: assert ['get_status', 'stop'] == ['stop', 'get_status', 'stop']
+
+      At index 0 diff: 'get_status' != 'stop'
+      Right contains one more item: 'stop'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:402: AssertionError: assert ['get_status', 'stop'] == ['stop', 'get_status', 'stop']
+E   AssertionError: assert ['get_status', 'stop'] == ['stop', 'get_status', 'stop']
+
+      At index 0 diff: 'get_status' != 'stop'
+      Right contains one more item: 'stop'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:417: AssertionError: assert ['get_status', 'stop'] == ['stop', 'get_status', 'stop']
+E   AssertionError: assert [] == ['stop']
+
+      Right contains one more item: 'stop'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:449: AssertionError: assert [] == ['stop']
+E   assert 1 == 2
+     +  where 1 = len([82058.875])
+     +    where [82058.875] = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53C95010>.pause_calls
+     +      where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53C95010> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000020E53C7BDD0>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:479: assert 1 == 2
+E   AssertionError: assert ['stop', 'run...stop', 'stop'] == ['stop', 'sto...stop', 'stop']
+
+      At index 1 diff: 'run' != 'stop'
+      Right contains one more item: 'stop'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:489: AssertionError: assert ['stop', 'run...stop', 'stop'] == ['stop', 'sto...stop', 'stop']
+E   AssertionError: assert ['stop'] == ['stop', 'stop']
+
+      Right contains one more item: 'stop'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:507: AssertionError: assert ['stop'] == ['stop', 'stop']
+E   assert 0 == 1
+     +  where 0 = len([])
+     +    where [] = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53CD4F50>.resume_calls
+     +      where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53CD4F50> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000020E53CB3470>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:529: assert 0 == 1
+E   AssertionError: стенд: провод p2 не пишется
+    assert 'stop' in []
+     +  where [] = wire('p2')
+     +    where wire = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000020E53CD5EB0>.wire
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:539: AssertionError: стенд: провод p2 не пишется
+E   assert 0 == 1
+     +  where 0 = len([])
+     +    where [] = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53CF2270>.pause_calls
+     +      where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53CF2270> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000020E53CD7E00>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:553: assert 0 == 1
+E   AssertionError: assert [] == ['stop']
+
+      Right contains one more item: 'stop'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:564: AssertionError: assert [] == ['stop']
+E   assert 0 == 1
+     +  where 0 = len([])
+     +    where [] = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53D29010>.resume_calls
+     +      where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53D29010> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000020E53D0B470>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:598: assert 0 == 1
+E   AssertionError: нет причины упавшего resume(): []
+    assert False
+     +  where False = any(<generator object test_r17_failed_resume_of_uncommitted_pause_is_visible_and_retried.<locals>.<genexpr> at 0x0000020E53CC3AC0>)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:634: AssertionError: нет причины упавшего resume(): []
+E   AssertionError: вызовы pause() (с от t0): []
+    assert 0 == 2
+     +  where 0 = len([])
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:652: AssertionError: вызовы pause() (с от t0): []
+E   AssertionError: стенд: счётчики хуков не пишутся
+    assert 0 >= 1
+     +  where 0 = len([])
+     +    where [] = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53D78590>.pause_calls
+     +      where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x0000020E53D78590> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x0000020E53D66AE0>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:672: AssertionError: стенд: счётчики хуков не пишутся
+E   AssertionError: сбой hold отменил стоп
+    assert 0 == 1
+     +  where 0 = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x0000020E53D92FC0>.pause_calls
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x0000020E53D92FC0> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x0000020E53D92B40>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:192: AssertionError: сбой hold отменил стоп
+E   assert False is True
+     +  where False = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x0000020E53D93BF0>.pause_uncommitted
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x0000020E53D93BF0> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x0000020E53D935F0>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:208: assert False is True
+E   assert 0 == 1
+     +  where 0 = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x0000020E53DB8800>.resume_calls
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x0000020E53DB8800> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x0000020E53DB8470>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:231: assert 0 == 1
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=108 enabled_violations=0 foreign_collections=0 max_pause_ms=47.869 total_pause_ms=50.7
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r2_waiting_park_all_and_run_are_preempted
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r3_waiting_run_is_preempted_without_park_all
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r4_not_confirmed_reason_appears_at_1_8_and_pause_ends_after_retry
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r6_gate_without_pause_action_is_closed_again
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r7_stop_command_and_its_repeat_keep_working_during_pause
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r8_new_command_to_neighbour_device_is_refused_at_once
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r9_work_target_after_not_confirmed_opens_intake_and_resumes_once
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r10_intake_is_closed_right_after_first_tick
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r11_work_target_during_wait_resumes_the_paused_plugin
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r12_broken_executor_listing_does_not_cancel_the_stop
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r14_listing_failure_keeps_the_closed_list_and_work_target_opens_it
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r17_failed_resume_of_uncommitted_pause_is_visible_and_retried
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r18_failed_first_pause_is_retried_inside_the_wait_window
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r19_stopping_process_does_not_open_intake_and_does_not_resume
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_hold_failure_logs_one_error_per_series_and_keeps_stop
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_work_target_releases_every_executor_before_first_resume
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_failed_release_is_retried_every_tick_with_one_error_per_series
+18 failed, 17 passed, 1 warning in 23.62s

@@ -110,9 +110,13 @@ class VfdClient:
                 self._last_freq = freq
             return ok
 
-    def stop(self) -> bool:
-        """Остановить вращение (память последней частоты сохраняется: пуск после стопа — на той же скорости)."""
-        return self._write({"cmd_run": 0, "flag": 1})
+    def stop(self, lock_timeout_s: float | None = None) -> bool:
+        """Остановить вращение (память последней частоты сохраняется: пуск после стопа — на той же скорости).
+
+        ``lock_timeout_s`` (F1b): срок ожидания замка транспорта; ``None`` — ждать как раньше (транспорт тогда
+        зовётся без нового аргумента). Замок не взят — транспорт бросает ``ModbusBusyError``, кадров нет.
+        """
+        return self._write({"cmd_run": 0, "flag": 1}, lock_timeout_s=lock_timeout_s)
 
     def reset_fault(self) -> bool:
         """Сбросить аварию (RUN снимается, RESET-импульс).
@@ -170,8 +174,11 @@ class VfdClient:
     # Внутреннее
     # ------------------------------------------------------------------ #
 
-    def _write(self, values: dict) -> bool:
-        return self._t.transaction(self._map.write_ops(values))
+    def _write(self, values: dict, *, lock_timeout_s: float | None = None) -> bool:
+        ops = self._map.write_ops(values)
+        if lock_timeout_s is None:
+            return self._t.transaction(ops)
+        return self._t.transaction(ops, lock_timeout_s=lock_timeout_s)
 
     def _validate_freq(self, freq_hz: float) -> float:
         if not self._cfg.freq_min_hz <= freq_hz <= self._cfg.freq_max_hz:

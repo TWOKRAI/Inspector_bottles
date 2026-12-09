@@ -1,0 +1,122 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 1475 items
+
+Services\device_hub\tests\test_c29_disconnect_acceptance.py ............ [  0%]
+..................                                                       [  2%]
+Services\device_hub\tests\test_c29_probe.py ............................ [  3%]
+..................                                                       [  5%]
+Services\device_hub\tests\test_encoder_offset.py ....................... [  6%]
+.                                                                        [  6%]
+Services\device_hub\tests\test_entry.py ............                     [  7%]
+Services\device_hub\tests\test_exchange_log.py ......................... [  9%]
+...........                                                              [ 10%]
+Services\device_hub\tests\test_generic_modbus.py ..............          [ 10%]
+Services\device_hub\tests\test_hikvision_driver.py ....                  [ 11%]
+Services\device_hub\tests\test_manager.py .............................. [ 13%]
+....                                                                     [ 13%]
+Services\device_hub\tests\test_manager_template_1_2b_3.py .............. [ 14%]
+.                                                                        [ 14%]
+Services\device_hub\tests\test_no_private_driver_state.py ......         [ 14%]
+Services\device_hub\tests\test_park_keep_servo.py ................       [ 16%]
+Services\device_hub\tests\test_park_keep_servo_hazards.py .............. [ 17%]
+.                                                                        [ 17%]
+Services\device_hub\tests\test_park_keep_strict_latch.py ...             [ 17%]
+Services\device_hub\tests\test_pause_all.py ...................          [ 18%]
+Services\device_hub\tests\test_pause_all_acceptance.py ................. [ 19%]
+.........                                                                [ 20%]
+Services\device_hub\tests\test_r2s1_hazards.py ........................  [ 21%]
+Services\device_hub\tests\test_r2s1_real_transport.py .................. [ 23%]
+                                                                         [ 23%]
+Services\device_hub\tests\test_r2s1_servo_intent_acceptance.py ......... [ 23%]
+...................                                                      [ 25%]
+Services\device_hub\tests\test_r2s1a_hazards.py ........................ [ 26%]
+.....................                                                    [ 28%]
+Services\device_hub\tests\test_r2s1a_link_drop_acceptance.py ........... [ 28%]
+.............................                                            [ 30%]
+Services\device_hub\tests\test_r2s1d_hazards.py ........................ [ 32%]
+.                                                                        [ 32%]
+Services\device_hub\tests\test_r2s1d_stop_gate_acceptance.py ........... [ 33%]
+................................                                         [ 35%]
+Services\device_hub\tests\test_race_snapshot.py .                        [ 35%]
+Services\device_hub\tests\test_reconnect_exhausted_notice.py ........    [ 36%]
+Services\device_hub\tests\test_regressions.py ........                   [ 36%]
+Services\device_hub\tests\test_robot_driver.py ......................... [ 38%]
+............                                                             [ 39%]
+Services\device_hub\tests\test_robot_driver_v2.py ...................... [ 40%]
+..                                                                       [ 40%]
+Services\device_hub\tests\test_robot_driver_v2_acceptance.py ..........  [ 41%]
+Services\device_hub\tests\test_robot_driver_v2_jobs_acceptance.py ...... [ 41%]
+....                                                                     [ 42%]
+Services\device_hub\tests\test_robot_park_all_acceptance.py ............ [ 42%]
+........................                                                 [ 44%]
+Services\device_hub\tests\test_robot_v2_calib.py ....................... [ 46%]
+.......                                                                  [ 46%]
+Services\device_hub\tests\test_robot_v2_draw.py ......................   [ 48%]
+Services\device_hub\tests\test_robot_v2_lease_log.py ....                [ 48%]
+Services\device_hub\tests\test_robot_v2_live_backend.py ssssss           [ 48%]
+Services\device_hub\tests\test_robot_v2_ops.py ......................... [ 50%]
+..................                                                       [ 51%]
+Services\device_hub\tests\test_robot_v2_ops_acceptance.py ..........     [ 52%]
+Services\device_hub\tests\test_robot_v2_ops_timing_acceptance.py ....    [ 52%]
+Services\device_hub\tests\test_robot_v2_park_acceptance.py ............. [ 53%]
+..........                                                               [ 54%]
+Services\device_hub\tests\test_robot_v2_park_all.py .................... [ 55%]
+                                                                         [ 55%]
+Services\device_hub\tests\test_robot_v2_park_state.py ..............     [ 56%]
+Services\device_hub\tests\test_robot_v2_park_tick.py ............        [ 57%]
+Services\device_hub\tests\test_robot_v2_state_acceptance.py ............ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 67%]
+............                                                             [ 68%]
+Services\device_hub\tests\test_robot_v2_t53g_blind.py .........          [ 69%]
+Services\device_hub\tests\test_robot_v2_t53g_windows.py ................ [ 70%]
+......                                                                   [ 70%]
+Services\device_hub\tests\test_robot_v2_t53h_blind.py .........          [ 71%]
+Services\device_hub\tests\test_robot_v2_t53h_disconnect.py ............. [ 72%]
+..........                                                               [ 72%]
+Services\device_hub\tests\test_servo_state.py .......................... [ 74%]
+.                                                                        [ 74%]
+Services\device_hub\tests\test_servo_state_hazards.py ..............     [ 75%]
+Services\device_hub\tests\test_spi_acceptance.py ....................... [ 77%]
+........................................................................ [ 82%]
+................................................                         [ 85%]
+Services\device_hub\tests\test_spi_contract.py ......................... [ 87%]
+.................................                                        [ 89%]
+Services\device_hub\tests\test_store.py .........                        [ 89%]
+Services\device_hub\tests\test_t56_exchange_log_acceptance.py .......... [ 90%]
+...........................................................              [ 94%]
+Services\device_hub\tests\test_transports.py ...........                 [ 95%]
+Services\device_hub\tests\test_vfd_draw_lock_acceptance.py ............. [ 96%]
+.............                                                            [ 97%]
+Services\device_hub\tests\test_vfd_draw_lock_hazards.py ............     [ 97%]
+Services\device_hub\tests\test_vfd_driver.py ......................      [ 99%]
+Services\device_hub\tests\test_vfd_driver_reconnect.py ........          [100%]
+
+============================== warnings summary ===============================
+Services\device_hub\tests\test_robot_park_all_acceptance.py:52
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Services\device_hub\tests\test_robot_park_all_acceptance.py:52: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Services\device_hub\tests\test_robot_v2_draw.py:43
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Services\device_hub\tests\test_robot_v2_draw.py:43: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(120)
+
+Services\device_hub\tests\test_robot_v2_park_all.py:36
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Services\device_hub\tests\test_robot_v2_park_all.py:36: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Services/device_hub/tests/test_c29_disconnect_acceptance.py::test_a1_command_returns_within_1s_while_connect_stands[transport_connect]
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+========== 1469 passed, 6 skipped, 4 warnings in 1007.21s (0:16:47) ===========

@@ -1,0 +1,43 @@
+.....F..F...                                                             [100%]
+================================== FAILURES ===================================
+______________________ test_unmarked_executor_untouched _______________________
+process_module\tests\test_pause_preempt.py:383: in test_unmarked_executor_untouched
+    assert second.done.is_set() is False
+E   AssertionError: assert True is False
+E    +  where True = is_set()
+E    +    where is_set = <threading.Event at 0x24f1335e1e0: set>.is_set
+E    +      where <threading.Event at 0x24f1335e1e0: set> = _Call(replies=[{'success': False, 'error': 'preempted'}], done=<threading.Event at 0x24f1335e1e0: set>).done
+---------------------------- Captured log teardown ----------------------------
+ERROR    multiprocess_framework.worker_module.keyed_executor.plain:std_facade.py:450 KeyedExecutor 'plain': операция 'blocking' упала: assert False
+ +  where False = wait(3.0)
+ +    where wait = <threading.Event at 0x24f1335e060: unset>.wait
+Traceback (most recent call last):
+  File "D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\worker_module\keyed_executor.py", line 503, in _execute
+    result = action()
+             ^^^^^^^^
+  File "D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py", line 373, in blocking
+    assert release.wait(3.0)
+AssertionError: assert False
+ +  where False = wait(3.0)
+ +    where wait = <threading.Event at 0x24f1335e060: unset>.wait
+______________________ test_no_marked_executor_unchanged ______________________
+process_module\tests\test_pause_preempt.py:455: in test_no_marked_executor_unchanged
+    assert rig.plugin.state is PluginState.PAUSED
+E   AssertionError: assert <PluginState.RUNNING: 'running'> is <PluginState.PAUSED: 'paused'>
+E    +  where <PluginState.RUNNING: 'running'> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x0000024F1344A930>.state
+E    +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt._PausePlugin object at 0x0000024F1344A930> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt._Rig object at 0x0000024F1335FF20>.plugin
+E    +  and   <PluginState.PAUSED: 'paused'> = PluginState.PAUSED
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_repeat_stop
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=12 collected_objects=12 enabled_violations=0 foreign_collections=0 max_pause_ms=38.929 total_pause_ms=39.8
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED process_module/tests/test_pause_preempt.py::test_unmarked_executor_untouched
+FAILED process_module/tests/test_pause_preempt.py::test_no_marked_executor_unchanged
+2 failed, 10 passed, 1 warning in 17.57s

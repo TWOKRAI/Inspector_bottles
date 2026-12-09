@@ -1,0 +1,127 @@
+=== injection I08 ===
+patch file: D:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles/.claude/worktrees/kimi-servo/Services/device_hub/spi.py
+command: bash $M/scripts/machine_gate.sh light kimi-servo $M/.venv/Scripts/python.exe -m pytest --tb=no -rf Services/device_hub/tests/test_safe_stop_driver.py Services/device_hub/tests/test_safe_stop_blind_acceptance.py Services/device_hub/tests/test_spi_contract.py
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0 -- D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+hypothesis profile 'default'
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 90 items
+
+Services/device_hub/tests/test_safe_stop_driver.py::test_joined_park_failed_terminal_maps_to_park_failed[reason_text] PASSED [  1%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_joined_park_failed_terminal_maps_to_park_failed[reason_none_empty_message] PASSED [  2%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_current_seq_exception_maps_to_error_and_wait_not_called PASSED [  3%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_wait_exception_of_joined_park_maps_to_error PASSED [  4%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_join_already_finished_park_returns_ok_without_new_park_call PASSED [  5%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_deadline_equal_now_is_already_late_and_park_not_called PASSED [  6%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_two_concurrent_safe_stops_join_the_same_running_park PASSED [  7%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_second_entry_after_done_starts_new_park_with_new_seq PASSED [  8%]
+Services/device_hub/tests/test_safe_stop_driver.py::test_real_driver_park_outlives_safe_stop_deadline_and_finishes PASSED [ 10%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_safe_stop_codes_are_the_four_codes_with_verbatim_descriptions PASSED [ 11%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_safe_stop_codes_fit_health_grammar_and_merge_with_framework_codes PASSED [ 12%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_device_driver_protocol_declares_safe_stop_with_deadline_argument FAILED [ 13%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_default_safe_stop_returns_none_and_does_not_raise[base-future] PASSED [ 14%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_default_safe_stop_returns_none_and_does_not_raise[base-past] PASSED [ 15%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_default_safe_stop_returns_none_and_does_not_raise[robot_v1-future] PASSED [ 16%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_default_safe_stop_returns_none_and_does_not_raise[robot_v1-past] PASSED [ 17%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_accepted_park_with_done_terminal_gives_ok_after_one_park_call PASSED [ 18%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_terminal_outcome_maps_to_code[no_terminal_by_deadline] PASSED [ 20%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_terminal_outcome_maps_to_code[terminal_failed] PASSED [ 21%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_refusal_other_than_already_parking_gives_refused_without_waiting[stopping] PASSED [ 22%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_refusal_other_than_already_parking_gives_refused_without_waiting[not_connected] PASSED [ 23%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_refusal_already_parking_joins_operator_park_without_second_park_call PASSED [ 24%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_exception_in_call_or_wait_gives_error_code_and_does_not_raise[call] PASSED [ 25%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_exception_in_call_or_wait_gives_error_code_and_does_not_raise[wait] PASSED [ 26%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_park_timeout_is_remaining_time_clamped_to_1_and_60_seconds[clamped_up] PASSED [ 27%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_park_timeout_is_remaining_time_clamped_to_1_and_60_seconds[clamped_down] PASSED [ 28%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_past_deadline_does_not_call_park_and_gives_deadline[a_second_ago] PASSED [ 30%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_past_deadline_does_not_call_park_and_gives_deadline[a_millisecond_ago] PASSED [ 31%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_wait_timeout_does_not_exceed_remaining_time[own_park] PASSED [ 32%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_wait_timeout_does_not_exceed_remaining_time[operator_park] PASSED [ 33%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_real_driver_safe_stop_joins_operator_park_and_finishes_it_once PASSED [ 34%]
+Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_real_driver_safe_stop_returns_by_deadline_when_park_cannot_finish PASSED [ 35%]
+Services/device_hub/tests/test_spi_contract.py::test_opspec_defaults PASSED [ 36%]
+Services/device_hub/tests/test_spi_contract.py::test_opspec_is_frozen PASSED [ 37%]
+Services/device_hub/tests/test_spi_contract.py::test_opspec_executor_with_immediate_raises_each_alone_ok PASSED [ 38%]
+Services/device_hub/tests/test_spi_contract.py::test_opsource_key_from_default PASSED [ 40%]
+Services/device_hub/tests/test_spi_contract.py::test_command_table_default_sources_has_59_commands PASSED [ 41%]
+Services/device_hub/tests/test_spi_contract.py::test_command_table_routes_and_links PASSED [ 42%]
+Services/device_hub/tests/test_spi_contract.py::test_command_table_shared_robot_ops_one_row_one_object PASSED [ 43%]
+Services/device_hub/tests/test_spi_contract.py::test_command_table_descriptions_are_the_55 PASSED [ 44%]
+Services/device_hub/tests/test_spi_contract.py::test_command_table_conflict_raises_equal_duplicate_kept_once PASSED [ 45%]
+Services/device_hub/tests/test_spi_contract.py::test_op_specs_match_driver_ops_table[RobotDriver] PASSED [ 46%]
+Services/device_hub/tests/test_spi_contract.py::test_op_specs_match_driver_ops_table[RobotDriverV2] PASSED [ 47%]
+Services/device_hub/tests/test_spi_contract.py::test_op_specs_match_driver_ops_table[VfdDriver] PASSED [ 48%]
+Services/device_hub/tests/test_spi_contract.py::test_robot_v2_ops_order_matches_ops_table PASSED [ 50%]
+Services/device_hub/tests/test_spi_contract.py::test_op_specs_sizes PASSED [ 51%]
+Services/device_hub/tests/test_spi_contract.py::test_kind_table_rows PASSED [ 52%]
+Services/device_hub/tests/test_spi_contract.py::test_plugin_commands_are_op_specs_of_kind_table PASSED [ 53%]
+Services/device_hub/tests/test_spi_contract.py::test_new_kind_row_gives_commands_and_factory PASSED [ 54%]
+Services/device_hub/tests/test_spi_contract.py::test_op_added_to_driver_op_specs_becomes_command PASSED [ 55%]
+Services/device_hub/tests/test_spi_contract.py::test_subclass_in_table_row_is_created_and_non_driver_row_refused PASSED [ 56%]
+Services/device_hub/tests/test_spi_contract.py::test_subclass_without_own_kinds_keeps_parent_commands PASSED [ 57%]
+Services/device_hub/tests/test_spi_contract.py::test_subclass_kinds_cannot_drop_or_change_parent_command PASSED [ 58%]
+Services/device_hub/tests/test_spi_contract.py::test_command_sources_refuses_ops_without_prefix_and_repeated_kind PASSED [ 60%]
+Services/device_hub/tests/test_spi_contract.py::test_base_defaults_are_plain_class_attributes[OP_SPECS-value0] PASSED [ 61%]
+Services/device_hub/tests/test_spi_contract.py::test_base_defaults_are_plain_class_attributes[stop_aware-False] PASSED [ 62%]
+Services/device_hub/tests/test_spi_contract.py::test_base_defaults_are_plain_class_attributes[transport-None] PASSED [ 63%]
+Services/device_hub/tests/test_spi_contract.py::test_base_defaults_are_plain_class_attributes[disconnect_pending-False] PASSED [ 64%]
+Services/device_hub/tests/test_spi_contract.py::test_base_defaults_are_plain_class_attributes[stop_unconfirmed-False] PASSED [ 65%]
+Services/device_hub/tests/test_spi_contract.py::test_base_defaults_are_plain_class_attributes[stop_unconfirmed_text-None] PASSED [ 66%]
+Services/device_hub/tests/test_spi_contract.py::test_base_defaults_are_plain_class_attributes[last_io-None] PASSED [ 67%]
+Services/device_hub/tests/test_spi_contract.py::test_base_request_disconnect_default PASSED [ 68%]
+Services/device_hub/tests/test_spi_contract.py::test_set_degraded_default_and_vfd PASSED [ 70%]
+Services/device_hub/tests/test_spi_contract.py::test_protocol_member_list FAILED [ 71%]
+Services/device_hub/tests/test_spi_contract.py::test_driver_conforms_to_device_driver[RobotDriver] PASSED [ 72%]
+Services/device_hub/tests/test_spi_contract.py::test_driver_conforms_to_device_driver[RobotDriverV2] PASSED [ 73%]
+Services/device_hub/tests/test_spi_contract.py::test_driver_conforms_to_device_driver[VfdDriver] PASSED [ 74%]
+Services/device_hub/tests/test_spi_contract.py::test_driver_conforms_to_device_driver[HikvisionDriver] PASSED [ 75%]
+Services/device_hub/tests/test_spi_contract.py::test_driver_conforms_to_device_driver[GenericModbusDriver] PASSED [ 76%]
+Services/device_hub/tests/test_spi_contract.py::test_spi_imports_only_stdlib PASSED [ 77%]
+Services/device_hub/tests/test_spi_contract.py::test_no_duck_typing_on_drivers PASSED [ 78%]
+Services/device_hub/tests/test_spi_contract.py::test_duck_typing_guard_sees_data_flow[getter] PASSED [ 80%]
+Services/device_hub/tests/test_spi_contract.py::test_duck_typing_guard_sees_data_flow[inline] PASSED [ 81%]
+Services/device_hub/tests/test_spi_contract.py::test_duck_typing_guard_sees_data_flow[snapshot_comprehension] PASSED [ 82%]
+Services/device_hub/tests/test_spi_contract.py::test_duck_typing_guard_sees_data_flow[loop] PASSED [ 83%]
+Services/device_hub/tests/test_spi_contract.py::test_duck_typing_guard_sees_data_flow[subscript] PASSED [ 84%]
+Services/device_hub/tests/test_spi_contract.py::test_duck_typing_guard_sees_data_flow[annotated] PASSED [ 85%]
+Services/device_hub/tests/test_spi_contract.py::test_duck_typing_guard_sees_data_flow[closure_renamed] PASSED [ 86%]
+Services/device_hub/tests/test_spi_contract.py::test_duck_typing_guard_sees_data_flow[not_driver] PASSED [ 87%]
+Services/device_hub/tests/test_spi_contract.py::test_reconnect_throttle_intervals_per_class_are_literals PASSED [ 88%]
+Services/device_hub/tests/test_spi_contract.py::test_reconnect_due_gate_opens_once_per_interval PASSED [ 90%]
+Services/device_hub/tests/test_spi_contract.py::test_reconnect_initial_mark_per_class_is_literal PASSED [ 91%]
+Services/device_hub/tests/test_spi_contract.py::test_class_with_request_stop_without_stop_aware_raises PASSED [ 92%]
+Services/device_hub/tests/test_spi_contract.py::test_class_with_stop_aware_without_request_stop_raises PASSED [ 93%]
+Services/device_hub/tests/test_spi_contract.py::test_stop_aware_not_plain_bool_on_class_raises PASSED [ 94%]
+Services/device_hub/tests/test_spi_contract.py::test_stop_aware_property_from_mixin_outside_base_raises PASSED [ 95%]
+Services/device_hub/tests/test_spi_contract.py::test_class_with_both_or_neither_is_defined_and_inherits PASSED [ 96%]
+Services/device_hub/tests/test_spi_contract.py::test_five_shipped_drivers_are_defined_with_matching_pair PASSED [ 97%]
+Services/device_hub/tests/test_spi_contract.py::test_driver_options_by_kind_and_protocol PASSED [ 98%]
+Services/device_hub/tests/test_spi_contract.py::test_client_factory_for_v2_protocol_does_not_reach_v1 PASSED [100%]
+
+============================== warnings summary ===============================
+Services\device_hub\tests\test_safe_stop_driver.py:43
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Services\device_hub\tests\test_safe_stop_driver.py:43: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Services\device_hub\tests\test_safe_stop_blind_acceptance.py:54
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Services\device_hub\tests\test_safe_stop_blind_acceptance.py:54: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Services/device_hub/tests/test_safe_stop_driver.py::test_joined_park_failed_terminal_maps_to_park_failed[reason_text]
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Services/device_hub/tests/test_safe_stop_blind_acceptance.py::test_device_driver_protocol_declares_safe_stop_with_deadline_argument
+FAILED Services/device_hub/tests/test_spi_contract.py::test_protocol_member_list
+================== 2 failed, 88 passed, 3 warnings in 6.96s ===================
+pytest exit=1

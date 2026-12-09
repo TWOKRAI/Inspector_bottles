@@ -1,0 +1,49 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 67 items
+
+Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py ................ [ 23%]
+......................                                                   [ 56%]
+Plugins\io\robot_io\tests\test_robot_io_hub_busy.py F..........          [ 73%]
+Plugins\io\robot_io\tests\test_stop_accounting_blind.py ......F..        [ 86%]
+Plugins\io\robot_io\tests\test_stop_accounting_hazards.py .........      [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: assert {'hub_busy_re...ents': 0, ...} == {'hub_busy_re...ents': 0, ...}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'hub_busy_retries': 1} != {'hub_busy_retries': 2}
+      {'jobs_forwarded': 0} != {'jobs_forwarded': 1}
+      {'requests': 1} != {'requests': 3}
+      {'jobs_dropped': 1} != {'jobs_dropped': 0}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_robot_io_hub_busy.py:173: AssertionError: assert {'hub_busy_re...ents': 0, ...} == {'hub_busy_re...ents': 0, ...}
+E   assert {'hub_errors'...equest'", ...} == {'hub_errors'...ror': '', ...}
+
+      Differing items:
+      {'hub_errors': 1} != {'hub_errors': 0}
+      {'last_error': "'NoneType' object has no attribute 'request'"} != {'last_error': ''}
+      {'requests': 0} != {'requests': 1}
+      {'jobs_dropped': 1} != {'jobs_dropped': 0}
+      {'jobs_forwarded': 0} != {'jobs_forwarded': 1}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_stop_accounting_blind.py:420: assert {'hub_errors'...equest'", ...} == {'hub_errors'...ror': '', ...}
+============================== warnings summary ===============================
+Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l1_job_in_hands_blocks_queue_second_job_goes_after_first_succeeds
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/io/robot_io/tests/test_robot_io_hub_busy.py::test_vanishing_client_does_not_break_retries_of_the_job_in_hands
+FAILED Plugins/io/robot_io/tests/test_stop_accounting_blind.py::test_s6_forwarder_uses_the_client_it_checked
+================== 2 failed, 65 passed, 1 warning in 23.52s ===================

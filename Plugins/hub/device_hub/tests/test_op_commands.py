@@ -69,8 +69,9 @@ class _Recording(DeviceHubPlugin):
 
 def test_device_hub_plugin_has_77_commands_59_generated() -> None:
     names = set(DeviceHubPlugin.commands)
-    assert len(names) == 77
-    generated = names - _DEVICE_AND_HIK - {"robot_park_all"}  # ручная команда T5.3e.5 — не из описаний операций
+    assert len(names) == 78
+    # ручные команды T5.3e.5 и F1t — не из описаний операций
+    generated = names - _DEVICE_AND_HIK - {"robot_park_all", "device_safe_stop_all"}
     assert generated == set(command_table(DEFAULT_SOURCES)) and len(generated) == 59
     assert all(
         DeviceHubPlugin.commands[n] == f"cmd_{n}" and callable(getattr(DeviceHubPlugin, f"cmd_{n}")) for n in names
@@ -183,39 +184,87 @@ def test_command_options_data_command_has_executor_key_and_description() -> None
 def test_command_options_driver_command_description_only_and_plain_commands_empty() -> None:
     plugin = DeviceHubPlugin()
     assert plugin.command_options("robot_stop") == {
-        "metadata": {"description": "Робот v2: стоп {device_id, level: SOFT|HARD|HALT}", "args": ["level"]}
+        "metadata": {"description": "Робот v2: стоп {device_id, level: SOFT|HARD|HALT}", "args": ["level"]},
+        "preempts": "device_io",
+        "key_from": "device_id",
     }
     assert plugin.command_options("robot_abort") == {
-        "metadata": {"description": "Стоп робота: {device_id, mode: 1|2|3}.", "args": ["mode?"]}
+        "metadata": {"description": "Стоп робота: {device_id, mode: 1|2|3}.", "args": ["mode?"]},
+        "preempts": "device_io",
+        "key_from": "device_id",
     }
-    assert plugin.command_options("robot_get_telemetry") == {"metadata": {"description": "Телеметрия робота."}}
+    assert plugin.command_options("robot_get_telemetry") == {
+        "metadata": {"description": "Телеметрия робота."},
+        "executor": "device_io",
+        "key_from": "device_id",
+    }
     assert plugin.command_options("device_list") == {}
     assert plugin.command_options("hik_enum") == {}
 
 
-def test_command_options_executor_on_twelve_data_commands_and_park_all() -> None:
+def test_command_options_executor_on_all_nonimmediate_commands_and_park_all() -> None:
     plugin = DeviceHubPlugin()
     with_executor = sorted(n for n in DeviceHubPlugin.commands if plugin.command_options(n).get("executor"))
-    assert with_executor == sorted(
-        [
-            f"robot_{op}"
-            for op in (
-                "param_get_all",
-                "point_list",
-                "point_save",
-                "point_delete",
-                "frame_list",
-                "frame_teach",
-                "calib_frame",
-                "calib_tools",
-                "program_list",
-                "program_get",
-                "program_save",
-                "program_delete",
-            )
-        ]
-        + ["robot_park_all"]
-    )
+    expected = [
+        "device_read",
+        "device_write",
+        "hik_open",
+        "hik_close",
+        "hik_get_params",
+        "hik_set_params",
+        "robot_park_all",
+        "device_safe_stop_all",
+        "robot_get_telemetry",
+        "robot_enqueue_job",
+        "robot_return_job",
+        "robot_exchange_log_get",
+        "robot_exchange_log_set",
+        "robot_servo",
+        "robot_do_set",
+        "robot_jog_step",
+        "robot_point_capture",
+        "robot_param_set",
+        "robot_param_apply",
+        "robot_program_run",
+        "robot_draw_polyline",
+        "robot_calib_belt",
+        "robot_send_test_job",
+        "robot_set_mode",
+        "robot_jog",
+        "robot_set_robot_config",
+        "robot_get_robot_config",
+        "robot_read_echo",
+        "robot_set_manual_mode",
+        "robot_set_encoder_offset",
+        "robot_toolchange",
+        "robot_draw_circle",
+        "robot_draw_square",
+        "robot_draw_set_pen",
+        "robot_draw_set_speed",
+        "robot_draw_set_travel",
+        "robot_draw_set_accel",
+        "robot_draw_set_pass_size",
+        "robot_draw_set_overlap",
+        "robot_draw_progress",
+        "robot_param_get_all",
+        "robot_point_list",
+        "robot_point_save",
+        "robot_point_delete",
+        "robot_frame_list",
+        "robot_frame_teach",
+        "robot_calib_frame",
+        "robot_calib_tools",
+        "robot_program_list",
+        "robot_program_get",
+        "robot_program_save",
+        "robot_program_delete",
+        "vfd_run",
+        "vfd_set_freq",
+        "vfd_reset_fault",
+        "vfd_get_status",
+    ]
+    assert len(expected) == 56 and len(set(expected)) == 56
+    assert with_executor == sorted(expected)
 
 
 def test_command_options_args_from_schema() -> None:
@@ -223,7 +272,11 @@ def test_command_options_args_from_schema() -> None:
         pass
 
     install_op_commands(Sub, [_source("arg", OpSpec(name="x", args_schema=("a", "b?")))])
-    assert Sub().command_options("arg_x") == {"metadata": {"args": ["a", "b?"]}}
+    assert Sub().command_options("arg_x") == {
+        "metadata": {"args": ["a", "b?"]},
+        "executor": "device_io",
+        "key_from": "device_id",
+    }
 
 
 # --- SPI.d2 / D6: счётчики команд под _counters_lock (свойство 27, проверка детерминированная) ---

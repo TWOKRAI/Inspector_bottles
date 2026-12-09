@@ -1,0 +1,18 @@
+.............................F.....                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: приём открыт после request_stop() внутри такта
+    assert False is True
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:260: AssertionError: приём открыт после request_stop() внутри такта
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=6 enabled_violations=0 foreign_collections=0 max_pause_ms=40.715 total_pause_ms=43.4
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_stop_requested_inside_confirming_pause_keeps_intake_closed
+1 failed, 34 passed, 1 warning in 34.48s

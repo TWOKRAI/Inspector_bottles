@@ -424,7 +424,7 @@ def test_catalogue_descriptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         for name in _OLD_NAMES + _LOG_NAMES:
             assert name in DeviceHubPlugin.commands, name
             assert manager.get_command_info(name) is not None, name
-        assert len(DeviceHubPlugin.commands) == 77
+        assert len(DeviceHubPlugin.commands) == 78  # F1t: + device_safe_stop_all
         assert len(_NEW_NAMES) == 21 and len(_OLD_NAMES) == 27 and len(set(_NEW_NAMES + _OLD_NAMES)) == 48
     finally:
         _shutdown(plugin, ctx)

@@ -36,7 +36,7 @@ from Services.modbus.core import (
     load_protocol,
 )
 from Services.modbus.interfaces import ModbusClientProtocol, RegisterTransport
-from Services.modbus.sdk import MODBUS_AVAILABLE, ModbusDriverError
+from Services.modbus.sdk import MODBUS_AVAILABLE, ModbusBusyError, ModbusDriverError
 
 __all__ = [
     "ModbusDevice",
@@ -55,6 +55,7 @@ __all__ = [
     "ModbusClientProtocol",
     "RegisterTransport",
     "ModbusDriverError",
+    "ModbusBusyError",
     "MODBUS_AVAILABLE",
     # YAML-протоколы устройств
     "load_protocol",

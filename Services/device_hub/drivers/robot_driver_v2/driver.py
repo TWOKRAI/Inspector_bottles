@@ -93,7 +93,7 @@ from multiprocess_framework.modules.base_manager.interfaces import IHandle, Scop
 from Services.device_hub.drivers.base import BaseDeviceDriver, logger
 from Services.device_hub.drivers.exchange_log import TEXT_BAD_CONFIG, ExchangeLog, ExchangeLogTransport
 from Services.device_hub.drivers.robot_driver_v2.args import _StoreIOError
-from Services.device_hub.drivers.robot_driver_v2.park import ParkMachine
+from Services.device_hub.drivers.robot_driver_v2.park import ParkMachine, safe_stop_via_park
 from Services.device_hub.drivers.robot_driver_v2.state import RobotState
 from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_CONNECT_DROPPED,
@@ -919,6 +919,13 @@ class _RobotDriverCore(BaseDeviceDriver):
         ``FakeClock`` драйвера ожидание не двигает. Не бросает.
         """
         return self._park.wait_terminal(seq, timeout_s)
+
+    def safe_stop(self, deadline: float) -> dict | None:
+        """Безопасная остановка до срока (F1s): park и ожидание итога до ``deadline``; не бросает.
+
+        Логика и коды ответа — ``park.safe_stop_via_park``; время реальное, ``FakeClock`` ожидание не двигает.
+        """
+        return safe_stop_via_park(self.call, self.park_current_seq, self.park_wait, deadline)
 
     # --- задания ---
 

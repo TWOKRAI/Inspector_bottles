@@ -434,7 +434,8 @@ def test_draw_point_out_of_zone_refused_without_motion(scope: Any) -> None:
 
 def test_draw_polyline_shared_spec_without_executor() -> None:
     """R8: ``command_table`` строится для v1 и v2; ``draw_polyline`` - один объект в обоих каталогах, без
-    ``executor`` и ``immediate``; команды с ``executor`` - прежние (12 операций данных и ``robot_park_all``)."""
+    ``executor`` и ``immediate``; ``spec.executor`` - только у 12 операций данных, регистрация (F1a) даёт
+    ``executor`` всем не-``immediate`` командам, командам приборов хаба и ``robot_park_all``."""
     for cls in (RobotDriver, RobotDriverV2):
         source = spi.OpSource(prefix="robot", kind="robot", route="driver", ops=cls.OP_SPECS)
         assert "robot_draw_polyline" in spi.command_table([source])
@@ -449,25 +450,25 @@ def test_draw_polyline_shared_spec_without_executor() -> None:
     assert spec.executor is None
     assert spec.immediate is False
 
+    data_ops = (
+        "param_get_all point_list point_save point_delete frame_list frame_teach calib_frame calib_tools "
+        "program_list program_get program_save program_delete"
+    ).split()
+    assert sorted(n for n, (_source, s) in table.items() if s.executor) == sorted(f"robot_{op}" for op in data_ops)
+
     plugin = DeviceHubPlugin()
     with_executor = sorted(n for n in DeviceHubPlugin.commands if plugin.command_options(n).get("executor"))
+    robot_ops = (
+        "get_telemetry enqueue_job return_job exchange_log_get exchange_log_set servo do_set jog_step "
+        "point_capture param_set param_apply program_run draw_polyline calib_belt send_test_job set_mode jog "
+        "set_robot_config get_robot_config read_echo set_manual_mode set_encoder_offset toolchange draw_circle "
+        "draw_square draw_set_pen draw_set_speed draw_set_travel draw_set_accel draw_set_pass_size "
+        "draw_set_overlap draw_progress"
+    ).split()
     assert with_executor == sorted(
-        [
-            f"robot_{op}"
-            for op in (
-                "param_get_all",
-                "point_list",
-                "point_save",
-                "point_delete",
-                "frame_list",
-                "frame_teach",
-                "calib_frame",
-                "calib_tools",
-                "program_list",
-                "program_get",
-                "program_save",
-                "program_delete",
-            )
-        ]
-        + ["robot_park_all"]
+        [f"robot_{op}" for op in data_ops + robot_ops]
+        + ["vfd_run", "vfd_set_freq", "vfd_reset_fault", "vfd_get_status"]
+        + ["device_read", "device_write", "hik_open", "hik_close", "hik_get_params", "hik_set_params"]
+        + ["robot_park_all", "device_safe_stop_all"]
     )
+    assert len(with_executor) == 56

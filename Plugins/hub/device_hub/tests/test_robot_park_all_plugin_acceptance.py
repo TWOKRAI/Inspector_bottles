@@ -1,12 +1,12 @@
 """Слепая приёмка T5.3e.5a (бриф 5t-a), плагин: команда ``robot_park_all`` на исполнителе, хук, роутер.
 
 Purpose:
-    Строки ``plans/robot-protocol-v2/tasks/T5.3e.5a.acceptance.md`` про команду плагина: регистрация на исполнителе
-    ``device_io`` «для всех ключей», отказ без исполнителя, отказ после хука ``request_stop(ctx)``, отказ исполнителя
-    ``system_stopping`` по пути роутера, один сквозной тест с настоящим драйвером v2. Обвязка — ``Rig`` / ``RouterPath``
-    слепой приёмки SPI (настоящие ``CommandManager`` / ``ExecutorManager`` / ``RouterManager``). Логику менеджера
-    проверяет ``Services/device_hub/tests/test_robot_park_all_acceptance.py``. Источник требований — файл приёмки,
-    не код плагина.
+    Строки ``plans/robot-protocol-v2/tasks/T5.3e.5a.acceptance.md`` про команду плагина, обновлённые F1a: регистрация
+    на ``device_stop`` «для всех ключей», отказ без исполнителя, отказ после хука ``request_stop(ctx)``, отказ
+    исполнителя ``system_stopping`` по пути роутера, один сквозной тест с настоящим драйвером v2. Обвязка — ``Rig`` /
+    ``RouterPath`` слепой приёмки SPI (настоящие ``CommandManager`` / ``ExecutorManager`` / ``RouterManager``).
+    Логику менеджера проверяет ``Services/device_hub/tests/test_robot_park_all_acceptance.py``. Источник
+    требований — файл приёмки, не код плагина.
 
 Public API:
     Только тесты ``test_*``.
@@ -14,9 +14,10 @@ Public API:
 Stability: lite
 
 Допущения теста (не из приёмки буквально):
-    * «Для всех ключей» = метаданные команды в каталоге: ``executor == "device_io"``, ``targets == "all"``, ключа
-      ``key_from`` нет (так каталог ``CommandManager`` показывает ``register_command(..., targets="all")``).
-    * «Закрытие приёма исполнителем» = ``rig.em.get("device_io").request_stop()`` (фаза 1 остановки процесса).
+    * «Для всех ключей» = метаданные команды в каталоге: ``executor == "device_stop"``, ``targets == "all"``,
+      ``preempts == "device_io"``, ключа ``key_from`` нет.
+    * «Закрытие приёма исполнителем» = ``request_stop()`` у ``device_stop`` для ``park_all`` и у ``device_io`` для
+      контрольной keyed-команды (фаза 1 остановки процесса).
     * «Вызов команды напрямую» = ``CommandManager.handle_command({...})`` без ``reply``: исполняется на месте.
 """
 
@@ -44,7 +45,7 @@ pytestmark = pytest.mark.timeout(90)
 COMMAND = "robot_park_all"
 TEXT_NO_EXECUTOR = "robot_park_all: нет исполнителя device_io"
 TEXT_STOP_HUB = "идёт остановка хаба"
-EXECUTORS = {"device_io": {}}
+EXECUTORS = {"device_io": {"preempt_on_pause": True}, "device_stop": {}}
 _CALL_S = 20.0
 _CONNECT_S = 60.0
 
@@ -88,10 +89,10 @@ def _fake_v2_robot(rig: Rig, dev_id: str = "r1") -> FakeDriver:
     return rig.driver(dev_id)
 
 
-def _close_intake(rig: Rig) -> None:
-    """Закрыть приём исполнителя ``device_io`` (фаза 1 остановки процесса): новые команды получают отказ."""
-    executor = rig.em.get("device_io")
-    assert executor is not None, "обвязка: исполнитель device_io не создан"
+def _close_intake(rig: Rig, name: str = "device_io") -> None:
+    """Закрыть приём выбранного исполнителя (фаза 1 остановки процесса): новые команды получают отказ."""
+    executor = rig.em.get(name)
+    assert executor is not None, f"обвязка: исполнитель {name} не создан"
     executor.request_stop()
 
 
@@ -109,14 +110,15 @@ def test_command_is_declared_by_the_plugin() -> None:
     assert COMMAND in DeviceHubPlugin.commands
 
 
-def test_registered_on_device_io_executor_for_all_keys(make_rig: Callable[..., Rig]) -> None:
-    """В каталоге: ``executor "device_io"``, ``targets "all"`` («все ключи»), ``key_from`` нет."""
+def test_registered_on_device_stop_executor_for_all_keys(make_rig: Callable[..., Rig]) -> None:
+    """В каталоге: ``executor "device_stop"``, ``targets "all"``, ``preempts "device_io"``, ``key_from`` нет."""
     rig = make_rig(executors=EXECUTORS)
     info = rig.cm.get_command_info(COMMAND)
     assert info is not None, "команда не зарегистрирована"
     metadata = info.get("metadata") or {}
-    assert metadata.get("executor") == "device_io", metadata
+    assert metadata.get("executor") == "device_stop", metadata
     assert metadata.get("targets") == "all", metadata
+    assert metadata.get("preempts") == "device_io", metadata
     assert "key_from" not in metadata, metadata
 
 
@@ -176,7 +178,7 @@ def test_through_router_after_intake_closed_executor_refuses_system_stopping(mak
     """После закрытия приёма исполнителем ответ команды — отказ исполнителя ``system_stopping``; роботы не тронуты."""
     rig = make_rig(executors=EXECUTORS)
     robot = _fake_v2_robot(rig)
-    _close_intake(rig)
+    _close_intake(rig, "device_stop")
     path = RouterPath(rig)
     path.request(COMMAND, {}, deadline_s=_CALL_S)
     assert len(path.replies) == 1, path.replies

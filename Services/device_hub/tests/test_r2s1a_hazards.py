@@ -272,10 +272,29 @@ def test_stop_during_program_after_drop(
         assert reply["status"] == "ok", reply
         _wait(lambda: _op_writes(rig, 0, _OP_SC_RUN) >= 1, 20.0, "первый SC_RUN")
         monkeypatch.setattr(RobotClientV2, "stop", lambda _client, _level: None)  # путь выключения пишет issue_stop
+        # request_stop берёт уровень по тому, идёт ли программа: идёт — HARD, кончилась — SOFT простому роботу. После
+        # обрыва поток программы кончается сам, порядок не задан (под нагрузкой был красный [1]): держим поток перед
+        # program_finished до возврата стопа. disconnect пишет SOFT в обоих порядках — шов ему не нужен.
+        stop_returned = threading.Event()
+        waits: list[bool] = []
+        if how == "request_stop":
+            program_finished = rig.drv.state.program_finished
+
+            def held_program_finished(*args: object) -> None:
+                waits.append(stop_returned.wait(_ORDER_WAIT_S))
+                program_finished(*args)
+
+            monkeypatch.setattr(rig.drv.state, "program_finished", held_program_finished)
         mark = rig.srv.mark()
-        _drop(rig, kind)
-        _stop(rig, how)
+        try:
+            _drop(rig, kind)
+            _stop(rig, how)
+        finally:
+            stop_returned.set()
         time.sleep(0.5)
+        if how == "request_stop":
+            _wait(lambda: waits, 2 * _ORDER_WAIT_S, "поток программы дошёл до program_finished")
+            assert waits == [True]  # порядок навязан, а не вышел по сроку
         levels = _stop_levels(rig, mark)
         assert levels[:1] == [level], levels
 

@@ -32,10 +32,10 @@ processes:
         plugin_name: device_hub
         category: hub
         registry_path: data/devices.yaml
-    # Исполнитель файлового ввода-вывода данных робота (SPI.d2): 12 операций данных robot_* и robot_park_all с executor="device_io",
-    # ключ порядка — device_id. Значения — умолчания ExecutorSpec, не замер.
+    # Обычные команды идут по ключу прибора; стоп-класс снимает их ожидание. Общий park_all — на device_stop.
     executors:
-      device_io: {max_workers: 4, max_pending: 64}
+      device_io: {max_workers: 4, max_pending: 64, max_pending_per_key: 8, preempt_on_pause: true}
+      device_stop: {max_workers: 1, max_pending: 4}
 
   # Инфраструктурные side-effect процессы (сток истории телеметрии и т.п.) в
   # ЭТОМ файле не объявляются: вписанный сюда процесс платят ВСЕ сборки. Замерено

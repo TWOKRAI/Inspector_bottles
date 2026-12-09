@@ -1,0 +1,89 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 84 items
+
+Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py .... [  4%]
+..FFF...................F.F........F.....                                [ 53%]
+Plugins\hub\device_hub\tests\test_safe_stop_all.py FF................... [ 78%]
+.F.............F.F                                                       [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: assert 'ok' == 'error'
+
+      - error
+      + ok
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:388: AssertionError: assert 'ok' == 'error'
+E   AssertionError: 3.0
+    assert (4560.234 - 4557.234) < 1.5
+     +  where 4560.234 = <Plugins.hub.device_hub.tests.test_safe_stop_all_blind_acceptance._Reply object at 0x0000023046FB94C0>.at
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:406: AssertionError: 3.0
+E   KeyError: 'code'
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:420: KeyError: 'code'
+E   AssertionError: ответ команды не пришёл
+    assert False
+     +  where False = wait(15.0)
+     +    where wait = <threading.Event at 0x23047559c70: unset>.wait
+     +      where <threading.Event at 0x23047559c70: unset> = <Plugins.hub.device_hub.tests.test_safe_stop_all_blind_acceptance._Reply object at 0x0000023047559940>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:156: AssertionError: ответ команды не пришёл
+E   AssertionError: ответ команды не пришёл
+    assert False
+     +  where False = wait(15.0)
+     +    where wait = <threading.Event at 0x23047541070: unset>.wait
+     +      where <threading.Event at 0x23047541070: unset> = <Plugins.hub.device_hub.tests.test_safe_stop_all_blind_acceptance._Reply object at 0x0000023047541280>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:156: AssertionError: ответ команды не пришёл
+E   AssertionError: ответ команды не пришёл
+    assert False
+     +  where False = wait(15.0)
+     +    where wait = <threading.Event at 0x2304785aa50: unset>.wait
+     +      where <threading.Event at 0x2304785aa50: unset> = <Plugins.hub.device_hub.tests.test_safe_stop_all_blind_acceptance._Reply object at 0x0000023047859FA0>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all_blind_acceptance.py:156: AssertionError: ответ команды не пришёл
+E   AssertionError: ответ команды не пришёл
+    assert False
+     +  where False = wait(15.0)
+     +    where wait = <threading.Event at 0x230478ce6f0: unset>.wait
+     +      where <threading.Event at 0x230478ce6f0: unset> = <Plugins.hub.device_hub.tests.test_safe_stop_all._Reply object at 0x00000230478CE510>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:216: AssertionError: ответ команды не пришёл
+E   AssertionError: ответ команды не пришёл
+    assert False
+     +  where False = wait(15.0)
+     +    where wait = <threading.Event at 0x23047a51490: unset>.wait
+     +      where <threading.Event at 0x23047a51490: unset> = <Plugins.hub.device_hub.tests.test_safe_stop_all._Reply object at 0x0000023047A50950>.done
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:216: AssertionError: ответ команды не пришёл
+E   assert (4658.39 - 4643.375) < 2.0
+     +  where 4658.39 = <built-in function monotonic>()
+     +    where <built-in function monotonic> = time.monotonic
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:439: assert (4658.39 - 4643.375) < 2.0
+E   KeyError: 'code'
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:683: KeyError: 'code'
+E   assert 0 == 1
+     +  where 0 = len([])
+------------------------------ Captured log call ------------------------------
+WARNING  mpf.Services.device_hub.manager:std_facade.py:450 device_hub: безопасная остановка bravo7 не выполнена: stopped
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\Plugins\hub\device_hub\tests\test_safe_stop_all.py:710: assert 0 == 1
+============================== warnings summary ===============================
+Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_harness_robot_stop_is_written_on_the_wire
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1t-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_1_literals_per_device_and_total
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_1_reply_under_1_5_s_with_hanging_device
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_1_late_result_does_not_change_the_returned_reply
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_4_hub_stop_during_wait_cuts_the_deadline
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_5_pause_reaches_device_with_hanging_safe_stop[after_reply]
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all_blind_acceptance.py::test_6_one_warning_per_failed_device
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_literals_a_b_p1_g1
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_reply_under_1_5s
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_hub_stopping_during_wait_cuts_reply
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_late_result_does_not_mutate_returned_dict
+FAILED Plugins/hub/device_hub/tests/test_safe_stop_all.py::test_one_warning_per_failed_device
+============ 11 failed, 73 passed, 1 warning in 146.27s (0:02:26) =============

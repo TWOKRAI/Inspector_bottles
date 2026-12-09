@@ -211,6 +211,8 @@ config = ThreadConfig(priority=ThreadPriority.REALTIME)
 | `KeyedExecutor(name, *, worker_manager, max_pending=64, serial=False, max_workers=4, should_reject=None, log=None, max_pending_per_key=None)` | Создаёт `max_workers` (при `serial=True` — 1) постоянных SYSTEM-воркеров `keyed-<name>-<i>` через `worker_manager.create_worker(auto_start=True)`. Имя занято → `ValueError`; `max_pending_per_key < 1` → `ValueError`. Отдельного `start()` нет. |
 | `submit(action, key, reply, *, inline_if_idle=False, sticky=None) -> bool` | **Pre:** не закрыт и `should_reject()` не `True`, иначе `reply(system_stopping)` на вызывающем потоке, `False`. **Post:** `reply` ровно раз — результат / `{"success": False, "error": "<тип>: <текст>"}` / `system_stopping` / `executor_busy` (потолок общий или на ключ) / `preempted` (снята `cancel_pending` или заменена служебной). `True` — в очереди; `False` — `reply` уже вызван. Никогда не блокирует. `sticky=<имя>` — служебная запись (ниже). |
 | `cancel_pending(key) -> tuple[int, bool]` | Снять ждущие **обычные** записи, чей ключ пересекается с `key` (`None` — все обычные, и `key=None`); каждой — `preempted` ровно раз, на вызывающем потоке до возврата, в порядке подачи. Возврат `(снято, занято)`: «занято» — исполняется пересекающаяся запись (и вложенная на месте) или `key=None`, или ждёт пересекающаяся служебная (для `None` — исполняется хоть что-то или ждёт любая служебная). Исполняемые не прерывает и не ждёт; ответы снятым идут на вызывающем потоке, их время входит в вызов. Подача из `reply` снятой — обычная постановка, не повторный вход. После `request_stop` не бросает. |
+| `hold() -> tuple[int, bool]` | F1p-R. Под одним захватом лока: «приём закрыт» и снятие ждущих обычных ровно как `cancel_pending(None)`; ответы `preempted` — вне лока, на вызывающем потоке, в порядке подачи. Пока приём закрыт, `submit` обычной не вложенной записи → `preempted` сразу, `False`, без WARNING; флаг читается в том же захвате, где запись встаёт в очередь или берёт ключ на месте. Служебные и вложенные — как раньше; `system_stopping` проверяется раньше флага. Идемпотентен, после `request_stop` не бросает. Возврат `(снято, занято)`. |
+| `release()` / `held` | F1p-R. Открыть приём (идемпотентен, очередь не трогает) / приём закрыт. |
 | `request_stop()` | Закрыть приём, снять очередь (каждой — `system_stopping`). Идемпотентен. |
 | `join_until(deadline) -> bool` | Ждать текущие операции и выход рабочих до `time.monotonic()`-срока; `False` + WARNING с именами операций. |
 | `shutdown(deadline) -> bool` | `request_stop(); return join_until(deadline)`. |
@@ -283,8 +285,9 @@ F1k — `tests/test_keyed_executor_preempt.py` (слепые A1–C4), `tests/te
   значение из `proc_dict` снимается). `ProcessModule` вызывает `load_config` при сборке менеджеров, до любой регистрации
   команд. На запись — своя попытка: неверная запись даёт одну строку ERROR и пропускается, соседние создаются.
   Схема записи `ExecutorSpec`: `kind="keyed"`, `serial=False`, `max_workers=4` (≥ 1), `max_pending=64` (≥ 1),
-  `max_pending_per_key=None` (≥ 1, потолок ждущих на ключ — F1k), `preempt_on_pause=False` (метка для прохода
-  паузы F1p; ядро её не читает); лишний ключ — отказ записи (`extra="forbid"`), а не тихий исполнитель с умолчаниями.
+  `max_pending_per_key=None` (≥ 1, потолок ждущих на ключ — F1k), `preempt_on_pause=False` (метка прохода
+  паузы: на паузе процесса оркестратор закрывает приём исполнителя `hold()`; список меченых —
+  `ExecutorManager.preempt_on_pause()`, F1p-R); лишний ключ — отказ записи (`extra="forbid"`), а не тихий исполнитель с умолчаниями.
 - *Из кода* — `create(name, spec=None, *, should_reject=None)` (`should_reject` — код, в конфиг не кладётся) или
   `register(name, executor)` для готового объекта (адаптеры-политики). Менеджер процесса лежит в
   `process.executor_manager` (слот `executors` в `ManagersBundle`; `None`, если bundle собран вручную).
@@ -309,6 +312,7 @@ self.command_manager.register_command("camera.start", handler, executor="io", ke
 | `load_config(section) -> list[str]` | Имена созданных. `None` / `{}` → `[]`, ни строки лога; не `Mapping` → одна строка ERROR, `[]`. |
 | `names()` / `is_executor_thread(name)` | Все имена в порядке появления / текущий поток — рабочий **созданного** `name` (точное имя потока; для зарегистрированного и неизвестного — `False`). |
 | `describe()` | Снимок для интроспекции (ниже). |
+| `preempt_on_pause() -> list[OrderedExecutor]` | F1p-R. Созданные исполнители с меткой `preempt_on_pause` в порядке появления; только свой реестр (зарегистрированные не входят). Источник меченых для оркестратора и хаба. |
 
 Имя — по правилу имени записи `Scope`: непустая `str`, без `/`, без суффикса ` (self)`.
 
@@ -325,8 +329,9 @@ self.command_manager.register_command("camera.start", handler, executor="io", ke
 **Интроспекция.** Команда `introspect.executors` (процесс отвечает за себя; через backend_ctl —
 `send_command(<процесс>, "introspect.executors")`) возвращает `ExecutorManager.describe()`:
 `{"executors": {<имя>: {...}}, "unavailable": ["pending_depth", "running_keys"]}`. Созданный: `kind`, `source`
-(`config` / `code`), `serial`, `max_workers`, `max_pending`, `max_pending_per_key`, `preempt_on_pause` (по ним хаб
-проверяет защиту СТОП, F1k), `owned` (принят областью), `workers`
+(`config` / `code`), `serial`, `max_workers`, `max_pending`, `max_pending_per_key`, `preempt_on_pause` (метка прохода паузы;
+меченых оркестратор и хаб берут из `preempt_on_pause()`, не из этого словаря — F1p-R), `held` (приём закрыт `hold()`,
+F1p-R), `owned` (принят областью), `workers`
 (`{<имя воркера>: {"is_alive", "status"}}`; снятый воркер — `"absent"`; при `serial=True` `max_workers` — значение спеки, реальных рабочих 1). Зарегистрированный: `kind="registered"`,
 `source="code"`, `type`. Глубины очереди и ключей в работе нет: у `KeyedExecutor` нет публичного чтения, ядро не правилось
 (`docs/claude/OPEN_QUESTIONS.md`).

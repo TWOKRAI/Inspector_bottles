@@ -70,6 +70,10 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
     disconnect_pending: bool = False  # «Отключить» нажато, disconnect() не кончился (C-29)
     stop_unconfirmed: bool = False
     stop_unconfirmed_text: str | None = None
+    # F1b: ПЧ с незаписанным стопом / ПЧ, которому пауза шлёт стоп и без связи. Хаб читает ``driver.<имя> is True``;
+    # свойство-перекрытие — только у ``VfdDriver``. Не в ``Protocol`` SPI.
+    stop_write_pending: bool = False
+    stop_without_link: bool = False
     last_io: dict | None = None
     RECONNECT_THROTTLE_S: ClassVar[float] = 2.0  # минимальный интервал между попытками переподключения, с
 
@@ -209,6 +213,19 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
 
     def request_disconnect(self) -> None:
         """«Отключить» нажато (C-29): умолчание — ничего; без ввода-вывода."""
+        return None
+
+    def safe_stop(self, deadline: float) -> dict | None:
+        """Безопасная остановка прибора до срока (F1s). Умолчание — None: безопасной остановки у вида нет.
+
+        Pre: ``deadline`` — абсолютный ``time.monotonic()``, может быть <= now; зовёт поток исполнителя, не тик
+        и не под замками драйвера. Post: ``None``, либо dict со ``status`` в {"ok","error"}; при ``error`` —
+        ``code`` из ``spi.SAFE_STOP_CODES``; не бросает. Возврат не позже ``deadline`` плюс время приёма остановки
+        прибором (у робота v2 — приём park): приём синхронный и сроком не ограничен; общий срок держит вызывающий.
+        Хаб прибор с ответом ``None`` пропускает. Мгновенный стоп нового вида зовётся ``stop`` или ``abort``
+        (``PAUSE_OPS``, ``base.py:37``); ``pause_action`` с другим именем (``halt``) -> ``TypeError``
+        (``base.py:152-153``).
+        """
         return None
 
     def set_degraded(self) -> bool:

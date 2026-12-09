@@ -148,13 +148,15 @@ def _ops_table_keys(module_file: str, class_name: str) -> set[str]:
 
 def test_opspec_defaults() -> None:
     spec = spi.OpSpec(name="x")
-    assert (spec.description, spec.args_schema, spec.needs_link, spec.executor, spec.immediate) == (
-        "",
-        (),
-        True,
-        None,
-        False,
-    )
+    assert (
+        spec.description,
+        spec.args_schema,
+        spec.needs_link,
+        spec.executor,
+        spec.immediate,
+        spec.preempts,
+        spec.passes_hold,
+    ) == ("", (), True, None, False, False, False)
 
 
 def test_opspec_is_frozen() -> None:
@@ -195,8 +197,14 @@ def test_command_table_routes_and_links() -> None:
     data = {name for name, (source, _spec) in table.items() if source.route == "data"}
     assert len(data) == 12
     no_link = {name for name, (_source, spec) in table.items() if spec.needs_link is False}
-    # R2-S1d: СТОП оператора (robot_stop v2, robot_abort v1/v2) — мимо затвора готовности
-    assert no_link == data | {"robot_exchange_log_get", "robot_exchange_log_set", "robot_stop", "robot_abort"}
+    # R2-S1d: СТОП оператора (robot_stop v2, robot_abort v1/v2) — мимо затвора готовности; F1b Д6: и vfd_stop
+    assert no_link == data | {
+        "robot_exchange_log_get",
+        "robot_exchange_log_set",
+        "robot_stop",
+        "robot_abort",
+        "vfd_stop",
+    }
 
 
 def test_command_table_shared_robot_ops_one_row_one_object() -> None:
@@ -318,7 +326,7 @@ def test_plugin_commands_are_op_specs_of_kind_table() -> None:
     }
     expected |= {f"robot_{spec.name}" for spec in spi.ROBOT_DATA_OPS}
     assert set(DeviceHubPlugin._op_commands) == expected
-    assert len(expected) == 59 and len(DeviceHubPlugin.commands) == 77
+    assert len(expected) == 59 and len(DeviceHubPlugin.commands) == 78  # F1t: + ручная device_safe_stop_all
 
 
 def test_new_kind_row_gives_commands_and_factory(tmp_path: Path) -> None:
@@ -334,8 +342,8 @@ def test_new_kind_row_gives_commands_and_factory(tmp_path: Path) -> None:
         device_kinds = table
 
     assert LampHub.commands["lamp_on"] == "cmd_lamp_on"
-    assert "lamp_on" not in DeviceHubPlugin.commands and len(DeviceHubPlugin.commands) == 77
-    assert len(LampHub.commands) == 78
+    assert "lamp_on" not in DeviceHubPlugin.commands and len(DeviceHubPlugin.commands) == 78
+    assert len(LampHub.commands) == 79
 
     manager = DeviceManager(store=None, kinds=table)
     manager.upsert({"id": "lamp_1", "name": "Лампа", "kind": "lamp"})
@@ -418,7 +426,7 @@ def test_subclass_kinds_cannot_drop_or_change_parent_command() -> None:
         class ChangedVfd(DeviceHubPlugin):
             device_kinds = changed
 
-    assert len(DeviceHubPlugin.commands) == 77
+    assert len(DeviceHubPlugin.commands) == 78
 
 
 def test_command_sources_refuses_ops_without_prefix_and_repeated_kind() -> None:
@@ -502,6 +510,7 @@ def test_protocol_member_list() -> None:
         "reset_reconnect",
         "request_disconnect",
         "set_degraded",
+        "safe_stop",
     }
     assert _protocol_members(spi.StopAwareDriver) == {"request_stop"}
 

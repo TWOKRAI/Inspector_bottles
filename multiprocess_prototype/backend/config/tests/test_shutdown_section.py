@@ -2,7 +2,7 @@
 """Слепой набор Task 1.4m (gui-graceful-close): секция ``shutdown`` в ``system.yaml``.
 
 Контракт: у ``SystemConfig`` есть поле ``shutdown`` с ``pre_stop`` (список шагов остановки,
-по умолчанию пустой); настоящий ``system.yaml`` задаёт один шаг «devices.robot_park_all»;
+по умолчанию пустой); настоящий ``system.yaml`` задаёт один шаг «devices.device_safe_stop_all» (F1t);
 шаг проходит схему ProcessManager (``parse_pre_stop``); слой ``user_overrides.yaml``
 ЗАМЕНЯЕТ список целиком, а ``None`` в нём не роняет загрузку.
 
@@ -23,7 +23,7 @@ from multiprocess_prototype.backend.config.schemas import SystemConfig, load_sys
 _REAL_SYSTEM_YAML = Path(schemas.__file__).parent / "system.yaml"
 
 #: Ожидаемый единственный шаг «списка П2» — литерал, не производный от кода.
-_STEP_P2 = {"process": "devices", "command": "robot_park_all", "args": {}, "timeout_s": 35}
+_STEP_P2 = {"process": "devices", "command": "device_safe_stop_all", "args": {}, "timeout_s": 35}
 
 
 def _copy_system_yaml(tmp_path: Path) -> Path:
@@ -51,7 +51,7 @@ def test_reds3_real_pre_stop_passes_the_pm_schema() -> None:
 
     assert errors == [], f"схема PM отвергла шаг из system.yaml: {errors}"
     assert len(steps) == 1, f"ожидался ровно 1 шаг, принято {len(steps)}"
-    assert steps[0].label == "devices.robot_park_all"
+    assert steps[0].label == "devices.device_safe_stop_all"
     assert steps[0].timeout_s == 35.0
 
 

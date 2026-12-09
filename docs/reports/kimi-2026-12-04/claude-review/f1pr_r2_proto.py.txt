@@ -1,0 +1,226 @@
+"""F1p-R round 2: verbatim prototype of the NEW pseudocode (override over cto-servo) + literals R1-R19, H1-H6."""
+from __future__ import annotations
+import sys, threading, time, uuid
+from multiprocess_framework.modules.worker_module.keyed_executor import KeyedExecutor as _K, _NO_OP
+from multiprocess_framework.modules.worker_module.executor_manager import ExecutorManager as _E
+from multiprocess_framework.modules.process_module.generic import plugin_orchestrator as _po
+from multiprocess_framework.modules.process_module.plugins.base import PluginState, ProcessModulePlugin as _B
+ORIG = {"submit": _K.submit, "describe": _E.describe, "p": _B._do_pause, "r": _B._do_resume,
+        "rec": _po.PluginOrchestrator.reconcile_run_event, "hfr": _po.PluginOrchestrator._hook_failure_reason}
+import r1proto as P
+V = {"n": 0}
+PRE = P.PRE; STOP = {"success": False, "error": "system_stopping"}
+UNC = P.UNC
+
+def submit(self, action, key, reply, *, inline_if_idle=False, sticky=None):
+    n = V["n"]
+    k = None if key is None else frozenset(key)
+    if n != 14 and (self._reject_requested() or self._closed):
+        self._deliver(reply, dict(STOP), "x"); return False
+    parent = getattr(self._local, "op_key", _NO_OP)
+    nested = sticky is None and parent is not _NO_OP and (self._serial or parent is None or (k is not None and k <= parent))
+    if n != 1 and getattr(self, "_held", False) and sticky is None and not nested:
+        reply(dict(PRE)); return False
+    return ORIG["submit"](self, action, key, reply, inline_if_idle=inline_if_idle, sticky=sticky)
+
+def _do_pause(self, ctx, *, commit=True):
+    if self.state != PluginState.RUNNING: return
+    self.pause(ctx)
+    self._pu = not commit
+    if commit and self.state == PluginState.RUNNING: self.state = PluginState.PAUSED
+def _do_resume(self, ctx):
+    unc = self.state == PluginState.RUNNING and getattr(self, "_pu", False)
+    if not (self.state == PluginState.PAUSED or unc): return
+    if V["n"] == 11: self._pu = False
+    self.resume(ctx)
+    self._pu = False
+    if self.state == PluginState.PAUSED: self.state = PluginState.RUNNING
+
+def hfr(o, plugin, state, target_pause):
+    with o._hook_failures_lock: e = o._hook_failures.get(id(plugin))
+    if e is None or target_pause is None or e["pause"] != target_pause: return None
+    keep = (not e["pause"]) and plugin.pause_uncommitted
+    if state is (PluginState.PAUSED if e["pause"] else PluginState.RUNNING) and not keep: return None
+    if e.get("reason") is not None: return e["reason"]
+    return f"{'pause' if e['pause'] else 'resume'}() упал: {e['type']}"
+
+def release_all(o):
+    for ex in getattr(o, "_ph", []):
+        try: ex.release()
+        except Exception: pass
+def entry(o, p):
+    with o._hook_failures_lock: return o._hook_failures.get(id(p))
+def rec(o, p): o._record_hook_failure(p, True, RuntimeError(UNC), reason=UNC)
+
+def reconcile(o):
+    n = V["n"]; event = o._run_event()
+    if event is None: return
+    with o._reconcile_lock:
+        if o._stopping:
+            if n == 13: release_all(o)
+            return
+        def abort_pause(): return o._stopping or event.is_set()
+        if event.is_set():
+            if n != 2: release_all(o)
+            o._ps = None
+            for p, c in zip(o._plugins, o._contexts):
+                if n == 15:            # literal reading: "before EVERY hook in ANY branch: event.is_set() true -> stop the tick"
+                    pass
+                if o._stopping: return
+                due = p.state is PluginState.PAUSED or (p.pause_uncommitted and n != 4)
+                if not due: o._clear_hook_failure(p); continue
+                if o._hook_retry_pending(p, False): continue
+                if n == 15 and event.is_set(): return
+                o._apply_hook(p, c, False)
+            return
+        due = [(p, c) for p, c in zip(o._plugins, o._contexts) if p.state is PluginState.RUNNING and o._should_pause(p)]
+        ids = {id(p) for p, _ in due}
+        for p in o._plugins:
+            if id(p) not in ids: o._clear_hook_failure(p)
+        if not due: release_all(o); o._ps = None; return
+        manager = getattr(o._services, "executor_manager", None)
+        listed = True; failed = False
+        if manager is None:
+            executors = []
+            if n == 10: failed = True
+        else:
+            try: executors = manager.preempt_on_pause()
+            except Exception:
+                executors, listed, failed = [], False, True
+                if n == 5: return
+        if not executors and not failed:
+            for p, c in due:
+                if abort_pause(): return
+                if not o._hook_retry_pending(p, True): o._apply_hook(p, c, True)
+            return
+        if listed and n != 9: o._ph = executors
+        if not listed and n == 8: o._ph = []
+        busy = failed
+        for ex in executors:
+            try: busy |= ex.hold()[1]
+            except Exception: busy = failed = True
+        if n == 9 and not failed: o._ph = executors
+        if not busy:
+            for p, c in due:
+                if o._hook_retry_pending(p, True): continue
+                if abort_pause(): return
+                o._apply_hook(p, c, True, commit=True)
+            if all(p.state is PluginState.PAUSED for p, _ in due): release_all(o); o._ps = None
+            return
+        com = n == 3
+        try:
+            if getattr(o, "_ps", None) is None:
+                o._ps = time.monotonic()
+                for p, c in due:
+                    if o._hook_retry_pending(p, True): continue
+                    if abort_pause(): return
+                    ok = True
+                    if n != 6: ok = o._apply_hook(p, c, True, commit=com)
+                    if failed and ok: rec(o, p)
+                return
+            if not failed and time.monotonic() - o._ps < 1.8:
+                for p, c in due:
+                    e = entry(o, p)
+                    if e is None or not e["pause"] or e.get("reason") is not None: continue
+                    if o._hook_retry_pending(p, True) or n == 12: continue
+                    if abort_pause(): return
+                    if o._apply_hook(p, c, True, commit=com): o._clear_hook_failure(p)
+                return
+            for p, c in due:
+                if o._hook_retry_pending(p, True): continue
+                e = entry(o, p)
+                if e is not None and e["pause"]:
+                    if abort_pause(): return
+                    if o._apply_hook(p, c, True, commit=com): rec(o, p)
+                else: rec(o, p)
+        finally:
+            if n == 7: release_all(o)
+
+def patch():
+    P.KeyedExecutor.submit = submit
+    P.ProcessModulePlugin._do_pause, P.ProcessModulePlugin._do_resume = _do_pause, _do_resume
+    _po.PluginOrchestrator.reconcile_run_event = reconcile
+    _po.PluginOrchestrator._hook_failure_reason = hfr
+    P.V["n"] = 0
+def unpatch():
+    _K.submit = ORIG["submit"]; del _K.hold; del _K.release; del _K.held
+    _E.describe = ORIG["describe"]; del _E.preempt_on_pause
+    _B._do_pause, _B._do_resume = ORIG["p"], ORIG["r"]; del _B.pause_uncommitted
+    _po.PluginOrchestrator.reconcile_run_event = ORIG["rec"]
+
+def resume(s, ctx):
+    s.rc += 1
+    if getattr(s, "ronce", False): s.ronce = False; raise RuntimeError("resume failed once")
+    if s.rfail: raise RuntimeError("resume failed")
+P.Plug.resume = resume
+eq = P.eq
+def held(r): return r.em.describe()["executors"]["device_io"]["held"]
+def R15(r):
+    r.em.create("aux", {"max_workers": 1, "preempt_on_pause": True}); aux = r.em.get("aux")
+    def bad(): raise RuntimeError("hold broke")
+    aux.hold = bad
+    r.ev.clear(); r.tick(); r.ev.set(); r.tick(); P.okrun(r); eq(held(r), False, "held")
+def R16(r):
+    r.sv.executor_manager = None; r.ev.clear(); r.tick(); assert r.paused(), r.p.state.name; eq(r.p.pc, 1, "pc")
+    assert not [x for x in r.reasons() if "pause" in x or "пауза" in x], r.reasons()
+def R17(r):
+    r.run("vfd_get_status", "p1", 1.0); r.ev.clear(); r.tick(); r.p.ronce = True; r.ev.set(); r.tick()
+    assert "resume() упал: RuntimeError" in r.reasons(), r.reasons(); eq(r.p.pause_uncommitted, True, "unc")
+    time.sleep(1.1); r.tick(); eq(r.p.rc, 2, "rc"); eq(r.p.pause_uncommitted, False, "unc2")
+    assert "resume() упал: RuntimeError" not in r.reasons(), r.reasons()
+def R18(r):
+    r.run("vfd_get_status", "p1", 3.0); r.p.pfail = 1; r.ev.clear(); r.tick()
+    while r.now() < 1.5: r.tick(); time.sleep(0.05)
+    eq(r.p.pc, 2, "pc"); at = r.p.ptimes[1] - r.t0; assert 1.0 <= at <= 1.2, f"2nd pause at {at:.3f}"
+    eq(r.d["p1"].wire, ["stop"], "wire"); assert r.p.state is PluginState.RUNNING
+    R18.at = round(at, 3)
+def R19(r):
+    r.run("vfd_get_status", "p1", 4.0); r.ev.clear(); r.tick(); bounded = P.bounded; bounded(r.o.request_stop, 3); r.tick()
+    r.ev.set(); r.tick(); k = r.cmd("vfd_run", "p2"); lat = k.lat(); eq(k.r, [PRE], "reply"); assert lat < 0.05, lat
+    eq(held(r), True, "held"); eq(r.p.rc, 0, "rc")
+def _mk(r, **kw): return P.KeyedExecutor("h" + uuid.uuid4().hex[:8], worker_manager=r.wm, **kw)
+def H3(r):
+    e = _mk(r, max_workers=2); g = threading.Event(); en = threading.Event(); order = []; a = P.Call(); s = P.Call()
+    e.submit(lambda: (en.set(), g.wait(3), order.append("a"), "A")[-1], frozenset({"a"}), a.reply); assert en.wait(1)
+    eq(e.hold(), (0, True), "hold"); eq(e.submit(lambda: (order.append("s"), "S")[-1], frozenset({"a"}), s.reply, sticky="stop:x"), True, "sticky")
+    time.sleep(0.05); eq(order, [], "early"); g.set(); s.done.wait(1); eq(order, ["a", "s"]); eq(s.r, ["S"]); e.shutdown(time.monotonic() + 1)
+def H4(r):
+    e = _mk(r); en = threading.Event(); go = threading.Event(); inner = P.Call(); box = {}; a = P.Call()
+    def parent():
+        en.set(); go.wait(3)
+        box["ret"] = e.submit(lambda: "IN", frozenset({"a"}), inner.reply); box["after"] = list(inner.r); return "P"
+    e.submit(parent, frozenset({"a", "b"}), a.reply); assert en.wait(1); e.hold(); go.set(); a.done.wait(2)
+    eq(box["ret"], False, "ret"); eq(box["after"], ["IN"], "inline"); eq(a.r, ["P"]); e.shutdown(time.monotonic() + 1)
+def H5(r):
+    n = "x" + uuid.uuid4().hex[:6]; r.em.create(n, {"max_workers": 1}); e = r.em.get(n)
+    e.hold(); e.hold(); eq(r.em.describe()["executors"][n]["held"], True, "held"); e.release(); e.release(); eq(r.em.describe()["executors"][n]["held"], False, "rel")
+def H6(r):
+    for kw, stop in (({}, True), ({"should_reject": lambda: True}, False)):
+        e = _mk(r, **kw); e.hold()
+        if stop: e.request_stop()
+        a = P.Call(); eq(e.submit(lambda: 1, frozenset({"a"}), a.reply), False, "ret"); eq(a.r, [STOP], "reply")
+        e.shutdown(time.monotonic() + 1)
+ALL = [P.R1,P.R2,P.R3,P.R4,P.R5,P.R6,P.R7,P.R8,P.R9,P.R10,P.R11,P.R12,P.R13,P.R14,R15,R16,R17,R18,R19,P.H1,P.H2,H3,H4,H5,H6]
+def run(sel, lim=20):
+    out = {}; ts = [threading.Thread(target=P.scen, args=(f, out), daemon=True) for f in sel]
+    for t in ts: t.start(); time.sleep(0.04)
+    end = time.monotonic() + lim
+    for t in ts: t.join(max(0.0, end - time.monotonic()))
+    red = [f.__name__ for f in sel if out.get(f.__name__) != "ok"]
+    return red, out
+if __name__ == "__main__":
+    print("tree:", _po.__file__)
+    modes = sys.argv[1:]
+    if modes == ["old"]:
+        unpatch(); red, out = run(ALL)
+        print("=== OLD F1p code: RED =", red)
+        for k in red: print("   ", k, out.get(k, "hang")[:170])
+        print("    green:", [f.__name__ for f in ALL if f.__name__ not in red])
+    else:
+        patch()
+        for a in modes:
+            V["n"] = int(a); red, out = run(ALL)
+            print(f"=== variant {a}: RED = {red}", flush=True)
+            for k in red: print("   ", k, out.get(k, "hang")[:150])
+            if a == "0": print("    R18 second pause at", getattr(R18, "at", None))
+            sys.stdout.flush()

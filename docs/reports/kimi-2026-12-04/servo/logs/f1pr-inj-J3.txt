@@ -1,0 +1,103 @@
+FFFF.FFFF..F.F..FF.......FFF.......                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert ['stop'] == ['stop', 'run', 'stop']
+
+      Right contains 2 more items, first extra item: 'run'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:386: AssertionError: assert ['stop'] == ['stop', 'run', 'stop']
+E   AssertionError: assert ['stop'] == ['stop', 'get_status', 'stop']
+
+      Right contains 2 more items, first extra item: 'get_status'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:402: AssertionError: assert ['stop'] == ['stop', 'get_status', 'stop']
+E   AssertionError: assert ['stop'] == ['stop', 'get_status', 'stop']
+
+      Right contains 2 more items, first extra item: 'get_status'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:417: AssertionError: assert ['stop'] == ['stop', 'get_status', 'stop']
+E   AssertionError: assert [] == ['pause: пауз... исполняется']
+
+      Right contains one more item: 'pause: пауза не подтверждена — команда ещё исполняется'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:448: AssertionError: assert [] == ['pause: пауз... исполняется']
+E   AssertionError: assert ['close'] == ['close', 'open', 'close']
+
+      Right contains 2 more items, first extra item: 'open'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:476: AssertionError: assert ['close'] == ['close', 'open', 'close']
+E   AssertionError: assert ['stop', 'stop'] == ['stop', 'sto...stop', 'stop']
+
+      Right contains 3 more items, first extra item: 'run'
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:489: AssertionError: assert ['stop', 'stop'] == ['stop', 'sto...stop', 'stop']
+E   AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+
+      Left contains 1 more item:
+      {'status': 'ok'}
+      Right contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:503: AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+E   AssertionError: причина «пауза не подтверждена» не появилась; состояние paused, []
+    assert False
+     +  where False = tick_until(<function test_r9_work_target_after_not_confirmed_opens_intake_and_resumes_once.<locals>.<lambda> at 0x000002AE17112D40>, 3.0)
+     +    where tick_until = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x000002AE17143770>.tick_until
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:520: AssertionError: причина «пауза не подтверждена» не появилась; состояние paused, []
+E   AssertionError: после 1-го такта причины нет: []
+    assert []
+     +  where [] = not_confirmed()
+     +    where not_confirmed = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x000002AE171664B0>.not_confirmed
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:565: AssertionError: после 1-го такта причины нет: []
+E   AssertionError: стенд: подменённый перечень ни разу не вызван
+    assert []
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:590: AssertionError: стенд: подменённый перечень ни разу не вызван
+E   assert False is True
+     +  where False = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x000002AE171C1790>.pause_uncommitted
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x000002AE171C1790> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x000002AE171AF290>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:635: assert False is True
+E   AssertionError: assert <PluginState.PAUSED: 'paused'> is <PluginState.RUNNING: 'running'>
+     +  where <PluginState.PAUSED: 'paused'> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x000002AE171E0050>.state
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt.HubDouble object at 0x000002AE171E0050> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x000002AE171C24E0>.plugin
+     +  and   <PluginState.RUNNING: 'running'> = PluginState.RUNNING
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:655: AssertionError: assert <PluginState.PAUSED: 'paused'> is <PluginState.RUNNING: 'running'>
+E   AssertionError: assert 1 == 2
+     +  where 1 = len(['PluginOrchestrator[hz]: pause: перечень исполнителей упал: ValueError — пауза не подтверждена'])
+     +    where ['PluginOrchestrator[hz]: pause: перечень исполнителей упал: ValueError — пауза не подтверждена'] = errors('перечень исполнителей упал: ValueError')
+     +      where errors = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x000002AE171FE1E0>.errors
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:180: AssertionError: assert 1 == 2
+E   AssertionError: assert <PluginState.PAUSED: 'paused'> is <PluginState.RUNNING: 'running'>
+     +  where <PluginState.PAUSED: 'paused'> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x000002AE17218D10>.state
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x000002AE17218D10> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x000002AE17218860>.plugin
+     +  and   <PluginState.RUNNING: 'running'> = PluginState.RUNNING
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:193: AssertionError: assert <PluginState.PAUSED: 'paused'> is <PluginState.RUNNING: 'running'>
+E   assert False is True
+     +  where False = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x000002AE17219940>.pause_uncommitted
+     +    where <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.HzPlugin object at 0x000002AE17219940> = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x000002AE17218920>.plugin
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:208: assert False is True
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=90 enabled_violations=0 foreign_collections=0 max_pause_ms=35.150 total_pause_ms=37.8
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r2_waiting_park_all_and_run_are_preempted
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r3_waiting_run_is_preempted_without_park_all
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r4_not_confirmed_reason_appears_at_1_8_and_pause_ends_after_retry
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r6_gate_without_pause_action_is_closed_again
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r7_stop_command_and_its_repeat_keep_working_during_pause
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r8_new_command_to_neighbour_device_is_refused_at_once
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r9_work_target_after_not_confirmed_opens_intake_and_resumes_once
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r12_broken_executor_listing_does_not_cancel_the_stop
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r14_listing_failure_keeps_the_closed_list_and_work_target_opens_it
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r17_failed_resume_of_uncommitted_pause_is_visible_and_retried
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r18_failed_first_pause_is_retried_inside_the_wait_window
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_listing_failure_logs_one_error_per_series_with_type_only
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_hold_failure_logs_one_error_per_series_and_keeps_stop
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_work_target_releases_every_executor_before_first_resume
+15 failed, 20 passed, 1 warning in 16.95s

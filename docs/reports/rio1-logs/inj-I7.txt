@@ -1,0 +1,48 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 67 items
+
+Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py ................ [ 23%]
+..............F.......                                                   [ 56%]
+Plugins\io\robot_io\tests\test_robot_io_hub_busy.py ....FF.....          [ 73%]
+Plugins\io\robot_io\tests\test_stop_accounting_blind.py .........        [ 86%]
+Plugins\io\robot_io\tests\test_stop_accounting_hazards.py .........      [100%]
+
+================================== FAILURES ===================================
+E   AssertionError: форвардер вышел через 4.812 с после stop.set()
+    assert 4.812000000005355 < 0.1
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_rio1_blind_acceptance.py:751: AssertionError: форвардер вышел через 4.812 с после stop.set()
+E   AssertionError: форвардер не вышел
+    assert False
+     +  where False = _wait(<function test_stop_while_paused_in_retry_wait_exits_fast_and_counts_loss_once.<locals>.<lambda> at 0x00000179B9891940>, 1.0)
+
+During handling of the above exception, another exception occurred:
+E   AssertionError: форвардер не вышел после stop: поток завис
+    assert not True
+     +  where True = is_alive()
+     +    where is_alive = <Thread(Thread-34 (body), started daemon 41556)>.is_alive
+     +      where <Thread(Thread-34 (body), started daemon 41556)> = <Plugins.io.robot_io.tests.test_robot_io_hub_busy._Rig object at 0x00000179B988BD40>.thread
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_robot_io_hub_busy.py:130: AssertionError: форвардер не вышел после stop: поток завис
+E   assert False
+     +  where False = _wait(<function test_stopped_return_job_keeps_its_command_name_as_label.<locals>.<lambda> at 0x00000179B9893060>, 2.0)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\Plugins\io\robot_io\tests\test_robot_io_hub_busy.py:301: assert False
+============================== warnings summary ===============================
+Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l1_job_in_hands_blocks_queue_second_job_goes_after_first_succeeds
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\rio1-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 1
+  Plugins/io/robot_io/tests/test_robot_io_hub_busy.py::test_stop_while_paused_in_retry_wait_exits_fast_and_counts_loss_once :: Thread-34 (body)
+=========================== short test summary info ===========================
+FAILED Plugins/io/robot_io/tests/test_rio1_blind_acceptance.py::test_l10_stop_during_retry_wait_exits_fast_and_counts_loss_once
+FAILED Plugins/io/robot_io/tests/test_robot_io_hub_busy.py::test_stop_while_paused_in_retry_wait_exits_fast_and_counts_loss_once
+FAILED Plugins/io/robot_io/tests/test_robot_io_hub_busy.py::test_stopped_return_job_keeps_its_command_name_as_label
+============= 3 failed, 64 passed, 1 warning in 80.36s (0:01:20) ==============

@@ -441,9 +441,19 @@ class ExchangeLogTransport:
         log._record(op, (clock() - start) * 1000.0, False, _read_entries, address, count, values, None, False)
         return values
 
-    def transaction(self, ops: list[tuple], *, expected_session: int | None = None) -> bool:
-        # Аргумент сеанса уходит внутрь, только когда задан: транспорт без счётчика зовётся как раньше (Д7)
-        kw = {} if expected_session is None else {"expected_session": expected_session}
+    def transaction(
+        self,
+        ops: list[tuple],
+        *,
+        expected_session: int | None = None,
+        lock_timeout_s: float | None = None,
+    ) -> bool:
+        # Аргументы уходят внутрь, только когда заданы: транспорт без счётчика/срока зовётся как раньше (Д7, F1b Д2)
+        kw: dict = {}
+        if expected_session is not None:
+            kw["expected_session"] = expected_session
+        if lock_timeout_s is not None:
+            kw["lock_timeout_s"] = lock_timeout_s
         log = self._log
         if not log._enabled:
             return self._inner.transaction(ops, **kw)

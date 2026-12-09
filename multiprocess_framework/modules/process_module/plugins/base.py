@@ -39,7 +39,9 @@ from .interfaces import IProcessServices
 from .manifest import PLUGIN_API_VERSION
 
 # Ключи опций регистрации команды (хук command_options) — именованные аргументы CommandManager.register_command
-_COMMAND_OPTION_KEYS: frozenset[str] = frozenset({"executor", "key_from", "targets", "metadata", "preempts"})
+_COMMAND_OPTION_KEYS: frozenset[str] = frozenset(
+    {"executor", "key_from", "targets", "metadata", "preempts", "expects_full_message"}
+)
 #: Task 2.7d M1 (ADR-PM-062): хвост текста причины ``failure`` (``source: "config"``) при ``run_locked_invalid``;
 #: полный текст — ``"<плагин>: неверный run_locked_commands"`` (собирает оркестратор).
 RUN_LOCKED_INVALID_REASON: str = "неверный run_locked_commands"
@@ -1400,9 +1402,14 @@ class ProcessModulePlugin(ABC):
     # объявления класса — снята связь фундамент-плагина → inspection-домен). Установку
     # делает PluginOrchestrator.boot() через frame_trace.install_tracing() на бутe.
 
+    # F1p-R: ``pause()`` отработал проходом П-ПАУЗА без подтверждения (``_do_pause(commit=False)``), а
+    # ``resume()`` после него ещё не вернулся штатно. Значение класса — для плагинов без ``super().__init__()``.
+    _pause_uncommitted: bool = False
+
     def __init__(self) -> None:
         self.state: PluginState = PluginState.IDLE
         self.metrics: PluginMetrics | None = None
+        self._pause_uncommitted = False
         # Имя процесса-узла для frame-trace (ставит PluginOrchestrator.boot).
         self._trace_node: str = ""
         # Bypass-флаг: если False — PluginRunner НЕ вызывает process(), кадр идёт
@@ -1672,11 +1679,18 @@ class ProcessModulePlugin(ABC):
 
         self.state = PluginState.RUNNING
 
-    def _do_pause(self, ctx: PluginContext) -> None:
-        """RUNNING → PAUSED.
+    @property
+    def pause_uncommitted(self) -> bool:
+        """``pause()`` отработал без подтверждения паузы, ``resume()`` после него ещё не вернулся штатно (F1p-R)."""
+        return self._pause_uncommitted
 
-        Состояние присваивается ПОСЛЕ хука и только если оно всё ещё ``RUNNING``:
-        медленный ``pause()`` на потоке наблюдателя мог пересечься с ``shutdown``,
+    def _do_pause(self, ctx: PluginContext, *, commit: bool = True) -> None:
+        """Вызвать ``pause``; при ``commit`` перевести RUNNING → PAUSED.
+
+        ``commit=False`` нужен проходу П-ПАУЗА: хук останавливает приборы, но состояние подтверждается
+        только тактом без исполняемых команд. После штатного возврата ``pause()``: ``commit=False`` ставит
+        ``pause_uncommitted``, ``commit=True`` его снимает (F1p-R). Состояние присваивается ПОСЛЕ хука и только если
+        оно всё ещё ``RUNNING``: медленный ``pause()`` на потоке наблюдателя мог пересечься с ``shutdown``,
         и ``PAUSED`` поверх ``STOPPED`` воскресил бы закрытый плагин (Task 1.2, Д6).
         Исключение хука оставляет прежнее состояние. Проверка и присваивание НЕ атомарны (окно —
         микросекунды): защита важна только для хука дольше 2 с, когда замок ``shutdown()`` оркестратора
@@ -1685,19 +1699,27 @@ class ProcessModulePlugin(ABC):
         if self.state != PluginState.RUNNING:
             return
         self.pause(ctx)
+        if not commit:
+            self._pause_uncommitted = True
+            return
+        self._pause_uncommitted = False
         if self.state == PluginState.RUNNING:
             self.state = PluginState.PAUSED
 
     def _do_resume(self, ctx: PluginContext) -> None:
-        """PAUSED → RUNNING.
+        """PAUSED → RUNNING; при ``RUNNING`` и ``pause_uncommitted`` — ``resume()`` без смены состояния (F1p-R).
 
-        Присваивание только при прежнем ``PAUSED`` — та же защита, что в :meth:`_do_pause`.
+        ``pause_uncommitted`` снимается только после штатного возврата ``resume()``: бросил — флаг остаётся,
+        сверка повторит. Присваивание только при прежнем ``PAUSED`` — та же защита, что в :meth:`_do_pause`.
         """
-        if self.state != PluginState.PAUSED:
-            return
-        self.resume(ctx)
         if self.state == PluginState.PAUSED:
-            self.state = PluginState.RUNNING
+            self.resume(ctx)
+            self._pause_uncommitted = False
+            if self.state == PluginState.PAUSED:
+                self.state = PluginState.RUNNING
+        elif self.state == PluginState.RUNNING and self._pause_uncommitted:
+            self.resume(ctx)
+            self._pause_uncommitted = False
 
     def _do_request_stop(self, ctx: PluginContext) -> None:
         """Весть о стопе (C-60): зовёт :meth:`request_stop` в READY/RUNNING/PAUSED.
@@ -1852,10 +1874,14 @@ class ProcessModulePlugin(ABC):
         """Опции регистрации команды плагина в ``CommandManager`` (хук; умолчание — опций нет).
 
         Pre: ``command_name`` — ключ ``self.commands``. Зовётся из ``_auto_register_commands`` один раз на команду.
-        Post: подмножество ключей ``{"executor", "key_from", "targets", "metadata", "preempts"}`` (именованные
-        аргументы ``CommandManager.register_command``). Пусто / ``None`` — регистрация как без хука. Прочие ключи
-        отбрасываются с одной строкой ERROR; исполнитель, не принятый менеджером команд, — запасной путь: команда
-        регистрируется без исполнителя (с одним ``metadata``) и строкой INFO.
+        Post: подмножество ключей ``{"executor", "key_from", "targets", "metadata", "preempts",
+        "expects_full_message"}`` (именованные аргументы ``CommandManager.register_command``). Пусто / ``None`` —
+        регистрация как без хука. Прочие ключи отбрасываются с одной строкой ERROR; исполнитель, не принятый
+        менеджером команд, — запасной путь: команда регистрируется без исполнителя (с ``metadata`` и
+        ``expects_full_message`` — это свойства обработчика, а не исполнителя) и строкой INFO.
+
+        ``expects_full_message`` (F1t) — обработчик получает всё сообщение, а не ``data``: так общая стоп-команда
+        видит номер приёма ``_preempt_accept`` для ``CommandManager.stopped_after``.
 
         ``preempts`` (F1c, правило П-СТОП) — команда стоп-класса: имя исполнителя, чьи ждущие операции
         снимаются (``preempts`` + ``key_from`` без ``executor`` или ``preempts`` + ``targets="all"``). Если
@@ -1904,7 +1930,8 @@ class ProcessModulePlugin(ABC):
             ctx.log_info(
                 f"Plugin '{self.name}': команда {cmd_name}: исполнитель не принят — регистрация без исполнителя"
             )
-        fallback = {"metadata": options["metadata"]} if "metadata" in options else {}
+        # F1t Д2а: metadata и expects_full_message — свойства обработчика (его подписи), не исполнителя: сохраняются
+        fallback = {key: options[key] for key in ("metadata", "expects_full_message") if key in options}
         cm.register_command(cmd_name, method, **fallback)
 
     def cmd_set_config(self, data: dict) -> dict:

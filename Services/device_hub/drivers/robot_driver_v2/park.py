@@ -9,7 +9,8 @@ Purpose:
 
 Public API:
     ``ParkMachine`` (конструктор с колбэками; ``accept``, ``guard``, ``step``, ``abort``, ``fail``;
-    ``wait_terminal`` — ожидание итога ``seq`` из чужого потока, T5.3e.5a).
+    ``wait_terminal`` — ожидание итога ``seq`` из чужого потока, T5.3e.5a); ``safe_stop_via_park`` — договор
+    драйвера ``safe_stop(deadline)`` поверх park (F1s).
 
 Pre/post:
     R2-S1 (Д6): park ничего не включает и защёлку не обходит. Дома — ``done``; не дома и стоит защёлка — ход домой
@@ -25,6 +26,7 @@ Stability: lite
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -38,13 +40,14 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_PARK_LINK,
     TEXT_PARK_NOT_HOME,
     TEXT_PARK_TIMEOUT,
+    TEXT_PARKING,
     _HOME_TOL_DEG,
     _HOME_TOL_MM,
     _PARK_RETRY,
 )
 from Services.robot_comm.programs import Point
 
-__all__ = ["ParkMachine"]
+__all__ = ["ParkMachine", "safe_stop_via_park"]
 
 # Выключение процесса: автомат замирает — итог ставит только abort(stop=True) из request_stop после записи стопа
 _FREEZE = object()
@@ -404,3 +407,74 @@ class ParkMachine:
         except Exception as fin_exc:
             self._record_err()
             logger.warning(f"робот {self._log_id!r}: итог основной остановки не записан: {type(fin_exc).__name__}")
+
+
+# --------------------------------------------------------------------------------------------------
+# safe_stop (F1s)
+# --------------------------------------------------------------------------------------------------
+
+
+def safe_stop_via_park(
+    call: Callable[[str, dict], dict],
+    current_seq: Callable[[], int],
+    wait: Callable[[int, float], dict | None],
+    deadline: float,
+) -> dict:
+    """Безопасная остановка робота v2 (F1s, Д3): park и ожидание своего итога до ``deadline``.
+
+    ``call`` / ``current_seq`` / ``wait`` — вызываемые драйвера (``call``, ``park_current_seq``, ``park_wait``);
+    ``deadline`` — абсолютный ``time.monotonic()``, может быть <= now. Блокирующая: зовут из потока исполнителя,
+    не из тика и не под ``_mlock``, как ``wait_terminal``. Время — реальное (``time.monotonic()``): часы драйвера
+    (``FakeClock``) здесь не годятся, ``park_wait`` ждёт реальное время.
+    Логика: ``deadline`` не впереди (прошёл, равен now, ``NaN``, ``-inf``) — park не зовём (код
+    ``device.safe_stop.deadline``); ``call("park")`` принят — ждём его ``seq``; отказ «идёт основная остановка
+    робота» — присоединяемся к ``current_seq()`` (вторая запись PARK на провод не уходит); иной отказ —
+    ``device.safe_stop.refused``. Итога нет к сроку — ``...deadline`` (park идёт дальше своим сроком); ``done``
+    — ``{"status": "ok"}``; ``failed`` — ``...park_failed``. Любое исключение — ``device.safe_stop.error`` и
+    запись в лог, наружу не бросает.
+
+    Сроки: park идёт со своим сроком (``params.park_timeout_s``, иначе 30 с), от ``deadline`` он не зависит.
+    Возврат — не позже ``deadline`` плюс время приёма park: приём (``call``) синхронный и сроком не ограничен,
+    своего потока здесь нет — общий срок держит вызывающий. Один ``wait`` — не дольше 60 с, поэтому при
+    ``deadline`` дальше 60 с ответ ``...deadline`` придёт раньше срока.
+    """
+    try:
+        if not deadline > time.monotonic():  # прошёл, равен, NaN, -inf
+            return {
+                "status": "error",
+                "code": "device.safe_stop.deadline",
+                "message": "срок safe_stop уже вышел",
+            }
+        reply = call("park", {})  # срок park — свой, не остаток safe_stop
+        if reply.get("accepted") is True:
+            seq = reply["seq"]
+        elif reply.get("message") == TEXT_PARKING:
+            seq = current_seq()
+        else:
+            return {
+                "status": "error",
+                "code": "device.safe_stop.refused",
+                "message": str(reply.get("message")),
+            }
+        # остаток — после приёма park; потолок 60 с: +inf и 1e12 в Condition дают OverflowError
+        value = wait(seq, min(60.0, max(0.0, deadline - time.monotonic())))
+        if value is None:
+            return {
+                "status": "error",
+                "code": "device.safe_stop.deadline",
+                "message": "срок safe_stop вышел, park прибора идёт дальше",
+            }
+        if value["state"] == "done":
+            return {"status": "ok"}
+        return {
+            "status": "error",
+            "code": "device.safe_stop.park_failed",
+            "message": value["reason"] or "",
+        }
+    except Exception as exc:
+        logger.exception(f"safe_stop прервано исключением драйвера: {type(exc).__name__}: {exc}")
+        return {
+            "status": "error",
+            "code": "device.safe_stop.error",
+            "message": f"{type(exc).__name__}: {exc}",
+        }

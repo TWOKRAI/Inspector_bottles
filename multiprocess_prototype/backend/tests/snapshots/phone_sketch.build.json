@@ -1349,7 +1349,7 @@
     "pre_stop": [
       {
         "args": {},
-        "command": "robot_park_all",
+        "command": "device_safe_stop_all",
         "process": "devices",
         "timeout_s": 35
       }
@@ -1662,7 +1662,7 @@
         "pre_stop": [
           {
             "args": {},
-            "command": "robot_park_all",
+            "command": "device_safe_stop_all",
             "process": "devices",
             "timeout_s": 35
           }
@@ -2361,7 +2361,13 @@
         "executors": {
           "device_io": {
             "max_pending": 64,
-            "max_workers": 4
+            "max_pending_per_key": 8,
+            "max_workers": 4,
+            "preempt_on_pause": true
+          },
+          "device_stop": {
+            "max_pending": 4,
+            "max_workers": 1
           }
         },
         "frame_ring_depth": 0,

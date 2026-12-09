@@ -1,0 +1,20 @@
+...........F                                                             [100%]
+================================== FAILURES ===================================
+__________________ test_barrier_refusal_is_not_confirmation ___________________
+process_module\tests\test_pause_preempt.py:516: in test_barrier_refusal_is_not_confirmation
+    assert any(
+E   assert False
+E    +  where False = any(<generator object test_barrier_refusal_is_not_confirmation.<locals>.<genexpr> at 0x000001FFD9FA6330>)
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_repeat_stop
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=12 collected_objects=6 enabled_violations=0 foreign_collections=0 max_pause_ms=34.958 total_pause_ms=35.8
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED process_module/tests/test_pause_preempt.py::test_barrier_refusal_is_not_confirmation
+1 failed, 11 passed, 1 warning in 14.07s

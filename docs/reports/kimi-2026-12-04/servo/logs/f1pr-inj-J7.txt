@@ -1,0 +1,63 @@
+.......F.F...FF...F........FF.F....                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+
+      Left contains 1 more item:
+      {'status': 'ok'}
+      Right contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:503: AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+E   AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+
+      Left contains 1 more item:
+      {'status': 'ok'}
+      Right contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:536: AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+E   AssertionError: после 1-го такта приём должен быть закрыт
+    assert False is True
+     +  where False = held()
+     +    where held = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x000001AB2285F260>.held
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:585: AssertionError: после 1-го такта приём должен быть закрыт
+E   AssertionError: парная проверка: при сбое hold соседа приём device_io закрыт
+    assert False is True
+     +  where False = held()
+     +    where held = <multiprocess_framework.modules.process_module.tests.test_pause_preempt.Stand object at 0x000001AB2286DA90>.held
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:608: AssertionError: парная проверка: при сбое hold соседа приём device_io закрыт
+E   AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+
+      Left contains 1 more item:
+      {'status': 'ok'}
+      Right contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:667: AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+E   RuntimeError: текст-исключения-не-для-лога
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:105: RuntimeError: текст-исключения-не-для-лога
+E   RuntimeError: текст-исключения-не-для-лога
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:105: RuntimeError: текст-исключения-не-для-лога
+E   assert 1 == 0
+     +  where 1 = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.FakeExecutor object at 0x000001AB228D5CD0>.releases
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:281: assert 1 == 0
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=48 enabled_violations=0 foreign_collections=0 max_pause_ms=34.795 total_pause_ms=37.7
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r8_new_command_to_neighbour_device_is_refused_at_once
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r10_intake_is_closed_right_after_first_tick
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r14_listing_failure_keeps_the_closed_list_and_work_target_opens_it
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r15_broken_hold_of_second_executor_does_not_leave_first_closed
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r19_stopping_process_does_not_open_intake_and_does_not_resume
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_work_target_releases_every_executor_before_first_resume
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_failed_release_is_retried_every_tick_with_one_error_per_series
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_stopping_process_neither_releases_nor_resumes
+8 failed, 27 passed, 1 warning in 31.39s

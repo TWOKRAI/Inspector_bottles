@@ -147,9 +147,14 @@ class RobotClient:
         """Читать регистры робота (включая mailbox ПЧ — мост)."""
         return self._device.read_registers(address, count)
 
-    def transaction(self, ops: list[tuple]) -> bool:
-        """Атомарная серия записей под Lock устройства (мост)."""
-        return self._device.transaction(ops)
+    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
+        """Атомарная серия записей под Lock устройства (мост).
+
+        ``lock_timeout_s`` (F1b): вниз уходит, только когда задан — устройство со старой сигнатурой зовётся как раньше.
+        """
+        if lock_timeout_s is None:
+            return self._device.transaction(ops)
+        return self._device.transaction(ops, lock_timeout_s=lock_timeout_s)
 
     # ------------------------------------------------------------------ #
     # Режим

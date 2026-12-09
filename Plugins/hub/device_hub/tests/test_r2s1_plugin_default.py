@@ -36,7 +36,7 @@ def test_default_config_refuses_job_and_park_all_under_latch_does_not_move(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scope = open_scope("r2s1plg", budget_s=6.0)
-    rig = Rig(tmp_path, monkeypatch, executors={"device_io": {}})
+    rig = Rig(tmp_path, monkeypatch, executors={"device_io": {}, "device_stop": {}})
     built: list[RobotDriverV2] = []
 
     def build(entry: Any, protocol: Any) -> RobotDriverV2:

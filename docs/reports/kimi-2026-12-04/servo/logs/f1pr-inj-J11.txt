@@ -1,0 +1,19 @@
+................F..................                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: нет причины упавшего resume(): []
+    assert False
+     +  where False = any(<generator object test_r17_failed_resume_of_uncommitted_pause_is_visible_and_retried.<locals>.<genexpr> at 0x000001C0671832A0>)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:634: AssertionError: нет причины упавшего resume(): []
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=6 enabled_violations=0 foreign_collections=0 max_pause_ms=37.639 total_pause_ms=40.0
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r17_failed_resume_of_uncommitted_pause_is_visible_and_retried
+1 failed, 34 passed, 1 warning in 32.26s
