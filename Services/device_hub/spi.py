@@ -17,7 +17,7 @@ Purpose:
 
 Public API:
     ``OpSpec``, ``OpSource``, ``command_table``, ``DeviceDriver``, ``StopAwareDriver``, ``SAFE_STOP_CODES``,
-    ``ROBOT_V2_OPS``, ``ROBOT_V1_OPS``, ``ROBOT_DATA_OPS``, ``VFD_OPS``.
+    ``ROBOT_V2_OPS``, ``ROBOT_V1_OPS``, ``ROBOT_DATA_OPS``, ``VFD_OPS``, ``STOP_UNCONFIRMED_CODE``.
 
 Stability: lite
 """
@@ -34,6 +34,7 @@ __all__ = [
     "ROBOT_V1_OPS",
     "ROBOT_V2_OPS",
     "SAFE_STOP_CODES",
+    "STOP_UNCONFIRMED_CODE",
     "VFD_OPS",
     "DeviceDriver",
     "OpSource",
@@ -170,6 +171,9 @@ class StopAwareDriver(DeviceDriver, Protocol):
 
     def request_stop(self, deadline: float | None = None) -> None: ...
 
+
+#: Код ответа ПЧ «стоп не подтверждён» (F1b, Д12): приборный код, НЕ ``safe_stop``-код — в ``SAFE_STOP_CODES`` его нет.
+STOP_UNCONFIRMED_CODE = "stop_unconfirmed"
 
 #: Коды ответа-ошибки ``safe_stop`` (F1s, решение лида 2026-12-06): ровно четыре кода, описания — дословно.
 #: Приборные коды живут в слое Services: framework-таблица ``FRAMEWORK_CODES`` не правится, потребитель
@@ -512,7 +516,10 @@ VFD_OPS: tuple[OpSpec, ...] = (
         name="run", description="Пуск ПЧ: {device_id, direction?, freq_hz?}.", args_schema=("direction?", "freq_hz?")
     ),
     OpSpec(name="set_freq", description="Установить частоту: {device_id, freq_hz}.", args_schema=("freq_hz",)),
-    OpSpec(name="stop", description="Стоп ПЧ: {device_id}.", immediate=True, preempts=True),  # vfd_driver.py:226-229
+    # needs_link=False (F1b, Д6): стоп доходит до драйвера и без связи; тот сам отвечает ``stop_unconfirmed``
+    OpSpec(
+        name="stop", description="Стоп ПЧ: {device_id}.", immediate=True, preempts=True, needs_link=False
+    ),  # vfd_driver.py:226-229
     OpSpec(name="reset_fault", description="Сброс аварии ПЧ: {device_id}."),
     OpSpec(name="get_status", description="Статус ПЧ: {device_id}."),
 )

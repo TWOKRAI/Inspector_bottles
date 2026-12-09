@@ -25,5 +25,12 @@ class ModbusConnectionError(ModbusDriverError):
     """Не удалось установить или удержать соединение с устройством."""
 
 
+class ModbusBusyError(ModbusDriverError):
+    """Замок устройства не взят за срок ``lock_timeout_s`` (F1b, Д1).
+
+    Не обрыв связи: на провод ничего не ушло, счётчики, ``session`` и ``on_error`` не тронуты.
+    """
+
+
 class ModbusIOError(ModbusDriverError):
     """Ошибка операции чтения/записи (таймаут, exception-ответ устройства)."""

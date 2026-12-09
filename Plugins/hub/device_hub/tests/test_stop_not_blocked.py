@@ -20,6 +20,9 @@ from multiprocess_framework.modules.process_module.plugins.base import PluginSta
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from Plugins.hub.device_hub.tests.test_spi_commands_acceptance import FakeDriver, Rig, bounded
 from Services.device_hub.spi import ROBOT_V1_OPS, ROBOT_V2_OPS, VFD_OPS, OpSpec
+from Services.device_hub.tests.test_vfd_stop_unconfirmed_acceptance import _Sdk, _timed
+from Services.modbus.core.config import ModbusConfig
+from Services.modbus.core.device import ModbusDevice
 
 _WAIT_S = 5.0
 _PREEMPTED = {"success": False, "error": "preempted"}
@@ -72,6 +75,7 @@ class _Rig(Rig):
         *,
         marked: bool = True,
         stop_marked: bool = False,
+        real: bool = False,
     ) -> None:
         super().__init__(
             tmp_path,
@@ -102,8 +106,9 @@ class _Rig(Rig):
         self.services._current_process_status = "running"
         self.services._run_event = self.run_event
         self.boot()
-        self.factory("robot", self._build)
-        self.factory("vfd", self._build)
+        if not real:  # real=True (F1b): настоящие драйверы робота и ПЧ из таблицы видов
+            self.factory("robot", self._build)
+            self.factory("vfd", self._build)
         self.orch = PluginOrchestrator(self.services)
         self.orch._plugins = [self.plugin]
         self.orch._contexts = [self.ctx]
@@ -141,7 +146,9 @@ class _Rig(Rig):
 def make_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., _Rig]]:
     rigs: list[_Rig] = []
 
-    def make(*, marked: bool = True, registry: list[str] | None = None, stop_marked: bool = False) -> _Rig:
+    def make(
+        *, marked: bool = True, registry: list[str] | None = None, stop_marked: bool = False, real: bool = False
+    ) -> _Rig:
         path = tmp_path / f"r{len(rigs)}"
         path.mkdir()
         if registry:  # реестр на диске до configure()/start(): приборы есть до первого счёта
@@ -153,7 +160,7 @@ def make_rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callab
             (path / "devices.yaml").write_text(
                 yaml.safe_dump({"version": 1, "devices": devices}, allow_unicode=True), encoding="utf-8"
             )
-        rig = _Rig(path, monkeypatch, marked=marked, stop_marked=stop_marked)
+        rig = _Rig(path, monkeypatch, marked=marked, stop_marked=stop_marked, real=real)
         rigs.append(rig)
         return rig
 
@@ -382,3 +389,104 @@ def test_stop_a_then_b_measurement(make_rig: Callable[..., _Rig]) -> None:
     delta = b.started[0][1] - a.started[0][1]
     print(f"F1a acceptance 6: robot_stop B started {delta:.3f} s after robot_stop A")  # замер в отчёт (-s)
     assert delta >= 2.8, delta
+
+
+# --------------------------------------------------------------------------------------------------
+# F1b: стоп ПЧ через мост на настоящем хабе, настоящем драйвере и настоящем замке ``ModbusDevice``
+# --------------------------------------------------------------------------------------------------
+
+_T_BUSY = "ПЧ vfd_belt: стоп не подтверждён — мост занят"
+_T_NOLINK = "ПЧ vfd_belt: стоп не подтверждён — нет связи с мостом"
+_STOP_FRAMES = [(0x1200, 0), (0x1204, 1)]
+_RUN_20HZ_FRAMES = [(0x1202, 2000), (0x1201, 0), (0x1200, 1), (0x1204, 1)]
+
+
+class _Bridge:
+    """Настоящий ``ModbusDevice`` под роботом v1 и ПЧ ``vfd_belt`` через мост; чужое чтение держит замок 3,0 с."""
+
+    def __init__(self, rig: _Rig) -> None:
+        self.rig = rig
+        self.sdk = _Sdk(None)
+        self.device = ModbusDevice(ModbusConfig(host="127.0.0.1", port=1, unit_id=2), client=self.sdk)
+        self.holder: threading.Thread | None = None
+        manager = rig.plugin._manager
+        manager.set_driver_options("robot", transport=self.device)
+        rig.upsert("robot_main", "robot", "", params={"word_order": "little"})
+        rig.upsert(
+            "vfd_belt",
+            "vfd",
+            "gd20_bridge",
+            transport={"type": "bridge", "bridge": "robot_main"},
+            params={"freq_max_hz": 50.0, "default_freq_hz": 10.0},
+        )
+        assert _timed(lambda: manager.connect("robot_main"), 30.0)[0] is True
+        assert manager.connect("vfd_belt") is True
+        self.vfd = rig.driver("vfd_belt")
+        self.vfd.desired_connected = True  # в жизни ставит супервизор плагина
+
+    def hold_lock(self) -> None:
+        self.sdk.hold_entered.clear()
+        self.sdk.hold_release.clear()
+        self.holder = threading.Thread(target=self.device.read_holding, args=(0x0F00, 1), daemon=True)
+        self.holder.start()
+        assert self.sdk.hold_entered.wait(2.0), "чужое чтение не заняло замок"
+
+    def release_lock(self) -> None:
+        self.sdk.hold_release.set()
+        if self.holder is not None:
+            self.holder.join(5.0)
+            self.holder = None
+
+
+@pytest.fixture
+def bridge(make_rig: Callable[..., _Rig]) -> Iterator[_Bridge]:
+    stand = _Bridge(make_rig(real=True))
+    yield stand
+    stand.sdk.hold_release.set()
+
+
+def _unconfirmed(text: str) -> dict:
+    return {"status": "error", "code": "stop_unconfirmed", "message": text, "error": text}
+
+
+def test_vfd_stop_via_busy_bridge(bridge: _Bridge) -> None:
+    """Замок носителя занят 3,0 с: ``vfd_stop`` через хаб отвечает быстро и честно — ``stop_unconfirmed``."""
+    bridge.hold_lock()
+    started = time.monotonic()
+
+    result, _reply = bridge.rig.device("vfd_belt", "vfd_stop")
+    elapsed = time.monotonic() - started
+    bridge.release_lock()
+
+    assert elapsed < 0.5, elapsed
+    assert result == _unconfirmed(_T_BUSY)
+    assert bridge.sdk.vfd_log == []
+
+
+def test_vfd_stop_reaches_driver_when_bridge_link_down(bridge: _Bridge) -> None:
+    """Носитель отключён (ПЧ без клиента): стоп доходит до драйвера (needs_link=False), а не «не подключено»."""
+    bridge.rig.plugin._manager.disconnect("robot_main")  # менеджер деградирует зависимый ПЧ: клиента у него нет
+    assert bridge.vfd.is_connected is False
+
+    result, _reply = bridge.rig.device("vfd_belt", "vfd_stop")
+
+    assert result == _unconfirmed(_T_NOLINK)
+    assert "не подключено" not in str(result)
+
+
+def test_run_in_flight_then_stop_last_write_is_stop(bridge: _Bridge) -> None:
+    """Д13: ``run``, ждущий замок, пишет RUN позже брошенного стопа, но повтор стопа движком команд идёт последним."""
+    bridge.hold_lock()
+    run = bridge.rig.device("vfd_belt", "vfd_run", freq_hz=20.0)[1]  # прошёл проверку флага, ждёт замок
+    time.sleep(0.2)
+
+    result, _reply = bridge.rig.device("vfd_belt", "vfd_stop")  # срок 0,2 с вышел: не записан
+    assert result == _unconfirmed(_T_BUSY)
+    bridge.release_lock()
+
+    run.wait()
+    deadline = time.monotonic() + _WAIT_S
+    while time.monotonic() < deadline and bridge.sdk.vfd_log[-2:] != _STOP_FRAMES:
+        time.sleep(0.05)
+    assert bridge.sdk.vfd_log == _RUN_20HZ_FRAMES + _STOP_FRAMES, bridge.sdk.vfd_log
+    assert bridge.vfd.stop_unconfirmed is False

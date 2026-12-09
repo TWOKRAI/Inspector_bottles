@@ -11,15 +11,21 @@ VFD_FLAG -> heartbeat замёрзнет -> ложный VfdBridgeStaleError. В
 ответ помечен ``deferred`` (прошивка исполнит его после рисования).
 
 Для tcp-транспорта (будущий прямой RTU) carrier'а нет — poll всегда, замка нет.
+
+Стоп на мосте (F1b): запись стопа ждёт замок носителя не дольше ``_BRIDGE_STOP_LOCK_TIMEOUT_S``. Стоп считается
+подтверждённым, только когда запись вернула истину. Иначе ответ ``stop_unconfirmed`` и состояние «стоп ждёт записи»:
+``run`` / ``set_freq`` отклоняются, такт пишет отложенный стоп первым делом, пауза не подтверждается.
 """
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from multiprocess_framework.modules.logger_module import get_std_logger
 from Services.device_hub.drivers.base import BaseDeviceDriver
-from Services.device_hub.spi import VFD_OPS
+from Services.device_hub.spi import STOP_UNCONFIRMED_CODE, VFD_OPS
+from Services.modbus.sdk.errors import ModbusBusyError
 
 logger = get_std_logger(__name__)
 
@@ -29,6 +35,9 @@ _VFD_RECONNECT_THROTTLE_SEC = 3.0
 # Тексты замка. Постоянные (без значения частоты): уходят в лог CommandManager и на вкладку ПЧ.
 _TEXT_DRAW_REFUSAL = "ПЧ: робот в режиме DRAW (идёт рисование), команда не отправлена"
 _TEXT_DRAW_STOP_DEFERRED = "ПЧ: стоп записан, но может исполниться только после рисования"
+
+# Срок ожидания замка носителя для записи стопа на мосте, с (F1b, Д3): дольше стоп чужой обмен не ждёт.
+_BRIDGE_STOP_LOCK_TIMEOUT_S = 0.2
 
 
 class VfdDriver(BaseDeviceDriver):
@@ -79,6 +88,13 @@ class VfdDriver(BaseDeviceDriver):
         # -inf чтобы первая попытка прошла сразу (аналог robot_driver).
         self._last_reconnect: float = float("-inf")
 
+        # F1b, Д10: «стоп ждёт записи» и номер последнего запроса стопа. Потоки: приём команд, пауза, такт, device_io.
+        # Замок держится только на чтении/смене полей, НИКОГДА во время обмена с носителем.
+        self._stop_state_lock = threading.Lock()
+        self._stop_seq: int = 0
+        self._stop_pending: bool = False
+        self._stop_pending_text: str | None = None
+
     # ------------------------------------------------------------------ #
     # Соединение
     # ------------------------------------------------------------------ #
@@ -89,6 +105,28 @@ class VfdDriver(BaseDeviceDriver):
         if self._vfd_client is not None:
             return self._vfd_client.is_connected
         return False
+
+    # F1b: свойства перекрывают атрибуты класса ``BaseDeviceDriver`` (хаб читает их через ``getattr``).
+
+    @property
+    def stop_write_pending(self) -> bool:  # type: ignore[override]
+        """Стоп пытались записать и не смогли: ждёт записи (такт, повторная пауза, прямой ``stop``)."""
+        return self._stop_pending
+
+    @property
+    def stop_unconfirmed(self) -> bool:  # type: ignore[override]
+        """Для health плагина: то же, что «стоп ждёт записи»."""
+        return self._stop_pending
+
+    @property
+    def stop_unconfirmed_text(self) -> str | None:  # type: ignore[override]
+        """Причина незаписанного стопа (текст T из ``_op_stop``) или ``None``."""
+        return self._stop_pending_text
+
+    @property
+    def stop_without_link(self) -> bool:  # type: ignore[override]
+        """Пауза шлёт стоп этому ПЧ и без связи: мост И прибор хотят подключённым (решение 5 владельца, Д14)."""
+        return self._is_bridge() and bool(self.desired_connected)
 
     def connect(self) -> bool:
         """Создать VfdClient поверх транспорта (bridge -> носитель, tcp -> own).
@@ -135,10 +173,20 @@ class VfdDriver(BaseDeviceDriver):
         return connected
 
     def disconnect(self) -> None:
-        """VFD не владеет соединением — просто отпускаем клиента (последняя частота сохраняется в драйвере)."""
+        """VFD не владеет соединением — просто отпускаем клиента (последняя частота сохраняется в драйвере).
+
+        Явное отключение снимает «стоп ждёт записи» (Д9); если стоп ждал записи — WARNING в лог.
+        """
         self._remember_last_freq()
         self._vfd_client = None
         self._last_quality = "bad"
+        with self._stop_state_lock:
+            self._stop_seq += 1  # исход записи, начатой раньше отключения, состояние уже не меняет
+            was_pending = self._stop_pending
+            self._stop_pending = False
+            self._stop_pending_text = None
+        if was_pending:
+            logger.warning("ПЧ %s: незаписанный стоп снят отключением ПЧ", self.entry.id)
 
     def set_degraded(self) -> bool:
         """Перевести в деградированное состояние (носитель отключился); True — деградация наступила."""
@@ -159,7 +207,13 @@ class VfdDriver(BaseDeviceDriver):
         (напр. носитель-робот был offline при первом connect), пытаемся
         (ре)подключиться через build_transport с throttle. Это позволяет
         bridged-VFD автоматически подняться когда робот-носитель появится.
+
+        F1b, Д8: первым делом, раньше «poll выключен», «носитель занят» и троттлинга, дописывается отложенный стоп
+        (сознательное исключение из «приоритета у робота»). Без связи — переподключение как раньше.
         """
+        if self._stop_pending and self._vfd_client is not None and self.is_connected:
+            self._tick_write_pending_stop()
+            return None
         if self._vfd_client is None or not self.is_connected:
             if not self.desired_connected:
                 return self.snapshot(quality="bad")
@@ -224,6 +278,8 @@ class VfdDriver(BaseDeviceDriver):
             return {"status": "error", "message": str(exc)}
 
     def _op_run(self, args: dict) -> dict:
+        if self._stop_pending:
+            return self._run_refusal()
         if self._is_draw_locked():
             return _draw_refusal()
         # Контракт плагина (cmd_vfd_run) и GUI-presenter шлют freq_hz/direction;
@@ -238,6 +294,8 @@ class VfdDriver(BaseDeviceDriver):
         return {"status": "ok", "freq_hz": freq, "reverse": reverse}
 
     def _op_set_freq(self, args: dict) -> dict:
+        if self._stop_pending:
+            return self._run_refusal()
         if self._is_draw_locked():
             return _draw_refusal()
         # GUI-presenter шлёт freq_hz (контракт cmd_vfd_set_freq); старые тесты — hz.
@@ -251,7 +309,14 @@ class VfdDriver(BaseDeviceDriver):
 
     def _op_stop(self, _args: dict) -> dict:
         # Сначала запись: «Стоп» проходит всегда, состояние носителя влияет только на ответ.
-        self._vfd_client.stop()
+        with self._stop_state_lock:
+            self._stop_seq += 1  # Д10: прямой стоп берёт новый номер запроса
+            seq = self._stop_seq
+        text = self._write_stop()
+        self._finish_stop(seq, text)
+        if text is not None:
+            self._record_err()
+            return _unconfirmed_reply(text)
         self._record_ok()
         try:
             locked = self._is_draw_locked()
@@ -264,8 +329,12 @@ class VfdDriver(BaseDeviceDriver):
         return {"status": "ok"}
 
     def _op_reset_fault(self, _args: dict) -> dict:
-        self._vfd_client.reset_fault()
+        with self._stop_state_lock:
+            seq = self._stop_seq  # Д10: сброс аварии пишет RUN=0 и читает текущий номер запроса
+        ok = self._vfd_client.reset_fault()
         self._record_ok()
+        if ok:
+            self._finish_stop(seq, None)  # Д9: удачная запись RUN=0 снимает «стоп ждёт записи»
         return {"status": "ok"}
 
     def _op_get_status(self, _args: dict) -> dict:
@@ -319,6 +388,75 @@ class VfdDriver(BaseDeviceDriver):
             data={"reason": "носитель не готов или транспорт недоступен"},
             quality="bad",
         )
+
+    # ------------------------------------------------------------------ #
+    # Запись стопа (F1b)
+    # ------------------------------------------------------------------ #
+
+    def _write_stop(self) -> str | None:
+        """Одна запись стопа тем же путём для прямого ``stop`` и такта: ``None`` — записан, иначе текст T (Д4).
+
+        Клиент есть — запись пытаются ВСЕГДА (``is_connected`` заранее не смотрим: после обрыва стоп через мост ещё
+        пишется). Не бросает. На мосте замок носителя ждётся не дольше ``_BRIDGE_STOP_LOCK_TIMEOUT_S``.
+        """
+        client = self._vfd_client
+        if client is None:
+            return _stop_text(self.entry.id, "нет связи с мостом")
+        try:
+            if self._is_bridge():
+                ok = client.stop(lock_timeout_s=_BRIDGE_STOP_LOCK_TIMEOUT_S)
+            else:
+                ok = client.stop()  # прямой ПЧ: у него свой замок, носитель его не занимает
+        except ModbusBusyError:
+            return _stop_text(self.entry.id, "мост занят")
+        except Exception as exc:
+            logger.warning("ПЧ %s: запись стопа не прошла: %s", self.entry.id, exc)
+            return _stop_text(self.entry.id, "запись не прошла")
+        if not ok:
+            return _stop_text(self.entry.id, "запись не прошла")
+        return None
+
+    def _finish_stop(self, seq: int, text: str | None) -> None:
+        """Итог записи стопа: ``None`` — снять «стоп ждёт записи», иначе поставить его с причиной ``text``.
+
+        Состояние меняет только запрос с номером, который всё ещё последний (Д10). Отказ прибора, который
+        оператор не хочет подключённым (``desired_connected`` ложь), состояния не ставит (Д5).
+        """
+        with self._stop_state_lock:
+            if seq != self._stop_seq:
+                return
+            if text is None:
+                self._stop_pending = False
+                self._stop_pending_text = None
+            elif self.desired_connected:
+                self._stop_pending = True
+                self._stop_pending_text = text
+
+    def _tick_write_pending_stop(self) -> None:
+        """Такт: дописать отложенный стоп (Д8). Удача снимает ожидание и пишет INFO; неудача оставляет всё как есть."""
+        try:
+            with self._stop_state_lock:
+                seq = self._stop_seq  # такт читает текущий номер запроса, нового не берёт
+            text = self._write_stop()
+            if text is not None:
+                self._record_err()
+                return
+            with self._stop_state_lock:
+                latest = seq == self._stop_seq
+            self._finish_stop(seq, None)
+            self._record_ok()
+            if latest:
+                logger.info("ПЧ %s: отложенный стоп записан", self.entry.id)
+        except Exception:
+            logger.exception("ПЧ %s: такт не записал отложенный стоп", self.entry.id)
+
+    def _run_refusal(self) -> dict:
+        """Отказ ``run`` / ``set_freq``, пока стоп ждёт записи (Д11): раньше проверки DRAW, в ПЧ ничего не пишется."""
+        return _unconfirmed_reply(_stop_text(self.entry.id, "пуск отклонён"))
+
+    def _is_bridge(self) -> bool:
+        """Транспорт ПЧ — мост через носитель (у ``tcp`` / ``rtu`` свой замок)."""
+        return self.entry.transport.get("type", "") == "bridge"
 
     # ------------------------------------------------------------------ #
     # Служебное
@@ -387,6 +525,16 @@ class VfdDriver(BaseDeviceDriver):
         if getattr(carrier, "mode", "cvt") == "draw":
             return True
         return bool(getattr(carrier, "busy", False))
+
+
+def _stop_text(device_id: str, reason: str) -> str:
+    """Текст T ответа «стоп не подтверждён» (Д4, Д11)."""
+    return f"ПЧ {device_id}: стоп не подтверждён — {reason}"
+
+
+def _unconfirmed_reply(text: str) -> dict:
+    """Ответ ``stop_unconfirmed``: ``error`` дублирует ``message`` (CommandManager читает ``reason`` / ``error``)."""
+    return {"status": "error", "code": STOP_UNCONFIRMED_CODE, "message": text, "error": text}
 
 
 def _draw_refusal() -> dict:

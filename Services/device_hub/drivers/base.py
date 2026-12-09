@@ -70,6 +70,10 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
     disconnect_pending: bool = False  # «Отключить» нажато, disconnect() не кончился (C-29)
     stop_unconfirmed: bool = False
     stop_unconfirmed_text: str | None = None
+    # F1b: ПЧ с незаписанным стопом / ПЧ, которому пауза шлёт стоп и без связи. Хаб читает ``driver.<имя> is True``;
+    # свойство-перекрытие — только у ``VfdDriver``. Не в ``Protocol`` SPI.
+    stop_write_pending: bool = False
+    stop_without_link: bool = False
     last_io: dict | None = None
     RECONNECT_THROTTLE_S: ClassVar[float] = 2.0  # минимальный интервал между попытками переподключения, с
 

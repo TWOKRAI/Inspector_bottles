@@ -64,6 +64,13 @@ dev = ModbusDevice(ModbusConfig(transport=TransportType.RTU, serial_port="COM3",
 нового TCP. Сбой самого закрытия причину не подменяет: он попадает в ту же
 строку WARNING. Строка одна на неудачный вызов, с unit и адресом.
 
+## Срок на замок (`lock_timeout_s`, F1b)
+
+`transaction(ops, *, expected_session=None, lock_timeout_s=None)`: `None` — ждать замок как раньше; иначе замок не взят
+за срок — `ModbusBusyError(ModbusDriverError)` ДО первого кадра, без побочных эффектов (`session`, счётчики, `on_error`
+не тронуты). Взятый замок отпускается в `finally`. Аргумент проходит насквозь: `RegisterTransport`, `RobotClient`,
+`ExchangeLogTransport`, `VfdClient.stop`.
+
 ## Сеанс связи
 
 `dev.session` — целое число. Растёт при каждой ошибке (включая неудачный

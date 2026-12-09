@@ -2,6 +2,7 @@
 
 from Services.modbus.sdk.client import MODBUS_AVAILABLE, ModbusSdkClient
 from Services.modbus.sdk.errors import (
+    ModbusBusyError,
     ModbusConnectionError,
     ModbusDriverError,
     ModbusIOError,
@@ -13,6 +14,7 @@ __all__ = [
     "ModbusSdkClient",
     "ModbusDriverError",
     "ModbusNotAvailableError",
+    "ModbusBusyError",
     "ModbusConnectionError",
     "ModbusIOError",
 ]
