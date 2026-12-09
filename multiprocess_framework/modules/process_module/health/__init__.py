@@ -8,7 +8,9 @@
 - :mod:`.schema` — КОНТРАКТ путей: :func:`health_root`/:func:`health_path`,
   :class:`HealthStatus`, :class:`HealthField`, :data:`HEALTH_FIELDS`;
 - :mod:`.codes` — словарь кодов условий и отказов: :data:`FRAMEWORK_CODES`, :func:`is_valid_code`,
-  :func:`merge_codes`.
+  :func:`merge_codes`;
+- :mod:`.actions` — форма действия условия ``{command, args, label}`` и её чистая проверка:
+  :func:`check_action`, :data:`ACTION_LABEL_MAX`.
 
 Контракт путей стережёт ``tests/test_health_schema.py`` — менять дословно опасно
 (волны C 2.4/2.5 пишут ~30 сайтов по этим путям).
@@ -16,6 +18,7 @@
 
 from __future__ import annotations
 
+from .actions import ACTION_LABEL_MAX, check_action
 from .breaker import (
     DEFAULT_COOLDOWN_SEC,
     DEFAULT_FAIL_THRESHOLD,
@@ -72,4 +75,7 @@ __all__ = [
     "FRAMEWORK_CODES",
     "is_valid_code",
     "merge_codes",
+    # действие условия (F5)
+    "ACTION_LABEL_MAX",
+    "check_action",
 ]
