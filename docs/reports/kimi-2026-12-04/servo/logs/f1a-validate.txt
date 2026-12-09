@@ -1,0 +1,183 @@
+
+MULTIPROCESS FRAMEWORK — Валидация
+Base: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+
+============================================================
+  1. Проверка импортов модулей
+============================================================
+  [OK] app_module
+  [OK] base_manager
+  [OK] channel_routing_module
+  [OK] command_module
+  [OK] config_module
+  [OK] console_module
+  [OK] data_schema_module
+  [OK] dispatch_module
+  [OK] error_module
+  [OK] frontend_module
+  [OK] logger_module
+  [OK] message_module
+  [OK] process_manager_module
+  [OK] process_module
+  [OK] registers_module
+  [OK] router_module
+  [OK] shared_resources_module
+  [OK] statistics_module
+  [OK] worker_module
+
+============================================================
+  2. Проверка отсутствия sys.path.insert в production-коде
+============================================================
+  [OK] sys.path хаков не найдено
+
+============================================================
+  3. Проверка __init__.py в каждом модуле
+============================================================
+  [OK] app_module/__init__.py
+  [OK] base_manager/__init__.py
+  [OK] channel_routing_module/__init__.py
+  [OK] command_module/__init__.py
+  [OK] config_module/__init__.py
+  [OK] console_module/__init__.py
+  [OK] data_schema_module/__init__.py
+  [OK] dispatch_module/__init__.py
+  [OK] error_module/__init__.py
+  [OK] frontend_module/__init__.py
+  [OK] logger_module/__init__.py
+  [OK] message_module/__init__.py
+  [OK] process_manager_module/__init__.py
+  [OK] process_module/__init__.py
+  [OK] registers_module/__init__.py
+  [OK] router_module/__init__.py
+  [OK] shared_resources_module/__init__.py
+  [OK] statistics_module/__init__.py
+  [OK] worker_module/__init__.py
+
+============================================================
+  4. Проверка interfaces.py в обязательных модулях
+============================================================
+  [OK] base_manager/interfaces.py
+  [OK] command_module/interfaces.py
+  [OK] config_module/interfaces.py
+  [OK] console_module/interfaces.py
+  [OK] dispatch_module/interfaces.py
+  [OK] error_module/interfaces.py
+  [OK] logger_module/interfaces.py
+  [OK] message_module/interfaces.py
+  [OK] registers_module/interfaces.py
+  [OK] router_module/interfaces.py
+  [OK] shared_resources_module/interfaces.py
+  [OK] statistics_module/interfaces.py
+
+============================================================
+  5. Проверка STATUS.md в каждом модуле
+============================================================
+  [OK] app_module/STATUS.md
+  [OK] base_manager/STATUS.md
+  [OK] channel_routing_module/STATUS.md
+  [OK] command_module/STATUS.md
+  [OK] config_module/STATUS.md
+  [OK] console_module/STATUS.md
+  [OK] data_schema_module/STATUS.md
+  [OK] dispatch_module/STATUS.md
+  [OK] error_module/STATUS.md
+  [OK] frontend_module/STATUS.md
+  [OK] logger_module/STATUS.md
+  [OK] message_module/STATUS.md
+  [OK] process_manager_module/STATUS.md
+  [OK] process_module/STATUS.md
+  [OK] registers_module/STATUS.md
+  [OK] router_module/STATUS.md
+  [OK] shared_resources_module/STATUS.md
+  [OK] statistics_module/STATUS.md
+  [OK] worker_module/STATUS.md
+
+============================================================
+  5a. Проверка README.md в каждом модуле
+============================================================
+  [OK] app_module/README.md
+  [OK] base_manager/README.md
+  [OK] channel_routing_module/README.md
+  [OK] command_module/README.md
+  [OK] config_module/README.md
+  [OK] console_module/README.md
+  [OK] data_schema_module/README.md
+  [OK] dispatch_module/README.md
+  [OK] error_module/README.md
+  [OK] frontend_module/README.md
+  [OK] logger_module/README.md
+  [OK] message_module/README.md
+  [OK] process_manager_module/README.md
+  [OK] process_module/README.md
+  [OK] registers_module/README.md
+  [OK] router_module/README.md
+  [OK] shared_resources_module/README.md
+  [OK] statistics_module/README.md
+  [OK] worker_module/README.md
+
+============================================================
+  5b. Проверка Services/ (прикладной слой)
+============================================================
+  [OK] Services/sql/__init__.py
+  [OK] Services/sql/interfaces.py
+  [OK] Services/sql/STATUS.md
+  [OK] Services/sql/README.md
+  [OK] Services/hikvision_camera/__init__.py
+  [OK] Services/hikvision_camera/interfaces.py
+  [OK] Services/hikvision_camera/STATUS.md
+  [OK] Services/hikvision_camera/README.md
+  [OK] Services/otel_export/__init__.py
+  [OK] Services/otel_export/interfaces.py
+  [OK] Services/otel_export/STATUS.md
+  [OK] Services/otel_export/README.md
+  [OK] Services/layer_render/__init__.py
+  [OK] Services/layer_render/STATUS.md
+  [OK] Services/layer_render/README.md
+
+============================================================
+  5c. Проверка DECISIONS.md у сервисов (скан Services/)
+============================================================
+  [MISS] baseline: нет DECISIONS.md: Services/control_panel
+  [MISS] baseline: нет DECISIONS.md: Services/dataset_gen
+  [MISS] baseline: нет DECISIONS.md: Services/documents
+  [OK] baseline можно сократить: hikvision_camera
+  [MISS] baseline: нет DECISIONS.md: Services/ml_inference
+  [MISS] baseline: нет DECISIONS.md: Services/ml_train
+  [MISS] baseline: нет DECISIONS.md: Services/phone_gateway
+
+============================================================
+  6. Проверка синхронизации ADR-документации (scripts/sync --check)
+============================================================
+  [OK] ADR-документация синхронизирована
+
+============================================================
+  7. Проверка планов (scripts/plans_progress --check --baseline)
+============================================================
+  [OK] планы: новых блокирующих находок нет
+
+============================================================
+  8. Проверка тегов памяти (scripts/memory/tags.py --check)
+============================================================
+  [OK] память: теги из словарей, description RU+EN
+
+============================================================
+  9. Индекс уроков по модулям (scripts/memory/search.py --by-module --check)
+============================================================
+  [OK] память: индекс BY-MODULE*.md свежий
+
+============================================================
+  10. Стражи жизненного цикла G2/G6/G10 (scripts/lifecycle_guards)
+============================================================
+  lifecycle-guards: 0 findings (G2 0, G6 0, G10 0); G2 pending: 41; allowlist: 73 entries
+
+============================================================
+  11. Относительные импорты не выходят за свой пакет (C-53)
+============================================================
+  [OK] выходов за пакет нет
+
+============================================================
+  ИТОГ
+============================================================
+
+  Ошибок нет!
+  Предупреждений нет!

@@ -1,0 +1,34 @@
+F1p-R — предсказания инъекций (записаны до прогона, не правятся).
+Основа: HEAD feat/f1pr-impl после коммита хазард-тестов. Прогон: test_pause_preempt.py, test_keyed_executor_hold.py,
+test_pause_preempt_hazards.py, test_keyed_executor_hold_hazards.py.
+J1–J14 — из tasks/F1p-R.md «Инъекции» (только слепые литералы R/H; хазард-тесты автора там не предсказаны).
+J15–J17 — инъекции автора на свои хазард-тесты.
+
+J1  убрать ветку отказа в submit                                   -> R8, R10, R19, H1
+J2  не открывать приём при цели «работа»                           -> R9, R11, R14, R15
+J3  commit=True во всех «занятых» ветках                           -> R1, R2, R3, R4, R6, R7, R8, R9, R12, R17, R18
+J4  не звать resume() неподтверждённым                             -> R9, R11, R14, R17
+J5  ранний выход при сбое перечня                                  -> R12
+J6  убрать хук в первом занятом такте (причина при failed остаётся)-> R1, R2, R3, R4, R6, R7, R8, R9, R11, R12, R14, R17, R18
+J7  release() в конце каждого занятого такта                       -> R8, R10, R19
+J8  при сбое перечня затирать _pause_held пустым списком           -> R14
+J9  писать _pause_held только в такте без сбоя (после hold)        -> R15
+J10 считать executor_manager is None сбоем                         -> R16
+J11 снимать _pause_uncommitted до возврата resume()                -> R17
+J12 не повторять упавший pause() внутри окна ожидания              -> R18
+J13 открывать приём при _stopping                                  -> R19
+J14 проверять флаг приёма раньше should_reject и закрытия          -> H6
+J15 флаг приёма читается вне замка (до захвата постановки)         -> слепые: нет; хазард: hold_racing_a_queued, hold_racing_an_inline
+J16 ERROR о сбое перечня/hold на каждом такте серии                -> слепые: нет; хазард: listing_failure_logs_one_error, hold_failure_logs_one_error
+J17 resume() до release() в ветке «событие взведено»               -> слепые: нет; хазард: work_target_releases_every_executor_before_first_resume
+
+--- После ревью этапа 5 (2026-12-06) — предсказания лида, записаны до прогона; строки выше не менялись ---
+Основа: коммит правки ревью (охранник _stopping в _release_held, повтор бросившего release()).
+J13 (новая редакция: release в ветке _stopping И снят охранник _stopping в _release_held)
+    -> R19, hz:stopping_process_neither_releases_nor_resumes, hz:stop_requested_inside_confirming_pause_keeps_intake_closed
+J18 снят только охранник _stopping в _release_held
+    -> hz:stop_requested_inside_confirming_pause_keeps_intake_closed
+J19 бросивший release() снова выпадает из _pause_held без повтора
+    -> хазард: hz:failed_release_is_retried_every_tick_with_one_error_per_series; слепые: нет
+       (hz:work_target_releases_every_executor_before_first_resume — предсказан зелёным: повтор он не проверяет)
+J1–J12, J14–J17 — прежние предсказания (выше).

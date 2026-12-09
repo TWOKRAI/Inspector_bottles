@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""SPI.d3 — процесс ``devices`` топологии прототипа несёт исполнитель ``device_io`` (4 рабочих, очередь 64).
+"""SPI.d3, F1a — процесс ``devices`` топологии прототипа несёт исполнители ``device_io`` и ``device_stop``.
 
 Purpose:
     10 команд данных робота регистрируются с ``executor="device_io"`` (SPI.d2); без исполнителя в процессе они идут
@@ -39,14 +39,17 @@ def _devices_config(recipe: str) -> dict:
 
 @pytest.mark.parametrize("recipe", RECIPES)
 def test_devices_process_declares_device_io_executor(recipe: str) -> None:
-    """Топология -> сборка: у ``devices`` исполнитель ``device_io`` с 4 рабочими и очередью 64."""
+    """Топология -> сборка: у ``devices`` меченый паузой ``device_io`` и отдельный ``device_stop`` — литералом."""
     config = _devices_config(recipe)
 
-    assert config["executors"] == {"device_io": {"max_workers": 4, "max_pending": 64}}
+    assert config["executors"] == {
+        "device_io": {"max_workers": 4, "max_pending": 64, "max_pending_per_key": 8, "preempt_on_pause": True},
+        "device_stop": {"max_workers": 1, "max_pending": 4},
+    }
 
 
 def test_executor_manager_accepts_devices_executors() -> None:
-    """``ExecutorManager.load_config`` принимает секцию процесса: исполнитель ``device_io`` создан (keyed, 4, 64)."""
+    """``ExecutorManager.load_config`` принимает секцию процесса: созданы ``device_io`` и ``device_stop`` (keyed)."""
     config = _devices_config("phone_sketch")
 
     worker_manager = WorkerManager(manager_name="d3", process=None)
@@ -56,10 +59,14 @@ def test_executor_manager_accepts_devices_executors() -> None:
     try:
         created = manager.load_config(config.get("executors"))
 
-        assert created == ["device_io"]
-        assert manager.names() == ["device_io"]
+        assert created == ["device_io", "device_stop"]
+        assert manager.names() == ["device_io", "device_stop"]
         entry = manager.describe()["executors"]["device_io"]
         assert (entry["kind"], entry["max_workers"], entry["max_pending"]) == ("keyed", 4, 64)
+        assert (entry["max_pending_per_key"], entry["preempt_on_pause"]) == (8, True)
+        stop = manager.describe()["executors"]["device_stop"]
+        assert (stop["kind"], stop["max_workers"], stop["max_pending"]) == ("keyed", 1, 4)
+        assert stop["preempt_on_pause"] is False
     finally:
         for stop in (manager.shutdown, worker_manager.shutdown):
             thread = threading.Thread(target=stop, daemon=True)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -45,6 +46,32 @@ class FakeWorkerManager:
         return self.workers.pop(name, None) is not None
 
 
+def _stop_protected_info(name: str) -> dict:
+    """Ответ ``get_command_info`` двойника: у любой команды метка стоп-класса ``preempts="device_io"``."""
+    return {"metadata": {"preempts": "device_io"}}
+
+
+class _StopProtectedExecutors:
+    """Менеджер исполнителей двойника: ``device_io`` с меткой паузы и запасом рабочих (WARNING о нехватке молчит).
+
+    Плагин проверяет защиту СТОП в ``start()`` (F1a-доводка п.1); тесты, зовущие ``start(ctx)`` на ``MagicMock``-
+    контексте, без этого двойника получили бы чужую причину неготовности «СТОП не защищён».
+    """
+
+    def __init__(self) -> None:
+        self.device_io = SimpleNamespace(held=False)  # приём открыт: immediate-команды проходят
+
+    def describe(self) -> dict:
+        # как у настоящего ExecutorManager.describe(): метка и held рядом с max_workers
+        return {"executors": {"device_io": {"max_workers": 64, "preempt_on_pause": True, "held": False}}}
+
+    def preempt_on_pause(self) -> list:
+        return [self.device_io]
+
+    def get(self, name: str) -> Any:
+        return self.device_io if name == "device_io" else None
+
+
 def make_ctx(
     config: dict | None = None,
     *,
@@ -70,6 +97,10 @@ def make_ctx(
     ctx.process_name = "devices"
     ctx.log_info = MagicMock()
     ctx.log_error = MagicMock()
+    ctx.command_manager = MagicMock()  # тесты зовут reset_mock() и смотрят вызовы регистрации
+    ctx.command_manager.get_command_info.side_effect = _stop_protected_info
+    ctx.services = MagicMock()
+    ctx.services.executor_manager = _StopProtectedExecutors()
     return ctx
 
 

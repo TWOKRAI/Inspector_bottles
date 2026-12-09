@@ -1,0 +1,30 @@
+........................F......FF..                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert [{'error': 'p...cess': False}] == [{'error': 's...cess': False}]
+
+      At index 0 diff: {'success': False, 'error': 'preempted'} != {'success': False, 'error': 'system_stopping'}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold.py:273: AssertionError: assert [{'error': 'p...cess': False}] == [{'error': 's...cess': False}]
+E   AssertionError: hold() вернулся, пока submit читал флаг: флаг читается вне замка
+    assert True is False
+     +  where True = <multiprocess_framework.modules.worker_module.tests.test_keyed_executor_hold_hazards.RacingExecutor object at 0x000001F53E35F830>.hold_returned_during_read
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py:179: AssertionError: hold() вернулся, пока submit читал флаг: флаг читается вне замка
+E   AssertionError: hold() вернулся, пока submit читал флаг: флаг читается вне замка
+    assert True is False
+     +  where True = <multiprocess_framework.modules.worker_module.tests.test_keyed_executor_hold_hazards.RacingExecutor object at 0x000001F53E3B4C20>.hold_returned_during_read
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py:201: AssertionError: hold() вернулся, пока submit читал флаг: флаг читается вне замка
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=18 enabled_violations=0 foreign_collections=0 max_pause_ms=40.282 total_pause_ms=42.5
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold.py::test_h6_system_stopping_is_checked_before_the_hold_flag
+FAILED multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py::test_hold_racing_a_queued_submit_never_lets_it_run
+FAILED multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py::test_hold_racing_an_inline_submit_sees_it_running
+3 failed, 32 passed, 1 warning in 33.38s

@@ -1,0 +1,22 @@
+........................................................................ [ 42%]
+.....F.................................................................. [ 84%]
+...........................                                              [100%]
+================================== FAILURES ===================================
+___________________ test_pickle_round_trip_drops_observers ____________________
+multiprocess_framework\modules\command_module\tests\test_command_observer_hazards.py:552: in test_pickle_round_trip_drops_observers
+    clone = pickle.loads(pickle.dumps(cm))
+                         ^^^^^^^^^^^^^^^^
+E   TypeError: cannot pickle '_thread.lock' object
+============================== warnings summary ===============================
+command_module/tests/test_base_command_manager.py::TestBaseCommandManager::test_get_command_info
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=171 collected_objects=6409 enabled_violations=0 foreign_collections=0 max_pause_ms=34.185 total_pause_ms=46.5
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\command_module\tests\test_command_observer_hazards.py::test_pickle_round_trip_drops_observers
+1 failed, 170 passed, 1 warning in 7.50s

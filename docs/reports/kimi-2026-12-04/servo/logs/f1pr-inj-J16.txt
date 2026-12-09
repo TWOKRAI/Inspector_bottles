@@ -1,0 +1,26 @@
+.........................FF........                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert 4 == 1
+     +  where 4 = len(['PluginOrchestrator[hz]: pause: перечень исполнителей упал: ValueError — пауза не подтверждена', 'PluginOrchestrator[...ауза не подтверждена', 'PluginOrchestrator[hz]: pause: перечень исполнителей упал: ValueError — пауза не подтверждена'])
+     +    where ['PluginOrchestrator[hz]: pause: перечень исполнителей упал: ValueError — пауза не подтверждена', 'PluginOrchestrator[...ауза не подтверждена', 'PluginOrchestrator[hz]: pause: перечень исполнителей упал: ValueError — пауза не подтверждена'] = errors('перечень исполнителей упал: ValueError')
+     +      where errors = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x000001B62495F2F0>.errors
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:170: AssertionError: assert 4 == 1
+E   AssertionError: assert 3 == 1
+     +  where 3 = len(['PluginOrchestrator[hz]: pause: hold исполнителя упал: RuntimeError — пауза не подтверждена', 'PluginOrchestrator[hz]...— пауза не подтверждена', 'PluginOrchestrator[hz]: pause: hold исполнителя упал: RuntimeError — пауза не подтверждена'])
+     +    where ['PluginOrchestrator[hz]: pause: hold исполнителя упал: RuntimeError — пауза не подтверждена', 'PluginOrchestrator[hz]...— пауза не подтверждена', 'PluginOrchestrator[hz]: pause: hold исполнителя упал: RuntimeError — пауза не подтверждена'] = errors('hold исполнителя упал: RuntimeError')
+     +      where errors = <multiprocess_framework.modules.process_module.tests.test_pause_preempt_hazards.Stand object at 0x000001B624971520>.errors
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:190: AssertionError: assert 3 == 1
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=12 enabled_violations=0 foreign_collections=0 max_pause_ms=54.152 total_pause_ms=57.2
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_listing_failure_logs_one_error_per_series_with_type_only
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_hold_failure_logs_one_error_per_series_and_keeps_stop
+2 failed, 33 passed, 1 warning in 34.98s

@@ -51,7 +51,7 @@ _CONNECT_S = 60.0
 # Литералы файла приёмки
 # --------------------------------------------------------------------------------------------------
 
-# А1: 77 имён (+ ручная robot_park_all, T5.3e.5; + robot_calib_* T5.4)
+# А1: 78 имён (+ ручная robot_park_all, T5.3e.5; + robot_calib_* T5.4; + ручная device_safe_stop_all, F1t)
 _DEVICE_COMMANDS = (
     "device_list device_describe device_upsert device_upsert_many device_sync_set device_remove device_protocols "
     "device_connect device_disconnect device_read device_write"
@@ -83,7 +83,7 @@ ALL_COMMANDS = (
     + _ROBOT_V2_COMMANDS[:]
     + _VFD_COMMANDS
     + _HIK_COMMANDS
-    + ["robot_park_all"]
+    + ["robot_park_all", "device_safe_stop_all"]
 )
 
 # А3: 21 описание команд робота v2
@@ -473,9 +473,9 @@ class PlainObjectDriver:
 
 
 def test_a1_commands_are_exactly_the_77_names() -> None:
-    """А1: ``set(DeviceHubPlugin.commands)`` == 77 имён из файла приёмки."""
+    """А1: ``set(DeviceHubPlugin.commands)`` == 78 имён из файла приёмки (F1t: +``device_safe_stop_all``)."""
     expected = set(ALL_COMMANDS)
-    assert len(ALL_COMMANDS) == 77 and len(expected) == 77, "литерал теста собран неверно"
+    assert len(ALL_COMMANDS) == 78 and len(expected) == 78, "литерал теста собран неверно"
     assert set(DeviceHubPlugin.commands) == expected
 
 
@@ -601,11 +601,11 @@ def _assigned_names(node: ast.AST) -> list[str]:
 
 
 def test_a8_exactly_17_cmd_functions_11_device_and_6_hik() -> None:
-    """А8: в классе ровно 18 ``FunctionDef`` ``cmd_*`` (11 ``cmd_device_*`` + 6 ``cmd_hik_*`` + ручная
-    ``cmd_robot_park_all``, T5.3e.5)."""
+    """А8: в классе ровно 19 ``FunctionDef`` ``cmd_*`` (12 ``cmd_device_*`` с ручной ``cmd_device_safe_stop_all``,
+    F1t + 6 ``cmd_hik_*`` + ручная ``cmd_robot_park_all``, T5.3e.5)."""
     defs = [n.name for n in ast.walk(_plugin_class()) if isinstance(n, ast.FunctionDef) and n.name.startswith("cmd_")]
-    assert len(defs) == 18, sorted(defs)
-    assert len([d for d in defs if d.startswith("cmd_device_")]) == 11, sorted(defs)
+    assert len(defs) == 19, sorted(defs)
+    assert len([d for d in defs if d.startswith("cmd_device_")]) == 12, sorted(defs)
     assert len([d for d in defs if d.startswith("cmd_hik_")]) == 6, sorted(defs)
 
 

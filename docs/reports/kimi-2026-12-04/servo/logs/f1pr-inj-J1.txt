@@ -1,0 +1,87 @@
+.......F.F........FF.........F.FFF.                                      [100%]
+================================== FAILURES ===================================
+E   AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+
+      Left contains 1 more item:
+      {'status': 'ok'}
+      Right contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:503: AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+E   AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+
+      Left contains 1 more item:
+      {'status': 'ok'}
+      Right contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:536: AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+E   AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+
+      Left contains 1 more item:
+      {'status': 'ok'}
+      Right contains 2 more items:
+      {'error': 'preempted', 'success': False}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt.py:667: AssertionError: assert {'status': 'ok'} == {'error': 'pr...ccess': False}
+E   AssertionError: assert True is False
+     +  where True = submit(<multiprocess_framework.modules.worker_module.keyed_executor.KeyedExecutor object at 0x00000211A168A8D0>, <multiprocess_framework.modules.worker_module.tests.test_keyed_executor_hold.Op object at 0x00000211A168AEA0>, frozenset({'a'}), <multiprocess_framework.modules.worker_module.tests.test_keyed_executor_hold.Reply object at 0x00000211A168B050>)
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold.py:164: AssertionError: assert True is False
+E   assert True is False
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py:265: assert True is False
+E   AssertionError: стенд: чтение флага в submit не перехвачено
+    assert None is not None
+     +  where None = <multiprocess_framework.modules.worker_module.tests.test_keyed_executor_hold_hazards.RacingExecutor object at 0x00000211A16C37A0>.hold_thread
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py:164: AssertionError: стенд: чтение флага в submit не перехвачено
+E   AssertionError: hold() вернулся, пока submit читал флаг: флаг читается вне замка
+    assert None is False
+     +  where None = <multiprocess_framework.modules.worker_module.tests.test_keyed_executor_hold_hazards.RacingExecutor object at 0x00000211A16F0B90>.hold_returned_during_read
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py:201: AssertionError: hold() вернулся, пока submit читал флаг: флаг читается вне замка
+E   AssertionError: assert {'first': {'e...turned': True} == {'first': {'e...urned': False}
+
+      Omitting 1 identical items, use -vv to show
+      Differing items:
+      {'retry_returned': True} != {'retry_returned': False}
+      Use -v to get more diff
+D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py:226: AssertionError: assert {'first': {'e...turned': True} == {'first': {'e...urned': False}
+============================== warnings summary ===============================
+process_module/tests/test_pause_preempt.py::test_r1_running_run_is_stopped_again_after_it_ends
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+worker_module/tests/test_keyed_executor_hold_hazards.py::test_reply_of_dropped_op_resubmitting_is_refused_without_deadlock
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.venv\Lib\site-packages\_pytest\threadexception.py:58: PytestUnhandledThreadExceptionWarning: Exception in thread f1pr-hz-inline
+
+  Traceback (most recent call last):
+    File "C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "C:\Users\INNOTECH\AppData\Roaming\uv\python\cpython-3.12.12-windows-x86_64-none\Lib\threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py", line 194, in <lambda>
+      target=lambda: _submit_armed(ex, op, reply, inline_if_idle=True), name="f1pr-hz-inline", daemon=True
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\f1pr-dev\multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py", line 164, in _submit_armed
+      assert ex.hold_thread is not None, "стенд: чтение флага в submit не перехвачено"
+  AssertionError: стенд: чтение флага в submit не перехвачено
+  assert None is not None
+   +  where None = <multiprocess_framework.modules.worker_module.tests.test_keyed_executor_hold_hazards.RacingExecutor object at 0x00000211A16F0B90>.hold_thread
+
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+gc-policy: collections=35 collected_objects=48 enabled_violations=0 foreign_collections=0 max_pause_ms=72.176 total_pause_ms=74.6
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r8_new_command_to_neighbour_device_is_refused_at_once
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r10_intake_is_closed_right_after_first_tick
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt.py::test_r19_stopping_process_does_not_open_intake_and_does_not_resume
+FAILED multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold.py::test_h1_hold_refuses_ordinary_submit_and_release_accepts_again
+FAILED multiprocess_framework\modules\process_module\tests\test_pause_preempt_hazards.py::test_stop_requested_inside_confirming_pause_keeps_intake_closed
+FAILED multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py::test_hold_racing_a_queued_submit_never_lets_it_run
+FAILED multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py::test_hold_racing_an_inline_submit_sees_it_running
+FAILED multiprocess_framework\modules\worker_module\tests\test_keyed_executor_hold_hazards.py::test_reply_of_dropped_op_resubmitting_is_refused_without_deadlock
+8 failed, 27 passed, 2 warnings in 34.33s

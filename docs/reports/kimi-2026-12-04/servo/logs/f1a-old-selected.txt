@@ -1,0 +1,179 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.12, pytest-9.0.3, pluggy-1.6.0
+PySide6 6.10.3 -- Qt runtime 6.10.3 -- Qt compiled 6.10.3
+rootdir: D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo
+configfile: pyproject.toml
+plugins: anyio-4.13.0, hypothesis-6.169.0, asyncio-1.3.0, cov-7.1.0, qt-4.5.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 203 items
+
+Plugins\hub\device_hub\tests\test_op_commands.py .........FFF..          [  6%]
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py F.FFF        [  9%]
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py .F [ 10%]
+.FFF.FF                                                                  [ 13%]
+Plugins\hub\device_hub\tests\test_robot_v2_commands.py ................. [ 22%]
+.....F....                                                               [ 27%]
+Plugins\hub\device_hub\tests\test_spi_commands_acceptance.py ........... [ 32%]
+........................................................................ [ 67%]
+.......                                                                  [ 71%]
+Services\device_hub\tests\test_spi_contract.py ......................... [ 83%]
+.................................                                        [100%]
+
+================================== FAILURES ===================================
+_ test_command_options_driver_command_description_only_and_plain_commands_empty _
+Plugins\hub\device_hub\tests\test_op_commands.py:185: in test_command_options_driver_command_description_only_and_plain_commands_empty
+    assert plugin.command_options("robot_stop") == {
+E   AssertionError: assert {'key_from': ...: 'device_io'} == {'metadata': ...|HARD|HALT}'}}
+E
+E     Omitting 1 identical items, use -vv to show
+E     Left contains 2 more items:
+E     {'key_from': 'device_id', 'preempts': 'device_io'}
+E     Use -v to get more diff
+_____ test_command_options_executor_on_twelve_data_commands_and_park_all ______
+Plugins\hub\device_hub\tests\test_op_commands.py:199: in test_command_options_executor_on_twelve_data_commands_and_park_all
+    assert with_executor == sorted(
+E   AssertionError: assert ['device_read..._params', ...] == ['robot_calib...ark_all', ...]
+E
+E     At index 0 diff: 'device_read' != 'robot_calib_frame'
+E     Left contains 42 more items, first extra item: 'robot_draw_set_accel'
+E     Use -v to get more diff
+____________________ test_command_options_args_from_schema ____________________
+Plugins\hub\device_hub\tests\test_op_commands.py:226: in test_command_options_args_from_schema
+    assert Sub().command_options("arg_x") == {"metadata": {"args": ["a", "b?"]}}
+E   AssertionError: assert {'executor': ... ['a', 'b?']}} == {'metadata': ... ['a', 'b?']}}
+E
+E     Omitting 1 identical items, use -vv to show
+E     Left contains 2 more items:
+E     {'executor': 'device_io', 'key_from': 'device_id'}
+E     Use -v to get more diff
+___________________ test_command_through_router_on_executor ___________________
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py:81: in test_command_through_router_on_executor
+    assert spy.entered.wait(5.0), "менеджер не вызван"
+E   AssertionError: менеджер не вызван
+E   assert False
+E    +  where False = wait(5.0)
+E    +    where wait = <threading.Event at 0x238958c2030: unset>.wait
+E    +      where <threading.Event at 0x238958c2030: unset> = <Plugins.hub.device_hub.tests.test_robot_park_all_command._ManagerSpy object at 0x00000238958C1F70>.entered
+_______________________ test_command_refuses_after_hook _______________________
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py:112: in test_command_refuses_after_hook
+    assert rig.cmd("robot_park_all", {})["status"] == "ok"
+E   AssertionError: assert 'error' == 'ok'
+E
+E     - ok
+E     + error
+________________________ test_command_error_reply_kept ________________________
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py:122: in test_command_error_reply_kept
+    assert rig.cmd("robot_park_all", {"timeout_s": 1.0}) == reply
+E   AssertionError: assert {'message': '...tus': 'error'} == {'elapsed_s':... 'error', ...}
+E
+E     Omitting 1 identical items, use -vv to show
+E     Differing items:
+E     {'message': 'robot_park_all: нет исполнителя device_io'} != {'message': 'основная остановка не выполнена: r1'}
+E     Right contains 3 more items:
+E     {'elapsed_s': 2.5,
+E      'robots': {'r1': {'result': 'timeout', 'seq': 1}},
+E      'timeout_s': 1.0}
+E     Use -v to get more diff
+____________________ test_command_exception_is_error_reply ____________________
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py:133: in test_command_exception_is_error_reply
+    assert answer["status"] == "error" and answer["message"] == "park_all", answer
+E   AssertionError: {'message': 'robot_park_all: нет исполнителя device_io', 'status': 'error'}
+E   assert ('error' == 'error'
+E
+E       error and 'robot_park_a...еля device_io' == 'park_all'
+E
+E     - park_all
+E     + robot_park_all: нет исполнителя device_io)
+_____________ test_registered_on_device_io_executor_for_all_keys ______________
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:118: in test_registered_on_device_io_executor_for_all_keys
+    assert metadata.get("executor") == "device_io", metadata
+E   AssertionError: {'args': ['timeout_s?'], 'description': 'Роботы v2: основная остановка всех (домой, серво OFF) {timeout_s?}; ответ — итог каждого'}
+E   assert None == 'device_io'
+E    +  where None = <built-in method get of dict object at 0x0000023895AB0F00>('executor')
+E    +    where <built-in method get of dict object at 0x0000023895AB0F00> = {'args': ['timeout_s?'], 'description': 'Роботы v2: основная остановка всех (домой, серво OFF) {timeout_s?}; ответ — итог каждого'}.get
+________ test_after_hook_command_called_directly_refuses_hub_stopping _________
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:141: in test_after_hook_command_called_directly_refuses_hub_stopping
+    assert _command(rig) == {"status": "error", "message": TEXT_STOP_HUB}
+E   AssertionError: assert {'message': '...tus': 'error'} == {'message': '...tus': 'error'}
+E
+E     Omitting 1 identical items, use -vv to show
+E     Differing items:
+E     {'message': 'robot_park_all: нет исполнителя device_io'} != {'message': 'идёт остановка хаба'}
+E     Use -v to get more diff
+_____________ test_before_hook_command_is_not_refused_as_stopping _____________
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:150: in test_before_hook_command_is_not_refused_as_stopping
+    assert answer.get("status") == "ok", answer
+E   AssertionError: {'message': 'robot_park_all: нет исполнителя device_io', 'status': 'error'}
+E   assert 'error' == 'ok'
+E
+E     - ok
+E     + error
+_______ test_through_router_normal_path_replies_once_off_router_thread ________
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:161: in test_through_router_normal_path_replies_once_off_router_thread
+    assert result["status"] == "ok" and result["timeout_s"] == 30.0 and result["robots"] == {}, result
+E   AssertionError: {'message': 'robot_park_all: нет исполнителя device_io', 'status': 'error'}
+E   assert ('error' == 'ok'
+E
+E     - ok
+E     + error)
+__ test_through_router_after_intake_closed_executor_refuses_system_stopping ___
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:183: in test_through_router_after_intake_closed_executor_refuses_system_stopping
+    assert path.replies[0][0] == {"success": False, "error": "system_stopping"}, path.replies
+E   AssertionError: [({'message': 'robot_park_all: нет исполнителя device_io', 'status': 'error'}, 'router-thread')]
+E   assert {'message': '...tus': 'error'} == {'error': 'sy...ccess': False}
+E
+E     Left contains 2 more items:
+E     {'message': 'robot_park_all: нет исполнителя device_io', 'status': 'error'}
+E     Right contains 2 more items:
+E     {'error': 'system_stopping', 'success': False}
+E     Use -v to get more diff
+___________ test_end_to_end_real_driver_through_router_and_executor ___________
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:222: in test_end_to_end_real_driver_through_router_and_executor
+    assert result["status"] == "ok", result
+E   AssertionError: {'message': 'robot_park_all: нет исполнителя device_io', 'status': 'error'}
+E   assert 'error' == 'ok'
+E
+E     - ok
+E     + error
+_________ test_descriptions_go_with_registration_refusal_only_logged __________
+Plugins\hub\device_hub\tests\test_robot_v2_commands.py:262: in test_descriptions_go_with_registration_refusal_only_logged
+    assert registry.registered["robot_park_all"]["executor"] == "device_io"
+E   AssertionError: assert 'device_stop' == 'device_io'
+E
+E     - device_io
+E     ?        ^
+E     + device_stop
+E     ?        ^^ +
+============================== warnings summary ===============================
+Plugins\hub\device_hub\tests\test_robot_park_all_command.py:26
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_robot_park_all_command.py:26: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(60)
+
+Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:42
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:42: PytestUnknownMarkWarning: Unknown pytest.mark.timeout - is this a typo?  You can register custom marks to avoid this warning - for details, see https://docs.pytest.org/en/stable/how-to/mark.html
+    pytestmark = pytest.mark.timeout(90)
+
+Plugins/hub/device_hub/tests/test_op_commands.py::test_device_hub_plugin_has_77_commands_59_generated
+  D:\PROJECT_INNOTECH\Inspector_vision\Inspector_bottles\.claude\worktrees\kimi-servo\multiprocess_framework\modules\frontend_module\components\common\__init__.py:13: DeprecationWarning: legacy_sync module is deprecated; use components.base.traits.sync_trait instead
+    from multiprocess_framework.modules.frontend_module.components.common.legacy_sync import (
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== lifecycle-guards report ===========================
+G3 unclosed roots: 0
+G4 threads without scope path: 0
+=========================== short test summary info ===========================
+FAILED Plugins/hub/device_hub/tests/test_op_commands.py::test_command_options_driver_command_description_only_and_plain_commands_empty
+FAILED Plugins/hub/device_hub/tests/test_op_commands.py::test_command_options_executor_on_twelve_data_commands_and_park_all
+FAILED Plugins/hub/device_hub/tests/test_op_commands.py::test_command_options_args_from_schema
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_command.py::test_command_through_router_on_executor
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_command.py::test_command_refuses_after_hook
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_command.py::test_command_error_reply_kept
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_command.py::test_command_exception_is_error_reply
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_plugin_acceptance.py::test_registered_on_device_io_executor_for_all_keys
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_plugin_acceptance.py::test_after_hook_command_called_directly_refuses_hub_stopping
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_plugin_acceptance.py::test_before_hook_command_is_not_refused_as_stopping
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_plugin_acceptance.py::test_through_router_normal_path_replies_once_off_router_thread
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_plugin_acceptance.py::test_through_router_after_intake_closed_executor_refuses_system_stopping
+FAILED Plugins/hub/device_hub/tests/test_robot_park_all_plugin_acceptance.py::test_end_to_end_real_driver_through_router_and_executor
+FAILED Plugins/hub/device_hub/tests/test_robot_v2_commands.py::test_descriptions_go_with_registration_refusal_only_logged
+================= 14 failed, 189 passed, 3 warnings in 12.86s =================

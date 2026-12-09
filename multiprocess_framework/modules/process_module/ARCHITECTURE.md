@@ -42,16 +42,16 @@ process_module → shared_resources_module (импортирует QueueRegistry
 # process_module/interfaces.py
 class ISharedResources(Protocol):
     """Что process_module ожидает от shared_resources."""
-    
+
     @property
     def queue_registry(self) -> Any: ...
-    
+
     @property
     def memory_manager(self) -> Any: ...
-    
+
     @property
     def event_manager(self) -> Any: ...
-    
+
     def get_process_data(self, name: str) -> Optional[Dict]: ...
     def register_process_state(self, name: str, state: dict) -> bool: ...
     def update_process_state(self, name: str, **kwargs) -> bool: ...
@@ -272,7 +272,7 @@ process_module/
 ```python
 class ProcessModule(BaseManager, ObservableMixin):
     """Основной класс процесса."""
-    
+
     def __init__(
         self,
         name: str,
@@ -283,16 +283,16 @@ class ProcessModule(BaseManager, ObservableMixin):
         self.name = name
         self._config = config or {}
         self.shared_resources = shared_resources
-        
+
         # Компоненты (инициализируются в initialize())
         self.worker_manager: Optional[WorkerManager] = None
         self.router_manager: Optional[RouterManager] = None
         self.logger_manager: Optional[LoggerManager] = None
-        
+
         # Ресурсы из shared_resources (через DI)
         self.queue_registry = getattr(shared_resources, 'queue_registry', None)
         self.memory_manager = getattr(shared_resources, 'memory_manager', None)
-        
+
         # Состояние
         self._is_initialized = False
         self._should_stop = False
@@ -309,13 +309,13 @@ class ProcessModule(BaseManager, ObservableMixin):
 ```python
 class ProcessLifecycle:
     """Управление этапами жизненного цикла."""
-    
+
     def initialize(self) -> bool:
         # Инициализация менеджеров
         # Инициализация конфигурации
         # Запуск системных потоков
         # Обновление статуса → READY
-    
+
     def shutdown(self) -> bool:
         # Остановка всех воркеров
         # Очистка ресурсов
@@ -328,7 +328,7 @@ class ProcessLifecycle:
 ```python
 class ProcessManagers:
     """Инициализация менеджеров процесса."""
-    
+
     @staticmethod
     def initialize(shared_resources: ISharedResources) -> dict:
         # Создание WorkerManager
@@ -342,13 +342,13 @@ class ProcessManagers:
 ```python
 class ProcessCommunication:
     """Межпроцессная коммуникация."""
-    
+
     def send_message(self, target: str, message: Dict) -> bool:
         # Отправить сообщение через router_manager
-    
+
     def broadcast_message(self, message: Dict) -> bool:
         # Трансляция всем процессам
-    
+
     def receive_message(self, timeout: float) -> Optional[Dict]:
         # Получить сообщение из очереди
 ```
@@ -561,24 +561,24 @@ from typing import Protocol, Optional, Dict, Any, List
 
 class IProcessModule(ABC):
     """Публичный контракт процесса."""
-    
+
     @abstractmethod
     def initialize(self) -> bool: ...
-    
+
     @abstractmethod
     def send_message(self, target: str, message: Dict[str, Any]) -> bool: ...
 
 class ISharedResources(Protocol):
     """Контракт shared_resources для DI."""
-    
+
     @property
     def queue_registry(self) -> Any: ...
-    
+
     def get_process_data(self, name: str) -> Optional[Dict]: ...
 
 class IProcessCommunication(Protocol):
     """Контракт коммуникации."""
-    
+
     def send_message(self, target: str, message: Dict[str, Any]) -> bool: ...
     def receive_message(self, timeout: float) -> Optional[Dict]: ...
     def broadcast_message(self, message: Dict[str, Any]) -> bool: ...
@@ -705,6 +705,7 @@ class IProcessServices(Protocol):
     config: dict
     router_manager: Any
     worker_manager: Any
+    executor_manager: Any  # F1p-R: меченые preempt_on_pause исполнители; None — их нет
     def log_info(self, msg: str) -> None: ...
     def log_error(self, msg: str) -> None: ...
     # ...

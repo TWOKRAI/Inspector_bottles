@@ -1,0 +1,15 @@
+E501 Line too long (122 > 120)
+ --> Plugins\hub\device_hub\tests\test_robot_park_all_plugin_acceptance.py:5:121
+  |
+3 | Purpose:
+4 |     Строки ``plans/robot-protocol-v2/tasks/T5.3e.5a.acceptance.md`` про команду плагина, обновлённые F1a: регистрация
+5 |     на ``device_stop`` «для всех ключей», отказ без исполнителя, отказ после хука ``request_stop(ctx)``, отказ исполнителя
+  |                                                                                                                         ^^
+6 |     ``system_stopping`` по пути роутера, один сквозной тест с настоящим драйвером v2. Обвязка — ``Rig`` / ``RouterPath``
+7 |     слепой приёмки SPI (настоящие ``CommandManager`` / ``ExecutorManager`` / ``RouterManager``). Логику менеджера
+  |
+
+Found 1 error.
+RC=1
+7 files already formatted
+RC=0

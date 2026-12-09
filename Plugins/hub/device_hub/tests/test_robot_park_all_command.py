@@ -1,7 +1,7 @@
 """Тесты автора T5.3e.5a (REDS 5a2): команда ``robot_park_all`` плагина на настоящем ``CommandManager``.
 
 Purpose:
-    Хазарды проводки команды: исполнитель ``device_io`` (не поток приёма, ``robot_stop`` не встаёт за ней), отказ без
+    Хазарды проводки команды: исполнитель ``device_stop`` (не поток приёма, ``robot_stop`` не встаёт за ней), отказ без
     исполнителя до обращения к менеджеру, отказ после хука ``request_stop``, ответ ``status: "error"`` менеджера не
     перетирается. Обвязка — ``Rig`` / ``RouterPath`` слепой приёмки SPI.
 
@@ -25,7 +25,7 @@ from Plugins.hub.device_hub.tests.test_spi_commands_acceptance import FakeDriver
 
 pytestmark = pytest.mark.timeout(60)
 
-EXECUTORS = {"device_io": {}}
+EXECUTORS = {"device_io": {"preempt_on_pause": True}, "device_stop": {}}
 
 
 @pytest.fixture

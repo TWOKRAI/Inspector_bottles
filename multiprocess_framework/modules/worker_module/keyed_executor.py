@@ -6,7 +6,7 @@ Stability: lite. Клиенты знают только протокол ``Order
 
 Public API:
     - KeyedExecutor — реализация ``OrderedExecutor`` + ``Stoppable``
-      (submit / cancel_pending / request_stop / join_until / shutdown)
+      (submit / cancel_pending / hold / release / held / request_stop / join_until / shutdown)
     - SYSTEM_STOPPING, EXECUTOR_BUSY, PREEMPTED — коды отказа в поле ``error`` ответа
 
 Purpose (что делает):
@@ -17,6 +17,9 @@ Purpose (что делает):
     - ``submit`` никогда не блокирует: на потолке ``max_pending`` или ``max_pending_per_key`` — отказ
       ``executor_busy``;
     - ``cancel_pending(key)`` снимает ждущие обычные записи ключа, каждой — ``preempted`` (F1k);
+    - ``hold()`` / ``release()`` — «приём закрыт» (F1p-R, ADR-WRK-005 «Дополнение (F1p-R)»): ``hold`` снимает
+      ждущие обычные записи как ``cancel_pending(None)`` и закрывает приём; пока он закрыт, новая обычная не
+      вложенная запись получает ``preempted`` сразу; служебные и вложенные — как раньше;
     - ``submit(..., sticky=<имя>)`` — служебная запись: мимо потолков, ``cancel_pending`` её не снимает,
       новая с тем же именем и равным ключом заменяет ждущую (F1k, ADR-WRK-005 «Дополнение (F1k)»);
     - ``reply`` каждой операции зовётся ровно один раз.
@@ -169,6 +172,9 @@ class KeyedExecutor:
         self._nested_all = 0
         self._active: list[_Op] = []  # исполняемые сейчас (рабочими и на месте), для join_until и serial
         self._closed = False
+        # «Приём закрыт» (F1p-R): пишут hold/release, читает submit — всё под self._cond, в том же захвате,
+        # в котором запись встаёт в очередь или захватывает ключ на месте.
+        self._held = False
         self._busy_warned = False  # один WARNING executor_busy на эпизод (до опустевшей очереди)
         self._key_busy_warned = False  # то же для потолка на ключ (свой WARNING)
         self._live_workers = workers
@@ -221,6 +227,10 @@ class KeyedExecutor:
         Повторный вход (вызов из ``action`` этого исполнителя): обычная запись с ключом ⊆ ключа текущей
         операции (при ``serial=True`` — любой) → исполнение на месте как часть родителя; иначе обычная
         постановка. ``action`` не вправе ждать ``reply`` вложенной операции.
+
+        Приём закрыт (``hold``): обычная не вложенная запись → ``reply(preempted)`` на вызывающем потоке вне
+        лока, ``False``, без WARNING; флаг читается под локом в том же захвате, что и постановка / захват ключа
+        на месте. Отказ ``system_stopping`` (закрыт / ``should_reject``) проверяется раньше флага.
 
         ``sticky=<имя>`` — служебная запись (F1k Д6): всегда в очередь (``inline_if_idle`` не действует),
         мимо ``max_pending`` и ``max_pending_per_key``, но в счёт обоих входит; ждущая служебная с тем же
@@ -281,6 +291,9 @@ class KeyedExecutor:
                 replaced = self._remove_sticky_locked(sticky, key)
                 self._enqueue_locked(op)
                 self._cond.notify_all()
+            elif self._held:
+                # Приём закрыт (F1p-R): тот же захват, что постановка ниже, — гонки с hold() нет.
+                refusal = PREEMPTED
             elif inline_if_idle and self._idle_for_locked(key):
                 # Решение «свободен → на месте» и захват ключа — под одним локом.
                 op.state = _TAKEN
@@ -356,25 +369,36 @@ class KeyedExecutor:
         if key is not None:
             key = frozenset(key)
         with self._cond:
-            kept: list[_Op] = []
-            dropped: list[_Op] = []
-            for op in self._pending:
-                if op.sticky is None and (key is None or (op.key is not None and not op.key.isdisjoint(key))):
-                    op.state = _REJECTED
-                    self._count_out_locked(op)
-                    dropped.append(op)
-                else:
-                    kept.append(op)
-            if dropped:
-                self._pending.clear()
-                self._pending.extend(kept)
-            if not self._pending:
-                self._reset_busy_warned_locked()
-            # Снятая могла держать более поздние записи того же ключа — рабочие перепроверяют.
-            self._cond.notify_all()
-            busy = self._busy_for_locked(key)
+            dropped, busy = self._cancel_locked(key)
         self._reject_preempted(dropped)
         return len(dropped), busy
+
+    def hold(self) -> tuple[int, bool]:
+        """Закрыть приём обычных записей и снять ждущие обычные (F1p-R, правило П-ПАУЗА ред. 2).
+
+        Под одним захватом лока: флаг «приём закрыт», снятие и «занято» ровно как ``cancel_pending(None)``
+        (исполняется хоть что-то ИЛИ ждёт служебная). Ответы ``preempted`` снятым — вне лока, на вызывающем
+        потоке, в порядке подачи. Идемпотентен; после ``request_stop`` не бросает.
+
+        Returns:
+            ``(снято, занято)``.
+        """
+        with self._cond:
+            self._held = True
+            dropped, busy = self._cancel_locked(None)
+        self._reject_preempted(dropped)
+        return len(dropped), busy
+
+    def release(self) -> None:
+        """Открыть приём (снять флаг ``hold``). Идемпотентен, очередь не трогает."""
+        with self._cond:
+            self._held = False
+
+    @property
+    def held(self) -> bool:
+        """Приём закрыт ``hold()`` и не открыт ``release()``."""
+        with self._cond:
+            return self._held
 
     # ------------------------------------------------------------------
     # Stoppable
@@ -576,6 +600,26 @@ class KeyedExecutor:
     # ------------------------------------------------------------------
     # Состояние (только под self._cond)
     # ------------------------------------------------------------------
+
+    def _cancel_locked(self, key: frozenset[str] | None) -> tuple[list[_Op], bool]:
+        """Тело ``cancel_pending`` под локом: снять ждущие обычные записи ключа, вернуть ``(снятые, занято)``."""
+        kept: list[_Op] = []
+        dropped: list[_Op] = []
+        for op in self._pending:
+            if op.sticky is None and (key is None or (op.key is not None and not op.key.isdisjoint(key))):
+                op.state = _REJECTED
+                self._count_out_locked(op)
+                dropped.append(op)
+            else:
+                kept.append(op)
+        if dropped:
+            self._pending.clear()
+            self._pending.extend(kept)
+        if not self._pending:
+            self._reset_busy_warned_locked()
+        # Снятая могла держать более поздние записи того же ключа — рабочие перепроверяют.
+        self._cond.notify_all()
+        return dropped, self._busy_for_locked(key)
 
     def _drain_locked(self) -> list[_Op]:
         dropped = list(self._pending)
