@@ -15,7 +15,7 @@ Stability: lite
 from __future__ import annotations
 
 import math
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
 
 __all__ = ["ACTION_LABEL_MAX", "check_action"]
 
@@ -55,14 +55,17 @@ def _check_command(command: object, commands: Collection[str] | None, errors: li
         return
     if commands is None:
         return
-    if isinstance(commands, str):
-        found = command == commands
-    else:
-        try:
-            found = command in commands
-        except Exception:
-            errors.append("commands: ожидалась коллекция имён")
-            return
+    if isinstance(commands, Iterator):
+        # Одноразовый итератор: ``in`` его потребил бы. Не трогаем, отказ тот же, что у не-коллекции.
+        errors.append("commands: ожидалась коллекция имён")
+        return
+    try:
+        # ``str`` — одно имя (сравнение, не поиск подстроки). Чужие ``__eq__`` / ``__contains__`` / ``__bool__``
+        # вызываются только здесь, под ``try``.
+        found = bool(command == commands if isinstance(commands, str) else command in commands)
+    except Exception:
+        errors.append("commands: ожидалась коллекция имён")
+        return
     if not found:
         errors.append(f"command {_short_repr(command)} нет в таблице команд")
 
@@ -78,7 +81,7 @@ def _check_args(args: object, errors: list[str]) -> None:
         if kind is float:
             if not math.isfinite(value):
                 errors.append(f"args.{_key_text(key)}: не конечное число")
-        elif value is not None and kind not in (str, int, bool):
+        elif value is not None and kind is not str and kind is not int and kind is not bool:
             errors.append(f"args.{_key_text(key)}: не скаляр")
 
 
@@ -87,13 +90,15 @@ def _check_label(label: object, errors: list[str]) -> None:
         errors.append("label: ожидалась строка")
         return
     length = len(label)
-    too_long = f"label: длина {length} вне 1..{ACTION_LABEL_MAX}"
+    bad_length = f"label: длина {length} вне 1..{ACTION_LABEL_MAX}"
+    # Порядок проверок — ADR-PM-074 п.4: пустая строка (длина 0) -> одни пробельные -> длина > предела -> непечатные.
+    # Пробельная подпись любой длины — «пустая подпись», не «длина».
     if length < 1:
-        errors.append(too_long)
+        errors.append(bad_length)
     elif not label.strip():
         errors.append("label: пустая подпись")
     elif length > ACTION_LABEL_MAX:
-        errors.append(too_long)
+        errors.append(bad_length)
     elif not label.isprintable():
         errors.append("label: непечатные символы")
 
@@ -109,13 +114,23 @@ def check_action(action: object, commands: Collection[str] | None = None, *, but
 
     ``commands`` — набор имён для проверки членства ``command``: ``None`` — не проверять; пустая коллекция —
     любая команда отказ; ``str`` — одно имя. Для пустого или негодного ``command`` членство не проверяется.
+    Одноразовый итератор (генератор, ``iter(...)``, ``map``) — не коллекция: ``commands: ожидалась коллекция
+    имён``, итератор не потребляется.
+
+    Ключи верхнего уровня — только точный ``str`` (подкласс ``str``, ``StrEnum``, не ``str`` — «лишний ключ»;
+    чужие ``__eq__`` / ``__hash__`` ключей не вызываются).
+
+    Порядок проверок ``label``: не ``str`` — «ожидалась строка»; длина 0 — «длина 0 вне 1..40»; одни пробельные —
+    «пустая подпись» (любой длины); длина больше 40 — «длина n вне 1..40»; не ``isprintable()`` — «непечатные
+    символы». Ошибка одна, первая по порядку.
 
     Порядок ошибок: не ``dict`` (одна ошибка, конец); «нет ключа» (``command``, ``args``, ``label``);
     «лишний ключ» (по ``repr`` ключа); ``command`` и членство; ``args``; ``label``. Имена в текстах — ``repr``
     не длиннее 64 символов, без перевода строки.
 
     Pre:
-        любые ``action`` и ``commands``; ``button`` — только по имени.
+        любой ``action``; ``commands`` — ``Collection[str] | None`` (иное — ошибка ``commands``, не исключение);
+        ``button`` — только по имени.
     Post:
         возвращает новый ``list[str]``; ``action`` и ``commands`` не изменены; нет ввода-вывода;
         не бросает ни на каком входе (в том числе ключ с падающим ``__repr__`` и ``commands`` не коллекция).
@@ -124,17 +139,21 @@ def check_action(action: object, commands: Collection[str] | None = None, *, but
         return ["действие: ожидался словарь"]
 
     errors: list[str] = []
+    # Только точные ``str``-ключи: ``items()`` и обход ``dict`` не зовут ``__eq__`` / ``__hash__`` ключей,
+    # а ``in`` по чужому ключу позвал бы (хэш, совпавший с ``"command"``, и бросающий ``__eq__``).
+    exact = {k: v for k, v in action.items() if type(k) is str}
     required = ("command", "args", "label") if button else ("command", "args")
     for name in required:
-        if name not in action:
+        if name not in exact:
             errors.append(f"нет ключа {name}")
-    for key in sorted((k for k in action if k not in _ALLOWED_KEYS), key=_short_repr):
+    extra = [k for k in action if type(k) is not str or k not in _ALLOWED_KEYS]
+    for key in sorted(extra, key=_short_repr):
         errors.append(f"лишний ключ {_key_text(key)}")
 
-    if "command" in action:
-        _check_command(action["command"], commands, errors)
-    if "args" in action:
-        _check_args(action["args"], errors)
-    if "label" in action:
-        _check_label(action["label"], errors)
+    if "command" in exact:
+        _check_command(exact["command"], commands, errors)
+    if "args" in exact:
+        _check_args(exact["args"], errors)
+    if "label" in exact:
+        _check_label(exact["label"], errors)
     return errors
