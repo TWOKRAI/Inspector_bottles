@@ -1114,6 +1114,15 @@ Public API плагина для работы системы (машина со�
 * `FRAMEWORK_CODES` (`MappingProxyType`) не пиклится, не копируется модулем `copy` и не сериализуется в JSON; наружу отдавать `merge_codes(...)` или `dict(...)`.
 * Код не переименовывается; новый смысл — новый код.
 
+## Действие условия
+
+Схема и проверка `health/actions.py`; импорт из `process_module.health`: `check_action`, `ACTION_LABEL_MAX`.
+
+* Форма: `{"command": str, "args": {имя: скаляр}, "label": str}`. Скаляр: `str | int | float | bool | None`, `float` только конечный; типы строгие (подклассы отказ). Любой другой ключ — «лишний».
+* `label` (1..40 печатных символов) обязателен только при `check_action(..., button=True)`; без `button` необязателен, но если есть — те же правила.
+* `check_action(action, commands=None, *, button=False) -> list[str]` — чистая, не бросает; пустой список — годно. `commands` — набор имён для членства (`None` — не проверять, `str` — одно имя).
+* Обёртку шага `pre_stop` (`process`, `timeout_s`) снимает потребитель до вызова, иначе это «лишний ключ». `op` у `on_run_start` и `pause_action` приводит к `command` тоже потребитель.
+
 ## Прогресс загрузки: лист `system.progress.<id>` (Task 1.3b)
 
 Любой узел сообщает прогресс одним вызовом: пишет в стор dict по пути `system.progress.<id>` (`progress_path(id)`,
