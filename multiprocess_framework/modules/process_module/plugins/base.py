@@ -23,6 +23,8 @@ from enum import Enum
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Callable, ClassVar
 
+from pydantic import BaseModel
+
 from ...statistics_module.observation.observation_manager import observation_port
 from ..managers.observability_flight import FLIGHT_RECORDER_ATTR, NO_RECORDER_KNOBS, note_flight_disabled
 from ..managers.observability_wiring import (
@@ -38,9 +40,10 @@ from ..managers.observability_wiring import (
 from .interfaces import IProcessServices
 from .manifest import PLUGIN_API_VERSION
 
-# Ключи опций регистрации команды (хук command_options) — именованные аргументы CommandManager.register_command
+# Ключи опций регистрации команды (хук command_options): именованные аргументы
+# CommandManager.register_command плюс «contract» — контракт параметров команды в реестр процесса (F8f)
 _COMMAND_OPTION_KEYS: frozenset[str] = frozenset(
-    {"executor", "key_from", "targets", "metadata", "preempts", "expects_full_message"}
+    {"executor", "key_from", "targets", "metadata", "preempts", "expects_full_message", "contract"}
 )
 #: Task 2.7d M1 (ADR-PM-062): хвост текста причины ``failure`` (``source: "config"``) при ``run_locked_invalid``;
 #: полный текст — ``"<плагин>: неверный run_locked_commands"`` (собирает оркестратор).
@@ -1795,6 +1798,9 @@ class ProcessModulePlugin(ABC):
 
         # Task 2.7d (ADR-PM-062): команды из ключа плагина ``run_locked_commands`` в ``running`` отказаны.
         locked = self._run_locked_names(ctx)
+        # F8f (Д1): имена команд, чей контракт не поставлен из-за отсутствия реестра — один WARNING
+        # на весь вызов после цикла (на плагин, не на команду).
+        without_registry: list[str] = []
         for cmd_name, method_name in self.commands.items():
             method = getattr(self, method_name, None)
             if method is None:
@@ -1804,11 +1810,61 @@ class ProcessModulePlugin(ABC):
                 method = self._run_guarded(ctx, method)
 
             options = self._command_registration_options(ctx, cmd_name)
+            # F8f (Д1): contract вынимается из опций СРАЗУ после белого списка и ДО ветки «пустых
+            # опций» — в register_command он не едет ни при каком пути.
+            contract = options.pop("contract", None)
+            if contract is not None and not (isinstance(contract, type) and issubclass(contract, BaseModel)):
+                ctx.log_error(
+                    f"Plugin '{self.name}': команда '{cmd_name}' — contract не Pydantic-модель "
+                    f"({type(contract).__name__}): регистрация без контракта"
+                )
+                contract = None
+            registry = self._command_contract_registry(ctx) if contract is not None else None
+            if contract is None or registry is None:
+                if contract is not None:
+                    without_registry.append(cmd_name)
+                if not options:
+                    # Без опций — вызов байт в байт как до хука command_options (два позиционных, без именованных)
+                    ctx.command_manager.register_command(cmd_name, method)
+                    continue
+                self._register_command_with_options(ctx, cmd_name, method, options)
+                continue
+
+            # Имя занято — одна строка ERROR, команда и контракт не ставятся (Д1).
+            get_info = getattr(ctx.command_manager, "get_command_info", None)
+            if callable(get_info) and get_info(cmd_name):
+                ctx.log_error(
+                    f"Plugin '{self.name}': команда '{cmd_name}' уже зарегистрирована — повторной регистрации нет"
+                )
+                continue
+
+            # Конфликт моделей на занятом ключе реестра — ValueError ДО register_command этой
+            # команды (Д1): boot() пишет ERROR и держит плагин в IDLE.
+            existing = registry.get(cmd_name)
+            if existing is not None and existing.schema is not contract:
+                raise ValueError(
+                    f"Plugin '{self.name}': контракт команды '{cmd_name}' уже занят другой моделью "
+                    f"({existing.schema.__name__} != {contract.__name__})"
+                )
+
             if not options:
                 # Без опций — вызов байт в байт как до хука command_options (два позиционных, без именованных)
-                ctx.command_manager.register_command(cmd_name, method)
+                registered = ctx.command_manager.register_command(cmd_name, method) is not False
+            else:
+                registered = self._register_command_with_options(ctx, cmd_name, method, options)
+            if not registered:
                 continue
-            self._register_command_with_options(ctx, cmd_name, method, options)
+            # Повтор той же модели с истинным params_in_data — no-op: у реестра повтор без override
+            # бросает и на ту же модель (Д1).
+            if existing is not None and existing.params_in_data:
+                continue
+            registry.register(cmd_name, contract, params_in_data=True)
+
+        if without_registry:
+            ctx.log_warning(
+                f"Plugin '{self.name}': реестр контрактов недоступен — команды {without_registry} "
+                f"зарегистрированы без контракта"
+            )
 
         # Generic set_config — поднимает boilerplate из плагинов с register_class.
         # Регистрируется только если у плагина есть register_class и команда
@@ -1875,10 +1931,19 @@ class ProcessModulePlugin(ABC):
 
         Pre: ``command_name`` — ключ ``self.commands``. Зовётся из ``_auto_register_commands`` один раз на команду.
         Post: подмножество ключей ``{"executor", "key_from", "targets", "metadata", "preempts",
-        "expects_full_message"}`` (именованные аргументы ``CommandManager.register_command``). Пусто / ``None`` —
+        "expects_full_message", "contract"}`` (именованные аргументы ``CommandManager.register_command``, кроме
+        ``contract``). Пусто / ``None`` —
         регистрация как без хука. Прочие ключи отбрасываются с одной строкой ERROR; исполнитель, не принятый
         менеджером команд, — запасной путь: команда регистрируется без исполнителя (с ``metadata`` и
         ``expects_full_message`` — это свойства обработчика, а не исполнителя) и строкой INFO.
+
+        ``contract`` (F8f) — Pydantic-модель параметров команды (подкласс ``BaseModel``): вынимается из опций
+        до регистрации и ставится в реестр контрактов процесса (``services.contract_registry``; реестр создаётся
+        плагином лениво, пока есть ``router_manager``) с ``params_in_data=True``. ``introspect.capabilities``
+        отдаёт её как ``params_schema``. Повтор той же модели — тихий no-op; иная модель на занятом ключе
+        реестра — ``ValueError`` до регистрации команды. Реестра нет — команда регистрируется как прежде, один
+        WARNING на плагин. Не модель — одна строка ERROR, регистрация без контракта. ``contract: None`` —
+        как «ключа нет».
 
         ``expects_full_message`` (F1t) — обработчик получает всё сообщение, а не ``data``: так общая стоп-команда
         видит номер приёма ``_preempt_accept`` для ``CommandManager.stopped_after``.
@@ -1901,24 +1966,53 @@ class ProcessModulePlugin(ABC):
             )
         return {key: value for key, value in raw.items() if key in _COMMAND_OPTION_KEYS}
 
+    def _command_contract_registry(self, ctx: PluginContext) -> Any:
+        """F8f (Д1): реестр контрактов процесса для контрактов команд плагина; ``None`` — «нет реестра».
+
+        ``ctx.services`` читается через ``getattr``: тестовые двойники контекста могут его не иметь
+        (хелпер зовётся только при наличии ``contract``). На configure реестра ещё нет —
+        ``BuiltinCommands._register_message_guards`` создаёт его в ``run()`` ПОСЛЕ boot() плагинов,
+        поэтому плагин создаёт его сам, пока есть ``router_manager``; поздняя проводка подхватывает
+        тот же объект и кладёт встроенные контракты с ``override=True``. Присваивание бросило или
+        транспорта нет — ``None``: команды регистрируются без контракта (один WARNING на плагин у
+        вызывающего). Замок не нужен: boot() идёт до системных потоков.
+        """
+        services = getattr(ctx, "services", None)
+        registry = getattr(services, "contract_registry", None) if services is not None else None
+        if registry is None and getattr(services, "router_manager", None) is not None:
+            from ...message_module.contracts.registry import MessageContractRegistry
+
+            created = MessageContractRegistry()
+            try:
+                services.contract_registry = created
+            except Exception:  # noqa: BLE001 — не все services допускают set-атрибут
+                return None
+            registry = created
+        return registry
+
     def _register_command_with_options(
         self, ctx: PluginContext, cmd_name: str, method: Callable, options: dict[str, Any]
-    ) -> None:
-        """Регистрация с опциями: имя занято -> ERROR без повтора; исполнитель не принят -> INFO и запасной путь."""
+    ) -> bool:
+        """Регистрация с опциями: имя занято -> ERROR без повтора; исполнитель не принят -> INFO и запасной путь.
+
+        Returns: ``True`` — команда зарегистрирована (в т.ч. запасным путём); ``False`` — нет
+        (имя занято). Возврат нужен F8f: контракт команды ставится в реестр только при
+        фактической регистрации.
+        """
         cm = ctx.command_manager
         get_info = getattr(cm, "get_command_info", None)  # заглушки менеджера команд без метода — как set_config
         if callable(get_info) and get_info(cmd_name):
             ctx.log_error(
                 f"Plugin '{self.name}': команда '{cmd_name}' уже зарегистрирована — повторной регистрации нет"
             )
-            return
+            return False
         if cm.register_command(cmd_name, method, **options) is not False:  # заглушки возвращают None
-            return
+            return True
         if callable(get_info) and get_info(cmd_name):  # имя заняли между проверкой и регистрацией
             ctx.log_error(
                 f"Plugin '{self.name}': команда '{cmd_name}' уже зарегистрирована — повторной регистрации нет"
             )
-            return
+            return False
         # WARNING об отказе уже записал CommandManager.register_command; здесь — одна строка INFO
         # (F1c Д4: среди опций был preempts — одна строка ERROR вместо INFO, защита СТОП пропала)
         if "preempts" in options:
@@ -1933,6 +2027,7 @@ class ProcessModulePlugin(ABC):
         # F1t Д2а: metadata и expects_full_message — свойства обработчика (его подписи), не исполнителя: сохраняются
         fallback = {key: options[key] for key in ("metadata", "expects_full_message") if key in options}
         cm.register_command(cmd_name, method, **fallback)
+        return True
 
     def cmd_set_config(self, data: dict) -> dict:
         """Generic handler для bridge.on_field_set → applied dict из GUI.

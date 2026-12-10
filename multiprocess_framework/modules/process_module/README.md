@@ -1031,8 +1031,9 @@ Task 1.1).
 
 * **Пусто / `None`** — вызов `register_command(имя, метод)` байт в байт как до хука: два позиционных, без именованных.
   Плагины без хука ничего не замечают.
-* **Ключи** — белый список `executor`, `key_from`, `targets`, `metadata`, `preempts`, `expects_full_message`
-  (именованные аргументы `CommandManager.register_command`; `preempts` — команда класса «стоп», F1c, ADR-CMD-009;
+* **Ключи** — белый список `executor`, `key_from`, `targets`, `metadata`, `preempts`, `expects_full_message`,
+  `contract`
+  (именованные аргументы `CommandManager.register_command`, кроме `contract`; `preempts` — команда класса «стоп», F1c, ADR-CMD-009;
   `expects_full_message` — обработчик получает всё сообщение, F1t). Чужой ключ отбрасывается одной строкой ERROR;
   команда регистрируется без него.
 * **Имя уже занято** (`get_command_info` через `getattr`, как у `set_config`) — одна строка ERROR, регистрации нет.
@@ -1042,6 +1043,19 @@ Task 1.1).
 * **Среди опций был `preempts`, регистрация отказана** (F1c Д4) — запасной путь тот же (синхронно, `metadata`
   сохранена, ключа `preempts` в ней нет), но вместо INFO — одна строка ERROR: защита СТОП пропала, ждущие операции
   прибора этой командой не снимаются. Тест: `tests/test_plugin_preempt_options.py`.
+* **`contract` — контракт параметров команды** (F8f): Pydantic-модель (подкласс `BaseModel`). Вынимается из опций
+  до регистрации (в `register_command` не едет) и ставится в **реестр контрактов процесса**
+  (`services.contract_registry`) с `params_in_data=True` — warn-мидлвар сверяет `message["data"]`, а
+  `introspect.capabilities` отдаёт модель как `params_schema`. На configure реестра ещё нет (его создаёт
+  `BuiltinCommands._register_message_guards` в `run()`, после boot() плагинов), поэтому плагин создаёт его лениво,
+  пока есть `router_manager`; поздняя проводка подхватывает тот же объект и кладёт встроенные контракты с
+  `override=True`. Повтор той же модели (и истинного `params_in_data`) — тихий no-op без вызова `register`;
+  **конфликт** (иная модель на занятом ключе реестра) — `ValueError` до регистрации команды (`boot()` пишет ERROR
+  и держит плагин в IDLE, ранее зарегистрированные команды остаются). Имя команды занято — ERROR «уже
+  зарегистрирована», контракт не ставится. Реестра нет (`router_manager=None` или присваивание атрибута отказано)
+  — команды регистрируются как прежде, ровно один **WARNING** на плагин (не на команду) с именами команд без
+  контракта. Не модель — одна строка ERROR с именем типа, регистрация без контракта; `contract: None` — как
+  «ключа нет». Тест: `tests/test_plugin_command_contract.py`.
 
 Двойники: `testing.MockCommandManager.command_options` и `PluginTestBench.registered_command_options` хранят
 именованные опции. Тесты: `tests/test_plugin_command_options.py` (автор), `tests/test_plugin_command_options_acceptance.py`
