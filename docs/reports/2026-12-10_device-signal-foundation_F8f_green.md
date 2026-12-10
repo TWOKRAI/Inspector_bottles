@@ -82,3 +82,29 @@ Lifecycle-guards: G3 unclosed roots 0, G4 threads without scope path 0. Warnings
 ## Открытые вопросы
 
 - Нет. Отклонений от DESIGN нет. Матрица инъекций не запускалась — отдельный шаг по прогнозу тестера.
+
+## Матрица инъекций
+
+Прогноз: `docs/reports/2026-12-10_device-signal-foundation_F8f_reds.md`, раздел 2 (записан до прогонов).
+Механика: эталон `plugins/base.py` скопирован до первой инъекции; каждая из 8 инъекций внесена скриптом
+точечной байтовой заменой (CRLF на диске сохранены), прогнан только названный тест через
+`machine_gate.sh light f8f-matrix-kimi` (classify сам определяет команду как light — один pytest-процесс
+по своим файлам; чужих quiet/stand-окон в machine.lock нет), после каждого прогона файл восстановлен
+эталонной копией (не `git checkout`). Ни одна инъекция не дала кода 75.
+
+| # | Инъекция | Ожидаемый падающий тест | Факт |
+|---|---|---|---|
+| 1 | `contract` не вынут из opts (уехал в `register_command` kwargs) | `test_contract_key_not_passed_to_register_command` | CAUGHT (1 failed, exit 1) |
+| 2 | `contract` убран из `_COMMAND_OPTION_KEYS` | `test_contract_reaches_capabilities_params_schema` | CAUGHT (1 failed, exit 1) |
+| 3 | Нет ленивого создания реестра (`MessageContractRegistry` не создаётся) | `test_real_process_params_schema` | CAUGHT (1 failed, exit 1) |
+| 4 | `override=True` вместо конфликта моделей | `test_other_model_conflict_raises` | CAUGHT (1 failed, exit 1) |
+| 5 | `register` зовётся на повторе той же модели | `test_same_model_twice_ok` | CAUGHT (1 failed, exit 1) |
+| 6 | WARNING на команду, а не один на плагин | `test_no_registry_warns_once_command_works` | CAUGHT (1 failed, exit 1) |
+| 7 | `params_in_data=False` | `test_params_in_data_checks_data_not_envelope` | CAUGHT (1 failed, exit 1) |
+| 8 | Регистрация контракта до проверки занятого имени | `test_taken_name_no_contract` | CAUGHT (1 failed, exit 1) |
+
+Итог матрицы: **8/8 caught**, расхождений с прогнозом нет — каждая инъекция роняет ровно свой тест
+(прогон каждый раз: «1 failed» по названному тесту).
+
+Финальный прогон после отката (эталон восстановлен): все 9 тестов
+`test_plugin_command_contract.py` — **9 passed** (exit 0), lifecycle-guards G3/G4 по нулям.
