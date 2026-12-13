@@ -106,7 +106,7 @@ import functools
 import re
 from collections import defaultdict
 
-from scripts.atlas.scan import DefFact, FileFacts, ImportIndex, resolve_relative
+from scripts.atlas.scan import DefFact, FileFacts, ImportIndex
 
 __all__ = ["BY_NAME_MAX", "Links", "build_links"]
 
@@ -128,12 +128,6 @@ def _is_init(path: str) -> bool:
     return path == "__init__.py" or path.endswith("/__init__.py")
 
 
-def _module_name(path: str) -> str:
-    """Имя модуля по пути — та же формула, что в `ImportIndex`."""
-    name = path[: -len(".py")].replace("/", ".") if path.endswith(".py") else path
-    return name[: -len("__init__")].rstrip(".") if _is_init(path) else name
-
-
 def _base_leaf(base: str) -> str:
     """`pkg.mod.Base[T]` -> `Base`: листовое имя основы без параметров."""
     return base.split("[", 1)[0].rsplit(".", 1)[-1].strip()
@@ -150,7 +144,7 @@ def _sorted(entries: list[tuple[str, int, dict]]) -> list[dict]:
 class Links:
     """Индекс связей; создаётся `build_links`. Ответы `of` — свежие словари: правка ответа индекс не меняет."""
 
-    def __init__(self, facts: dict[str, FileFacts] | None = None) -> None:
+    def __init__(self, facts: dict[str, FileFacts] | None = None, *, index: ImportIndex | None = None) -> None:
         self._facts: dict[str, FileFacts] = dict(facts or {})
         self._defs: dict[str, dict[str, DefFact]] = {}  # путь -> qualname -> первый DefFact
         self._used_by: dict[_Sym, list[tuple[str, int, dict]]] = defaultdict(list)
@@ -168,12 +162,11 @@ class Links:
         self._reexports: dict[tuple[str, str], _Sym | None] = {}  # (`__init__.py`, имя) -> определение или None
         self._locals: dict[tuple[str, str], frozenset[str] | None] = {}  # (путь, enclosing) -> локальные имена
         self._children: dict[str, dict[str, set[str]]] = {}  # путь -> qualname -> имена вложенных def/class
-        self._build()
+        self._build(index if index is not None else ImportIndex(self._facts))
 
     # ------------------------------------------------------------------ построение
 
-    def _build(self) -> None:
-        index = ImportIndex(self._facts)
+    def _build(self, index: ImportIndex) -> None:
         for path, facts in self._facts.items():
             table: dict[str, DefFact] = {}
             for d in facts.defs:
@@ -207,10 +200,7 @@ class Links:
             resolved = index.resolve(path, rec)
             if resolved.status != "internal":
                 continue
-            if rec.level:
-                base = resolve_relative(rec.level, rec.module, _module_name(path), _is_init(path))
-            else:
-                base = rec.module
+            base = index.import_base(path, rec)
             for target, names in resolved.targets:
                 if target != path:
                     self._importers[target].add(path)
@@ -220,7 +210,7 @@ class Links:
                 for name in names:
                     if name == "*":
                         continue
-                    if _module_name(target) == f"{base}.{name}":  # `from pkg import mod`: имя — модуль
+                    if index.module_name(target) == f"{base}.{name}":  # `from pkg import mod`: имя — модуль
                         modules.setdefault(name, (target, rec.line))
                     else:
                         from_names.setdefault(name, (target, rec.line))
@@ -239,16 +229,15 @@ class Links:
         targets: list[str] = []
         if facts is None:
             return targets
-        current = _module_name(path)
         for rec in facts.imports:
             if not rec.is_from or name not in rec.names:
                 continue
             resolved = index.resolve(path, rec)
             if resolved.status != "internal":
                 continue
-            base = resolve_relative(rec.level, rec.module, current, True) if rec.level else rec.module
+            base = index.import_base(path, rec)
             for target, names in resolved.targets:
-                if name not in names or _module_name(target) == f"{base}.{name}":  # `from . import mod` — не имя
+                if name not in names or index.module_name(target) == f"{base}.{name}":  # `from . import mod` — не имя
                     continue
                 if target not in targets:
                     targets.append(target)
@@ -561,10 +550,10 @@ class Links:
         return result
 
 
-def build_links(facts: dict[str, FileFacts]) -> Links:
+def build_links(facts: dict[str, FileFacts], *, index: ImportIndex | None = None) -> Links:
     """Строит индекс связей по фактам файлов (`scan(...).facts`); без кэша, без чтения диска.
 
     Pre: `facts` — `{путь: FileFacts}`; пустой словарь допустим.
     Post: возвращает `Links`; на любых входных фактах не бросает.
     """
-    return Links(facts)
+    return Links(facts, index=index)

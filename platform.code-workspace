@@ -108,7 +108,9 @@
           "--format",
           "passport",
           "--root",
-          "${workspaceFolder:Specifications}"
+          "${workspaceFolder:Specifications}",
+          "--import-root",
+          "src"
         ],
         "options": {
           "cwd": "${workspaceFolder:Inspector}"

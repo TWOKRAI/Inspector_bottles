@@ -80,6 +80,7 @@ def _parser() -> argparse.ArgumentParser:
     ref.add_argument("--full", action="store_true", help="паспорт без среза; нужен --format")
     ref.add_argument("--root", default=None, help="корень репозитория берётся от этого пути (по умолчанию cwd)")
     ref.add_argument("--exclude", action="append", default=[], help="префикс пути, который паспорт не читает")
+    ref.add_argument("--import-root", action="append", help="корень импорта Python в ревизии Git (повторяемый)")
     mp = sub.add_parser("map", parents=[common, with_ref], help="паспорт юнита (id реестра) или файла (путь .py)")
     mp.add_argument("target", metavar="юнит|файл", help="id юнита реестра или путь .py от корня репозитория")
     mp.add_argument("--format", default="passport", help="passport (текст, по умолчанию) или json")
@@ -90,6 +91,7 @@ def _parser() -> argparse.ArgumentParser:
     mp.add_argument("--full", action="store_true", help="паспорт без среза")
     mp.add_argument("--root", default=None, help="корень репозитория берётся от этого пути (по умолчанию cwd)")
     mp.add_argument("--exclude", action="append", default=[], help="префикс пути, который паспорт не читает")
+    mp.add_argument("--import-root", action="append", help="корень импорта Python в ревизии Git (повторяемый)")
     index = sub.add_parser("index", parents=[common, with_ref], help="индекс проекта (docs/atlas/INDEX.md)")
     index.add_argument("--write", action="store_true", help="записать docs/atlas/INDEX.md")
     index.add_argument("--check", action="store_true", help="сверить docs/atlas/INDEX.md с индексом (код 1 — отстал)")
@@ -131,6 +133,8 @@ def _ref_usage_error(args: argparse.Namespace) -> str | None:
             return "atlas ref: --budget, --all и --full требуют --format"
         if args.exclude:
             return "atlas ref: --exclude требует --format"
+        if args.import_root:
+            return "atlas ref: --import-root требует --format"
         return None
     if args.format not in _FORMATS:
         return "atlas ref: --format принимает passport или json"
@@ -160,7 +164,9 @@ def _map_passport(root: Path, ref: str, args: argparse.Namespace) -> int:
     (`AtlasError` с текстом `resolve` уходит в общий обработчик `main`, код 2). stdout при коде 2 пуст.
     """
     try:
-        record = passport.build_map(root, ref, args.target, exclude=tuple(args.exclude))
+        record = passport.build_map(
+            root, ref, args.target, exclude=tuple(args.exclude), import_roots=tuple(args.import_root or ["."])
+        )
     except AtlasError as exc:
         if str(exc) != "not found":
             raise
@@ -189,7 +195,9 @@ def _error_block(record: dict, budget: int) -> str:
 
 def _ref_passport(root: Path, ref: str, args: argparse.Namespace) -> int:
     """`ref <id>... --format`: паспорта в порядке id; ошибочный id -> строка в stderr и код 2, остальные печатаются."""
-    records = passport.passports_for(root, ref, list(args.module), exclude=tuple(args.exclude))
+    records = passport.passports_for(
+        root, ref, list(args.module), exclude=tuple(args.exclude), import_roots=tuple(args.import_root or ["."])
+    )
     failed = False
     for number, record in enumerate(records, 1):
         if "error" in record:

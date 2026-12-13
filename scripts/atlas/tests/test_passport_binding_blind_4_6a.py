@@ -38,7 +38,8 @@ __all__: list[str] = []
 NONE = type(None)
 _CODE_ROOT = Path(__file__).resolve().parents[3]
 BASE_SHA = "1e085652f6a7a5b3825f87157769be6de47ad928"
-SCANNER = "1-d8b9d44d5b0d"
+BASELINE_SCANNER = "1-d8b9d44d5b0d"
+SCANNER = "1-eada4af6281c"
 CLONE_DEADLINE_S = 900.0
 BASELINE_DIR = _CODE_ROOT / "plans" / "2026-11-06_atlas-passport" / "reports" / "4.6-baseline"
 
@@ -960,18 +961,25 @@ def test_real_bare_mv_usb_device_not_found(real: dict[str, dict]) -> None:
 
 @pytest.mark.parametrize(("file", "ident"), _BASELINE, ids=[b[0] for b in _BASELINE])
 def test_baseline_text_unchanged(real: dict[str, dict], file: str, ident: str) -> None:
-    """Эталон «до» (зелёный и сейчас): текст паспорта `def`/`class`/метода/`ProcessModule` на клоне 1e085652f
-    побайтно равен файлу `reports/4.6-baseline/<file>`."""
+    """Текст паспорта на клоне 1e085652f равен историческому эталону с текущим отпечатком сканера."""
     from scripts.atlas.passport import render_text
 
-    expected = (BASELINE_DIR / file).read_text(encoding="utf-8")
+    expected = (
+        (BASELINE_DIR / file)
+        .read_text(encoding="utf-8")
+        .replace(f"; scanner {BASELINE_SCANNER}", f"; scanner {SCANNER}", 1)
+    )
     rec = real[ident]
     assert "error" not in rec, rec
     assert render_text(rec).rstrip("\n") == expected.rstrip("\n")
 
 
 def test_baseline_process_module_json_unchanged(real: dict[str, dict]) -> None:
-    """Эталон «до»: `ref ProcessModule --format json` побайтно равен `ProcessModule.json` (зелёный и сейчас)."""
-    expected = (BASELINE_DIR / "ProcessModule.json").read_text(encoding="utf-8")
+    """JSON-паспорт равен историческому эталону с текущим отпечатком сканера."""
+    expected = (
+        (BASELINE_DIR / "ProcessModule.json")
+        .read_text(encoding="utf-8")
+        .replace(f'"scanner": "{BASELINE_SCANNER}"', f'"scanner": "{SCANNER}"', 1)
+    )
     got = json.dumps([real["ProcessModule"]], ensure_ascii=False, indent=2)
     assert got.rstrip("\n") == expected.rstrip("\n")

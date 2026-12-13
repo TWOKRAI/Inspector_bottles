@@ -921,44 +921,64 @@ def resolve_relative(level: int, module: str | None, current: str, is_init: bool
 
 @dataclass(frozen=True)
 class Resolved:
-    status: Literal["internal", "external", "unresolved"]
+    status: Literal["internal", "external", "unresolved", "ambiguous"]
     targets: tuple[tuple[str, tuple[str, ...]], ...] = ()  # ((путь-цель, имена), ...)
 
 
 class ImportIndex:
-    """Индекс модулей по путям `*.py`; каталог без `__init__.py` модулем не считается (D2)."""
+    """Индекс имён Python с адресами в дереве Git.
 
-    def __init__(self, paths: Iterable[str]) -> None:
+    Вложенные корни определяют имя от ближайшего корня. Пути вне выбранных корней
+    могут импортировать модули абсолютным именем, но сами в индекс имён не входят.
+    """
+
+    def __init__(self, paths: Iterable[str], import_roots: tuple[str, ...] = (".",)) -> None:
         self._module_of: dict[str, str] = {}  # путь -> имя модуля
-        self._path_of: dict[str, str] = {}  # имя модуля -> путь
+        prefixes = sorted(("" if root == "." else root + "/" for root in import_roots), key=len, reverse=True)
+        candidates: dict[str, dict[str, str]] = {}
         for path in paths:
             if not path.endswith(".py"):
                 continue
-            name = path[: -len(".py")].replace("/", ".")
-            if path == "__init__.py" or path.endswith("/__init__.py"):
+            prefix = next((prefix for prefix in prefixes if path.startswith(prefix)), None)
+            if prefix is None:
+                continue
+            name = path[len(prefix) : -len(".py")].replace("/", ".")
+            if self._is_init(path):
                 name = name[: -len("__init__")].rstrip(".")
             if not name:
                 continue
             self._module_of[path] = name
-            known = self._path_of.get(name)
-            if known is None or not self._is_init(known):  # пакет побеждает модуль при любом порядке (F4)
-                self._path_of[name] = path
+            by_root = candidates.setdefault(name, {})
+            known = by_root.get(prefix)
+            if known is None or not self._is_init(known):  # внутри корня пакет побеждает файл (F4)
+                by_root[prefix] = path
+        self._path_of = {
+            name: next(iter(matches.values())) for name, matches in candidates.items() if len(matches) == 1
+        }
+        self.ambiguities = {
+            name: sorted(matches.values()) for name, matches in sorted(candidates.items()) if len(matches) > 1
+        }
         self.roots: frozenset[str] = frozenset(name.split(".")[0] for name in self._module_of.values())
 
     @staticmethod
     def _is_init(path: str) -> bool:
         return path == "__init__.py" or path.endswith("/__init__.py")
 
+    def module_name(self, path: str) -> str | None:
+        return self._module_of.get(path)
+
+    def import_base(self, path: str, rec: ImportRec) -> str | None:
+        if not rec.level:
+            return rec.module
+        current = self.module_name(path)
+        return resolve_relative(rec.level, rec.module, current, self._is_init(path)) if current else None
+
     def resolve(self, path: str, rec: ImportRec) -> Resolved:
-        if rec.level:
-            current = self._module_of.get(path)
-            if current is None:
-                return Resolved("unresolved")
-            base = resolve_relative(rec.level, rec.module, current, self._is_init(path))
-        else:
-            base = rec.module
-            if not base or base.split(".")[0] not in self.roots:
-                return Resolved("external")
+        base = self.import_base(path, rec)
+        if not rec.level and (not base or base.split(".")[0] not in self.roots):
+            return Resolved("external")
+        if base in self.ambiguities:
+            return Resolved("ambiguous")
         target = self._path_of.get(base) if base else None
         if target is None:
             return Resolved("unresolved")
@@ -966,6 +986,11 @@ class ImportIndex:
             return Resolved("internal", ((target, ()),))
         hits: dict[str, list[str]] = {}
         for name in rec.names:
-            sub = self._path_of.get(f"{base}.{name}") if self._is_init(target) else None
+            child = f"{base}.{name}"
+            if self._is_init(target) and child in self.ambiguities:
+                continue
+            sub = self._path_of.get(child) if self._is_init(target) else None
             hits.setdefault(sub or target, []).append(name)  # `from pkg import sub` -> файл sub
+        if not hits and rec.names:
+            return Resolved("ambiguous")
         return Resolved("internal", tuple((p, tuple(names)) for p, names in hits.items()))
