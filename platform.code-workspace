@@ -1,0 +1,139 @@
+{
+  "folders": [
+    {
+      "name": "Inspector",
+      "path": "."
+    },
+    {
+      "name": "Specifications",
+      "path": "../../specification"
+    },
+    {
+      "name": "SVN",
+      "path": "../../SVN"
+    }
+  ],
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Platform · проверка границ приложений и сервисов",
+        "type": "process",
+        "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",
+        "args": [
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "pytest",
+          "-q",
+          "multiprocess_framework/modules/app_module/tests/test_contract.py",
+          "multiprocess_framework/modules/app_module/tests/test_discovery.py",
+          "multiprocess_framework/modules/service_module/tests/test_registry.py",
+          "multiprocess_framework/modules/service_module/tests/test_scanner.py",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:Inspector}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Platform · план и зависимости",
+        "type": "process",
+        "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",
+        "args": [
+          "-B",
+          "-X",
+          "utf8",
+          "scripts/plans_ledger.py",
+          "status",
+          "--check",
+          "--plan",
+          "2026-12-13_platform-unification.md"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:Inspector}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Platform · собрать тёмную сводку планов",
+        "type": "process",
+        "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",
+        "args": [
+          "-B",
+          "-X",
+          "utf8",
+          "scripts/plans_progress/plans_progress.py",
+          "--html",
+          "data/platform-plans.html"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:Inspector}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Atlas · приложение Inspector",
+        "type": "process",
+        "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",
+        "args": [
+          "-B",
+          "-X",
+          "utf8",
+          "scripts/atlas",
+          "map",
+          "multiprocess_framework/modules/app_module/builder.py",
+          "--root",
+          "${workspaceFolder:Inspector}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:Inspector}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Atlas · спецификации",
+        "type": "process",
+        "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",
+        "args": [
+          "-B",
+          "-X",
+          "utf8",
+          "scripts/atlas",
+          "ref",
+          "src/specs/application/workspace_service.py::LocalFolderBackend",
+          "--format",
+          "passport",
+          "--root",
+          "${workspaceFolder:Specifications}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:Inspector}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Atlas · колонка SVN",
+        "type": "process",
+        "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",
+        "args": [
+          "-B",
+          "-X",
+          "utf8",
+          "scripts/atlas",
+          "map",
+          "svnhelper/shell/spec.py",
+          "--root",
+          "${workspaceFolder:SVN}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:Inspector}"
+        },
+        "problemMatcher": []
+      }
+    ]
+  }
+}
