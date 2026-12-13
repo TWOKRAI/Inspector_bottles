@@ -61,7 +61,7 @@ def _publish_remote(system, pipe):
 
 
 @pytest.fixture
-def route():
+def route(request):
     ctx = multiprocessing.get_context("spawn")
     registry = _RealQueueRegistry()
     system = ctx.Queue()
@@ -69,11 +69,12 @@ def route():
     manager = CommandManager("pm")
     manager.initialize()
     pm = _router("ProcessManager", registry, manager)
-    layout = _router("layout", registry)
+    name = getattr(request, "param", "layout")
+    layout = _router(name, registry)
     server = StateStoreManager(router=pm, auto_register_ipc=False)
     server.initialize()
     server.register_commands(manager)
-    proxy = StateProxy("layout", layout)
+    proxy = StateProxy(name, layout)
     proxy._SYNC_REQUEST_TIMEOUT = 1
     layout.register_message_handler("state.changed", proxy.on_state_changed)
     stop = threading.Event()
@@ -95,7 +96,13 @@ def route():
 
 def _read(proxy, path):
     return proxy._send_sync(
-        dict(type="command", sender="layout", targets=["ProcessManager"], command="state.get", data={"path": path})
+        dict(
+            type="command",
+            sender=proxy._process_name,
+            targets=["ProcessManager"],
+            command="state.get",
+            data={"path": path},
+        )
     )
 
 
