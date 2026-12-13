@@ -135,6 +135,144 @@
           "cwd": "${workspaceFolder:Inspector}"
         },
         "problemMatcher": []
+      },
+      {
+        "label": "Developer Tools · установить пилот 0.0.2",
+        "type": "process",
+        "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",
+        "args": [
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "scripts/build_developer_tools_pilot.py",
+          "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:Inspector}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Developer Tools · Inspector",
+        "type": "process",
+        "command": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2/venv/Scripts/python.exe",
+        "args": [
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "klubok.atlas",
+          "map",
+          "multiprocess_framework/modules/app_module/builder.py",
+          "--root",
+          "${workspaceFolder:Inspector}",
+          "--ref",
+          "1393a608599aef95598d76a2ed794fb7c49f5ec7"
+        ],
+        "options": {
+          "cwd": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Developer Tools · спецификации",
+        "type": "process",
+        "command": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2/venv/Scripts/python.exe",
+        "args": [
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "klubok.atlas",
+          "ref",
+          "src/specs/application/workspace_service.py::LocalFolderBackend",
+          "--format",
+          "passport",
+          "--all",
+          "used_by",
+          "--root",
+          "${workspaceFolder:Specifications}",
+          "--ref",
+          "3fe73cf276d962f42288473254d9a605b07b0064",
+          "--import-root",
+          "src"
+        ],
+        "options": {
+          "cwd": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Developer Tools · SVN",
+        "type": "process",
+        "command": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2/venv/Scripts/python.exe",
+        "args": [
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "klubok.atlas",
+          "ref",
+          "svnhelper/shell/spec.py::ColumnSpec",
+          "--format",
+          "passport",
+          "--root",
+          "${workspaceFolder:SVN}",
+          "--ref",
+          "8175a8bede1d1123b67131933969f9fbf2f46c73"
+        ],
+        "options": {
+          "cwd": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Developer Tools · проверить план",
+        "type": "process",
+        "command": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2/venv/Scripts/python.exe",
+        "args": [
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "klubok.plans_ledger",
+          "status",
+          "--check",
+          "--root",
+          "${workspaceFolder:Inspector}",
+          "--plan",
+          "2026-12-13_developer-tools"
+        ],
+        "options": {
+          "cwd": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Developer Tools · собрать HTML планов",
+        "type": "process",
+        "command": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2/venv/Scripts/python.exe",
+        "args": [
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "klubok.plans_progress.plans_progress",
+          "--root",
+          "${workspaceFolder:Inspector}",
+          "--html",
+          "${workspaceFolder:Inspector}/data/platform-pilot-plans.html"
+        ],
+        "options": {
+          "cwd": "${env:LOCALAPPDATA}/INNOTECH/klubok-pilot/0.0.2"
+        },
+        "problemMatcher": []
       }
     ]
   }
