@@ -447,3 +447,147 @@ def test_run_locked_command_keeps_contract() -> None:
         )
     finally:
         cm.shutdown()
+
+
+@pytest.mark.parametrize("name", ["", "  ", 42, None])
+def test_invalid_command_name_never_reaches_dispatcher(name: Any) -> None:
+    services = _Services(name="invalid_key", router_manager=object())
+    services.contract_registry = MessageContractRegistry()
+    plugin = _Pump()
+    plugin.commands = {name: "cmd_pump_start", "pump_start": "cmd_pump_start"}
+    plugin._do_configure(_ctx(services, plugin_name=plugin.name))
+    assert set(services.command_manager.commands) == {"pump_start"}
+    assert len(_errors(services)) == 1
+
+
+def test_wrong_contract_location_rejected_before_registration() -> None:
+    services = _Services(name="wrong_location", router_manager=object())
+    registry = services.contract_registry = MessageContractRegistry()
+    existing = registry.register("pump_start", PumpStart, params_in_data=False)
+    with pytest.raises(ValueError, match="params_in_data"):
+        _Pump()._do_configure(_ctx(services, plugin_name="pump"))
+    assert not services.command_manager.commands
+    assert registry.get("pump_start") is existing
+
+
+def test_inaccessible_registry_read_once_per_plugin() -> None:
+    class Broken:
+        reads = 0
+
+        @property
+        def contract_registry(self) -> Any:
+            self.reads += 1
+            raise RuntimeError("unavailable")
+
+    log = _Log()
+    cm = _RecordingCM()
+    ctx = _Ctx(cm, log)
+    ctx.services = Broken()
+    _PumpTwoCommands()._auto_register_commands(ctx)
+    assert ctx.services.reads == 1
+    assert len(cm.calls) == 2
+    assert len(log.of("WARNING")) == 1
+
+
+class SortInput(BaseModel):
+    ticket: str
+    bin: int
+
+
+def _operation_entry(command: str, model: type[BaseModel], operation: Any) -> dict:
+    class Provider(_Pump):
+        commands = {command: "cmd_pump_start"}
+
+        def command_options(self, command_name: str) -> dict:
+            return {"contract": model, "metadata": {"operation": operation, "internal": self}}
+
+    services = _Services(name="operation", router_manager=object())
+    cm = CommandManager("operation_cm")
+    cm.initialize()
+    services.command_manager = cm
+    try:
+        Provider()._do_configure(_ctx(services, plugin_name="provider"))
+        BuiltinCommands(services)._register_introspect_commands()
+        reply = cm.handle_command({"command": "introspect.capabilities", "data": {}})
+        assert reply["success"], reply
+        return next(e for e in reply["commands"] if e["name"] == command)
+    finally:
+        cm.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("name", "key", "path"),
+    [
+        ("sort_bin", "ticket", "devices.state.{device_id}.results"),
+        ("robot_enqueue_job", "job_id", "devices.state.{device_id}.job_outcomes"),
+    ],
+)
+def test_async_operation_exposed_with_schema(name: str, key: str, path: str) -> None:
+    class RobotInput(BaseModel):
+        job_id: str
+
+    model = SortInput if key == "ticket" else RobotInput
+    expected = dict(
+        mode="async", key=key, output=path, type="OperationSnapshot", order_by="device_id", stop_class=False
+    )
+    source = dict(expected, credentials="secret", callback=lambda: 1, model=model)
+    entry = _operation_entry(name, model, source)
+    assert entry["operation"] == expected
+    assert {"name": key, "type": "str", "required": True} in entry["params_schema"]
+    assert "internal" not in entry
+    entry["operation"]["key"] = "modified"
+    assert source["key"] == key
+
+
+def test_sync_operation_exports_no_private_metadata() -> None:
+    class SetFreq(BaseModel):
+        freq_hz: float
+
+    entry = _operation_entry("vfd_set_freq", SetFreq, {"mode": "sync", "secret": "x", "key": "ticket"})
+    assert entry["operation"] == {"mode": "sync"}
+    assert entry["params_schema"] == [{"name": "freq_hz", "type": "float", "required": True}]
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        None,
+        [],
+        {},
+        {"mode": "other"},
+        {"mode": "async"},
+        {"mode": "sync", "stop_class": 0},
+        {"mode": "async", "key": "x", "output": str, "type": "T"},
+        {"mode": "async", "key": "x", "output": " ", "type": "T"},
+    ],
+)
+def test_legacy_without_operation_unchanged(operation: Any) -> None:
+    entry = _operation_entry("pump_start", PumpStart, operation)
+    assert set(entry) == {"name", "description", "tags", "params_schema"}
+
+
+def test_failed_fallback_cannot_install_contract_or_advertise_operation() -> None:
+    class Rejecting(_RecordingCM):
+        def register_command(self, *args: Any, **kwargs: Any) -> bool:
+            self.calls.append((args, kwargs))
+            return False
+
+    class Provider(_Pump):
+        def command_options(self, command_name: str) -> dict:
+            return {
+                "executor": "missing",
+                "contract": PumpStart,
+                "expects_full_message": True,
+                "metadata": {"operation": {"mode": "sync", "order_by": "id"}, "description": "Pump"},
+            }
+
+    cm = Rejecting()
+    ctx = _Ctx(cm, _Log())
+    services = _Services(name="unregistered", router_manager=object())
+    services.contract_registry = MessageContractRegistry()
+    ctx.services = services
+    Provider()._auto_register_commands(ctx)
+    assert len(cm.calls) == 2
+    assert services.contract_registry.get("pump_start") is None
+    assert cm.calls[1][1] == {"metadata": {"description": "Pump"}, "expects_full_message": True}
+    assert "operation" in cm.calls[0][1]["metadata"]

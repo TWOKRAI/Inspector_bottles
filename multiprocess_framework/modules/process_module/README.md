@@ -1055,7 +1055,13 @@ Task 1.1).
   зарегистрирована», контракт не ставится. Реестра нет (`router_manager=None` или присваивание атрибута отказано)
   — команды регистрируются как прежде, ровно один **WARNING** на плагин (не на команду) с именами команд без
   контракта. Не модель — одна строка ERROR с именем типа, регистрация без контракта; `contract: None` — как
-  «ключа нет». Тест: `tests/test_plugin_command_contract.py`.
+  «ключа нет». Пустое или нестроковое имя пропускается до регистрации. Существующая модель
+  с `params_in_data=False` конфликтует с командой плагина. Команды и их контракты живут до
+  завершения процесса, `shutdown` плагина их не снимает. См. `tests/test_plugin_command_contract.py`.
+* Для `metadata.operation` вызов `introspect.capabilities` отдаёт копию описания результата.
+  У `mode="async"` обязательны непустые строки `key`, `output`, `type`. У `mode="sync"`
+  результат в ответе. В обоих случаях возможны `order_by` (строка) и `stop_class` (bool).
+  Неполное описание пропускается. Допуск проверяет поставщик на выбранном устройстве.
 
 Двойники: `testing.MockCommandManager.command_options` и `PluginTestBench.registered_command_options` хранят
 именованные опции. Тесты: `tests/test_plugin_command_options.py` (автор), `tests/test_plugin_command_options_acceptance.py`

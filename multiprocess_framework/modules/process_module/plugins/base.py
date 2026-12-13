@@ -1801,7 +1801,11 @@ class ProcessModulePlugin(ABC):
         # F8f (Д1): имена команд, чей контракт не поставлен из-за отсутствия реестра — один WARNING
         # на весь вызов после цикла (на плагин, не на команду).
         without_registry: list[str] = []
+        registry = None
         for cmd_name, method_name in self.commands.items():
+            if not isinstance(cmd_name, str) or not cmd_name.strip():
+                ctx.log_error(f"Plugin '{self.name}': имя команды должно быть непустой строкой")
+                continue
             method = getattr(self, method_name, None)
             if method is None:
                 ctx.log_error(f"Plugin '{self.name}': команда '{cmd_name}' → метод '{method_name}' не найден")
@@ -1819,7 +1823,8 @@ class ProcessModulePlugin(ABC):
                     f"({type(contract).__name__}): регистрация без контракта"
                 )
                 contract = None
-            registry = self._command_contract_registry(ctx) if contract is not None else None
+            if contract is not None and registry is None and not without_registry:
+                registry = self._command_contract_registry(ctx)
             if contract is None or registry is None:
                 if contract is not None:
                     without_registry.append(cmd_name)
@@ -1844,8 +1849,12 @@ class ProcessModulePlugin(ABC):
             if existing is not None and existing.schema is not contract:
                 raise ValueError(
                     f"Plugin '{self.name}': контракт команды '{cmd_name}' уже занят другой моделью "
-                    f"({existing.schema.__name__} != {contract.__name__})"
+                    f"({type.__getattribute__(existing.schema, '__name__')} != "
+                    f"{type.__getattribute__(contract, '__name__')})"
                 )
+
+            if existing is not None and not existing.params_in_data:
+                raise ValueError(f"Plugin '{self.name}': контракт команды '{cmd_name}' требует params_in_data=True")
 
             if not options:
                 # Без опций — вызов байт в байт как до хука command_options (два позиционных, без именованных)
@@ -1856,7 +1865,7 @@ class ProcessModulePlugin(ABC):
                 continue
             # Повтор той же модели с истинным params_in_data — no-op: у реестра повтор без override
             # бросает и на ту же модель (Д1).
-            if existing is not None and existing.params_in_data:
+            if existing is not None:
                 continue
             registry.register(cmd_name, contract, params_in_data=True)
 
@@ -1977,18 +1986,22 @@ class ProcessModulePlugin(ABC):
         транспорта нет — ``None``: команды регистрируются без контракта (один WARNING на плагин у
         вызывающего). Замок не нужен: boot() идёт до системных потоков.
         """
-        services = getattr(ctx, "services", None)
-        registry = getattr(services, "contract_registry", None) if services is not None else None
-        if registry is None and getattr(services, "router_manager", None) is not None:
-            from ...message_module.contracts.registry import MessageContractRegistry
+        try:
+            services = getattr(ctx, "services", None)
+            registry = getattr(services, "contract_registry", None)
+            if registry is not None or getattr(services, "router_manager", None) is None:
+                return registry
+        except Exception:  # noqa: BLE001 — сервисы могут не разрешать чтение свойства
+            return None
 
-            created = MessageContractRegistry()
-            try:
-                services.contract_registry = created
-            except Exception:  # noqa: BLE001 — не все services допускают set-атрибут
-                return None
-            registry = created
-        return registry
+        from ...message_module.contracts.registry import MessageContractRegistry
+
+        created = MessageContractRegistry()
+        try:
+            services.contract_registry = created
+        except Exception:  # noqa: BLE001 — не все services допускают set-атрибут
+            return None
+        return created
 
     def _register_command_with_options(
         self, ctx: PluginContext, cmd_name: str, method: Callable, options: dict[str, Any]
@@ -2026,8 +2039,11 @@ class ProcessModulePlugin(ABC):
             )
         # F1t Д2а: metadata и expects_full_message — свойства обработчика (его подписи), не исполнителя: сохраняются
         fallback = {key: options[key] for key in ("metadata", "expects_full_message") if key in options}
-        cm.register_command(cmd_name, method, **fallback)
-        return True
+        # F8f: запасной путь уже не гарантирует объявленные порядок и класс остановки.
+        metadata = fallback.get("metadata")
+        if isinstance(metadata, dict) and "operation" in metadata:
+            fallback["metadata"] = {key: value for key, value in metadata.items() if key != "operation"}
+        return cm.register_command(cmd_name, method, **fallback) is not False
 
     def cmd_set_config(self, data: dict) -> dict:
         """Generic handler для bridge.on_field_set → applied dict из GUI.

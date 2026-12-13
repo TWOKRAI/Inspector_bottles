@@ -73,6 +73,32 @@ _SINK_SESSION_PREFIX = {
 _SINK_GLOB_METACHARS = "*?["
 
 
+def _operation_manifest(raw: Any) -> dict[str, str | bool] | None:
+    """Публичные поля результата команды. Неполное описание нельзя использовать для привязки."""
+    if type(raw) is not dict:
+        return None
+    mode = raw.get("mode")
+    if type(mode) is not str or mode not in ("sync", "async"):
+        return None
+    result: dict[str, str | bool] = {"mode": mode}
+    if mode == "async":
+        for field in ("key", "output", "type"):
+            value = raw.get(field)
+            if type(value) is not str or not value.strip():
+                return None
+            result[field] = value
+    if "order_by" in raw:
+        order = raw["order_by"]
+        if type(order) is not str or not order.strip():
+            return None
+        result["order_by"] = order
+    if "stop_class" in raw:
+        if type(raw["stop_class"]) is not bool:
+            return None
+        result["stop_class"] = raw["stop_class"]
+    return result
+
+
 def _sink_catalog(target: Any) -> list[str]:
     """Каталог имён приёмников плоскости — множество, по которому раскрывается узор.
 
@@ -1071,6 +1097,9 @@ class BuiltinCommands:
                     contract = registry.get(name) if (registry is not None and name) else None
                     if contract is not None:
                         entry["params_schema"] = params_schema_of(contract.schema)
+                    operation = _operation_manifest(meta.get("operation"))
+                    if operation is not None:
+                        entry["operation"] = operation
                     commands.append(entry)
             except Exception as exc:  # noqa: BLE001
                 return {"success": False, "reason": f"command_manager: {exc}"}
