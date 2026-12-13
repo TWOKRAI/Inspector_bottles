@@ -1,0 +1,23 @@
+# Локальная среда и настройки
+/.venv/
+/.env
+/.env.*
+!/.env.example
+/config/local/
+
+# Рабочие данные и результаты
+/data/
+/logs/
+/out/
+/build/
+/dist/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/

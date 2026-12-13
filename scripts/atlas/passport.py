@@ -447,24 +447,46 @@ class _Ctx:
     tree: Tree
     facts: dict[str, FileFacts]
     links: Links
+    import_index: ImportIndex
     _rows: list[dict] | None = None
     _ranks: dict[tuple[str, str], int] = field(default_factory=dict)
     _asts: dict[str, ast.Module | None] = field(default_factory=dict)  # разбор файла один раз на `_Ctx` (4.6a)
 
     @classmethod
-    def open(cls, root: Path, ref: str, exclude: tuple[str, ...], *, with_links: bool = True) -> _Ctx:
+    def open(
+        cls,
+        root: Path,
+        ref: str,
+        exclude: tuple[str, ...],
+        *,
+        with_links: bool = True,
+        import_roots: tuple[str, ...] = (".",),
+    ) -> _Ctx:
         """`with_links=False` — без `build_links` (пустой `Links`): `map` связей символов не читает (~0,5-1 с)."""
         root = Path(root)
         exclude = _norm_exclude(exclude, root)
         sha = resolve(root, ref)
         tree = Tree(root, sha)
-        paths = sorted(p for p in tree.oids() if p.endswith(".py") and not _excluded(p, exclude))
+        tracked = tree.oids()
+        import_roots = tuple(dict.fromkeys(norm_path(path, root) for path in import_roots))
+        for prefix in import_roots:
+            if prefix != "." and not any(path.startswith(prefix + "/") for path in tracked):
+                raise AtlasError("atlas: --import-root: каталог отсутствует в выбранной ревизии")
+        paths = sorted(p for p in tracked if p.endswith(".py") and not _excluded(p, exclude))
         con = store.connect(root / "data" / "atlas.sqlite")  # кэш фактов `scan_cache`: тёплый вызов не разбирает
         try:
             facts = scan(tree, paths, cache=con).facts
         finally:
             con.close()
-        return cls(root, sha, tree, facts, build_links(facts) if with_links else Links())
+        index = ImportIndex(facts, import_roots)
+        return cls(root, sha, tree, facts, build_links(facts, index=index) if with_links else Links(), index)
+
+    def describe_imports(self, record: dict) -> dict:
+        if self.import_index.ambiguities:
+            record["status"]["import_ambiguities"] = {
+                name: paths.copy() for name, paths in self.import_index.ambiguities.items()
+            }
+        return record
 
     def rows(self) -> list[dict]:
         if self._rows is None:
@@ -855,14 +877,13 @@ class _Ctx:
         `ImportIndex.resolve(...).status == "internal"`; цель через `__init__.py` — сам `__init__.py` (реэкспорт
         дальше не разворачивается). Импортёр с `skip(путь)` пропускается (проверка — только у файлов с попаданием).
         """
-        index = ImportIndex(self.facts)
         out: list[tuple[str, int, tuple[str, ...]]] = []
         for path, facts in self.facts.items():
             if _scope(path) != "prod":
                 continue
             found = []
             for rec in facts.imports:
-                resolved = index.resolve(path, rec)
+                resolved = self.import_index.resolve(path, rec)
                 if resolved.status != "internal":
                     continue
                 hit = tuple(dict.fromkeys(p for p, _ in resolved.targets if p in targets))
@@ -1485,7 +1506,9 @@ def _render_map(passport: dict, budget: int, show_all: frozenset[str], full: boo
     return _emit(fixed, budget, show_all, full, MAP_SHOW_ALL)
 
 
-def build_passport(root: Path, ref: str, ident: str, *, exclude: tuple[str, ...] = ()) -> dict:
+def build_passport(
+    root: Path, ref: str, ident: str, *, exclude: tuple[str, ...] = (), import_roots: tuple[str, ...] = (".",)
+) -> dict:
     """Паспорт одного символа (структура — в докстринге модуля).
 
     Pre: `ident` — полный идентификатор `путь::qualname` символа, определённого в ревизии `ref`, либо привязки имени
@@ -1498,10 +1521,13 @@ def build_passport(root: Path, ref: str, ident: str, *, exclude: tuple[str, ...]
     Raises: `tree.AtlasError`, если `ident` не найден в ревизии или файл символа в `exclude`; `ref` не разрешается в
         ревизию. Паспорт не бросает на файлах с `error`/`v2_error` — их символы не находятся.
     """
-    return _Ctx.open(root, ref, exclude).passport(ident)
+    ctx = _Ctx.open(root, ref, exclude, import_roots=import_roots)
+    return ctx.describe_imports(ctx.passport(ident))
 
 
-def build_map(root: Path, ref: str, target: str, *, exclude: tuple[str, ...] = ()) -> dict:
+def build_map(
+    root: Path, ref: str, target: str, *, exclude: tuple[str, ...] = (), import_roots: tuple[str, ...] = (".",)
+) -> dict:
     """Паспорт юнита или файла (`atlas map`; структура — в докстринге модуля, образцы — `map-form.md`).
 
     Pre: `target` — id строки реестра ревизии `ref` (`modules_for(Tree(root, sha))`) либо путь `.py` из
@@ -1540,7 +1566,8 @@ def build_map(root: Path, ref: str, target: str, *, exclude: tuple[str, ...] = (
         класс — `ref` не разрешается в ревизию (текст `resolve`). Исключение, не запись `{"error": ...}`: цель одна,
         частичного результата нет (в отличие от `passports_for`).
     """
-    return _Ctx.open(root, ref, exclude, with_links=False).map(target)
+    ctx = _Ctx.open(root, ref, exclude, with_links=False, import_roots=import_roots)
+    return ctx.describe_imports(ctx.map(target))
 
 
 def resolve_ident(root: Path, ref: str, ident: str, *, exclude: tuple[str, ...] = ()) -> list[str]:
@@ -1582,10 +1609,19 @@ def render_text(passport: dict, *, budget: int = 40, show_all: frozenset[str] = 
         raise ValueError(f"show_all: неизвестные разделы {sorted(unknown)}")
     kind = passport.get("kind")
     render = _render_map if is_map else _render_binding if kind == "binding" else _render
-    return render(passport, budget, frozenset(show_all), full)
+    ambiguities = passport["status"].get("import_ambiguities", {})
+    if not ambiguities:
+        return render(passport, budget, frozenset(show_all), full)
+    shown = list(ambiguities.items()) if full else list(ambiguities.items())[:3]
+    details = "; ".join(f"{name}: {', '.join(paths)}" for name, paths in shown)
+    rest = len(ambiguities) - len(shown)
+    summary = f"  неоднозначные модули: {details}" + (f"; ещё {rest}; --full" if rest else "")
+    return render(passport, budget - 1, frozenset(show_all), full) + "\n" + summary
 
 
-def passports_for(root: Path, ref: str, idents: list[str], *, exclude: tuple[str, ...] = ()) -> list[dict]:
+def passports_for(
+    root: Path, ref: str, idents: list[str], *, exclude: tuple[str, ...] = (), import_roots: tuple[str, ...] = (".",)
+) -> list[dict]:
     """Паспорта по списку идентификаторов, в порядке `idents`.
 
     Pre: `idents` — не пусто; каждый — `путь::qualname` или голое имя.
@@ -1596,7 +1632,7 @@ def passports_for(root: Path, ref: str, idents: list[str], *, exclude: tuple[str
         "candidates": [<путь::qualname>, ...]}` (больше одного; `candidates` отсортированы по пути; ключа нет у
         `not found`). Ошибка одного id не отменяет остальные: их паспорта полные. Дубли `idents` дают дубли записей.
     """
-    ctx = _Ctx.open(root, ref, exclude)
+    ctx = _Ctx.open(root, ref, exclude, import_roots=import_roots)
     out: list[dict] = []
     for ident in idents:
         found = ctx.resolve(ident)
@@ -1605,5 +1641,5 @@ def passports_for(root: Path, ref: str, idents: list[str], *, exclude: tuple[str
         elif len(found) > 1:
             out.append({"id": ident, "error": "ambiguous", "candidates": found})
         else:
-            out.append(ctx.passport(found[0]))
+            out.append(ctx.describe_imports(ctx.passport(found[0])))
     return out

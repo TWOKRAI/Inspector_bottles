@@ -856,20 +856,34 @@ def analyze_plan(name: str, main: Path, plan_dir: Path | None, rel: str, archive
 # ----------------------------------------------------------------------------- поиск планов
 
 
+def _plan_entry(entry: Path, archived: bool, root: Path) -> Plan | None:
+    if entry.is_file() and entry.suffix == ".md":
+        return analyze_plan(entry.stem, entry, None, entry.relative_to(root).as_posix(), archived)
+    if not entry.is_dir():
+        return None
+    main = entry / "plan.md"
+    if main.is_file():
+        source = main
+    elif any(path.is_file() for path in entry.glob("*.md")) or any(
+        path.is_file() and ID_RE.fullmatch(path.stem) for path in entry.glob("tasks/*.md")
+    ):
+        # У старых планов каталог может содержать Markdown-фазы, таблицы или отдельные задачи без plan.md.
+        source = entry
+    else:
+        return None
+    return analyze_plan(entry.name, main, entry, source.relative_to(root).as_posix(), archived)
+
+
 def _plan_entries(base: Path, archived: bool, root: Path) -> list[Plan]:
     plans: list[Plan] = []
     if not base.is_dir():
         return plans
     for entry in sorted(base.iterdir(), key=lambda p: p.name):
-        n = entry.name
-        if is_service_name(n):
+        if is_service_name(entry.name):
             continue
-        if entry.is_file() and entry.suffix == ".md":
-            plans.append(analyze_plan(entry.stem, entry, None, entry.relative_to(root).as_posix(), archived))
-        elif entry.is_dir():
-            main = entry / "plan.md"
-            rel = (main if main.is_file() else entry).relative_to(root).as_posix()
-            plans.append(analyze_plan(n, main, entry, rel, archived))
+        plan = _plan_entry(entry, archived, root)
+        if plan is not None:
+            plans.append(plan)
     return plans
 
 
@@ -884,12 +898,9 @@ def discover(root: Path) -> list[Plan]:
             if entry.is_dir() and QUARTER_RE.match(entry.name):
                 plans.extend(_plan_entries(entry, True, root))
             elif entry.name != "README.md":
-                if entry.is_file() and entry.suffix == ".md":
-                    plans.append(analyze_plan(entry.stem, entry, None, entry.relative_to(root).as_posix(), True))
-                elif entry.is_dir():
-                    main = entry / "plan.md"
-                    rel = (main if main.is_file() else entry).relative_to(root).as_posix()
-                    plans.append(analyze_plan(entry.name, main, entry, rel, True))
+                plan = _plan_entry(entry, True, root)
+                if plan is not None:
+                    plans.append(plan)
     return plans
 
 

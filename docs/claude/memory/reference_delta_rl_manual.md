@@ -24,5 +24,10 @@ Facts that change design (page = manual page label):
 - RSmasterRead/RSmasterWrite built-in RS-485 Modbus master (12-6); MotionStop decelerates with current Dec, DecL max 25000 (1-51, 2-8).
 - `goto` is a keyword → Lua ≥ 5.2. Also available: MovLR, MArchP/MArchL, ContinueCartesianJOG (non-blocking), OpenWorkSpace/WorkSpace, registerErrorHandleFile.
 
-DRAStudio has a "Virtual Robot" connect mode (Delta FAQ 2336); whether it runs Lua and serves Modbus TCP is unverified.
+DRAStudio has a "Virtual Robot" connect mode (Delta FAQ 2336). Checked 2026-12-07 (V1-00-07-65): it runs Lua and
+serves Modbus TCP on `127.0.0.1:504` unit 2; arm pose and joints are readable there from system registers without
+any robot program. Full facts, register addresses and probe tools: `robot/pc_platform_probe/VRC_SIMULATOR.md`.
+Trap (VRC only so far): one `TimerRead()` costs ~16 ms. Timing each call with it measured the timer itself
+(every call came out 15.6 ms; `ReadModbus` is really 0.025 ms). Time a whole series, read the timer before and after.
+
 All of the above is re-checked on hardware by `robot/pc_platform_probe/` (GATE-1). Related: [[project-work-order-2026-09-22-line-sim-then-pult]].

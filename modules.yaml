@@ -155,6 +155,15 @@ modules:
     docs: []
     parent: null
     purpose: "Общие регистры прототипа между плагинами и RegistersManager; сюда — менять shared-регистры"
+  - id: "prototype/splash"
+    paths: [
+      "multiprocess_prototype/splash/",
+    ]
+    layer: prototype
+    tier: null
+    docs: ["multiprocess_prototype/splash/README.md"]
+    parent: null
+    purpose: "Заставка запуска Inspector: окно, протокол и запуск отдельного процесса"
   - id: "prototype_root"
     paths: [
       "multiprocess_prototype/ARCHITECTURE.md",

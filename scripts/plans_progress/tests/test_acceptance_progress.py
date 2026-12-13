@@ -17,6 +17,7 @@ plans/2026-10-02_plans-progress-dashboard/design.md (разделы «Форма
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -526,6 +527,56 @@ def test_service_files_and_queue_dir_are_not_plans(make_root, plans_json):
         }
     )
     assert set(plans_json(root)) == {"2026-10-02_real"}
+
+
+@pytest.mark.parametrize("plan_base", ["plans", "plans/_archive", "plans/_archive/2026-Q4"])
+def test_html_artifact_directory_does_not_take_a_plan_anchor(make_root, progress, tmp_path, plan_base):
+    artifact = f"{plan_base}/ui-workspace-areas/phase-0-contract.html"
+    markdown = f"{plan_base}/ui-workspace-areas.md"
+    root = make_root({artifact: "<p>Exported contract</p>", markdown: plan_text("- Task 1.1: a [DONE]\n")})
+    result = progress(root, "--json")
+    assert result.returncode == 0, result.stderr
+    [plan] = json.loads(result.stdout)
+    assert (plan["path"], plan["done"], plan["total"], plan["anchor"]) == (
+        markdown,
+        1,
+        1,
+        "plan-ui-workspace-areas",
+    )
+    page = tmp_path / "summary.html"
+    assert progress(root, "--html", str(page)).returncode == 0
+    html = page.read_text(encoding="utf-8")
+    assert html.count('id="plan-ui-workspace-areas"') == 1
+    assert 'id="plan-ui-workspace-areas-2"' not in html
+    assert (root / artifact).read_text(encoding="utf-8") == "<p>Exported contract</p>"
+
+
+def test_directory_only_legacy_plans_and_genuine_same_names_are_retained(make_root, progress):
+    root = make_root(
+        {
+            "plans/same.md": plan_text("- Task 1.1: file [DONE]\n"),
+            "plans/same/plan.md": plan_text("- Task 2.1: directory [PENDING]\n"),
+            "plans/phased/phase-1-core.md": "### Task 1.1 — phase\n- [x] шаг\n",
+            "plans/task-files/tasks/1.1.md": "### Task 1.1 — one task\n- [x] шаг\n",
+            "plans/_archive/old/README.md": "# Старый план\n\nТолько проза.\n",
+        }
+    )
+    result = progress(root, "--json")
+    assert result.returncode == 0, result.stderr
+    plans = {plan["path"]: plan for plan in json.loads(result.stdout)}
+    assert set(plans) == {
+        "plans/same.md",
+        "plans/same/plan.md",
+        "plans/phased",
+        "plans/task-files",
+        "plans/_archive/old",
+    }
+    assert {plans[path]["anchor"] for path in ("plans/same.md", "plans/same/plan.md")} == {
+        "plan-same",
+        "plan-same-2",
+    }
+    assert plans["plans/phased"]["done"] == plans["plans/task-files"]["done"] == 1
+    assert plans["plans/_archive/old"]["archived"] is True
 
 
 def test_archived_plan_is_listed_with_flag_and_tally(make_root, plans_json):

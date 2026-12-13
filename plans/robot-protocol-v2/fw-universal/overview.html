@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Прошивка робота: дизайн</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<style>
+/* VOICE: technical document for colleagues, edited to be scanned, headings state the point.
+   IDEA: a controller drawing sheet: labelled blocks joined by wires, nothing decorative.
+   PICTURE: one hero diagram of tasks and transports, then one figure per mechanism.
+   COLOUR: white and ink, one slate, safety yellow only behind key figures and the leaned-to option.
+   TYPE: Manrope 700 for headings, Manrope 400/500 for text, 17px body, lines under 70 characters.
+   LAYOUT: content up to 1240px, full-width bands, wide figures and tables scroll, wordy tables stack. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--mut:light-dark(#46525e,#a9b6c3);--line:light-dark(#c8d0d7,#38424c);--soft:light-dark(#f2f4f6,#171d23);--y:#ffd84a;--on-y:#101418}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.55 Manrope,system-ui,"Segoe UI",sans-serif}
+.w{max-width:1240px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+.band{padding:44px 0}
+.alt{background:var(--soft)}
+h1,h2,h3{font-family:Manrope,system-ui,sans-serif;font-weight:700;line-height:1.22;margin:0 0 .55em}
+h1{font-size:clamp(27px,4.2vw,44px);max-width:23em}
+h2{font-size:clamp(23px,3vw,31px);max-width:30em}
+h3{font-size:19px;margin-top:2em}
+p,li{max-width:68ch}
+p{margin:0 0 1em}
+ul,ol{padding-left:1.25em;margin:0 0 1em}
+li{margin-bottom:.35em}
+a{color:inherit}
+code{font-family:ui-monospace,Consolas,monospace;font-size:.9em;overflow-wrap:anywhere}
+.lead{font-size:19px;max-width:62ch;margin-bottom:.6em}
+.sub{font-size:15px;color:var(--mut);margin:0}
+.hd{padding:36px 0 22px}
+.nav{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--bg);font-size:15.5px;font-weight:500}
+.nav .w{display:flex;flex-wrap:wrap;gap:4px 22px;padding-top:10px;padding-bottom:10px}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:5}}
+.fig{margin:22px 0}
+figure{margin:0}
+figcaption{font-size:15px;color:var(--mut);max-width:80ch;margin-top:10px}
+.hint{display:none;font-size:14px;color:var(--mut);margin:0 0 6px}
+@media(max-width:899px){.hint{display:block}}
+.sc{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+svg{display:block;width:100%;height:auto;color:var(--ink)}
+svg text{font:500 12px Manrope,system-ui,sans-serif;fill:currentColor}
+svg .b{font-weight:700;font-size:13px}
+svg .s{font-size:11px;fill:var(--mut)}
+svg .y{fill:var(--on-y)}
+svg .bx{fill:var(--bg);stroke:currentColor;stroke-width:1.4}
+svg .hl{fill:var(--y)}
+svg .pn{fill:none;stroke:var(--line);stroke-width:1.2}
+svg .ln{fill:none;stroke:currentColor;stroke-width:1.5}
+svg .d{stroke-dasharray:6 4}
+svg .lb{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+svg .life{stroke:var(--line);stroke-dasharray:4 4;fill:none}
+svg .fr{fill:none;stroke:var(--mut);stroke-dasharray:3 3}
+svg .nt{fill:var(--soft);stroke:var(--line)}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:4px;background:var(--bg);margin:16px 0 22px}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:15.5px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-top:1px solid var(--line);min-width:0}
+th{font-weight:700;font-size:14.5px;color:var(--mut);border-top:0}
+td ul{margin:0;padding-left:1.1em}
+td li{margin-bottom:.2em}
+td:first-child{font-weight:600}
+.m{font-size:13px;font-weight:600;padding:0 5px;border:1px solid var(--ink);border-radius:3px;white-space:nowrap;line-height:1.5}
+.m.a{border-color:var(--mut);color:var(--mut)}
+.m.u{border-style:dashed;border-color:var(--mut)}
+.k{background:var(--y);color:var(--on-y);padding:0 .25em;font-weight:700}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px 36px}
+.cols>*{min-width:0}
+.cols table{min-width:0}
+.st{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px;margin:8px 0 8px}
+.st div{border:1px solid var(--line);background:var(--bg);padding:14px 16px;min-width:0}
+.st b{font-size:34px;line-height:1.15;display:inline-block;margin-bottom:6px}
+.st span{display:block;font-size:15px;color:var(--mut)}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.q{border:1px solid var(--line);background:var(--bg);padding:16px 18px;min-width:0}
+.q p{margin:0 0 .6em}
+.q p:last-child{margin:0}
+.rec{background:var(--y);color:var(--on-y);padding:2px 6px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.legend{font-size:15px;color:var(--mut)}
+.legend span{margin-right:6px}
+@media(max-width:599px){
+ .hd{display:flex;flex-direction:column}.hd .lead{order:4}.hd .sub{order:5}
+ table{min-width:0}
+ table.stack thead{display:none}
+ table.stack,table.stack tbody,table.stack tr,table.stack td{display:block;width:100%}
+ table.stack tr{border-top:1px solid var(--line);padding:6px 0}
+ table.stack tr:first-child{border-top:0}
+ table.stack td{border:0;padding:3px 12px}
+ table.stack td::before{content:attr(data-l);display:block;font-size:13px;font-weight:700;color:var(--mut)}
+ table.stack td:first-child::before{display:none}
+ table.stack td:first-child{font-size:16px}
+}
+@media(prefers-reduced-motion:no-preference){a{transition:opacity .15s}a:hover{opacity:.65}}
+</style>
+</head>
+<body>
+<header class="hd"><div class="w">
+<h1>Одна прошивка для робота: каждая команда получает ответ, каждое событие получает номер</h1>
+<p class="lead">Сторона ПК протокола v2 готова и покрыта тестами, прошивки v2 для контроллера нет. Мы пишем одну прошивку на Lua: один исполнитель для всех работ, два канала связи, ответ на каждую команду и события с номерами; первый шаг — проба платформы на виртуальном контроллере VRC.</p>
+<p class="sub">Проект на утверждение, 2026-12-07. Код не менялся, ни одна проба не выполнена: все числа ниже — оценки проекта.</p>
+</div></header>
+<nav class="nav" aria-label="Разделы"><div class="w">
+<a href="#now">Сейчас</a><a href="#design">Как будет</a><a href="#diff">Что меняется</a><a href="#roadmap">Дорожная карта</a><a href="#risks">Риски и пробы</a><a href="#owner">Вопросы владельцу</a><a href="#open">Что не проверено</a>
+</div></nav>
+
+<section class="band" style="padding-top:22px"><div class="w">
+<p class="hint">Схема шире экрана, её можно прокрутить вбок.</p>
+<figure class="fig"><div class="sc"><svg viewBox="0 0 1160 520" role="img" aria-label="Схема прошивки: ПК с драйвером и двумя каналами связи, контроллер с тремя задачами и файлом Platform" style="min-width:1068px">
+<defs><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<text x="10" y="22" class="b">Компьютер</text>
+<text x="490" y="22" class="b">Контроллер робота, прошивка на Lua</text>
+<rect class="pn" x="10" y="40" width="325" height="440" rx="4"/>
+<text x="24" y="59" class="s">ПК, процесс devices</text>
+<rect class="pn" x="490" y="40" width="255" height="440" rx="4"/>
+<text x="504" y="59" class="s">f3 · сервисная задача</text>
+<rect class="pn" x="755" y="40" width="170" height="250" rx="4"/>
+<text x="769" y="59" class="s">f1 · задача движения</text>
+<rect class="pn" x="755" y="300" width="170" height="95" rx="4"/>
+<text x="769" y="319" class="s">f2 · задача безопасности</text>
+<rect class="bx" x="30" y="72" width="220" height="40" rx="3"/>
+<text x="140.0" y="96.0" class="b" text-anchor="middle">GUI и backend_ctl</text>
+<rect class="bx" x="30" y="135" width="220" height="40" rx="3"/>
+<text x="140.0" y="159.0" class="b" text-anchor="middle">Хаб приборов</text>
+<rect class="bx" x="262" y="135" width="63" height="40" rx="3"/>
+<text x="293.5" y="159.0" class="b" text-anchor="middle">Журнал</text>
+<rect class="bx" x="30" y="198" width="220" height="40" rx="3"/>
+<text x="140.0" y="222.0" class="b" text-anchor="middle">Драйвер robot_driver_v2</text>
+<rect class="bx" x="30" y="252" width="220" height="44" rx="3"/>
+<text x="140.0" y="270.5" class="b" text-anchor="middle">RobotSession</text>
+<text x="140.0" y="285.5" class="s" text-anchor="middle">одна модель сообщений</text>
+<rect class="bx d" x="30" y="320" width="220" height="40" rx="3"/>
+<text x="140.0" y="344.0" class="b" text-anchor="middle">SocketChannel</text>
+<rect class="bx" x="30" y="385" width="220" height="40" rx="3"/>
+<text x="140.0" y="409.0" class="b" text-anchor="middle">ModbusChannel</text>
+<path class="ln" d="M140 112 V135" marker-end="url(#aa)"/>
+<text x="148" y="127" class="s lb" text-anchor="start">операция</text>
+<path class="ln" d="M140 175 V198" marker-end="url(#aa)"/>
+<text x="148" y="190" class="s lb" text-anchor="start">вызов драйвера</text>
+<path class="ln" d="M140 238 V252" marker-end="url(#aa)"/>
+<text x="148" y="249" class="s lb" text-anchor="start">команды и опрос</text>
+<path class="ln" d="M250 155 H262" marker-end="url(#aa)"/>
+<text x="292" y="190" class="s lb" text-anchor="middle">admit, outcome</text>
+<text x="292" y="203" class="s lb" text-anchor="middle">+ события WARN</text>
+<path class="ln d" d="M140 296 V320" marker-end="url(#aa)"/>
+<text x="148" y="312" class="s lb" text-anchor="start">сообщения</text>
+<path class="ln" d="M30 274 H20 V405 H30" marker-end="url(#aa)"/>
+<path class="ln d" d="M250 340 H500" marker-end="url(#aa)" marker-start="url(#aa)"/>
+<text x="375" y="332" class="s lb" text-anchor="middle">TCP-сокет, строки с CRC</text>
+<text x="375" y="354" class="s lb" text-anchor="middle">после пробы S7</text>
+<path class="ln" d="M250 405 H500" marker-end="url(#aa)" marker-start="url(#aa)"/>
+<text x="375" y="397" class="lb" text-anchor="middle">CMD, STOP, HB, REC  →</text>
+<text x="375" y="420" class="lb" text-anchor="middle">←  RES, TLM, EVT (кольцо ev_seq)</text>
+<rect class="bx hl" x="500" y="75" width="210" height="50" rx="3"/>
+<text x="605.0" y="96.5" class="b y" text-anchor="middle">Telemetry и EventLog</text>
+<text x="605.0" y="111.5" class="s y" text-anchor="middle">кольцо событий, 32 записи</text>
+<rect class="bx" x="500" y="150" width="210" height="50" rx="3"/>
+<text x="605.0" y="171.5" class="b" text-anchor="middle">StreamIntake</text>
+<text x="605.0" y="186.5" class="s" text-anchor="middle">приём потока записей</text>
+<rect class="bx" x="500" y="225" width="210" height="50" rx="3"/>
+<text x="605.0" y="246.5" class="b" text-anchor="middle">Dispatcher и Ops</text>
+<text x="605.0" y="261.5" class="s" text-anchor="middle">проверка и ответ</text>
+<rect class="bx d" x="500" y="320" width="210" height="40" rx="3"/>
+<text x="605.0" y="344.0" class="b" text-anchor="middle">SocketChannel</text>
+<rect class="bx" x="500" y="385" width="210" height="40" rx="3"/>
+<text x="605.0" y="409.0" class="b" text-anchor="middle">ModbusChannel</text>
+<path class="ln" d="M605 225 V200" marker-end="url(#aa)"/>
+<text x="612" y="217" class="s lb" text-anchor="start">REC</text>
+<path class="ln d" d="M710 340 H722"/>
+<path class="ln" d="M710 405 H722 V262 H710" marker-end="url(#aa)"/>
+<text x="716" y="303" class="s lb" text-anchor="end">CMD, REC</text>
+<rect class="bx" x="775" y="75" width="130" height="50" rx="3"/>
+<text x="840.0" y="96.5" class="b" text-anchor="middle">Routines</text>
+<text x="840.0" y="111.5" class="s" text-anchor="middle">встроенные программы</text>
+<rect class="bx hl" x="775" y="150" width="130" height="50" rx="3"/>
+<text x="840.0" y="171.5" class="b y" text-anchor="middle">Exec и Interp</text>
+<text x="840.0" y="186.5" class="s y" text-anchor="middle">один исполнитель</text>
+<rect class="bx" x="775" y="225" width="130" height="50" rx="3"/>
+<text x="840.0" y="246.5" class="b" text-anchor="middle">JobRunner</text>
+<text x="840.0" y="261.5" class="s" text-anchor="middle">один итог на задание</text>
+<path class="ln" d="M840 125 V150" marker-end="url(#aa)"/>
+<text x="848" y="142" class="s lb" text-anchor="start">по номеру</text>
+<path class="ln" d="M840 225 V200" marker-end="url(#aa)"/>
+<text x="848" y="217" class="s lb" text-anchor="start">шаги задания</text>
+<path class="ln" d="M710 175 H775" marker-end="url(#aa)"/>
+<text x="742" y="169" class="s lb" text-anchor="middle">очередь</text>
+<path class="ln" d="M710 240 H775" marker-end="url(#aa)"/>
+<text x="742" y="234" class="s lb" text-anchor="middle">задание</text>
+<rect class="bx" x="775" y="330" width="130" height="46" rx="3"/>
+<text x="840.0" y="349.5" class="b" text-anchor="middle">Safety</text>
+<text x="840.0" y="364.5" class="s" text-anchor="middle">стоп, сторож, зона</text>
+<path class="ln" d="M605 425 V452 H840 V376" marker-end="url(#aa)"/>
+<text x="722" y="446" class="s lb" text-anchor="middle">STOP с любого канала</text>
+<path class="ln" d="M905 345 H940 V185 H905" marker-end="url(#aa)"/>
+<text x="946" y="255" class="s lb" text-anchor="start">флаг</text>
+<text x="946" y="268" class="s lb" text-anchor="start">стопа</text>
+<rect class="bx" x="990" y="75" width="85" height="200" rx="3"/>
+<text x="1032.5" y="156.5" class="b" text-anchor="middle">Platform</text>
+<text x="1032.5" y="171.5" class="s" text-anchor="middle">единственный</text>
+<text x="1032.5" y="186.5" class="s" text-anchor="middle">файл с API</text>
+<text x="1032.5" y="201.5" class="s" text-anchor="middle">DRAStudio</text>
+<path class="ln" d="M905 160 H990" marker-end="url(#aa)"/>
+<text x="947" y="154" class="s lb" text-anchor="middle">MovL, DO</text>
+<path class="ln" d="M905 365 H1010 V275" marker-end="url(#aa)"/>
+<text x="957" y="359" class="s lb" text-anchor="middle">MotionStop</text>
+<rect class="bx" x="990" y="400" width="85" height="90" rx="3"/>
+<text x="1032.5" y="434.0" class="b" text-anchor="middle">Манипулятор,</text>
+<text x="1032.5" y="449.0" class="s" text-anchor="middle">входы и выходы,</text>
+<text x="1032.5" y="464.0" class="s" text-anchor="middle">лента, ПЧ</text>
+<path class="ln" d="M1058 275 V400" marker-end="url(#aa)"/>
+<text x="1066" y="330" class="s lb" text-anchor="start">команды,</text>
+<text x="1066" y="343" class="s lb" text-anchor="start">входы</text>
+<rect class="hl bx" x="10" y="497" width="14" height="14"/>
+<text x="32" y="508" class="s">Новое: кольцо событий с номерами и единый исполнитель.</text>
+<text x="480" y="508" class="s">Пунктир: канал сокета, включается после пробы S7.</text>
+</svg></div>
+<figcaption>Протокол один, транспортов два; к API DRAStudio обращается один файл Platform; все работы идут через один исполнитель Exec. Стоп принимается с любого канала.</figcaption></figure>
+<p class="legend"><span>Метки фактов платформы:</span> <span class="m">VERIFIED</span> доказано работой v1 на железе или кодом. <span class="m a">MANUAL</span> так написано в мануале RL 2024. <span class="m u">UNVERIFIED</span> гипотеза до пробы.</p>
+</div></section>
+
+<section class="band alt" id="now"><div class="w">
+<h2>Сейчас v1 работает, но не отвечает на команды, а прошивки v2 нет</h2>
+<div class="st">
+<div><b class="k">1194</b><span>строки в <code>robot/main_actual.lua</code>: один файл, глобальные переменные</span></div>
+<div><b class="k">≈950</b><span>тестов стороны ПК в <code>robot_comm</code>: клиент, симулятор, драйвер</span></div>
+<div><b class="k">0 из 7</b><span>задач прошивки v2 начато: T4.0–T4.6, в <code>robot/v2</code> только шапка и сгенерированные таблицы</span></div>
+</div>
+
+<h3>Прошивка v1 на роботе</h3>
+<p>Файлы <code>robot/main_actual.lua</code> и <code>robot/universal3/cvt_universal_full.lua</code>; драйвер на ПК — <code>Services/device_hub/drivers/robot_driver.py</code>.</p>
+<div class="tw"><table class="stack"><thead><tr><th>Тема</th><th>Как сделано</th><th>Что из этого следует</th></tr></thead><tbody>
+<tr><td>Связь</td><td>Контроллер — сервер Modbus TCP, порт 502, unit 2; Lua сокет не слушает (02 §2.3).</td><td>Транспорт один.</td></tr>
+<tr><td>Команды</td><td>ПК пишет поля и флаг последним (<code>pc_full.py:182-194</code>); Lua обнуляет флаг и исполняет; готовность — флаг «свободен» или «занят 1→0».</td><td>Номера запроса, отказа и кода ошибки нет (02 §2.4).</td></tr>
+<tr><td>Режимы</td><td>Регистр режима: 0 лента, 1 рисование, 2 ручной, 3 возврат, 4 смена инструмента (<code>main_actual.lua:922-923</code>).</td><td>Новая работа — новый режим и новый код в Lua.</td></tr>
+<tr><td>Задачи</td><td><code>MultiTask(Motion, Mirror)</code> (<code>:1184</code>) <span class="m">VERIFIED</span>; общие данные — глобальные переменные без блокировок.</td><td><code>Mirror</code> работает во время хода (<code>:842-843</code>) <span class="m">VERIFIED</span>; в простое — <span class="m u">UNVERIFIED</span>.</td></tr>
+<tr><td>Рисование</td><td>До 100 точек за проход (02 §2.7); запись в регистры между ходами со сглаживанием рвёт сглаживание (<code>:576-581</code>, <code>:594</code>) <span class="m">VERIFIED</span>.</td><td>Длинный рисунок режется на проходы.</td></tr>
+<tr><td>Перенос диска</td><td><code>run_job</code> (<code>:484-516</code>); захват и отпускание по таймеру 0,4 с, датчика нет (<code>:134</code>, <code>:489-490</code>, <code>:505-506</code>).</td><td>12 гипотез H1–H12, почему перенос неточен (02 §3).</td></tr>
+</tbody></table></div>
+
+<h3>Сторона ПК: готова, но исполнять её нечем</h3>
+<div class="cols"><ul>
+<li>Договор протокола — один файл <code>Services/robot_comm/protocols/delta_v2.yaml</code> (673 строки); из него генерируются таблицы для Python и для Lua.</li>
+<li>Клиент <code>RobotClientV2</code> (1278 строк), симулятор <code>sim_core_v2.py</code> (1711 строк), драйвер хаба <code>robot_driver_v2/</code>.</li>
+<li>Драйвер выбирает одна строка, <code>kinds.py:164</code>: поле <code>protocol: delta_v2</code> в рецепте даёт v2, любое другое — v1.</li>
+</ul><ul>
+<li>Рецепты букв уже выбирают драйвер v2 (<code>hikvision_letter_robot.yaml:61</code>); без прошивки v2 их исполняет только симулятор. Это вывод из исследования, на роботе не проверено.</li>
+<li>Шесть рецептов работают на драйвере v1.</li>
+<li>Проба платформы ждёт визита к роботу (<code>plan.md:77</code>).</li>
+</ul></div>
+
+<h3>Потоки данных сегодня</h3>
+<div class="tw"><table class="stack"><thead><tr><th>Поток</th><th>Путь</th><th>Чем подтверждается</th></tr></thead><tbody>
+<tr><td>Задание переноса, v1</td><td>конвейер кадров → <code>robot_io</code> → хаб → драйвер v1 → регистры <code>0x1100..</code>, <code>0x1140..</code> → <code>run_job</code></td><td>Флаг задания 1→0, затем «свободен» 0→1; кода ошибки нет.</td></tr>
+<tr><td>Рисунок, v1</td><td><code>robot_draw</code> → хаб → буфер точек <code>0x1420..</code> → <code>execute_path</code></td><td>«Занят» и число выполненных точек.</td></tr>
+<tr><td>Привод ленты (ПЧ)</td><td>ПК → регистры <code>0x1200..</code> → прошивка → RS-485 → ПЧ</td><td>Статус обновляется только по команде ПК (02 §2.6).</td></tr>
+<tr><td>Команда v2</td><td>хаб → <code>RobotDriverV2</code> → <code>RobotClientV2</code> → mailbox <code>0x1000..</code> → симулятор</td><td>Номер seq, ACK или NAK, счётчики <code>DONE_SEQ</code> и <code>ERR_EVT</code>; только на симуляторе.</td></tr>
+<tr><td>Рисунок v2</td><td>сценарий кусками по половине буфера, между кусками обмен с ПК (<code>protocol-spec.md:229-231</code>)</td><td>Итог каждого куска; только на симуляторе.</td></tr>
+<tr><td>Журнал</td><td>хаб и драйвер робота в журнал не пишут (05 §2); есть кольцо обмена <code>ExchangeLog</code> на 2000 строк</td><td>Ошибки прошивки v2 — одно последнее событие и счёт пропущенных (<code>client_v2.py:760</code>).</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="design"><div class="w">
+<h2>Как будет: один протокол, два канала, один исполнитель</h2>
+<div class="cols"><div>
+<h3 style="margin-top:0">Протокол и каналы</h3>
+<ul>
+<li>Протокол остаётся v2 и растёт до v2.1. Сообщение — тип и массив слов. Вниз идут <code>CMD</code>, <code>STOP</code>, <code>HB</code>, <code>LEASE</code>, <code>REC</code>, <code>BLK</code>; вверх — <code>RES</code>, <code>TLM</code>, <code>EVT</code>, <code>CREDIT</code>.</li>
+<li>Под протоколом два адаптера: Modbus (те же регистры, что сегодня) и сокет (строки с контрольной суммой, после пробы S7). Код выше канала не знает, каким проводом пришло сообщение.</li>
+<li>Командует один канал — держатель. Команда с другого канала получает NAK <code>E_NOT_OWNER</code>. Стоп принимается с любого канала и исполняется один раз.</li>
+<li>Транспорт выбирают три уровня: параметр прошивки <code>P_SOCK_ENABLE</code> (по умолчанию 0), рукопожатие <code>HELLO</code>, поле рецепта <code>transport</code>.</li>
+</ul></div><div>
+<h3 style="margin-top:0">Строение прошивки</h3>
+<ul>
+<li>Прошивка состоит из классов, один класс — один файл. С API DRAStudio работает один файл <code>Platform</code>; остальные получают его части в конструкторе, поэтому на ПК их проверяют с подделкой в <code>lupa</code>.</li>
+<li>У каждого данного один писатель, блокировок нет. Заявки — пара счётчиков «запрос/эхо», очереди — кольца «один пишет, один читает».</li>
+<li>Состояния по PackML вычисляются из фактов. Задание исполняется не более одного раза, автоповторов нет: повтор — только новой командой ПК.</li>
+<li>Прошивка сама серво не включает; включение — команда <code>SERVO(1)</code> от оператора.</li>
+</ul></div></div>
+
+<h3>Три задачи прошивки</h3>
+<div class="tw"><table class="stack"><thead><tr><th>Задача</th><th>Что исполняет</th><th>Что не проверено</th></tr></thead><tbody>
+<tr><td>f1 · движение (<code>Motion</code>)</td><td>Исполняет задание; в простое и в любом ожидании сама вызывает шаги сервисов.</td><td>Работает ли сервисная задача в простое: <span class="m u">UNVERIFIED</span>, проба S2.</td></tr>
+<tr><td>f2 · безопасность (<code>SafetyTask</code>)</td><td>Стоп, сторож по пульсу ПК, поводок, зона ленты; второй слой — таймаут связи в ПЧ.</td><td>—</td></tr>
+<tr><td>f3 · сервис (<code>ServiceTask</code>)</td><td>Каналы, диспетчер, приём потока, телеметрия, сброс событий, входы.</td><td>Блокирует ли приём сокета остальные задачи: <span class="m u">UNVERIFIED</span>, проба S7. Если да — <code>P_SOCK_ENABLE = 0</code>, код не меняется.</td></tr>
+</tbody></table></div>
+<p>Базовая раскладка — <code>MultiTask</code>: две функции <span class="m">VERIFIED</span> (<code>main_actual.lua:1184</code>), до десяти <span class="m a">MANUAL</span>. Целевая — <code>AuxTasks</code> <span class="m u">UNVERIFIED</span> (проба S4): те же сервисы в отдельных задачах. Сервис не знает, какая задача его крутит, поэтому переход не требует переписывания.</p>
+
+<h3>Одна команда: номер, ответ, итог</h3>
+<p>Каждая команда несёт номер <code>cmd_seq</code>. Прошивка проверяет команду до движения и всегда отвечает: принято или отказ с кодом. Итог длинной команды приходит событием с тем же номером. Стоп идёт мимо очереди команд.</p>
+<figure class="fig"><div class="sc"><svg viewBox="0 0 1030 840" role="img" aria-label="Последовательность одной команды: хаб, журнал, драйвер, диспетчер и исполнитель задания прошивки" style="min-width:947px">
+<defs><marker id="bb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="fr" x="11.0" y="248" width="1008.0" height="136" rx="3"/>
+<text x="19.0" y="264" class="s" text-anchor="start">проверка не прошла</text>
+<rect class="fr" x="21.0" y="524" width="988.0" height="100" rx="3"/>
+<text x="29.0" y="540" class="s" text-anchor="start">пока идёт движение</text>
+<rect class="fr" x="11.0" y="392" width="1008.0" height="352" rx="3"/>
+<text x="19.0" y="408" class="s" text-anchor="start">проверка прошла</text>
+<rect class="bx" x="25.0" y="8" width="130" height="44" rx="3"/>
+<text x="90" y="26.5" class="b" text-anchor="middle">Оператор или</text>
+<text x="90" y="41.5" class="s" text-anchor="middle">backend_ctl</text>
+<path class="life" d="M90 52 V834"/>
+<rect class="bx" x="185.0" y="8" width="130" height="44" rx="3"/>
+<text x="250" y="26.5" class="b" text-anchor="middle">Хаб</text>
+<text x="250" y="41.5" class="s" text-anchor="middle">приборов</text>
+<path class="life" d="M250 52 V834"/>
+<rect class="bx" x="340.0" y="8" width="130" height="44" rx="3"/>
+<text x="405" y="34.0" class="b" text-anchor="middle">Журнал</text>
+<path class="life" d="M405 52 V834"/>
+<rect class="bx" x="515.0" y="8" width="130" height="44" rx="3"/>
+<text x="580" y="26.5" class="b" text-anchor="middle">Драйвер и</text>
+<text x="580" y="41.5" class="s" text-anchor="middle">RobotSession</text>
+<path class="life" d="M580 52 V834"/>
+<rect class="bx" x="705.0" y="8" width="130" height="44" rx="3"/>
+<text x="770" y="26.5" class="b" text-anchor="middle">Dispatcher</text>
+<text x="770" y="41.5" class="s" text-anchor="middle">(прошивка)</text>
+<path class="life" d="M770 52 V834"/>
+<rect class="bx" x="875.0" y="8" width="130" height="44" rx="3"/>
+<text x="940" y="26.5" class="b" text-anchor="middle">JobRunner</text>
+<text x="940" y="41.5" class="s" text-anchor="middle">(прошивка)</text>
+<path class="life" d="M940 52 V834"/>
+<path class="ln" d="M93 90 H247" marker-end="url(#bb)"/>
+<text x="170" y="82" class="lb" text-anchor="middle">robot_routine_call</text>
+<path class="ln" d="M253 126 H402" marker-end="url(#bb)"/>
+<text x="328" y="118" class="lb" text-anchor="middle">admit</text>
+<path class="ln" d="M253 162 H577" marker-end="url(#bb)"/>
+<text x="415" y="154" class="lb" text-anchor="middle">операция драйвера</text>
+<path class="ln" d="M583 198 H767" marker-end="url(#bb)"/>
+<rect class="hl" x="620" y="177" width="110" height="16"/>
+<text x="675" y="190" class="y" text-anchor="middle">CMD, cmd_seq 117</text>
+<rect class="nt" x="600" y="214" width="340" height="26" rx="3"/>
+<text x="770" y="231" text-anchor="middle">проверка: держатель, состояние, аргументы, зона</text>
+<path class="ln" d="M767 296 H583" marker-end="url(#bb)"/>
+<text x="675" y="288" class="lb" text-anchor="middle">RES 117: NAK, код ошибки</text>
+<path class="ln" d="M577 332 H253" marker-end="url(#bb)"/>
+<text x="415" y="324" class="lb" text-anchor="middle">отказ с причиной</text>
+<path class="ln" d="M253 368 H402" marker-end="url(#bb)"/>
+<text x="328" y="360" class="lb" text-anchor="middle">outcome: failed</text>
+<path class="ln" d="M767 440 H583" marker-end="url(#bb)"/>
+<text x="675" y="432" class="lb" text-anchor="middle">RES 117: ACK</text>
+<path class="ln" d="M773 476 H937" marker-end="url(#bb)"/>
+<text x="855" y="468" class="lb" text-anchor="middle">задание</text>
+<path class="ln" d="M937 512 H583" marker-end="url(#bb)"/>
+<text x="760" y="504" class="lb" text-anchor="middle">JOB_START, ref 117</text>
+<path class="ln" d="M583 572 H767" marker-end="url(#bb)"/>
+<text x="675" y="564" class="lb" text-anchor="middle">HB, чтение телеметрии</text>
+<path class="ln" d="M767 608 H583" marker-end="url(#bb)"/>
+<text x="675" y="600" class="lb" text-anchor="middle">поза, шаг, события</text>
+<path class="ln" d="M937 656 H583" marker-end="url(#bb)"/>
+<rect class="hl" x="673" y="635" width="174" height="16"/>
+<text x="760" y="648" class="y" text-anchor="middle">JOB_END, ref 117, код, шаг</text>
+<path class="ln" d="M577 692 H253" marker-end="url(#bb)"/>
+<text x="415" y="684" class="lb" text-anchor="middle">итог</text>
+<path class="ln" d="M253 728 H402" marker-end="url(#bb)"/>
+<text x="328" y="720" class="lb" text-anchor="middle">outcome → admit</text>
+<path class="ln" d="M247 776 H93" marker-end="url(#bb)"/>
+<text x="170" y="768" class="lb" text-anchor="middle">ответ</text>
+<rect class="nt" x="200" y="792" width="800" height="26" rx="3"/>
+<text x="600" y="809" text-anchor="middle">Стоп идёт мимо очереди: STOP_REQ, Safety, MotionStop, эхо TLM_STOP_ACK</text>
+</svg></div>
+<figcaption>Команда получает номер, ответ ACK или NAK до движения и итог событием с тем же номером; хаб пишет в журнал одну пару admit и outcome.</figcaption></figure>
+<p>Ответ во время хода за один-два тика возможен, если вызов сервисной задачи не прерывается посередине <span class="m u">UNVERIFIED</span> (проба S3). Иначе остаётся правило v2: ответ в ближайшей точке опроса (<code>protocol-spec.md:126</code>).</p>
+
+<h3>Программы: источник правды на ПК, копия в контроллере</h3>
+<p>Инструкция одна — запись из 6 слов, как сегодня (<code>delta_v2.yaml:576-580</code>). Исполнитель один, источников четыре.</p>
+<div class="tw"><table class="stack"><thead><tr><th>Источник</th><th>Для чего</th><th>Где лежит</th></tr></thead><tbody>
+<tr><td>Одна команда</td><td>Ход в точку, домой, шаг.</td><td>Аргументы команды.</td></tr>
+<tr><td>Поток</td><td>Рисунок любой длины.</td><td>Кольцо 128 записей в регистрах, затем очередь 64 в ОЗУ.</td></tr>
+<tr><td>Слот</td><td>Смена инструмента, повторяемые программы.</td><td>Слот 0 сбрасываемый; слоты 1–8 по 64 записи в сохраняемой памяти.</td></tr>
+<tr><td>Встроенная программа</td><td>Перенос диска с ленты, тест-программы.</td><td>Функция Lua в прошивке, вызов по номеру.</td></tr>
+</tbody></table></div>
+<p>Хранить в контроллере или слать перед запуском — и то, и другое. Источник правды — ПК; контроллер держит копию с длиной и CRC. Перед запуском драйвер сверяет их и догружает программу при расхождении. Сохранение при выключении питания: <span class="m a">MANUAL</span>, на деле <span class="m u">UNVERIFIED</span> (проба S8). Если память не держит, программа догружается после каждого старта, проект не меняется.</p>
+<figure class="fig"><div class="sc"><svg viewBox="0 0 940 732" role="img" aria-label="Загрузка программы в слот с проверкой CRC и запуск с повтором" style="min-width:864px">
+<defs><marker id="cc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="fr" x="11.0" y="174" width="908.0" height="172" rx="3"/>
+<text x="19.0" y="190" class="s" text-anchor="start">слот пуст или CRC другой</text>
+<rect class="fr" x="11.0" y="500" width="908.0" height="102" rx="3"/>
+<text x="19.0" y="516" class="s" text-anchor="start">N циклов; при repeat 0 — до команды</text>
+<rect class="fr" x="11.0" y="610" width="908.0" height="64" rx="3"/>
+<text x="19.0" y="626" class="s" text-anchor="start">наладка</text>
+<rect class="bx" x="25.0" y="8" width="150" height="44" rx="3"/>
+<text x="100" y="26.5" class="b" text-anchor="middle">RobotDataStore</text>
+<text x="100" y="41.5" class="s" text-anchor="middle">(ПК, источник правды)</text>
+<path class="life" d="M100 52 V726"/>
+<rect class="bx" x="255.0" y="8" width="150" height="44" rx="3"/>
+<text x="330" y="26.5" class="b" text-anchor="middle">Драйвер и</text>
+<text x="330" y="41.5" class="s" text-anchor="middle">RobotSession</text>
+<path class="life" d="M330 52 V726"/>
+<rect class="bx" x="515.0" y="8" width="150" height="44" rx="3"/>
+<text x="590" y="26.5" class="b" text-anchor="middle">ProgramStore</text>
+<text x="590" y="41.5" class="s" text-anchor="middle">(прошивка)</text>
+<path class="life" d="M590 52 V726"/>
+<rect class="bx" x="755.0" y="8" width="150" height="44" rx="3"/>
+<text x="830" y="26.5" class="b" text-anchor="middle">Interp и Exec</text>
+<text x="830" y="41.5" class="s" text-anchor="middle">(прошивка)</text>
+<path class="life" d="M830 52 V726"/>
+<path class="ln" d="M327 90 H103" marker-end="url(#cc)"/>
+<text x="215" y="82" class="lb" text-anchor="middle">взять программу и её CRC</text>
+<path class="ln" d="M333 126 H587" marker-end="url(#cc)"/>
+<text x="460" y="118" class="lb" text-anchor="middle">PROG_INFO, слот 3</text>
+<path class="ln" d="M587 162 H333" marker-end="url(#cc)"/>
+<text x="460" y="154" class="lb" text-anchor="middle">годность, длина, CRC, id</text>
+<path class="ln" d="M333 222 H587" marker-end="url(#cc)"/>
+<text x="460" y="214" class="lb" text-anchor="middle">PROG_BEGIN, слот 3</text>
+<path class="ln" d="M333 258 H587" marker-end="url(#cc)"/>
+<text x="460" y="250" class="lb" text-anchor="middle">записи по 6 слов в регион слота</text>
+<path class="ln" d="M333 294 H587" marker-end="url(#cc)"/>
+<text x="460" y="286" class="lb" text-anchor="middle">PROG_COMMIT: длина, CRC, id</text>
+<path class="ln" d="M587 330 H333" marker-end="url(#cc)"/>
+<text x="460" y="322" class="lb" text-anchor="middle">ACK или NAK E_SLOT</text>
+<rect class="nt" x="230" y="358" width="470" height="26" rx="3"/>
+<text x="465" y="375" text-anchor="middle">слот совпал: загрузка не нужна</text>
+<path class="ln" d="M333 416 H587" marker-end="url(#cc)"/>
+<text x="460" y="408" class="lb" text-anchor="middle">аргументы в блок PARG</text>
+<path class="ln" d="M333 452 H827" marker-end="url(#cc)"/>
+<text x="580" y="444" class="lb" text-anchor="middle">PROG_RUN: слот 3, repeat N</text>
+<path class="ln" d="M827 488 H333" marker-end="url(#cc)"/>
+<text x="580" y="480" class="lb" text-anchor="middle">ACK, затем JOB_START</text>
+<rect class="nt" x="705" y="528" width="200" height="26" rx="3"/>
+<text x="805" y="545" text-anchor="middle">инструкции 1..K через Exec</text>
+<path class="ln" d="M827 586 H333" marker-end="url(#cc)"/>
+<text x="580" y="578" class="lb" text-anchor="middle">TLM_PROG_CYCLE и метки MARK</text>
+<path class="ln" d="M333 658 H827" marker-end="url(#cc)"/>
+<text x="580" y="650" class="lb" text-anchor="middle">STATE_CMD: HOLD, STEP, UNHOLD, CYCLE_END</text>
+<path class="ln" d="M827 706 H333" marker-end="url(#cc)"/>
+<text x="580" y="698" class="lb" text-anchor="middle">JOB_END: итог и число циклов</text>
+</svg></div>
+<figcaption>ПК сверяет длину и CRC слота и догружает программу только при расхождении; цикл идёт в прошивке без пересылки на каждом круге.</figcaption></figure>
+<h3>Поток рисунка</h3>
+<ol>
+<li><code>STREAM_OPEN</code> открывает поток.</li>
+<li>ПК пишет записи пачками, пока в кольце есть место (правило окна: <code>pushed − taken &lt; 128</code>).</li>
+<li>Сервисная задача, не задача движения, проверяет каждую запись и кладёт её в очередь в ОЗУ.</li>
+<li>Ход со сглаживанием выдаётся, только когда следующая запись уже в очереди.</li>
+<li>Очередь опустела: робот останавливается точно в точке, пишет <code>STREAM_UNDERRUN</code> и ждёт. Форма рисунка не страдает, страдает только время.</li>
+</ol>
+<p>Оценка <span class="m u">UNVERIFIED</span> до замера: загрузка 200–800 записей в секунду; цель приёмки — <span class="k">30 ходов в секунду</span> без опустошений на 2000 точках. Рвёт ли сглаживание чтение регистров сервисной задачей, неизвестно <span class="m u">UNVERIFIED</span> (проба S6); запись из задачи движения рвёт <span class="m">VERIFIED</span> (<code>main_actual.lua:576-581</code>).</p>
+
+<h3>События, логи и журнал</h3>
+<ul>
+<li>Прошивка нумерует события и кладёт их в кольцо на 32 записи; ПК читает по номеру. Потеря считается и записывается.</li>
+<li>Уровень логов и набор источников меняются на ходу; выключенный уровень стоит одно сравнение числа.</li>
+<li>В журнал пишет хаб: одна пара «допуск, исход» на команду, программу или рисунок. Рисунок в 2000 ходов даёт 2 записи, а не 2000.</li>
+<li>События уровня WARN и выше идут в журнал, подробные — в кольцо обмена и лог-файл.</li>
+</ul>
+<figure class="fig"><div class="sc"><svg viewBox="0 0 1140 592" role="img" aria-label="Путь события: сегодня счётчики и одно последнее событие, дальше кольцо с номерами ev_seq, хаб и журнал" style="min-width:1050px">
+<defs><marker id="dd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="pn" x="10" y="10" width="1120" height="140" rx="4"/>
+<text x="24" y="29" class="s">Сейчас: прошивка отдаёт счётчики, журнал не получает ничего</text>
+<rect class="bx" x="20" y="48" width="200" height="70" rx="3"/>
+<text x="120.0" y="72.0" class="b" text-anchor="middle">Прошивка v2</text>
+<text x="120.0" y="87.0" class="s" text-anchor="middle">счётчики DONE_SEQ,</text>
+<text x="120.0" y="102.0" class="s" text-anchor="middle">ERR_EVT</text>
+<path class="ln" d="M220 83 H290" marker-end="url(#dd)"/>
+<text x="255" y="77" class="s lb" text-anchor="middle">опрос</text>
+<rect class="bx" x="290" y="48" width="260" height="70" rx="3"/>
+<text x="420.0" y="72.0" class="b" text-anchor="middle">client_v2.poll_errors()</text>
+<text x="420.0" y="87.0" class="s" text-anchor="middle">одно последнее событие</text>
+<text x="420.0" y="102.0" class="s" text-anchor="middle">и число пропущенных</text>
+<path class="ln" d="M550 83 H620" marker-end="url(#dd)"/>
+<text x="585" y="77" class="s lb" text-anchor="middle">1 событие</text>
+<rect class="bx" x="620" y="48" width="200" height="70" rx="3"/>
+<text x="720.0" y="79.5" class="b" text-anchor="middle">Хаб приборов</text>
+<text x="720.0" y="94.5" class="s" text-anchor="middle">в журнал не пишет</text>
+<path class="ln d" d="M820 83 H895" marker-end="url(#dd)"/>
+<text x="857" y="77" class="s lb" text-anchor="middle">нет записи</text>
+<rect class="bx d" x="895" y="48" width="220" height="70" rx="3"/>
+<text x="1005.0" y="79.5" class="b" text-anchor="middle">Журнал</text>
+<text x="1005.0" y="94.5" class="s" text-anchor="middle">ничего о роботе</text>
+<rect class="pn" x="10" y="175" width="210" height="335" rx="4"/>
+<text x="24" y="194" class="s">Прошивка</text>
+<rect class="pn" x="290" y="175" width="575" height="335" rx="4"/>
+<text x="304" y="194" class="s">ПК, процесс devices</text>
+<rect class="pn" x="880" y="175" width="250" height="335" rx="4"/>
+<text x="894" y="194" class="s">Журнал, Services/journal</text>
+<rect class="bx" x="20" y="220" width="190" height="70" rx="3"/>
+<text x="115.0" y="244.0" class="b" text-anchor="middle">Классы прошивки</text>
+<text x="115.0" y="259.0" class="s" text-anchor="middle">Safety, JobRunner,</text>
+<text x="115.0" y="274.0" class="s" text-anchor="middle">StreamIntake, Gripper</text>
+<rect class="bx hl" x="20" y="335" width="190" height="70" rx="3"/>
+<text x="115.0" y="359.0" class="b y" text-anchor="middle">EventLog</text>
+<text x="115.0" y="374.0" class="s y" text-anchor="middle">кольцо 32 записи,</text>
+<text x="115.0" y="389.0" class="s y" text-anchor="middle">номер ev_seq</text>
+<path class="ln" d="M115 290 V335" marker-end="url(#dd)"/>
+<text x="123" y="308" class="s lb" text-anchor="start">уровень, код,</text>
+<text x="123" y="321" class="s lb" text-anchor="start">cmd_seq, 2 арг.</text>
+<rect class="bx" x="305" y="335" width="170" height="70" rx="3"/>
+<text x="390.0" y="359.0" class="b" text-anchor="middle">RobotSession</text>
+<text x="390.0" y="374.0" class="s" text-anchor="middle">курсор ev_seq,</text>
+<text x="390.0" y="389.0" class="s" text-anchor="middle">счёт потерь</text>
+<path class="ln" d="M210 353 H305" marker-end="url(#dd)"/>
+<text x="257" y="346" class="s lb" text-anchor="middle">чтение кольца</text>
+<text x="257" y="366" class="s lb" text-anchor="middle">по Modbus</text>
+<path class="ln d" d="M210 395 H305" marker-end="url(#dd)"/>
+<text x="257" y="388" class="s lb" text-anchor="middle">EVT, сокет</text>
+<text x="257" y="408" class="s lb" text-anchor="middle">после S7</text>
+<rect class="bx" x="560" y="335" width="230" height="70" rx="3"/>
+<text x="675.0" y="359.0" class="b" text-anchor="middle">Драйвер</text>
+<text x="675.0" y="374.0" class="s" text-anchor="middle">текст из словаря YAML,</text>
+<text x="675.0" y="389.0" class="s" text-anchor="middle">очередь drain_events</text>
+<path class="ln" d="M475 370 H560" marker-end="url(#dd)"/>
+<text x="517" y="363" class="s lb" text-anchor="middle">события</text>
+<rect class="bx" x="560" y="220" width="230" height="70" rx="3"/>
+<text x="675.0" y="251.5" class="b" text-anchor="middle">Хаб приборов</text>
+<text x="675.0" y="266.5" class="s" text-anchor="middle">пишет в журнал</text>
+<path class="ln" d="M675 335 V290" marker-end="url(#dd)"/>
+<text x="683" y="314" class="s lb" text-anchor="start">события, итог</text>
+<rect class="bx" x="560" y="435" width="230" height="50" rx="3"/>
+<text x="675.0" y="456.5" class="b" text-anchor="middle">ExchangeLog и лог-файл</text>
+<text x="675.0" y="471.5" class="s" text-anchor="middle">INFO, DEBUG, TRACE</text>
+<path class="ln" d="M675 405 V435" marker-end="url(#dd)"/>
+<text x="683" y="425" class="s lb" text-anchor="start">подробные</text>
+<rect class="bx" x="895" y="220" width="220" height="50" rx="3"/>
+<text x="1005.0" y="241.5" class="b" text-anchor="middle">device_command</text>
+<text x="1005.0" y="256.5" class="s" text-anchor="middle">admit, refuse, outcome</text>
+<rect class="bx" x="895" y="282" width="220" height="50" rx="3"/>
+<text x="1005.0" y="303.5" class="b" text-anchor="middle">device_event (предложение)</text>
+<text x="1005.0" y="318.5" class="s" text-anchor="middle">события прошивки WARN и выше</text>
+<rect class="bx d" x="895" y="345" width="220" height="50" rx="3"/>
+<text x="1005.0" y="366.5" class="b" text-anchor="middle">записи link</text>
+<text x="1005.0" y="381.5" class="s" text-anchor="middle">смена связи, задача 4.4</text>
+<path class="ln" d="M790 245 H895" marker-end="url(#dd)"/>
+<text x="842" y="239" class="s lb" text-anchor="middle">admit,</text>
+<text x="842" y="259" class="s lb" text-anchor="middle">outcome</text>
+<path class="ln" d="M790 270 H842 V307 H895" marker-end="url(#dd)"/>
+<text x="868" y="301" class="s lb" text-anchor="middle">WARN+</text>
+<path class="ln d" d="M790 370 H895" marker-end="url(#dd)"/>
+<text x="842" y="364" class="s lb" text-anchor="middle">смена связи</text>
+<rect class="bx" x="290" y="540" width="840" height="40" rx="3"/>
+<text x="710.0" y="564.0" class="b" text-anchor="middle">backend_ctl и окно «Журналы»</text>
+<path class="ln" d="M675 485 V540" marker-end="url(#dd)"/>
+<text x="683" y="529" class="s lb" text-anchor="start">robot_fw_events, robot_exchange_log_get</text>
+<path class="ln" d="M1005 510 V540" marker-end="url(#dd)"/>
+<text x="1013" y="534" class="s lb" text-anchor="start">чтение журнала</text>
+</svg></div>
+<figcaption>До: одно последнее событие, журнал пуст. После: каждое событие получает номер, потеря считается, а журнал получает допуск, исход и события WARN и выше.</figcaption></figure>
+<p>Журнал <code>device_event</code> — предложение, решает полоса журнала (вопрос 6). Запись <code>link</code> пишет автомат связи в основе драйверов (задача журнала 4.4). Врезка в хаб возможна после слияния веток «серво» и задач журнала 4.1 и 4.4.</p>
+
+<div class="cols"><div>
+<h3>Три вида работы робота</h3>
+<div class="tw"><table class="stack"><thead><tr><th>Работа</th><th>Чем обслуживается</th></tr></thead><tbody>
+<tr><td>Рисование: много разных ходов</td><td>Поток, ходы со сглаживанием, очередь с упреждением. Важны пропускная способность и ноль опустошений.</td></tr>
+<tr><td>Смена инструмента: точные точки</td><td>Программа в сохраняемом слоте, таблица точных точек, ожидание входа. Важны точность и шаговый режим наладки.</td></tr>
+<tr><td>Буквы и диски: параметрическое</td><td>Встроенные программы № 10 и № 11, аргументы и базы. Важны подтверждение захвата и один итог на задание.</td></tr>
+</tbody></table></div></div><div>
+<h3>Отладка без робота</h3>
+<ol>
+<li>Статика: <code>luacheck</code>, сборщик, запрет обращений к API DRAStudio вне <code>Platform</code>.</li>
+<li>Один класс: тест в <code>lupa</code> с подделкой платформы.</li>
+<li>Сервисы вместе: модель планировщика задач.</li>
+<li>Контрактный набор по проводу: одни сценарии на симуляторе, на прошивке в <code>lupa</code>, на VRC и на роботе; на каждом транспорте.</li>
+<li>Приёмка на роботе: точность, времена, аппаратный стоп.</li>
+</ol>
+<p>Пригоден ли VRC для уровней 4–5, неизвестно <span class="m u">UNVERIFIED</span>; запасной стенд — <code>lupa</code> с подделкой.</p>
+</div></div>
+</div></section>
+
+<section class="band alt" id="diff"><div class="w">
+<h2>Что меняется и зачем: четырнадцать тем, сторона ПК и её тесты сохраняются</h2>
+<div class="tw"><table class="stack"><thead><tr><th>Тема</th><th>Было</th><th>Будет</th><th>Зачем</th></tr></thead><tbody>
+<tr><td>Транспорт</td><td>Только Modbus; у v1 регистры по режимам.</td><td>Одна модель сообщений; под ней каналы Modbus и сокет.</td><td>Решение владельца 2026-12-07: переключать транспорт или использовать оба без правки протокола.</td></tr>
+<tr><td>Ответ на команду</td><td>v1: нет номера и кода ошибки. План v2: ответ ждёт точки опроса.</td><td>Ответ всегда; во время хода за один-два тика (после пробы S3).</td><td>ПК знает судьбу каждой команды.</td></tr>
+<tr><td>Стоп и сторож</td><td>Стоп читает <code>Mirror</code>, сторожа связи нет.</td><td>Стоп вне очереди, с любого канала, один раз; сторож по пульсу ПК; второй слой — таймаут связи в ПЧ.</td><td>Остановка при потере ПК.</td></tr>
+<tr><td>Рисование</td><td>v1: до 100 точек за проход. v2: куски с обменом между ними.</td><td>Поток с окном: робот не ждёт ПК на границах пачек.</td><td>Скорость и ровная линия.</td></tr>
+<tr><td>Программы</td><td>v1: каждая работа — свой код в Lua. План v2: программы только на ПК (<code>robot_comm/DECISIONS.md:202</code>).</td><td>Программы-данные в слотах с CRC; встроенные программы по номеру.</td><td>Цикл без пересылки на каждом круге; новая работа без новой прошивки.</td></tr>
+<tr><td>Точные точки</td><td>Координаты идут с шагом 0,1 мм (02 §2.3).</td><td>Таблица 32 точек с шагом 0,001 мм; точка снимается командой <code>POINT_TEACH</code>.</td><td>Смена инструмента требует точности контроллера.</td></tr>
+<tr><td>Перенос диска</td><td><code>run_job</code>: захват по таймеру, без подвода и отвода, повтор при ошибке.</td><td>Встроенная программа: подвод, отвод, подтверждение захвата, нормализация угла, один итог.</td><td>Закрыть H1–H12 механизмом, а не правкой места.</td></tr>
+<tr><td>Задачи</td><td><code>Motion</code> и <code>Mirror</code>, глобальные переменные.</td><td>Сервисы с неблокирующим шагом; у каждого данного один писатель; раскладка — таблица.</td><td>Переход на <code>AuxTasks</code> без переписывания.</td></tr>
+<tr><td>Строение кода</td><td>Один файл в 1194 строки с глобальными переменными.</td><td>Классы; один класс — один файл; один файл знает платформу.</td><td>Проверять каждую функцию отдельно, без дублей.</td></tr>
+<tr><td>Ошибки</td><td><code>pcall</code> печатает и продолжает, задание повторяется (<code>:1088-1096</code>).</td><td>Задание снимается до исполнения; один итог с номером шага.</td><td>Нет тихих повторов.</td></tr>
+<tr><td>Состояния</td><td>Регистр режима и флаги занятости.</td><td>Состояния по PackML, вычисляются из фактов.</td><td>Одна модель для ПК и оператора.</td></tr>
+<tr><td>Логи</td><td><code>print</code>; у v2 — одно последнее событие.</td><td>Кольцо событий с номерами; уровень меняется на ходу.</td><td>Разбор поломки без DRAStudio.</td></tr>
+<tr><td>Журнал</td><td>Приборы в журнал не пишут.</td><td>Хаб пишет допуск, исход и события прошивки.</td><td>Поломку разбирают одним <code>backend_ctl</code>.</td></tr>
+<tr><td>Тесты</td><td>Прошивку можно проверить только на роботе.</td><td>Пять уровней; один контрактный набор на четырёх исполнителях и двух транспортах.</td><td>Робот нужен только для приёмки.</td></tr>
+</tbody></table></div>
+<p><b>Не меняется:</b> адреса и опкоды v2, слова <code>CVT_JOB</code>, словарь параметров, регистры ПЧ, путь «YAML → кодоген»; v1 заморожена и остаётся в git. Сторона ПК и её тесты сохраняются.</p>
+</div></section>
+
+<section class="band" id="roadmap"><div class="w">
+<h2>Дорожная карта: пять фаз после пробы, каждая отлаживается до конца</h2>
+<p class="hint">Схема шире экрана, её можно прокрутить вбок.</p>
+<figure class="fig"><div class="sc"><svg viewBox="0 0 1130 405" role="img" aria-label="Дорожная карта: фазы P0, P1, P2, P3, P4, P5 по порядку; сокет P3s, врезка И1–И6 и визиты к роботу пунктиром" style="min-width:1040px">
+<defs><marker id="ee" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<polygon class="bx" points="20,60 170,60 190,105.0 170,150 20,150"/>
+<text x="95" y="96" class="b" text-anchor="middle">P0 · Проба</text>
+<text x="95" y="116" class="s" text-anchor="middle">факты вместо</text>
+<text x="95" y="131" class="s" text-anchor="middle">гипотез, на VRC</text>
+<polygon class="bx hl" points="202,60 352,60 372,105.0 352,150 202,150 222,105.0"/>
+<text x="287" y="96" class="b y" text-anchor="middle">P1 · Ядро</text>
+<text x="287" y="116" class="s y" text-anchor="middle">команды, ходы,</text>
+<text x="287" y="131" class="s y" text-anchor="middle">стоп, события</text>
+<polygon class="bx" points="384,60 534,60 554,105.0 534,150 384,150 404,105.0"/>
+<text x="469" y="96" class="b" text-anchor="middle">P2 · Смена</text>
+<text x="469" y="116" class="s" text-anchor="middle">инструмента</text>
+<text x="469" y="131" class="s" text-anchor="middle">слоты, точные точки</text>
+<polygon class="bx" points="566,60 716,60 736,105.0 716,150 566,150 586,105.0"/>
+<text x="651" y="96" class="b" text-anchor="middle">P3 · Рисование</text>
+<text x="651" y="116" class="s" text-anchor="middle">поток без</text>
+<text x="651" y="131" class="s" text-anchor="middle">остановок</text>
+<polygon class="bx" points="748,60 898,60 918,105.0 898,150 748,150 768,105.0"/>
+<text x="833" y="96" class="b" text-anchor="middle">P4 · Буквы и диски</text>
+<text x="833" y="116" class="s" text-anchor="middle">перенос</text>
+<text x="833" y="131" class="s" text-anchor="middle">с ленты</text>
+<polygon class="bx" points="930,60 1080,60 1100,105.0 1080,150 930,150 950,105.0"/>
+<text x="1015" y="96" class="b" text-anchor="middle">P5 · Рецепты v1</text>
+<text x="1015" y="116" class="s" text-anchor="middle">перевод на</text>
+<text x="1015" y="131" class="s" text-anchor="middle">драйвер v2</text>
+<rect class="fr" x="202" y="8" width="716" height="28" rx="3"/>
+<text x="560" y="27" text-anchor="middle">Визиты к роботу: приёмка на железе после P1–P4, фазы не блокирует</text>
+<path class="ln d" d="M287 36 V60"/>
+<path class="ln d" d="M469 36 V60"/>
+<path class="ln d" d="M651 36 V60"/>
+<path class="ln d" d="M833 36 V60"/>
+<path class="ln d" d="M651 150 V200" marker-end="url(#ee)"/>
+<text x="659" y="180" class="s lb" text-anchor="start">если проба S7 «да»</text>
+<rect class="bx d" x="566" y="200" width="170" height="56" rx="3"/>
+<text x="651.0" y="224.5" class="b" text-anchor="middle">P3s · канал сокета</text>
+<text x="651.0" y="239.5" class="s" text-anchor="middle">после положительной S7</text>
+<rect class="bx d" x="20" y="300" width="230" height="56" rx="3"/>
+<text x="135.0" y="324.5" class="b" text-anchor="middle">Слияние веток «серво»</text>
+<text x="135.0" y="339.5" class="s" text-anchor="middle">и задач журнала 4.1 и 4.4</text>
+<rect class="bx d" x="380" y="300" width="230" height="56" rx="3"/>
+<text x="495.0" y="324.5" class="b" text-anchor="middle">Задачи врезки И1–И6</text>
+<text x="495.0" y="339.5" class="s" text-anchor="middle">драйвер, хаб, журнал, рецепты</text>
+<path class="ln d" d="M250 328 H380" marker-end="url(#ee)"/>
+<text x="315" y="321" class="s lb" text-anchor="middle">после слияния</text>
+<path class="ln d" d="M287 150 V225 H495 V300" marker-end="url(#ee)"/>
+<text x="295" y="219" class="s lb" text-anchor="start">после P1</text>
+<path class="ln d" d="M610 328 H1015 V150" marker-end="url(#ee)"/>
+<text x="800" y="321" class="s lb" text-anchor="middle">нужны для P5</text>
+<rect class="hl bx" x="20" y="380" width="14" height="14"/>
+<text x="42" y="391" class="s">P1 — самая большая фаза: её режут по границам P1.5, P1.6, P1.7.</text>
+</svg></div>
+<figcaption>Сплошная лента — порядок владельца: каждая фаза отлаживается до конца, прежде чем начнётся следующая. Пунктир — условие или параллельная работа.</figcaption></figure>
+<p>Порядок задан владельцем: ядро, смена инструмента, рисование, буквы, перевод рецептов v1. Критерии «железо» собираются в чек-лист визита и фазы не блокируют; критерии «sim», «прошивка в <code>lupa</code>», «VRC» блокируют. Сроков в карте нет: объём фаз не оценён. Числа приёмки для sim и <code>lupa</code> заданы в виртуальном времени; пороги для железа (0,05 мм, ±10 %, 1,0 мм, 2°) — предложения, не измерения.</p>
+<div class="tw"><table class="stack"><thead><tr><th>Фаза</th><th>Что получится</th><th>Приёмка, блокирует фазу</th><th>Только на железе</th></tr></thead><tbody>
+<tr><td>P0 · проба на VRC</td><td>Отчёт в git: таблица фактов контроллера с числами. Запасной путь: VRC непригоден — P1 идёт на <code>lupa</code> с подделкой и симулятором.</td><td><ul><li>По каждой пробе число или «VRC не отвечает».</li><li>Заполнена таблица развилок (раздел «Риски и пробы»).</li><li>У подделки стенда есть тест на каждое перенесённое поведение.</li></ul></td><td>Времена S6, S11, S12; сохранение S8 через питание; RS-485.</td></tr>
+<tr><td>P1 · ядро</td><td>Прошивка отвечает на команды, делает одиночные ходы и сценарий из слота 0, останавливается по стопу и сторожу, пишет события; инструмент <code>fwctl</code>.</td><td><ul><li>Контрактный набор зелёный на sim и <code>lupa</code>; 12 находок v1 — 12 зелёных тестов с инъекцией.</li><li><code>PING</code> во время хода в 3 с получает ответ не позже 200 мс (если S3 «да»).</li><li>HARD-стоп: эхо <code>TLM_STOP_ACK</code> не позже двух тиков, итог <code>E_ABORTED</code>.</li><li>10 000 событий при 50 в секунду и опросе 20 Гц: потеряно <span class="k">0</span>; всплеск 100 событий без опроса: ПК сообщает ровно <span class="k">68</span> потерянных.</li><li>Пульс ПК остановлен: сторож срабатывает через <span class="k">3000 мс</span> ± 100 мс.</li><li>Обращение к глобалу DRAS вне <code>16_platform.lua</code> ломает сборку.</li></ul></td><td>Пункты 1–6 чек-листа (<code>firmware-architecture.md:177-191</code>); длина торможения HARD; аппаратная кнопка и сторож ПЧ.</td></tr>
+<tr><td>P2 · смена инструмента</td><td>Программа из точных точек лежит в сохраняемом слоте, запускается командой, повторяется, идёт по шагам.</td><td><ul><li>Слот в 64 записи по Modbus грузится не дольше 2 с на sim.</li><li>Неверный CRC: <code>E_SLOT</code>, ноль ходов.</li><li>50 повторов: <code>TLM_PROG_CYCLE</code> = 50, ошибок 0; K команд <code>STEP</code> исполняют ровно K инструкций.</li><li>Стоп посреди программы: один итог с номером шага, маска DO не изменилась.</li><li>Цель в режиме <code>POINT</code> равна значению таблицы с точностью 0,001 мм.</li></ul></td><td>Повторяемость точки стыковки ≤ 0,05 мм за 20 циклов; сохранение слота через выключение питания.</td></tr>
+<tr><td>P3 · рисование</td><td>Рисунок любой длины идёт потоком без остановок на границах пачек. P3s, канал сокета, — только при положительной S7.</td><td><ul><li>2000 точек с шагом 2 мм: опустошений <span class="k">0</span> при потреблении не ниже 30 ходов в секунду.</li><li>ПК молчит 1 с посреди потока: опустошений ≥ 1, след точка в точку равен следу без паузы, итог успешный.</li><li>Плохая запись k: исполнено ровно k предыдущих, итог <code>E_STREAM</code> с индексом k.</li><li>Во время PASS-цепочки задача движения не обращается к порту <code>bus</code>.</li><li>P3s: те же сценарии на <code>socket</code> и <code>both</code>; одинаковый стоп по двум каналам даёт один <code>motion_stop</code>.</li></ul></td><td>Тот же файл букв на v1 и v2: время ±10 %; порог мелких отрезков; задержка стопа через сокет в мс.</td></tr>
+<tr><td>P4 · буквы и диски</td><td>Перенос диска с ленты в ячейку с доворотом без классов ошибок H1–H12.</td><td><ul><li>Тесты H1–H12 зелёные на sim и прошивке.</li><li>20 заданий с лентой: 20 итогов, у каждого seq ровно одно <code>JOB_END</code>.</li><li>Отказ захвата: один итог <code>E_GRIP</code>, хода к укладке нет.</li><li>Объект ушёл из зоны: <code>E_ZONE_TRIP</code>, слежение снято.</li><li>После старта прошивки лента стоит, пока ПК не дал команду.</li></ul></td><td>20 укладок подряд: центр ≤ 1,0 мм, угол ≤ 2°, без вмешательства; таймаут связи ПЧ и аппаратная кнопка.</td></tr>
+<tr><td>P5 · рецепты v1</td><td>Рецепты <code>robot_demo</code>, <code>webcam_sketch</code>, <code>phone_sketch</code>, <code>camera_robot_calibration</code> (и два ещё) работают на драйвере v2.</td><td><ul><li>Каждый рецепт запускается против sim v2.1 и выполняет своё действие.</li><li>Контрактные тесты калибровки зелёные.</li><li><code>git diff</code> для <code>main_actual.lua</code> и <code>robot_driver.py</code> пуст.</li></ul></td><td>—</td></tr>
+<tr><td>И1–И6 · врезка</td><td>События в состоянии прибора, новые команды хаба, записи журнала, рисование потоком в драйвере, поле <code>transport</code> в рецепте.</td><td>Старт после слияния веток «серво» и задач журнала 4.1 и 4.4. Приёмка И6: поломка разобрана одним <code>backend_ctl</code>.</td><td>—</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band alt" id="risks"><div class="w">
+<h2>Главный риск — платформа не проверена, поэтому первая задача проба на VRC</h2>
+<p>На каждый ответ «нет» у проекта есть готовая ветка. Кроме развилок ниже, P0 мерит цену вызовов (S11, S12), часы (S15), видимость <code>local</code> между задачами (S16), блокировку <code>MovL</code> и стоп (S13), длину строки сокета (S14). Каждый тест пишет числа, а не «да» или «нет».</p>
+<h3>Что должна ответить проба</h3>
+<div class="tw"><table class="stack"><thead><tr><th>Проба</th><th>Что неизвестно</th><th>Метка</th><th>Если ответ «нет»</th></tr></thead><tbody>
+<tr><td>S1</td><td>Метатаблицы и <code>pairs</code> доступны программе пользователя.</td><td><span class="m u">UNVERIFIED</span></td><td>Копирование методов; списки методов из сборщика; код классов тот же.</td></tr>
+<tr><td>S2</td><td>Сервисные задачи <code>MultiTask</code> работают в простое.</td><td><span class="m u">UNVERIFIED</span> (наблюдение автора v1)</td><td>Задача движения шагает сервисы сама — так и заложено.</td></tr>
+<tr><td>S3</td><td>Вызов сервисной задачи не прерывается концом хода.</td><td><span class="m u">UNVERIFIED</span></td><td>Ответ в точке опроса, как в v2.</td></tr>
+<tr><td>S4</td><td><code>AuxTasks</code> работают во время блокирующего хода.</td><td>Квант 15 мс <span class="m a">MANUAL</span> (<code>RL:13413-13414</code>); остальное <span class="m u">UNVERIFIED</span></td><td>Остаёмся на <code>MultiTask</code>; риск «устарел» записан в ADR.</td></tr>
+<tr><td>S5</td><td>Цель «точка + смещение» точна, в том числе со сглаживанием.</td><td>Запись <span class="m a">MANUAL</span> (<code>RL:697,1050</code>); точность <span class="m u">UNVERIFIED</span></td><td>Пул точек со сверкой чтением.</td></tr>
+<tr><td>S6</td><td>Чтение 30–60 слов сервисной задачей не рвёт сглаживание.</td><td><span class="m u">UNVERIFIED</span></td><td>Приём только на точных точках; куски как в v2.</td></tr>
+<tr><td>S7</td><td>Приём сокета не блокирует остальные задачи.</td><td><span class="m a">MANUAL</span> + <span class="m u">UNVERIFIED</span></td><td>Сокет выключен: <code>P_SOCK_ENABLE = 0</code>, только Modbus.</td></tr>
+<tr><td>S8</td><td>Память <code>0x3000+</code> переживает выключение.</td><td><span class="m a">MANUAL</span>; на деле <span class="m u">UNVERIFIED</span></td><td>Слоты и точки догружаются после каждого старта по <code>BOOT_ID</code>.</td></tr>
+<tr><td>S9</td><td>Слово 0x8000 читается предсказуемо.</td><td><span class="m u">UNVERIFIED</span></td><td>Все новые счётчики 15-битные (уже так); <code>CMD_SEQ</code> до 32767.</td></tr>
+<tr><td>S10</td><td>Ошибка хода ловится <code>pcall</code>.</td><td><span class="m u">UNVERIFIED</span></td><td>Прошивка останавливается; ПК видит это по пульсу, перезапуск оператором.</td></tr>
+<tr><td>VRC</td><td>VRC исполняет программу и передаёт времена.</td><td><span class="m u">UNVERIFIED</span></td><td>Стенд <code>lupa</code> с подделкой; времена — только на роботе.</td></tr>
+</tbody></table></div>
+
+<h3>Десять рисков и меры</h3>
+<div class="tw"><table class="stack"><thead><tr><th>Риск</th><th>Мера</th></tr></thead><tbody>
+<tr><td>Платформа не проверена: планировщик, PASS, библиотека Lua, сокет.</td><td>P0 первой задачей; на каждый ответ «нет» есть готовая ветка.</td></tr>
+<tr><td>VRC не запустится или не эмулирует времена.</td><td>Запасной стенд <code>lupa</code> с подделкой; числа времени принимаются только на железе.</td></tr>
+<tr><td>Переделка <code>client_v2</code> (1278 строк) в сеанс и каналы даст регрессии.</td><td>Сначала вынос без смены поведения под существующими тестами и golden-логом.</td></tr>
+<tr><td>Конфликт с полосой «серво» в драйвере и хабе.</td><td>Холодная работа сейчас, задачи врезки после слияний, один писатель на файл.</td></tr>
+<tr><td>Объём: «универсальная прошивка» расползается.</td><td>Фазы с приёмкой; список «сознательно нет» (ветвлений, вложенных циклов, арифметики нет); каждая возможность — бит <code>CAPS</code>.</td></tr>
+<tr><td>Приём потока во время хода рвёт сглаживание.</td><td>Замер в P0 и P3; запасной путь — пинг-понг <code>SC_RUN</code> на том же исполнителе.</td></tr>
+<tr><td>Сохраняемая память не держит или изнашивается.</td><td>Слоты — кэш с CRC; запись в <code>0x3000+</code> только по явной команде, никогда в цикле.</td></tr>
+<tr><td>Два канала — два «хозяина».</td><td>Один держатель управления, общий <code>cmd_seq</code>, стоп с любого канала, тесты перебора.</td></tr>
+<tr><td>Стоп по связи примут за аварийный.</td><td>Приёмка дня с железом: аппаратная кнопка и сторож ПЧ обязательны (решение 2026-12-06).</td></tr>
+<tr><td>Зелёные тесты на подделке при неверной модели платформы.</td><td>Подделка настраивается ответами пробы; набор гоняется на VRC; инъекции на каждое свойство.</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="owner"><div class="w">
+<h2>Девять решений ждут владельца; к каждому есть рекомендация архитектора</h2>
+<p>Желтым выделен вариант, к которому склоняется проект. Решения остаются за владельцем.</p>
+<div class="qs">
+<div class="q"><h3>Вопрос 1. Автономная работа без ПК</h3><p>Цикл из слота при пропавшем ПК.</p><p><span class="rec">Рекомендация: нет в 1.0, сторож связи включён всегда.</span></p></div>
+<div class="q"><h3>Вопрос 2. Датчик вакуума</h3><p>Есть ли он и на каком входе.</p><p><span class="rec">Рекомендация: поставить реле вакуума; до него захват по таймеру, параметр <code>P_GRIP_MS</code>.</span></p></div>
+<div class="q"><h3>Вопрос 3. Точные точки смены инструмента</h3><p>Хранит контроллер (<code>PTAB</code>), ПК держит копию; при расхождении решает оператор, без тихой перезаписи.</p><p><span class="rec">Рекомендация: да.</span></p></div>
+<div class="q"><h3>Вопрос 4. Режим «только сокет» для движения</h3><p>На железе, без Modbus.</p><p><span class="rec">Рекомендация: по умолчанию Modbus — управление и состояние, сокет — поток и логи; «только сокет» — после замера задержки стопа ≤ 100 мс.</span></p></div>
+<div class="q"><h3>Вопрос 5. C# API на ПК</h3><p>Сброс аварии, запуск программы контроллера.</p><p><span class="rec">Рекомендация: не в 1.0, шов оставить.</span></p></div>
+<div class="q"><h3>Вопрос 6. События прошивки в журнале</h3><p>Отдельный журнал <code>device_event</code> или <code>device_command</code>.</p><p><span class="rec">Рекомендация: отдельный; решение — полосе журнала (стадия 0 задач 4.1 и 4.4).</span></p></div>
+<div class="q"><h3>Вопрос 7. Пороги приёмки переноса дисков</h3><p>Что считать годным укладом.</p><p><span class="rec">Рекомендация: центр ≤ 1,0 мм, угол ≤ 2°, 20 укладок подряд без ручного вмешательства.</span></p></div>
+<div class="q"><h3>Вопрос 8. Остаться на устаревшем <code>MultiTask</code></h3><p>Если проба S4 даст «нет».</p><p><span class="rec">Рекомендация: да; версия прошивки контроллера записывается, раскладка A готова в коде.</span></p></div>
+<div class="q"><h3>Вопрос 9. Заменить Ф4 в <code>plan.md</code></h3><p>Задачами P0–P1 этого проекта вместо T4.0–T4.6.</p><p><span class="rec">Рекомендация: да.</span></p></div>
+</div>
+</div></section>
+
+<section class="band alt" id="open"><div class="w">
+<h2>Что не проверено и что в этом проекте ненадёжно</h2>
+<ul>
+<li>Ничего не запускалось: ни <code>lupa</code>, ни симулятор, ни VRC. Все числа пропускной способности и приёмки — оценки; ни одна проба не выполнена.</li>
+<li>Факты мануала со ссылкой «04» не перечитаны по тексту; проверены строки <code>RL:697, 1050, 4842, 13413-13414, 14456</code>. Наблюдения о простое <code>MultiTask</code> и блокировке <code>AuxTasks</code> — комментарии автора v1 в коде, замера нет.</li>
+<li>«Рецепты букв без прошивки v2 исполняет только симулятор» — вывод, на роботе не проверен.</li>
+<li>Журнал <code>device_event</code> и запись <code>link</code> — чужая полоса; схема пути события может измениться после её решений. Планы полосы «серво» на невлитых ветках не читались.</li>
+<li>Объём фаз в человеко-днях не оценён; задачи врезки зависят от чужих слияний, сроки не в власти проекта. Неизвестно, даст ли VRC что-либо для S6, S7, S11–S14.</li>
+<li>Страница собрана из текстов проекта (<code>design.md</code> и соседних файлов); схемы перерисованы вручную из исходников Mermaid и в браузере в разных размерах не сверялись по каждому подписанному элементу.</li>
+</ul>
+<p class="sub">Источники: <code>plans/robot-protocol-v2/fw-universal/</code> (design, architecture, program-model, protocol-delta, pc-journal, testing, phases, risks-probes) и <code>research/fw-universal/01–05</code>.</p>
+</div></section>
+
+<script>
+{
+ document.querySelectorAll('table.stack').forEach(t=>{
+  const h=[...t.querySelectorAll('thead th')].map(x=>x.textContent);
+  t.querySelectorAll('tbody tr').forEach(r=>[...r.children].forEach((c,i)=>{c.dataset.l=h[i]||''}));
+ });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,62 @@
+# Проба x6 (с движением, VRC)
+
+Состояние: идёт, STEP 143.
+S5: только ось X. Смещения по Y, Z и RZ: не измерено (не задавались).
+S5, X(+2) без PASS: пришли минус задано по X, мм: 0.0.
+S5, X(+10) без PASS: пришли минус задано по X, мм: 0.0.
+S5, X(+12.3) без PASS: пришли минус задано по X, мм: 0.0.
+S5, X(+0.35) без PASS: не дошли (не дошли).
+S5, X(+2) с PASS: не дошли (не дошли).
+S5, X(+10) с PASS: не дошли (не дошли).
+S5, X(+12.3) с PASS: не дошли (не дошли).
+S5, X(+0.35) с PASS: не дошли (не дошли).
+
+| поле | значение |
+|---|---|
+| probe_id | 6 |
+| step | 143 |
+| state | идёт |
+| reason | не измерено |
+| stop | не измерено |
+| return | не дошли |
+| start_pose | [437.0, -266.9, 0.0, -62.8] |
+| row0_code | действительна |
+| row0_commanded | 439.017 |
+| row0_reached | 439.017 |
+| row0_diff | 0.0 |
+| row0_ms | 958 |
+| row1_code | действительна |
+| row1_commanded | 447.017 |
+| row1_reached | 447.017 |
+| row1_diff | 0.0 |
+| row1_ms | 1101 |
+| row2_code | действительна |
+| row2_commanded | 449.317 |
+| row2_reached | 449.317 |
+| row2_diff | 0.0 |
+| row2_ms | 1149 |
+| row3_code | не дошли |
+| row3_commanded | не дошли |
+| row3_reached | не дошли |
+| row3_diff | не дошли |
+| row3_ms | не дошли |
+| row4_code | не дошли |
+| row4_commanded | не дошли |
+| row4_reached | не дошли |
+| row4_diff | не дошли |
+| row4_ms | не дошли |
+| row5_code | не дошли |
+| row5_commanded | не дошли |
+| row5_reached | не дошли |
+| row5_diff | не дошли |
+| row5_ms | не дошли |
+| row6_code | не дошли |
+| row6_commanded | не дошли |
+| row6_reached | не дошли |
+| row6_diff | не дошли |
+| row6_ms | не дошли |
+| row7_code | не дошли |
+| row7_commanded | не дошли |
+| row7_reached | не дошли |
+| row7_diff | не дошли |
+| row7_ms | не дошли |

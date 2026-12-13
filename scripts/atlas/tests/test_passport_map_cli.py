@@ -25,6 +25,59 @@ from scripts.atlas.tests.test_passport_map import _full_text, _lines, _seed
 __all__: list[str] = []
 
 
+def test_import_root_for_symbol_and_map_uses_git_paths(repo: GitRepo, atlas: Any) -> None:
+    target = "src/specs/application/workspace_service.py"
+    caller = "src/specs/gui/app.py"
+    repo.write(target, "class LocalFolderBackend: pass\n")
+    repo.write(caller, "\n" * 107 + "from specs.application.workspace_service import LocalFolderBackend\n")
+    relative = "src/specs/gui/relative.py"
+    repo.write(relative, "from ..application.workspace_service import LocalFolderBackend\n")
+    repo.write("tests/consumer.py", "from specs.application.workspace_service import LocalFolderBackend\n")
+    repo.commit("src-layout fixture")
+
+    ref = ("ref", f"{target}::LocalFolderBackend", "--format", "json")
+    before = atlas(repo, *ref)
+    assert before.code == 0, before.err
+    assert [entry["where"] for entry in json.loads(before.out)[0]["links"]["used_by"]] == [f"{relative}:1"]
+
+    profiled = atlas(repo, *ref, "--import-root", "src")
+    assert profiled.code == 0, profiled.err
+    [symbol] = json.loads(profiled.out)
+    assert symbol["path"] == target
+    assert [entry["where"] for entry in symbol["links"]["used_by"]] == [
+        f"{caller}:108",
+        f"{relative}:1",
+        "tests/consumer.py:1",
+    ]
+
+    result = atlas(repo, "map", target, "--format", "json", "--import-root", "src")
+    assert result.code == 0, result.err
+    [file] = json.loads(result.out)
+    assert file["path"] == target
+    assert [entry["where"] for entry in file["links"]["used_by"]] == [f"{caller}:108"]
+    assert atlas(repo, *ref).out == before.out
+
+
+def test_import_root_collision_is_reported_without_claiming_an_import(repo: GitRepo, atlas: Any) -> None:
+    for path in ("src/demo.py", "extra/demo.py"):
+        repo.write(path, "class Widget: pass\n")
+    repo.write("consumer.py", "from demo import Widget\n")
+    repo.commit("two import roots")
+    roots = ("--import-root", "src", "--import-root", "extra")
+
+    result = atlas(repo, "ref", "src/demo.py::Widget", "--format", "json", *roots)
+    assert result.code == 0, result.err
+    [symbol] = json.loads(result.out)
+    assert symbol["links"]["used_by"] == []
+    assert symbol["status"]["import_ambiguities"] == {"demo": ["extra/demo.py", "src/demo.py"]}
+
+    as_text = atlas(repo, "map", "src/demo.py", *roots)
+    assert as_text.code == 0, as_text.err
+    assert "demo" in as_text.out and "extra/demo.py" in as_text.out
+    assert atlas(repo, "map", "src/demo.py", "--import-root", "absent").code == 2
+    assert atlas(repo, "ref", "src/demo.py::Widget", "--import-root", "src").code == 2
+
+
 def test_map_target_resolution_and_exit_codes(repo: GitRepo, atlas: Any, tmp_path: Path) -> None:
     """Цель: id юнита -> `kind: unit` (текст без `--format` — `== unit u ==`, при бюджете 60
     образец целиком); путь `.py`
