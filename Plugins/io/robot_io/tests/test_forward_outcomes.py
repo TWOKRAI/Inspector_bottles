@@ -1,0 +1,166 @@
+"""RIO1b and P5a on the real hub client. No device or backend."""
+
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from multiprocess_framework.modules.router_module import RouterManager
+from Plugins.hub.device_hub.client import DeviceHubClient
+from Plugins.io.robot_io.tests.test_robot_io_hub_busy import _Rig
+
+__all__ = []
+_KEY = {"job_id": "ab12" * 8 + "-1", "run_token": "t3"}
+_POSE = dict(pick_x_mm=300, pick_y_mm=0, place_x_mm=320, place_y_mm=2)
+_BUSY = {"success": False, "result": {"error": "executor_busy"}}
+_OK = {"success": True, "result": {"status": "ok", "stage": "queued", "job_id": _KEY["job_id"]}}
+
+
+@pytest.mark.parametrize("op", ["place", "return"])
+def test_keys_survive_payload_construction(op):
+    plugin = _Rig().plugin
+    if op == "place":
+        data = plugin._build_job_data(dict(_POSE, **_KEY))
+    else:
+        data = plugin._build_return_data(dict(x_mm=300, y_mm=0, **_KEY))
+    assert data is not None
+    assert {k: data.get(k) for k in _KEY} == _KEY
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"pick_x_mm": True}, {"pick_x_mm": "300"}, {"pick_x_mm": float("nan")}, {"place_y_mm": None}, {"e_capture": 1.5}],
+)
+def test_bad_pose_never_reaches_queue(bad, monkeypatch):
+    rig = _Rig()
+    queued = []
+    monkeypatch.setattr(rig.plugin, "_enqueue", queued.append)
+    pose = dict(_POSE, **_KEY)
+    pose.update(bad)
+    if pose["place_y_mm"] is None:
+        del pose["place_y_mm"]
+    rig.process({"robot_job": pose})
+    assert not queued
+
+
+def _forward(first, *, interrupt=False, keyed=True, reset=None):
+    rig = _Rig(limit=1)
+    sent = []
+    owner = dict(owner="ab12" * 8, enabled=True, arm="a3", run_token="t3", rev=1)
+
+    def level(path, default=None):
+        if path != "processes.layout.state.word_layout.owner":
+            return default
+        return [
+            dict(owner, _fresh=dict(seq=owner["rev"], incarnation=owner["owner"], tick_sec=0.2, src_ts=time.time()))
+        ]
+
+    rig.services.state_proxy.get = level
+
+    def request(msg, timeout):
+        sent.append(msg)
+        if len(sent) == 1 and reset:
+            owner.update(reset, rev=2)
+        if len(sent) == 1 and interrupt:
+            rig.plugin.pause(rig.ctx)
+            rig.plugin.resume(rig.ctx)
+        return first if len(sent) == 1 else _OK
+
+    ctx = SimpleNamespace(process_name="layout", router_manager=SimpleNamespace(request=request))
+    rig.plugin._client = DeviceHubClient(ctx)
+    job = dict(device_id="robot_main", x_mm=300, y_mm=0, place_x=320, place_y=2)
+    if keyed:
+        job.update(_KEY)
+    rig.plugin._forward_job(job, rig.stop, rig.pause, rig.plugin._pause_epoch)
+    return sent, rig.reg
+
+
+@pytest.mark.parametrize(
+    ("reply", "count"),
+    [(_BUSY, 2), ({"success": False, "error": "executor_busy"}, 1), ({"success": False, "error": "timeout"}, 1)],
+)
+def test_busy_retries_same_key_timeout_never_retries(reply, count):
+    sent, _ = _forward(reply)
+    assert len(sent) == count
+    assert all(m["data"]["job_id"] == _KEY["job_id"] and m["data"]["run_token"] == "t3" for m in sent)
+    if count == 2:
+        assert sent[0] is not sent[1]
+
+
+def test_retry_does_not_reuse_transport_fields(monkeypatch):
+    rig = _Rig(limit=1)
+    router = RouterManager(manager_name="layout")
+    router.initialize()
+    incoming = []
+
+    def send(msg):
+        cid = msg["request_id"]
+        incoming.append((cid, msg["data"]["correlation_id"]))
+        router._resolve_pending(cid, _BUSY if len(incoming) == 1 else _OK)
+        return {"status": "ok"}
+
+    try:
+        router.receive(timeout=0)
+        monkeypatch.setattr(router, "send", send)
+        ctx = SimpleNamespace(process_name="layout", router_manager=router)
+        rig.plugin._client = DeviceHubClient(ctx)
+        job = dict(device_id="robot_main", x_mm=300, y_mm=0, place_x=320, place_y=2, **_KEY)
+        rig.plugin._forward_job(job, rig.stop, rig.pause, rig.plugin._pause_epoch)
+        assert len(incoming) == 2 and rig.reg.jobs_forwarded == 1
+        assert all(cid == nested for cid, nested in incoming)
+        assert incoming[0][0] != incoming[1][0], incoming
+    finally:
+        router.shutdown()
+
+
+def test_retry_must_observe_intervening_pause_even_after_resume():
+    sent, reg = _forward(_BUSY, interrupt=True)
+    assert len(sent) == 1 and reg.jobs_forwarded == 0 and reg.jobs_dropped == 1
+
+
+def test_line_origin_survives_loss_of_all_fields():
+    sent, _ = _forward(_OK, keyed=False)
+    assert all(m.get("origin") == "line" for m in sent)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"success": True},
+        {"success": True, "result": {"status": "ok"}},
+        {"success": True, "result": {"stage": "queued", "job_id": "other"}},
+    ],
+)
+def test_unknown_is_not_forwarded(reply):
+    sent, reg = _forward(reply)
+    assert len(sent) == 1
+    assert reg.jobs_forwarded == 0
+
+
+@pytest.mark.parametrize(
+    "reset",
+    [
+        {"arm": "a4", "run_token": "t4"},
+        {"enabled": False, "arm": "", "run_token": ""},
+        {"owner": "ef34" * 8, "enabled": False, "arm": "", "run_token": ""},
+    ],
+)
+def test_busy_after_unobserved_pause_cannot_repeat_old_work(reset):
+    sent, _ = _forward(_BUSY, reset=reset)
+    assert len(sent) == 1, "new owner level arrived without a local pause hook"
+
+
+def test_restart_cannot_forward_retained_item_before_new_handshake():
+    from Plugins.io.robot_io.tests.test_robot_io_hub_busy import _Hub, _wait
+
+    # Fresh RIO, no observed pause/START or new owner. Old data survived in the input.
+    rig = _Rig(hub=_Hub(default=_OK["result"]))
+    rig.process({"robot_job": dict(_POSE, **_KEY)})
+    rig.start()
+    try:
+        assert _wait(lambda: rig.reg.jobs_dropped + rig.reg.jobs_forwarded == 1)
+        assert not rig.hub.calls, rig.hub.calls
+    finally:
+        rig.finish()
