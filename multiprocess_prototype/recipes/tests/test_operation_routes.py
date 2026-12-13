@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
@@ -30,3 +31,26 @@ def test_two_devices_and_invalid_target_rejected(recipe, defect):
         robot["protocol"] = "INVALID" if defect == "unknown_protocol" else "delta_v1"
     errors = hook.validate(raw)
     assert errors, f"{recipe} accepts {defect} with unchanged blueprint"
+    assert any("devices" in str(e) or "robot_main" in str(e) for e in errors)
+
+
+@pytest.mark.parametrize("recipe", ["letter_robot_sim", "hikvision_letter_robot"])
+def test_activating_invalid_recipe_has_no_side_effects(recipe):
+    from multiprocess_prototype.frontend.widgets.tabs.recipes.presenter import RecipesPresenter
+
+    raw = yaml.safe_load((Path(__file__).resolve().parents[1] / f"{recipe}.yaml").read_text(encoding="utf-8"))
+    store, view = MagicMock(), MagicMock()
+    store.get_active.return_value = "previous"
+    store.read_raw.return_value = raw
+    calls = []
+    presenter = RecipesPresenter(
+        store=store,
+        view=view,
+        upsert_devices_fn=lambda *_: calls.append("upsert"),
+        apply_topology_fn=lambda *a, **k: calls.append("apply"),
+    )
+    store.set_active.side_effect = lambda name: calls.append(name) or True
+    next(d for d in raw["devices"] if d["kind"] == "robot")["protocol"] = "delta_v1"
+    presenter.on_set_active(recipe)
+    assert calls == []
+    view.show_error.assert_called_once()

@@ -12,10 +12,13 @@ from Plugins.hub.device_hub.client import DeviceHubClient
 from Plugins.io.robot_io.tests.test_robot_io_hub_busy import _Rig
 
 __all__ = []
-_KEY = {"job_id": "ab12" * 8 + "-1", "run_token": "t3"}
+_KEY = {"job_id": "ab12" * 8 + "-1", "run_token": "t3", "char": "М", "slot": 0}
 _POSE = dict(pick_x_mm=300, pick_y_mm=0, place_x_mm=320, place_y_mm=2)
 _BUSY = {"success": False, "result": {"error": "executor_busy"}}
-_OK = {"success": True, "result": {"status": "ok", "stage": "queued", "job_id": _KEY["job_id"]}}
+_OK = {
+    "success": True,
+    "result": {"status": "ok", "stage": "queued", "job_id": _KEY["job_id"], "position": 1, "queue_len": 1},
+}
 
 
 @pytest.mark.parametrize("op", ["place", "return"])
@@ -121,8 +124,11 @@ def test_retry_must_observe_intervening_pause_even_after_resume():
 
 
 def test_line_origin_survives_loss_of_all_fields():
-    sent, _ = _forward(_OK, keyed=False)
-    assert all(m.get("origin") == "line" for m in sent)
+    sent, _ = _forward(_OK)
+    assert len(sent) == 1 and sent[0].get("origin") == "line"
+    stripped, reg = _forward(_OK, keyed=False)
+    assert reg.jobs_forwarded == 0
+    assert all(m.get("origin") == "line" for m in stripped)
 
 
 @pytest.mark.parametrize(

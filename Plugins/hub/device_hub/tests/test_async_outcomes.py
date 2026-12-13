@@ -9,6 +9,7 @@ from multiprocess_framework.modules.message_module import MessageContractRegistr
 from multiprocess_framework.modules.process_module.commands.builtin_commands import BuiltinCommands
 from multiprocess_framework.modules.process_module.tests.test_plugin_command_contract import _ctx, _Services
 from Plugins.hub.device_hub.plugin import DeviceHubPlugin
+from Plugins.hub.device_hub.tests.test_stop_not_blocked import make_rig  # noqa: F401
 from Services.device_hub import kinds, spi
 from Services.device_hub.drivers.base import BaseDeviceDriver
 from Services.device_hub.manager import DeviceManager
@@ -61,6 +62,24 @@ def test_same_dispatch_contract_without_layout():
         }
     finally:
         manager.disconnect("sort_a")
+
+
+def test_line_without_metadata_cannot_become_manual(make_rig, monkeypatch):  # noqa: F811
+    rig = make_rig()
+    rig.factory("robot", rig._build)
+    driver = rig.add("r1", "robot")
+    calls = []
+
+    def call(op, args):
+        calls.append((op, args))
+        return {"status": "ok"}
+
+    monkeypatch.setattr(driver, "call", call)
+    data = {"device_id": "r1", "x_mm": 300, "y_mm": 0}
+    request = dict(command="robot_enqueue_job", origin="line", sender="layout", data=data)
+    response = rig.cm.handle_command(request)
+    assert not calls, calls
+    assert response.get("status") == "error" or response.get("success") is False
 
 
 @pytest.mark.parametrize(

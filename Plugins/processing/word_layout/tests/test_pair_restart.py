@@ -29,7 +29,14 @@ __all__ = []
 _OWNER = "processes.layout.state.word_layout.owner"
 _TOKEN = dict(arm="a3", owner="ab12" * 8, run_token="t3")
 _ITEM = dict(
-    job_id=_TOKEN["owner"] + "-1", run_token="t3", pick_x_mm=300, pick_y_mm=-250, place_x_mm=450, place_y_mm=-300
+    job_id=_TOKEN["owner"] + "-1",
+    run_token="t3",
+    char="М",
+    slot=0,
+    pick_x_mm=300,
+    pick_y_mm=-250,
+    place_x_mm=450,
+    place_y_mm=-300,
 )
 
 
