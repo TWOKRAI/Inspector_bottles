@@ -164,7 +164,7 @@ python3 scripts/plans_ledger.py close <plan>      # archive-on-done (git mv + с
 | [foundation-hardening](2026-11-28_foundation-hardening/plan.md) | docs/foundation-hardening | phase 0 | 0/1 | DRAFT | 2026-11-28 |
 | [journal-unified-service](2026-11-27_journal-unified-service/plan.md) | feat/journal-unified-service | phase 1 | 27/65 | DRAFT | 2026-11-30 |
 | [platform-unification](2026-12-13_platform-unification.md) | — | — | 4/5 | DRAFT | 2026-12-13 |
-| [developer-tools](2026-12-13_developer-tools/plan.md) | — | — | 3/6 | ACTIVE | 2026-12-13 |
+| [developer-tools](2026-12-13_developer-tools/plan.md) | — | — | 4/6 | ACTIVE | 2026-12-13 |
 
 ## Архив
 
