@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from multiprocess_framework.modules.router_module import RouterManager
-from Plugins.hub.device_hub.client import DeviceHubClient
 from Plugins.io.robot_io.tests.test_robot_io_hub_busy import _Rig
 
 __all__ = []
@@ -48,31 +47,41 @@ def test_bad_pose_never_reaches_queue(bad, monkeypatch):
     assert not queued
 
 
-def _forward(first, *, interrupt=False, keyed=True, reset=None):
-    rig = _Rig(limit=1)
-    sent = []
-    owner = dict(owner="ab12" * 8, enabled=True, arm="a3", run_token="t3", rev=1)
+def _arm(rig):
+    owner = dict(owner="ab12" * 8, enabled=False, arm="", run_token="", rev=0)
 
     def level(path, default=None):
         if path != "processes.layout.state.word_layout.owner":
             return default
+        owner["rev"] += 1
         return [
             dict(owner, _fresh=dict(seq=owner["rev"], incarnation=owner["owner"], tick_sec=0.2, src_ts=time.time()))
         ]
 
     rig.services.state_proxy.get = level
+    rig.plugin.pause(rig.ctx)
+    rig.plugin._observe_owner()
+    rig.plugin.resume(rig.ctx)
+    owner.update(enabled=True, arm="a3", run_token="t3")
+    return owner
+
+
+def _forward(first, *, interrupt=False, keyed=True, reset=None):
+    rig = _Rig(limit=1)
+    sent = []
+    owner = _arm(rig)
 
     def request(msg, timeout):
         sent.append(msg)
         if len(sent) == 1 and reset:
-            owner.update(reset, rev=2)
+            owner.update(reset)
         if len(sent) == 1 and interrupt:
             rig.plugin.pause(rig.ctx)
             rig.plugin.resume(rig.ctx)
         return first if len(sent) == 1 else _OK
 
     ctx = SimpleNamespace(process_name="layout", router_manager=SimpleNamespace(request=request))
-    rig.plugin._client = DeviceHubClient(ctx)
+    rig.plugin._client = rig.plugin._make_client(ctx)
     job = dict(device_id="robot_main", x_mm=300, y_mm=0, place_x=320, place_y=2)
     if keyed:
         job.update(_KEY)
@@ -94,6 +103,7 @@ def test_busy_retries_same_key_timeout_never_retries(reply, count):
 
 def test_retry_does_not_reuse_transport_fields(monkeypatch):
     rig = _Rig(limit=1)
+    _arm(rig)
     router = RouterManager(manager_name="layout")
     router.initialize()
     incoming = []
@@ -108,7 +118,7 @@ def test_retry_does_not_reuse_transport_fields(monkeypatch):
         router.receive(timeout=0)
         monkeypatch.setattr(router, "send", send)
         ctx = SimpleNamespace(process_name="layout", router_manager=router)
-        rig.plugin._client = DeviceHubClient(ctx)
+        rig.plugin._client = rig.plugin._make_client(ctx)
         job = dict(device_id="robot_main", x_mm=300, y_mm=0, place_x=320, place_y=2, **_KEY)
         rig.plugin._forward_job(job, rig.stop, rig.pause, rig.plugin._pause_epoch)
         assert len(incoming) == 2 and rig.reg.jobs_forwarded == 1

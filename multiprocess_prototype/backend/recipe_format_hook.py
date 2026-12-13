@@ -49,6 +49,10 @@ class InspectorRecipeFormatHook:
         if not isinstance(target, dict):
             return [{"path": prefix, "message": f"ожидался mapping, получено {type(target).__name__}"}]
         try:
+            from multiprocess_prototype.recipes.devices_sync import validate_operation_routes
+
+            if prefix:
+                validate_operation_routes(body)
             validate_recipe_blueprint(target)
         except RecipeValidationError as exc:
             return [{"path": prefix, "message": str(msg)} for msg in exc.errors]

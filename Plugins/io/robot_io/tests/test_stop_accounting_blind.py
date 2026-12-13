@@ -269,7 +269,7 @@ def test_s4_process_after_shutdown_drops_loudly_until_restart(monkeypatch: pytes
         "new_incidents": [("robot_io.forward.after_stop", "буква 'Б', ячейка 1")],
     }
 
-    monkeypatch.setattr(_CLIENT_PATH, lambda _ctx: _Client())
+    monkeypatch.setattr(_CLIENT_PATH, lambda _ctx, *, target_process, origin: _Client())
     _call(lambda: plugin.start(ctx), "start")
     dropped_before = plugin._reg.jobs_dropped
     incidents_before = len(services.incidents)
@@ -434,7 +434,7 @@ def test_s6_forwarder_uses_the_client_it_checked() -> None:
 def test_s7_shutdown_during_request_reports_unknown_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
     plugin, ctx, services = _make()
     client = _BlockingClient()
-    monkeypatch.setattr(_CLIENT_PATH, lambda _ctx: client)
+    monkeypatch.setattr(_CLIENT_PATH, lambda _ctx, *, target_process, origin: client)
     _call(lambda: plugin.start(ctx), "start")
     target = services.worker_manager.workers["job_forwarder"]
     plugin.process([_job("В", 2)])

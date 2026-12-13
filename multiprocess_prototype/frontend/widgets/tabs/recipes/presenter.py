@@ -382,6 +382,17 @@ class RecipesPresenter:
         # → dispatch (валидирует blueprint, грузит editor-топологию, эмитит TopologyReplaced
         # + RecipeActivated уже с НОВЫМ активным). При отклонении валидации — откат slug.
         # undoable=False: переключение рецепта = смена контекста, не правка (вне Ctrl+Z).
+        from multiprocess_prototype.recipes.devices_sync import validate_operation_routes
+
+        try:
+            candidate = self._store.read_raw(target_slug)
+            if isinstance(candidate, dict):
+                validate_operation_routes(candidate)
+            elif candidate is None and self._apply_topology_fn is not None:
+                raise ValueError(f"Ошибка чтения blueprint рецепта '{target_slug}'")
+        except (ValueError, OSError) as exc:
+            self._view.show_error(str(exc))
+            return
         prev_active = self._store.get_active()
         success = self._store.set_active(target_slug)
         if not success:
@@ -412,7 +423,7 @@ class RecipesPresenter:
         # devices — always-on, upsert+connect подготовят устройства заранее;
         # иначе свежий robot_io стартует и форвардит в неподключённое устройство.
         if self._upsert_devices_fn is not None:
-            recipe_raw_for_devices = self._store.read_raw(target_slug)
+            recipe_raw_for_devices = candidate
             if recipe_raw_for_devices is not None:
                 from multiprocess_prototype.recipes.devices_sync import extract_recipe_devices
 
@@ -431,7 +442,7 @@ class RecipesPresenter:
         # Если задан apply_topology_fn — горячая замена через async request/response
         if self._apply_topology_fn is not None:
             # Читаем raw YAML через RecipeStore Protocol
-            recipe_data = self._store.read_raw(target_slug)
+            recipe_data = candidate
             if recipe_data is None:
                 self._view.show_error(f"Ошибка чтения blueprint рецепта '{target_slug}'")
                 self._log_error(f"RecipesPresenter.on_set_active: не удалось прочитать '{target_slug}'")

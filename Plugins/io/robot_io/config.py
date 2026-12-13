@@ -22,3 +22,4 @@ class RobotIoPluginConfig(PluginConfig):
 
     # Привязка к устройству в реестре devices (override из YAML рецепта)
     device_id: str = "robot_main"
+    target_process: str = "devices"

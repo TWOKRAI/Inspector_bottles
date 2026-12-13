@@ -596,9 +596,11 @@ class SystemBuilder:
         # Boot-инжект recipe_devices в конфиг device_hub (Р11 device-hub)
         from multiprocess_prototype.recipes.devices_sync import (
             extract_recipe_devices,
+            validate_operation_routes,
             inject_recipe_devices,
         )
 
+        validate_operation_routes(raw, blueprint)
         recipe_devices = extract_recipe_devices(raw)
         if recipe_devices:
             # `or`, а не дефолт словаря: `name:` без значения даёт ключ со

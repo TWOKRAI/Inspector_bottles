@@ -83,9 +83,12 @@ class DeviceHubClient:
         ctx: Any,
         target_process: str = "devices",
         default_timeout: float = 2.0,
+        *,
+        origin: str | None = None,
     ) -> None:
         self._ctx = ctx
         self._target = target_process
+        self._origin = origin
         self._timeout = default_timeout
 
     def request(
@@ -119,8 +122,9 @@ class DeviceHubClient:
         msg = build_command_message(
             target=self._target,
             command=command,
-            args=args or {},
+            args=dict(args or {}),
             sender=sender,
+            origin=self._origin,
         )
 
         t = timeout if timeout is not None else self._timeout
@@ -166,8 +170,9 @@ class DeviceHubClient:
         msg = build_command_message(
             target=self._target,
             command=command,
-            args=args or {},
+            args=dict(args or {}),
             sender=sender,
+            origin=self._origin,
         )
 
         try:

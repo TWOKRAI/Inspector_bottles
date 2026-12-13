@@ -114,6 +114,7 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
     )
     from multiprocess_prototype.recipes.devices_sync import (
         extract_recipe_devices,
+        validate_operation_routes,
         inject_recipe_devices,
     )
 
@@ -222,6 +223,7 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
         # Место — после патча презентации, до normalize: паритет с boot
         # (`launch.from_manifest`), и только паритет. Никакой проверенной
         # зависимости от порядка тут нет, поэтому и не защищаем её тестом.
+        validate_operation_routes(bp, unwrapped)
         recipe_devices = extract_recipe_devices(bp)
         if recipe_devices:
             recipe_name = str(bp.get("name") or (Path(recipe_path).stem if recipe_path else ""))

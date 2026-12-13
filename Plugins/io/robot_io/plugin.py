@@ -17,6 +17,7 @@ Refs: plans/device-hub.md Фаза 3, Р10
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections import deque
@@ -33,6 +34,7 @@ from multiprocess_framework.modules.process_module.plugins import (
 )
 
 from Plugins.hub.device_hub.client import DeviceHubClient
+from Services.device_hub.operation_gate import OperationGate
 
 from .registers import RobotIoRegisters
 
@@ -106,6 +108,8 @@ class RobotIoPlugin(ProcessModulePlugin):
         # и не откатывается: pause -> resume внутри одного запроса к хабу снимает флаг, но не эпоху.
         self._paused = False
         self._pause_epoch = 0
+        self._gate = OperationGate()
+        self._owner_path = f"processes.{ctx.process_name}.state.word_layout.owner"
         self._in_flight: str | None = None
         self._client: DeviceHubClient | None = None
         # Флаг once-per-transition: True = последний запрос был ошибкой
@@ -116,9 +120,12 @@ class RobotIoPlugin(ProcessModulePlugin):
         self._publish_failed = False
         ctx.log_info(f"RobotIoPlugin v2: configured (device_id={self._reg.device_id})")
 
+    def _make_client(self, ctx: PluginContext) -> DeviceHubClient:
+        return DeviceHubClient(ctx, target_process=self._reg.target_process, origin="line")
+
     def start(self, ctx: PluginContext) -> None:
         """READY -> RUNNING: создать DeviceHubClient, запустить job_forwarder."""
-        self._client = DeviceHubClient(ctx)
+        self._client = self._make_client(ctx)
         with self._deque_lock:
             self._closed = False
         cfg = ThreadConfig(execution_mode=ExecutionMode.LOOP)
@@ -133,6 +140,7 @@ class RobotIoPlugin(ProcessModulePlugin):
         """
         with self._deque_lock:
             self._closed = True
+            self._gate.close()
             pending = list(self._deque)
             self._deque.clear()
             self._reg.jobs_dropped += len(pending)
@@ -172,6 +180,7 @@ class RobotIoPlugin(ProcessModulePlugin):
             if not self._paused:
                 self._pause_epoch += 1
             self._paused = True
+            self._gate.close()
             self._reg.jobs_dropped += len(pending)
             self._reg.queue_len = 0
         # Отчёты и state — вне _deque_lock.
@@ -307,11 +316,37 @@ class RobotIoPlugin(ProcessModulePlugin):
         )
         self._publish_state()
 
+    @staticmethod
+    def _job_fields(job: dict, *, returning: bool = False) -> dict | None:
+        if "job_id" not in job and "run_token" not in job:
+            return {}
+        required = ("x_mm", "y_mm") if returning else ("pick_x_mm", "pick_y_mm", "place_x_mm", "place_y_mm")
+        optional = ("z_mm",) if returning else ("pick_z_mm", "place_z_mm", "place_rz_deg")
+        for key in (*required, *optional):
+            if key not in job and key in optional:
+                continue
+            value = job.get(key)
+            if type(value) not in (int, float) or not -1e308 <= value <= 1e308 or not math.isfinite(value):
+                return None
+        if job.get("e_capture") is not None and type(job["e_capture"]) is not int:
+            return None
+        if (
+            type(job.get("slot")) is not int
+            or job["slot"] < 0
+            or any(type(job.get(k)) is not str or not job[k].strip() for k in ("job_id", "run_token", "char"))
+        ):
+            return None
+        return {k: job[k] for k in ("job_id", "run_token", "char", "slot", "track_id") if k in job}
+
     def _build_return_data(self, rj: dict) -> dict | None:
         """Поза возврата {x_mm,y_mm,z_mm} → payload robot_return_job. None при кривых данных."""
         if not isinstance(rj, dict) or "x_mm" not in rj or "y_mm" not in rj:
             return None
+        fields = self._job_fields(rj, returning=True)
+        if fields is None:
+            return None
         return {
+            **fields,
             "_command": "robot_return_job",
             "device_id": self._reg.device_id,
             "x_mm": float(rj["x_mm"]),
@@ -321,9 +356,13 @@ class RobotIoPlugin(ProcessModulePlugin):
 
     def _build_job_data(self, job: dict) -> dict | None:
         """Собрать payload robot_enqueue_job из job. None → задание не шлём."""
+        fields = self._job_fields(job)
+        if fields is None:
+            return None
         # Полный формат: забор из pick_*; укладка из place_* + доворот.
         if "pick_x_mm" in job and "pick_y_mm" in job:
             data = {
+                **fields,
                 "device_id": self._reg.device_id,
                 "x_mm": float(job["pick_x_mm"]),
                 "y_mm": float(job["pick_y_mm"]),
@@ -365,9 +404,37 @@ class RobotIoPlugin(ProcessModulePlugin):
     # FORWARDER (worker) — IPC-мост в процесс devices
     # ------------------------------------------------------------------ #
 
+    def _observe_owner(self, job: dict | None = None) -> bool:
+        with self._deque_lock:
+            epoch = self._pause_epoch
+            paused = self._paused
+            if self._closed or (job is None and not paused):
+                return False
+        # Чтение снимка и возможный IPC всегда вне замка очереди.
+        try:
+            value = self._ctx.state_proxy.get(self._owner_path, None)
+        except Exception:
+            value = None
+        with self._deque_lock:
+            if self._closed or epoch != self._pause_epoch or paused != self._paused:
+                return False
+            enabled = self._gate.observe(value, time.time(), paused=paused)
+            if job is None or not enabled:
+                return False
+            prefix, _, number = str(job.get("job_id", "")).rpartition("-")
+            return (
+                prefix == self._gate.owner
+                and number.isascii()
+                and number.isdecimal()
+                and not number.startswith("0")
+                and job.get("run_token") == self._gate.token
+            )
+
     def _forwarder_loop(self, stop_event: Any, pause_event: Any) -> None:
         """Фоновый цикл: забираем из deque -> robot_enqueue_job через DeviceHubClient."""
         while not stop_event.is_set():
+            if self._paused:
+                self._observe_owner()
             if pause_event.is_set():
                 time.sleep(0.1)
                 continue
@@ -413,9 +480,11 @@ class RobotIoPlugin(ProcessModulePlugin):
             return
 
         # Команда: укладка (robot_enqueue_job, дефолт) или возврат (robot_return_job).
+        job = dict(job)
         command = job.pop("_command", "robot_enqueue_job")
         # Подпись задания (для голоса отказа) — до запроса: в хаб ключ не уходит.
         label = job.pop("_label", None) or command
+        keyed = "job_id" in job or "run_token" in job or bool(self._gate.owner)
         # Счёт повторов этого задания: локальный, следующее задание начинает с нуля.
         retries = 0
         while True:
@@ -423,10 +492,14 @@ class RobotIoPlugin(ProcessModulePlugin):
                 self._count_dropped()
                 self._report_dropped_as(label, _PAUSE_REASON, "robot_io.forward.paused_drop")
                 return
+            if keyed and not self._observe_owner(job):
+                self._count_dropped()
+                self._report_dropped_as(label, "нет действующего допуска", "robot_io.forward.stale")
+                return
             try:
                 result = client.request(
                     command,
-                    job,
+                    dict(job),
                     timeout=_HUB_REQUEST_TIMEOUT,
                 )
             except Exception as exc:
@@ -441,7 +514,9 @@ class RobotIoPlugin(ProcessModulePlugin):
                 self._publish_state()
                 return
 
-            if result.get("status") == "ok":
+            if result.get("status") == "ok" and (
+                not keyed or (result.get("stage") == "queued" and result.get("job_id") == job.get("job_id"))
+            ):
                 self._count_forwarded()
                 self._reg.forward_ok = True
                 # once-per-transition: при восстановлении — лог
