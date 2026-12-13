@@ -25,6 +25,7 @@ Stability: lite
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Protocol
@@ -37,11 +38,21 @@ __all__ = [
     "STOP_UNCONFIRMED_CODE",
     "VFD_OPS",
     "DeviceDriver",
+    "OperationReceipt",
     "OpSource",
     "OpSpec",
     "StopAwareDriver",
     "command_table",
 ]
+
+
+@dataclass(slots=True, eq=False)
+class OperationReceipt:
+    """Однократная передача факта наблюдателю. Единственный писатель — владелец очереди."""
+
+    prior: dict | None = None
+    accepted: bool = False
+    terminal: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +161,7 @@ class DeviceDriver(Protocol):
     pause_requires_echo: ClassVar[bool]
     ASYNC_OPS: ClassVar[frozenset[str]]
 
+    def observe_operation(self, op: str, args: dict) -> AbstractContextManager[OperationReceipt]: ...
     def operation_snapshot(self, now: float) -> list[dict] | None: ...
     def open_operations(self, owner: str, arm: str, token: str, until: float) -> bool: ...
     def close_operations(self, reason: str) -> None: ...

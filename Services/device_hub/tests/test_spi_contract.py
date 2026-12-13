@@ -510,6 +510,7 @@ def test_protocol_member_list() -> None:
         "ASYNC_OPS",
         "pause_requires_echo",
         "operation_snapshot",
+        "observe_operation",
         "close_operations",
         "open_operations",
         "stop_aware",

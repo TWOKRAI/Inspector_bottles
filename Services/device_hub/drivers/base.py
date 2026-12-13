@@ -18,6 +18,8 @@ import inspect
 import math
 import threading
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 import time
@@ -26,7 +28,7 @@ from typing import Any, ClassVar
 from multiprocess_framework.modules.base_manager import BaseManager, ObservableMixin
 from multiprocess_framework.modules.logger_module import get_std_logger
 from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow
-from Services.device_hub.spi import OpSpec
+from Services.device_hub.spi import OperationReceipt, OpSpec
 
 #: Писатель драйверов. НЕ ``self._log_*`` миксина: слоты ``logger``/``error``/
 #: ``stats`` драйверу никто не регистрирует (проверено grep'ом по
@@ -65,6 +67,7 @@ class Operation:
     arm: str
     token: str
     revoked: threading.Event
+    receipt: OperationReceipt | None = None
 
 
 class OperationLedger:
@@ -82,6 +85,7 @@ class OperationLedger:
         self.revoked.set()
         self._high = 0
         self._tickets: set[str] = set()
+        self.observers: dict[str, OperationReceipt] = {}
         self._active: dict[str, tuple[Operation, dict, dict]] = {}
         self._finished: OrderedDict[str, tuple[dict, dict]] = OrderedDict()
 
@@ -124,7 +128,7 @@ class OperationLedger:
         self.window.append(record)
         return record
 
-    def admit(self, op: str, args: dict) -> tuple[Operation | None, dict]:
+    def admit(self, op: str, args: dict, *, check_only: bool = False) -> tuple[Operation | None, dict]:
         spec = self.specs[op]
         key = args.get(spec.result_key)
         token = args.get("run_token")
@@ -159,14 +163,21 @@ class OperationLedger:
                 return refuse("operation.key_invalid")
             if int(n) <= self._high:
                 return refuse("operation.history_lost", "unknown")
+            if check_only:
+                return None, {}
             self._high = int(n)
         else:
             if key in self._tickets or len(self._tickets) >= 64:
                 return refuse("operation.ticket_limit", "unknown")
+            if check_only:
+                return None, {}
             self._tickets.add(key)
-        item = Operation(key, op, self.owner, self.arm, self.token, self.revoked)
+        receipt = self.observers.get(key)
+        item = Operation(key, op, self.owner, self.arm, self.token, self.revoked, receipt)
         record = self._record(item, "queued")
         self._active[key] = item, deepcopy(args), record
+        if receipt is not None:
+            receipt.accepted = True
         return item, dict(status="ok", stage="queued", **{spec.result_key: key})
 
     def transition(self, item: Operation, stage: str, reason: str = "", **extra: Any) -> bool:
@@ -188,6 +199,8 @@ class OperationLedger:
         if stage == "sent":
             self._active[item.key] = item, args, record
             return True
+        if item.receipt is not None:
+            item.receipt.terminal = record.copy()
         del self._active[item.key]
         self._finished[item.key] = args, record
         if len(self._finished) > 64:
@@ -300,6 +313,28 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         self.reconnect_exhausted: bool = False
         # Метка последней попытки переподключения (часы ``self._clock``); подкласс вправе задать иное начало
         self._last_reconnect: float = 0.0
+
+    @contextmanager
+    def observe_operation(self, op: str, args: dict) -> Iterator[OperationReceipt]:
+        """Наблюдатель регистрируется до вызова. Публикация и обмен всегда вне замка."""
+        ledger = self.operations
+        if ledger is None:
+            raise ValueError("synchronous operation")
+        with ledger.lock:
+            _, prior = ledger.admit(op, args, check_only=True)
+            receipt = OperationReceipt(prior=prior or None)
+            key = args.get(ledger.specs[op].result_key)
+            if not prior:
+                if key in ledger.observers:
+                    receipt.prior = dict(status="error", stage="unknown", reason_code="operation.concurrent")
+                else:
+                    ledger.observers[key] = receipt
+        try:
+            yield receipt
+        finally:
+            if receipt.prior is None:
+                with ledger.lock:
+                    ledger.observers.pop(key, None)
 
     def operation_snapshot(self, now: float) -> list[dict] | None:
         if self.operations is None:

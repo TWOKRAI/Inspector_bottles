@@ -45,6 +45,7 @@ from Services.device_hub.spi import OpSource, OpSpec, command_table
 from Services.robot_comm.store import RobotDataStore
 
 from .registers import DeviceHubRegisters
+from .operation_audit import OperationAudit
 
 # Корень проекта — для резолва относительных путей.
 # <repo>/Plugins/hub/device_hub/plugin.py: [0]=device_hub, [1]=hub, [2]=Plugins, [3]=<repo> (как segmentation/plugin.py)
@@ -230,6 +231,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # Снимок соединений и набор рецепта — ПЕРВЫМИ: ``DeviceManager`` ниже публикует через ``_publish_state``,
         # который пишет в снимок (иначе публикация изнутри менеджера дала бы AttributeError)
         # {id устройства: последнее опубликованное значение conn}; пишут несколько потоков одной записью по ключу
+        self._operation_audit = OperationAudit(ctx)
         self._conn_snapshot: dict[str, str] = {}
         # Возраст связи (ADR-PH-004): момент (``_clock``) последнего УСПЕШНОГО ``drv.tick`` и порог
         # ``params.conn_stale_s`` устройства; пишет tick-воркер, читает ``readiness`` (``.get``, без замков)
@@ -753,6 +755,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
         # Фаза 4: disconnect каждого без записи стопа (потоков уже нет) + сохранить реестр
         self._manager.shutdown()
+        self._operation_audit.drain(closing=True)
         ctx.log_info("DeviceHubPlugin: shutdown")
 
     def _report_unconfirmed_stops(self, ctx: PluginContext) -> None:
@@ -802,6 +805,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
     def _supervisor_loop(self, stop_event: threading.Event, pause_event: threading.Event) -> None:
         """Фоновый цикл: разбор очереди connect/disconnect + tick connected-драйверов."""
         while not stop_event.is_set():
+            self._operation_audit.drain()
             if pause_event.is_set():
                 time.sleep(0.1)
                 continue
@@ -1555,7 +1559,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 command = f"{source.prefix}_{spec.name}"
                 info = self._ctx.command_manager.get_command_info(command) or {}
                 meta = info.get("metadata") or {}
-                driver = self._manager.get_driver(data.get("device_id", ""))
+                subject = data.get("device_id", "")
+                if type(subject) is not str:
+                    subject = ""
+                driver = self._manager.get_driver(subject)
                 if (
                     envelope.get("origin") != "line"
                     or not isinstance(key, str)
@@ -1563,19 +1570,28 @@ class DeviceHubPlugin(ProcessModulePlugin):
                     or not isinstance(data.get("run_token"), str)
                     or not data["run_token"]
                     or driver is None
+                    or driver.kind != source.kind
+                    or not driver.is_connected
                     or spec.name not in driver.ASYNC_OPS
                     or meta.get("executor") != (spec.executor or _DEVICE_IO)
                     or meta.get("key_from") != source.key_from
                     or self._intake_closed()
                 ):
-                    return {
-                        "status": "error",
-                        "stage": "refused",
-                        spec.result_key: key,
-                        "reason_code": "operation.not_admitted",
-                        "message": "нет допуска операции",
-                    }
-                data = {k: v for k, v in data.items() if k != "correlation_id"}
+                    return self._operation_audit.refuse(
+                        subject,
+                        spec.name,
+                        key,
+                        envelope,
+                        {
+                            "status": "error",
+                            "stage": "refused",
+                            spec.result_key: key,
+                            "reason_code": "operation.not_admitted",
+                            "message": "нет допуска операции",
+                        },
+                    )
+                args = {k: v for k, v in data.items() if k not in ("correlation_id", "device_id")}
+                return self._operation_audit.run(driver, spec, args, envelope, self._safe_call)
         if spec.immediate and not spec.preempts and not spec.passes_hold and self._intake_closed():
             return {"success": False, "error": "preempted"}
         if source.route == "data":
