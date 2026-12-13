@@ -13,7 +13,7 @@ Purpose:
     наблюдает отказ ``error: "running"`` и наличие контракта рядом.
 
 Public API:
-    Только тесты ``test_*``.
+    Тесты ``test_*`` запускаются через pytest. Импорты из этого модуля не требуются.
 
 Stability: lite
 """
@@ -33,6 +33,8 @@ from multiprocess_framework.modules.process_module.commands.builtin_commands imp
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext, ProcessModulePlugin
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from multiprocess_framework.modules.router_module.core.router_manager import RouterManager
+
+__all__: list[str] = []
 
 
 # ---------------------------------------------------------------------------
