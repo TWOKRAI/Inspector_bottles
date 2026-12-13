@@ -240,6 +240,10 @@ class SyncCancelled(RobotCommError):
     """``sync_params`` прерван предикатом ``cancelled`` перед очередной записью: метка не записана."""
 
 
+class AdmissionRevoked(RobotAborted):
+    """This write did not start. Previous writes may still need a stop."""
+
+
 class SessionChanged(RobotNotConnectedError):
     """Сеанс связи сменился после допуска операции: запись не отправлена, на провод ничего не ушло."""
 
@@ -348,6 +352,7 @@ class RobotClientV2:
         self._err_gen = 0
         self._stop_seq = 0
         self._stop_generation = 0  # растёт ПОСЛЕ записи STOP_REQ, под _stop_lock
+        self._stop_fence = threading.Event()
         self._stop_base_gen = 0  # растёт при каждом изменении _stop_seq (запись стопа, probe)
         self._run_stop_base: int | None = None  # поколение стопа на старте последнего run_chunks (g0)
         self._echo_log: deque[int] = deque(maxlen=16)  # недавние различные значения TLM_STOP_ACK (кто бы ни читал)
@@ -363,7 +368,7 @@ class RobotClientV2:
     # ------------------------------------------------------------------ #
 
     @contextmanager
-    def admitted(self, session: int | None) -> Iterator[None]:
+    def admitted(self, session: int | None, *, revoked: threading.Event | None = None) -> Iterator[None]:
         """Записи движения этого потока внутри блока идут только по сеансу ``session``.
 
         Pre: ``session`` — значение ``transport.session``, снятое при допуске операции; None — без проверки.
@@ -371,11 +376,23 @@ class RobotClientV2:
         """
         local = self._admission_local
         previous = getattr(local, "session", None)
+        previous_guards = getattr(local, "guards", ())
+        if revoked is not None and not self.supports_revocation:
+            raise SessionChanged("transport cannot check admission at write time")
+        # Include the stop epoch observed on entry, even without a link counter.
+        # A nested block cannot escape the outer guard.
+        guards = previous_guards or (self._stop_fence,)
+        local.guards = guards if revoked is None else (*guards, revoked)
         local.session = session
         try:
             yield
         finally:
             local.session = previous
+            local.guards = previous_guards
+
+    @property
+    def supports_revocation(self) -> bool:
+        return getattr(self._t, "supports_revocation", False) is True
 
     def admission(self) -> int | None:
         """Сеанс допуска этого потока; None — вне ``admitted``. Для передачи в другой поток."""
@@ -480,13 +497,25 @@ class RobotClientV2:
         Raises: ``SessionChanged`` — сеанс сменился, на провод ничего не ушло; прочее — как ``_wr``.
         """
         session = self.admission()
-        if session is None or getattr(self._t, "session", None) is None:
-            return self._wr(ops)  # вне допуска или транспорт без счётчика
+        guards = getattr(self._admission_local, "guards", ())
+        if not guards:
+            return self._wr(ops)
+        if any(flag.is_set() for flag in guards):
+            raise AdmissionRevoked(0, ERR["E_ABORTED"], "допуск отозван до записи")
+        options = {}
+        if self.supports_revocation:
+            options["revoked"] = guards
+        if session is not None and getattr(self._t, "session", None) is not None:
+            options["expected_session"] = session
+        if not options:
+            return self._wr(ops)
         # Локально: импорт модуля клиента не тянет Services.modbus и pymodbus
-        from Services.modbus.sdk.errors import ModbusConnectionError
+        from Services.modbus.sdk.errors import ModbusConnectionError, ModbusWriteRevoked
 
         try:
-            return self._t.transaction(ops, expected_session=session)
+            return self._t.transaction(ops, **options)
+        except ModbusWriteRevoked as exc:
+            raise AdmissionRevoked(0, ERR["E_ABORTED"], "допуск отозван до записи") from exc
         except ModbusConnectionError as exc:
             self._mark_stale()
             raise SessionChanged(str(exc)) from exc
@@ -593,7 +622,7 @@ class RobotClientV2:
                         ("w", REG["CMD_FLAG"], 1),
                     ]
                 )
-            except SessionChanged:
+            except (SessionChanged, AdmissionRevoked):
                 self._inflight = None  # на провод ничего не ушло: досматривать нечего
                 raise
             self._wait_res(seq)
@@ -836,9 +865,11 @@ class RobotClientV2:
         self._stop_base_gen += 1
         value = self._stop_seq * 4 + written_level
         self._stop_pending = (written_level, self._stop_seq)  # эхо этого seq подтвердит и все прежние
+        self._stop_fence.set()
         try:
             self._wr([("w", REG["STOP_REQ"], value)])
         finally:
+            self._stop_fence = threading.Event()
             self._stop_generation += 1
             if written_level == STOP_LEVEL["HALT"]:
                 self._last_halt_gen = self._stop_generation
@@ -1149,6 +1180,8 @@ class RobotClientV2:
                 started = True
                 try:
                     seq = self.sc_run(count, k + 1, offset, *states[k]).seq
+                except AdmissionRevoked:
+                    raise
                 except RobotAborted as o5:
                     # О5: клиент повторил стоп без ожидания эха — вернуть управление, когда робот остановился.
                     self._wait_robot_stopped(o5.seq)
@@ -1171,6 +1204,15 @@ class RobotClientV2:
                     raise RobotAborted(seq, ERR["E_ABORTED"], "стоп во время загрузки")
             if progress["done"] != total and on_progress is not None:
                 on_progress(total, total)
+        except AdmissionRevoked as exc:
+            # Revocation need not mean that a physical stop succeeded. During
+            # a subsequent upload the previous chunk may still be running.
+            if seq:
+                try:
+                    self.stop(STOP_LEVEL["HARD"])
+                except Exception as stop_exc:
+                    exc.add_note(f"stop(HARD) после отзыва не удался: {stop_exc!r}")
+            raise
         except (RobotAborted, RobotNak):
             # RobotAborted — стоп уже прошёл; RobotNak бывает только на SC_RUN: команда не начата, HARD оборвал бы
             # чужой ход (E_BUSY).

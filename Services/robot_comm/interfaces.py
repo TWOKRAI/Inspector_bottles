@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Protocol, runtime_checkable
 
 from Services.robot_comm.core.datatypes import JobEcho, RobotPosition, Telemetry
@@ -35,7 +36,14 @@ class DeviceTransport(Protocol):
         """Читать блок holding-регистров."""
         ...
 
-    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
+    def transaction(
+        self,
+        ops: list[tuple],
+        *,
+        lock_timeout_s: float | None = None,
+        expected_session: int | None = None,
+        revoked: tuple[threading.Event, ...] = (),
+    ) -> bool:
         """Атомарная серия записей (маркер — последним). ``lock_timeout_s`` — срок на замок (F1b).
 
         Pre: ``ops`` — список операций записи; ``lock_timeout_s`` — ``None`` (ждать замок) или срок в секундах.

@@ -447,9 +447,12 @@ class ExchangeLogTransport:
         *,
         expected_session: int | None = None,
         lock_timeout_s: float | None = None,
+        revoked: tuple[threading.Event, ...] = (),
     ) -> bool:
         # Аргументы уходят внутрь, только когда заданы: транспорт без счётчика/срока зовётся как раньше (Д7, F1b Д2)
         kw: dict = {}
+        if revoked:
+            kw["revoked"] = revoked
         if expected_session is not None:
             kw["expected_session"] = expected_session
         if lock_timeout_s is not None:

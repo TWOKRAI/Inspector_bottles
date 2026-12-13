@@ -22,7 +22,7 @@ from typing import Any
 from Services.modbus.core.config import ModbusConfig
 from Services.modbus.core.status import ConnectionState, ModbusStatus
 from Services.modbus.sdk.client import ModbusSdkClient
-from Services.modbus.sdk.errors import ModbusBusyError, ModbusConnectionError, ModbusDriverError
+from Services.modbus.sdk.errors import ModbusBusyError, ModbusConnectionError, ModbusDriverError, ModbusWriteRevoked
 
 StatusCallback = Callable[[dict[str, Any]], None]
 ErrorCallback = Callable[[str], None]
@@ -180,12 +180,15 @@ class ModbusDevice:
         """Записать один coil (FC=05). ``expected_session`` — см. ``transaction``."""
         return self._write("write_coil", address, value, expected_session)
 
+    supports_revocation = True
+
     def transaction(
         self,
         ops: list[tuple],
         *,
         expected_session: int | None = None,
         lock_timeout_s: float | None = None,
+        revoked: tuple[threading.Event, ...] = (),
     ) -> bool:
         """Серия записей под ОДНИМ Lock — данные первыми, маркер-флаг последним.
 
@@ -221,20 +224,26 @@ class ModbusDevice:
         """
         if lock_timeout_s is None:
             with self._lock:
-                return self._transaction_locked(ops, expected_session)
+                return self._transaction_locked(ops, expected_session, revoked)
         # Срок на замок: чужой обмен носителя не держит вызывающего дольше срока (F1b). Взятый замок — в ``finally``.
         if not self._lock.acquire(timeout=max(0.0, lock_timeout_s)):
             raise ModbusBusyError(
                 f"transaction: замок устройства занят дольше {lock_timeout_s} с, запись не отправлена"
             )
         try:
-            return self._transaction_locked(ops, expected_session)
+            return self._transaction_locked(ops, expected_session, revoked)
         finally:
             self._lock.release()
 
-    def _transaction_locked(self, ops: list[tuple], expected_session: int | None) -> bool:
+    def _transaction_locked(
+        self, ops: list[tuple], expected_session: int | None, revoked: tuple[threading.Event, ...] = ()
+    ) -> bool:
         """Тело ``transaction``: вызывать только под ``self._lock``."""
         self._check_session("transaction", expected_session)
+        # A committed transaction is indivisible. STOP uses this same lock
+        # without a guard. Do not acquire client locks or call back into a driver.
+        if revoked and any(flag.is_set() for flag in revoked):
+            raise ModbusWriteRevoked("transaction revoked before the first write")
         for kind, address, value in ops:
             if kind == "w":
                 method = "write_register"

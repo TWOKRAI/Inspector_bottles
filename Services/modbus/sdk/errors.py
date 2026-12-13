@@ -25,6 +25,10 @@ class ModbusConnectionError(ModbusDriverError):
     """Не удалось установить или удержать соединение с устройством."""
 
 
+class ModbusWriteRevoked(ModbusDriverError):
+    """The transaction was cancelled before its first write. The link is unchanged."""
+
+
 class ModbusBusyError(ModbusDriverError):
     """Замок устройства не взят за срок ``lock_timeout_s`` (F1b, Д1).
 

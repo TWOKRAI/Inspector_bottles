@@ -61,34 +61,36 @@ def test_trace_write_skips_non_write_fc() -> None:
     assert out == []
 
 
-def test_real_roundtrip_server_receives_write(capfd: pytest.CaptureFixture[str]) -> None:
-    """Поднять сервер в потоке, записать клиентом, убедиться что приём залогирован."""
+def test_real_roundtrip_server_receives_write() -> None:
+    """Keep the blocking loopback server in an owned process with bounded teardown."""
     pytest.importorskip("pymodbus")
 
-    import threading
+    import socket
+    import subprocess
+    import sys
     import time
 
     from pymodbus.client import ModbusTcpClient
 
-    from Services.modbus.server import run_test_server
-
-    port = 5099
-    t = threading.Thread(
-        target=run_test_server,
-        kwargs={"host": "127.0.0.1", "port": port, "size": 300},
-        daemon=True,
-    )
-    t.start()
-    time.sleep(1.0)  # дать серверу подняться
-
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
     client = ModbusTcpClient(host="127.0.0.1", port=port, timeout=3)
-    assert client.connect()
+    server = subprocess.Popen(
+        [sys.executable, "-u", "-m", "Services.modbus.server", "--tcp", f"127.0.0.1:{port}", "--size", "300"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
     try:
+        deadline = time.monotonic() + 8
+        while not client.connect():
+            assert server.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
         rr = client.write_registers(100, [640, 480, 1234], device_id=1)
         assert not rr.isError()
     finally:
         client.close()
-
-    time.sleep(0.3)
-    captured = capfd.readouterr().out
-    assert "recv holding[100..102] = [640, 480, 1234]" in captured
+        server.kill()
+        captured, _ = server.communicate(timeout=5)
+    assert b"recv holding[100..102] = [640, 480, 1234]" in captured
