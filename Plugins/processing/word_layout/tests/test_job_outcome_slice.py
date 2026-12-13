@@ -180,6 +180,61 @@ def test_lost_reply_does_not_leave_orphans(route, monkeypatch):
     assert remaining == [1, 1, 1]
 
 
+def test_confirm_exact_id_and_resolve_lost_close(route, monkeypatch):
+    proxy, subs, _ = route
+    neighbor = proxy.subscribe(_REMOTE, lambda ds: None)
+    original = proxy._send_sync
+
+    def lose(msg, **kwargs):
+        response = original(msg, **kwargs)
+        if msg["command"] == "state.subscribe":
+            return dict(response, sub_id=neighbor)
+        return None
+
+    monkeypatch.setattr(proxy, "_send_sync", lose)
+    key = proxy.subscribe(_REMOTE, lambda ds: None, timeout=0.4)
+    assert key != neighbor
+    assert proxy.is_subscription_confirmed(neighbor)
+    assert not proxy.is_subscription_confirmed(key)
+    assert not proxy.unsubscribe(key, timeout=0.4)
+    monkeypatch.setattr(proxy, "_send_sync", original)
+    assert proxy.unsubscribe(key, timeout=0.4)
+    assert subs.subscription_count == 1
+    assert proxy.unsubscribe(neighbor, timeout=0.4)
+    assert subs.subscription_count == proxy.confirmed_pattern_count == 0
+
+
+def test_shutdown_overtakes_create_without_removing_neighbor(route, monkeypatch):
+    proxy, subs, _ = route
+    neighbor = proxy.subscribe(_REMOTE, lambda ds: None)
+    other = StateProxy("layout", proxy._router)
+    other.initialize()
+    entered, resume = threading.Event(), threading.Event()
+    original = other._send_sync
+    keys = []
+
+    def delay(msg, **kwargs):
+        entered.set()
+        assert resume.wait(2)
+        return original(msg, **kwargs)
+
+    monkeypatch.setattr(other, "_send_sync", delay)
+    worker = threading.Thread(target=lambda: keys.append(other.subscribe(_REMOTE, lambda ds: None, timeout=1)))
+    worker.start()
+    try:
+        assert entered.wait(1)
+        other.shutdown()
+        _read(proxy, _REMOTE)
+    finally:
+        resume.set()
+        worker.join(3)
+    assert not worker.is_alive() and len(keys) == 1
+    assert not other.is_subscription_confirmed(keys[0])
+    assert subs.subscription_count == 1
+    assert proxy.unsubscribe(neighbor, timeout=1)
+    assert subs.subscription_count == 0
+
+
 def test_mir_done_without_next_disk_and_turn():
     plugin, _, state = _make("МИР")
     jobs = [_feed(plugin, _disc(ch, idx))["robot_job"] for idx, ch in enumerate("МИР", 1)]
@@ -249,15 +304,18 @@ def test_own_id_survives_repeat_and_rejects_rebinding(route):
     key = "5b14" * 8
 
     def request(pattern):
-        return proxy._send_sync(
+        # _send_sync deliberately maps failed envelopes to None. Verify the
+        # actual rejection, not a timeout or transport failure.
+        return proxy._router.request(
             dict(
                 type="command",
                 sender="layout",
                 targets=["ProcessManager"],
                 command="state.subscribe",
                 data=dict(pattern=pattern, subscriber="layout", sub_id=key),
-            )
-        )
+            ),
+            timeout=1,
+        )["result"]
 
     first = request(_LOCAL)
     repeat = request(_LOCAL)

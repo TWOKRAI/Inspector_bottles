@@ -14,6 +14,7 @@ ADR-SS-002: server_target — конфигурируемое имя процес
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from typing import Any, Callable
@@ -119,6 +120,9 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         # паттерн (мог тихо не создаться на сервере) не должен «усыновлять» узкий и
         # оставлять его без потока дельт (латентный «мёртвый виджет»).
         self._confirmed_patterns: set[str] = set()
+        self._confirmed_ids: set[str] = set()
+        self._subscription_lock = threading.RLock()
+        self._subscriptions_closed = False
         # Счётчик async-подписок (0.3): fire-and-forget subscribe не виден в
         # request-раундтрипе, отказ сервера не приходит немедленно — счётчик даёт
         # наблюдаемость (можно сверить с числом реально пришедших дельт).
@@ -178,6 +182,8 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         self._resync_protected_paths_total: int = 0
 
     def initialize(self) -> bool:
+        with self._subscription_lock:
+            self._subscriptions_closed = False
         self.is_initialized = True
         return True
 
@@ -404,6 +410,8 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         callback: Callable[[list[Delta]], None],
         exclude_self: bool = True,
         sync: bool = True,
+        *,
+        timeout: float | None = None,
     ) -> str:
         """Подписаться на изменения по паттерну.
 
@@ -415,6 +423,8 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
             pattern: glob-паттерн пути (например 'cameras.*.config.*').
             callback: функция, вызываемая при получении дельт.
             exclude_self: исключить изменения от этого же процесса.
+            timeout: ограниченное ожидание с проверкой собственного ID.
+                Проверить is_subscription_confirmed(id) до использования.
             sync: True (по умолчанию, обратная совместимость) — блокирующий
                 request/response раундтрип: ждём sub_id сервера. False
                 (Ф-GUI-read-model 0.2) — fire-and-forget: отправляем
@@ -429,9 +439,16 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         """
         exclude_sources: list[str] = [self._process_name] if exclude_self else []
 
-        # Генерируем локальный sub_id — он может быть переопределён ответом сервера
-        # (только в sync-режиме; в async сервер не отвечает, sub_id остаётся локальным).
+        if timeout is not None and (not sync or not 0 < timeout <= self._SYNC_REQUEST_TIMEOUT):
+            raise ValueError("invalid synchronous subscription timeout")
+        # Replay may arrive before the reply. Never hold the lock over IPC.
         local_sub_id = str(uuid.uuid4())
+        with self._subscription_lock:
+            if self._subscriptions_closed:
+                raise RuntimeError("StateProxy closed")
+            self._callbacks[local_sub_id] = [callback]
+            self._sub_patterns[local_sub_id] = pattern
+            self._sub_ids.append(local_sub_id)
 
         msg = {
             "type": "command",
@@ -439,6 +456,8 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
             "targets": [self._server_target],
             "command": "state.subscribe",
             "data": {
+                "sub_id": local_sub_id,
+                "issued_ns": time.perf_counter_ns(),
                 "pattern": pattern,
                 "subscriber": self._process_name,
                 "exclude_sources": exclude_sources,
@@ -466,64 +485,58 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
                 f"всего async-подписок={self._async_subscribe_count})"
             )
         else:
-            # sync: пробуем получить sub_id от сервера через блокирующий request().
-            # Если ответа нет, сервер вернул error или sub_id отсутствует — логируем
-            # warning. Это значит, что серверная подписка не создана (callback не
-            # сработает), но локальный sub_id выдаём (чтобы клиентский код не падал).
-            response = self._send_sync(msg)
-            if response is None:
+            try:
+                response = self._send_sync(msg) if timeout is None else self._send_sync(msg, timeout=timeout)
+            except Exception:
+                self.unsubscribe(local_sub_id)
+                raise
+            returned = response.get("sub_id") if response and response.get("status") == "ok" else None
+            if not isinstance(returned, str) or not returned or (timeout is not None and returned != local_sub_id):
                 self._log_warning(
-                    f"StateProxy '{self._process_name}': подписка на '{pattern}' "
-                    "не подтверждена сервером (response=None) — серверная подписка "
-                    "не создана, локальный callback срабатывать не будет"
+                    f"StateProxy '{self._process_name}': подписка на '{pattern}' не подтверждена сервером "
+                    f"(sub_id={local_sub_id}, response={response})"
                 )
-            elif response.get("status") != "ok":
-                self._log_warning(
-                    f"StateProxy '{self._process_name}': подписка на '{pattern}' "
-                    f"отклонена сервером: {response.get('error', response)}"
-                )
-            else:
-                server_sub_id = response.get("sub_id")
-                if server_sub_id:
-                    local_sub_id = server_sub_id
-                    # Подтверждение (0.1, угловое ревью): сервер вернул валидный
-                    # sub_id — паттерн реально существует на сервере и стримит
-                    # дельты. Только такие паттерны могут покрывать узкие (см.
-                    # _find_covering_pattern). Async/отклонённые подписки сюда
-                    # не попадают.
-                    self._confirmed_patterns.add(pattern)
-                else:
-                    self._log_warning(
-                        f"StateProxy '{self._process_name}': подписка на '{pattern}' не вернула sub_id от сервера"
-                    )
-
-        # Регистрируем callback локально
-        self._callbacks[local_sub_id] = [callback]
-        self._sub_patterns[local_sub_id] = pattern
-        self._sub_ids.append(local_sub_id)
-
-        self._log_debug(f"StateProxy '{self._process_name}': подписка sub_id={local_sub_id}, pattern={pattern}")
+                return local_sub_id
+            with self._subscription_lock:
+                if local_sub_id not in self._callbacks:
+                    return local_sub_id
+                if returned != local_sub_id:
+                    # Legacy server. Never overwrite another registration.
+                    if returned in self._callbacks:
+                        return local_sub_id
+                    self._callbacks[returned] = self._callbacks.pop(local_sub_id)
+                    self._sub_patterns[returned] = self._sub_patterns.pop(local_sub_id)
+                    self._sub_ids[self._sub_ids.index(local_sub_id)] = returned
+                    local_sub_id = returned
+                self._confirmed_ids.add(local_sub_id)
+                self._confirmed_patterns.add(pattern)
         return local_sub_id
 
-    def unsubscribe(self, sub_id: str) -> None:
-        """Отписаться. Удаляет локальный callback + IPC unsubscribe.
+    def is_subscription_confirmed(self, sub_id: str) -> bool:
+        """Only an acknowledged live registration, even for equal patterns."""
+        with self._subscription_lock:
+            return sub_id in self._confirmed_ids
 
-        Args:
-            sub_id: идентификатор подписки, полученный из subscribe().
-        """
-        # Удаляем локальный callback
-        self._callbacks.pop(sub_id, None)
-        removed_pattern = self._sub_patterns.pop(sub_id, None)
-        if sub_id in self._sub_ids:
-            self._sub_ids.remove(sub_id)
-
-        # Снятие подтверждения (0.1, угловое ревью): если это был ПОСЛЕДНИЙ sub_id
-        # данного паттерна — паттерн больше не активен на сервере, убираем его из
-        # _confirmed_patterns, иначе _find_covering_pattern считал бы покрывающей
-        # уже снятую подписку (и оставил бы узкий паттерн без потока дельт).
-        if removed_pattern is not None and removed_pattern not in self._sub_patterns.values():
-            was_confirmed = removed_pattern in self._confirmed_patterns
-            self._confirmed_patterns.discard(removed_pattern)
+    def unsubscribe(self, sub_id: str, *, timeout: float | None = None) -> bool | None:
+        """Remove locally first. With timeout retry the same ID until confirmed absent."""
+        if timeout is not None and not 0 < timeout <= self._SYNC_REQUEST_TIMEOUT:
+            raise ValueError("invalid unsubscribe timeout")
+        with self._subscription_lock:
+            self._callbacks.pop(sub_id, None)
+            removed_pattern = self._sub_patterns.pop(sub_id, None)
+            if sub_id in self._sub_ids:
+                self._sub_ids.remove(sub_id)
+            self._confirmed_ids.discard(sub_id)
+            was_confirmed = removed_pattern is not None and removed_pattern in self._confirmed_patterns
+            if (
+                removed_pattern is not None
+                and was_confirmed
+                and not any(self._sub_patterns.get(key) == removed_pattern for key in self._confirmed_ids)
+            ):
+                self._confirmed_patterns.discard(removed_pattern)
+            else:
+                was_confirmed = False
+        if removed_pattern is not None:
             # Ре-адопция covered-подписок (находка F, Task 3.3): снятие ПОСЛЕДНЕГО
             # sub_id подтверждённого покрывающего паттерна могло осиротить
             # covered-подписки, которые он покрывал, — без этого шага они молча
@@ -553,9 +566,13 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
                 "sender": self._process_name,
                 "targets": [self._server_target],
                 "command": "state.unsubscribe",
-                "data": {"sub_id": sub_id},
+                "data": {"sub_id": sub_id, "subscriber": self._process_name},
             }
+            if timeout is not None:
+                reply = self._send_sync(msg, timeout=timeout)
+                return bool(reply and reply.get("status") == "ok" and reply.get("sub_id") == sub_id)
             self._send(msg)
+        return False if timeout is not None else None
 
     def ensure_subscription(
         self,
@@ -751,6 +768,8 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
             "data": {
                 "pattern": pattern,
                 "subscriber": self._process_name,
+                "sub_id": sub_id,
+                "issued_ns": time.perf_counter_ns(),
                 # Covered-подписки создаются только при exclude_self=True (см.
                 # docstring ensure_subscription) — то же консервативное допущение
                 # сохраняется при ре-адопции.
@@ -1448,24 +1467,28 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         Отправляет state.unsubscribe_all в StateStoreManager и
         очищает локальный реестр callbacks.
         """
-        if self._router is not None and self._sub_ids:
+        with self._subscription_lock:
+            self._subscriptions_closed = True
+            keys = list(self._sub_ids)
+            self._callbacks.clear()
+            self._sub_patterns.clear()
+            self._sub_ids.clear()
+            self._pattern_sub_id.clear()
+            self._pattern_refcount.clear()
+            self._sub_id_pattern.clear()
+            self._covered_sub_ids.clear()
+            self._confirmed_patterns.clear()
+            self._confirmed_ids.clear()
+        if self._router is not None and keys:
             msg = {
                 "type": "command",
                 "sender": self._process_name,
                 "targets": [self._server_target],
                 "command": "state.unsubscribe_all",
-                "data": {"subscriber": self._process_name},
+                "data": {"subscriber": self._process_name, "sub_ids": keys, "issued_ns": time.perf_counter_ns()},
             }
             self._send(msg)
 
-        self._callbacks.clear()
-        self._sub_patterns.clear()
-        self._sub_ids.clear()
-        self._pattern_sub_id.clear()
-        self._pattern_refcount.clear()
-        self._sub_id_pattern.clear()
-        self._covered_sub_ids.clear()
-        self._confirmed_patterns.clear()
         # Ресинк в полёте больше некуда применять: подписок нет, кэш очищен.
         # Ответ, если придёт после shutdown, разберётся как «ресинк без окна»
         # (_resync_patterns пуст → снимок применять не к чему).
@@ -1576,6 +1599,8 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
                     continue
 
             for cb in cbs:
+                if self._callbacks.get(sub_id) is not cbs:
+                    break
                 try:
                     cb(matched)
                 except Exception as exc:
@@ -1641,7 +1666,7 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         result = envelope.get("result")
         return result if isinstance(result, dict) else envelope
 
-    def _send_sync(self, msg: dict) -> dict | None:
+    def _send_sync(self, msg: dict, *, timeout: float | None = None) -> dict | None:
         """Отправить IPC-сообщение синхронно и вернуть ОТВЕТ ОБРАБОТЧИКА.
 
         ADR-SS-016 (ревью Ф4.9, PLAUSIBLE-6, 2026-07-11): у реального
@@ -1677,7 +1702,7 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         request_fn = getattr(self._router, "request", None)
         if callable(request_fn):
             try:
-                envelope = request_fn(msg, timeout=self._SYNC_REQUEST_TIMEOUT)
+                envelope = request_fn(msg, timeout=self._SYNC_REQUEST_TIMEOUT if timeout is None else timeout)
             except RouterReentrantRequestError:
                 # НЕ fail-open: нарушение контракта — ошибка программиста, а не
                 # отказ транспорта. Проглотить его здесь значит превратить

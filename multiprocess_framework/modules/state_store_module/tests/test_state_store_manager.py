@@ -55,7 +55,7 @@ class MockCommandManager:
     def __init__(self):
         self.registered_commands: dict[str, object] = {}
 
-    def register_command(self, name, handler, metadata=None, tags=None):
+    def register_command(self, name, handler, metadata=None, tags=None, expects_full_message=False):
         self.registered_commands[name] = {
             "handler": handler,
             "metadata": metadata,
@@ -612,6 +612,28 @@ class TestStateStoreManagerSubscriptions:
         assert result["status"] == "ok"
         assert result["count"] == 2
         assert mgr.subscription_manager.subscription_count == 1
+
+
+def test_subscription_ownership_and_delayed_create():
+    mgr = StateStoreManager()
+    key = "a0" * 16
+    data = {"pattern": "x", "subscriber": "reader", "sub_id": key}
+    request = {"sender": "reader", "data": data}
+    remove = {"sender": "reader", "data": {"sub_id": key}}
+    assert mgr.handle_state_subscribe(dict(request, sender="other"))["status"] == "error"
+    assert mgr.handle_state_subscribe(request)["sub_id"] == key
+    for changed in ({"exclude_sources": ["p"]}, {"pattern": "y"}):
+        assert mgr.handle_state_subscribe(dict(request, data=dict(data, **changed)))["status"] == "error"
+    assert mgr.handle_state_unsubscribe(dict(remove, sender="other"))["status"] == "error"
+    assert mgr.handle_state_unsubscribe_all(dict(request, sender="other"))["status"] == "error"
+    assert mgr.subscription_manager.subscription_count == 1
+    assert mgr.handle_state_unsubscribe(remove)["success"]
+    assert mgr.handle_state_subscribe(request)["status"] == "error"
+    # A worker can time out even before the first registration reaches the lock.
+    remove["data"]["sub_id"] = data["sub_id"] = "b1" * 16
+    assert mgr.handle_state_unsubscribe(remove)["status"] == "ok"
+    assert mgr.handle_state_subscribe(request)["status"] == "error"
+    assert mgr.subscription_manager.subscription_count == 0
 
 
 class TestForgetSessionOnAbnormalDisconnect:

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 from multiprocess_framework.modules.state_store_module.core import subscription_manager
@@ -31,6 +32,25 @@ from multiprocess_framework.modules.state_store_module.core.subscription_manager
 # ===========================================================================
 # Вспомогательные функции
 # ===========================================================================
+
+
+def test_process_fence_rejects_delayed_messages_and_retains_neighbor():
+    subs = SubscriptionManager()
+    before = time.perf_counter_ns()
+    subs.subscribe("x", "peer", sub_id="peer", issued_ns=before)
+    subs.subscribe("x", "p", sub_id="old", issued_ns=before)
+    assert subs.forget_process("p") == 1
+    with pytest.raises(ValueError):
+        subs.subscribe("x", "p", sub_id="late", issued_ns=before)
+    assert subs.subscribe("x", "p", sub_id="new", issued_ns=time.perf_counter_ns()) == "new"
+    assert subs.unsubscribe_all("p", issued_ns=before) == 0
+    assert subs.get_subscribers("x") == {"p", "peer"}
+    for i in range(5000):
+        subs.unsubscribe(str(i), owner="p")
+    assert len(subs._closed) <= 4096
+    with pytest.raises(ValueError):
+        subs.subscribe("x", "peer", sub_id="0", issued_ns=before)
+    assert subs.subscription_count == 2
 
 
 def _make_delta(path: str, source: str = "test") -> Delta:

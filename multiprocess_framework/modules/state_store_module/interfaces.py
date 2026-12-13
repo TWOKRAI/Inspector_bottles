@@ -245,7 +245,10 @@ class IStateProxy(ABC):
         self,
         pattern: str,
         callback: Callable,
-        exclude_self: bool = False,
+        exclude_self: bool = True,
+        sync: bool = True,
+        *,
+        timeout: float | None = None,
     ) -> str:
         """Подписаться на изменения по glob-паттерну.
 
@@ -262,8 +265,12 @@ class IStateProxy(ABC):
         """
         ...
 
+    def is_subscription_confirmed(self, sub_id: str) -> bool:
+        """Check the exact registration. Older implementations cannot confirm."""
+        return False
+
     @abstractmethod
-    def unsubscribe(self, sub_id: str) -> None:
+    def unsubscribe(self, sub_id: str, *, timeout: float | None = None) -> bool | None:
         """Отписаться по sub_id.
 
         Args:

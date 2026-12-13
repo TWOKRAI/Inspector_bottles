@@ -12,7 +12,9 @@ SubscriptionManager потокобезопасен (RLock).
 from __future__ import annotations
 
 import threading
+import time
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -228,12 +230,33 @@ class SubscriptionManager:
         self._subscriptions: dict[str, Subscription] = {}
         # subscriber → set[sub_id] — индекс для быстрого unsubscribe_all
         self._by_subscriber: dict[str, set[str]] = {}
+        # Local processes share the high-resolution performance counter.
+        # A close can overtake a delayed create. Recent IDs distinguish concurrent
+        # requests. On eviction, fail closed for older, not-yet-registered requests.
+        self._closed: OrderedDict[str, int] = OrderedDict()
+        self._retired_before = 0
+        self._process_fences: dict[str, int] = {}
+
+    def _retire(self, sub_id: str) -> None:
+        if sub_id not in self._closed:
+            self._closed[sub_id] = time.perf_counter_ns()
+            if len(self._closed) > 4096:
+                self._retired_before = self._closed.popitem(last=False)[1]
+
+    def forget_process(self, subscriber: str) -> int:
+        """Only after PM confirms death, before it creates the replacement."""
+        with self._lock:
+            self._process_fences[subscriber] = time.perf_counter_ns()
+            return self.unsubscribe_all(subscriber)
 
     def subscribe(
         self,
         pattern: str,
         subscriber: str,
         exclude_sources: tuple[str, ...] = (),
+        *,
+        sub_id: str | None = None,
+        issued_ns: int | None = None,
     ) -> str:
         """Создать подписку на паттерн.
 
@@ -245,7 +268,7 @@ class SubscriptionManager:
         Returns:
             sub_id — уникальный идентификатор подписки.
         """
-        sub_id = str(uuid.uuid4())
+        sub_id = sub_id or str(uuid.uuid4())
         sub = Subscription(
             sub_id=sub_id,
             pattern=pattern,
@@ -257,6 +280,17 @@ class SubscriptionManager:
         _split_pattern(pattern)
 
         with self._lock:
+            existing = self._subscriptions.get(sub_id)
+            if existing is not None:
+                if existing != sub:
+                    raise ValueError("subscription ID conflict")
+                return sub_id
+            if sub_id in self._closed:
+                raise ValueError("subscription closed")
+            if issued_ns is not None:
+                boundary = max(self._retired_before, self._process_fences.get(subscriber, 0))
+                if type(issued_ns) is not int or not boundary < issued_ns <= time.perf_counter_ns():
+                    raise ValueError("obsolete subscription")
             self._subscriptions[sub_id] = sub
             if subscriber not in self._by_subscriber:
                 self._by_subscriber[subscriber] = set()
@@ -264,7 +298,7 @@ class SubscriptionManager:
 
         return sub_id
 
-    def unsubscribe(self, sub_id: str) -> bool:
+    def unsubscribe(self, sub_id: str, *, owner: str | None = None) -> bool:
         """Удалить подписку по ID.
 
         Args:
@@ -274,9 +308,14 @@ class SubscriptionManager:
             True если подписка была найдена и удалена, False если не найдена.
         """
         with self._lock:
-            sub = self._subscriptions.pop(sub_id, None)
+            sub = self._subscriptions.get(sub_id)
+            if owner is not None and sub is not None and sub.subscriber != owner:
+                raise ValueError("subscription owner mismatch")
+            if owner is not None:
+                self._retire(sub_id)
             if sub is None:
                 return False
+            del self._subscriptions[sub_id]
 
             # Убираем из индекса по subscriber
             subscriber_subs = self._by_subscriber.get(sub.subscriber)
@@ -287,7 +326,7 @@ class SubscriptionManager:
 
             return True
 
-    def unsubscribe_all(self, subscriber: str) -> int:
+    def unsubscribe_all(self, subscriber: str, *, issued_ns: int | None = None) -> int:
         """Удалить все подписки подписчика (при disconnect).
 
         Args:
@@ -297,12 +336,17 @@ class SubscriptionManager:
             Количество удалённых подписок.
         """
         with self._lock:
+            if issued_ns is not None and (
+                type(issued_ns) is not int or issued_ns <= self._process_fences.get(subscriber, 0)
+            ):
+                return 0
             sub_ids = self._by_subscriber.pop(subscriber, None)
             if not sub_ids:
                 return 0
 
             count = len(sub_ids)
             for sub_id in sub_ids:
+                self._retire(sub_id)
                 self._subscriptions.pop(sub_id, None)
 
             return count
