@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from numbers import Real
 from typing import Any
 
-from Services.device_hub.drivers.base import logger
+from Services.device_hub.drivers.base import Operation, logger
 from Services.device_hub.drivers.robot_driver_v2.args import _STORE_ERRORS, _BadArgs, _name_arg, _store_refusal
 from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_BAD_DRAW_ARGS,
@@ -81,6 +81,7 @@ class ProgramMixin:
         name: str,
         kind: str,
         park_seq: int | None = None,
+        operation: Operation | None = None,
     ) -> dict:
         """Захват (программа / задание / jog) -> компиляция -> поток исполнителя. ``kind`` («program», «return»,
         «toolchange», «park») уходит в счётчики возвратов ``_program_loop`` (T3.7 DESIGN п.7) и в допуск park
@@ -103,20 +104,22 @@ class ProgramMixin:
             return {"status": "error", "message": str(exc)}
         thread_name = f"{self.entry.id}-prog-{_next_thread_k()}"
         try:
-            handle = spawn(lambda ev: self._program_loop(scenario, name, total, kind, session), name=thread_name)
+            handle = spawn(
+                lambda ev: self._program_loop(scenario, name, total, kind, session, operation), name=thread_name
+            )
         except Exception as exc:
             self._state.launch_failed()
             return self._spawn_failed(thread_name, exc)
         self._state.program_started(handle)
         return {"status": "ok", "name": name, "total": total}
 
-    def start_return(self, slot: Point, **kw: Any) -> dict:
+    def start_return(self, slot: Point, *, operation: Operation | None = None, **kw: Any) -> dict:
         """Возврат из слота с домом в конце: ``return_slot(slot, home=<дом из параметров>, **kw)``."""
         try:
             gp = return_slot(slot, home=self._home_point(), **kw)
         except Exception as exc:
             return {"status": "error", "message": str(exc)}
-        return self._launch(gp.program, gp.points, None, name=gp.program.name, kind="return")
+        return self._launch(gp.program, gp.points, None, name=gp.program.name, kind="return", operation=operation)
 
     def start_toolchange(self, current: int, target: int, points: Mapping[str, Point], **kw: Any) -> dict:
         """Смена инструмента с домом в конце: ``toolchange(..., home=<дом из параметров>)``."""
@@ -136,7 +139,13 @@ class ProgramMixin:
             )
 
     def _program_loop(
-        self, scenario: Any, name: str, total: int, kind: str = "program", session: int | None = None
+        self,
+        scenario: Any,
+        name: str,
+        total: int,
+        kind: str = "program",
+        session: int | None = None,
+        operation: Operation | None = None,
     ) -> None:
         path = f"devices.state.{self.entry.id}.program"
         state = {"name": name, "state": "running", "done": 0, "total": total, "error": None}
@@ -166,11 +175,15 @@ class ProgramMixin:
             self._pub(path, dict(state))
             # T5.3e: park пришёл до первого хода программы пользователя — она не начинается (В-1)
             stopping = self._state.is_stopping() or (kind == "program" and self._state.park_view().parking)
-            if stopping:
+            revoked = operation.revoked if operation is not None else None
+            if stopping or (revoked is not None and revoked.is_set()):
+                self._state.outcome(operation, "cancelled", "return.closed")
                 state["state"] = "aborted"  # стоп пришёл до первого хода: run_chunks не зовём
             else:
-                with self._admitted_as(session):  # свой поток: значение передано из _launch
+                self._state.outcome(operation, "sent")
+                with self._admitted_as(session, revoked=revoked):  # свой поток: значение передано из _launch
                     self._client.run_chunks(scenario, params=self._ws_params(), on_progress=on_progress)
+                self._state.outcome(operation, "done")
                 state["state"], state["done"] = "done", state["total"]
         except RobotAborted:
             state["state"] = "aborted"
@@ -188,6 +201,8 @@ class ProgramMixin:
                 # Поток программы может увидеть обрыв раньше тика (тот же сокет переподключается сам): park
                 # узнаёт причину из исхода, а не из guard следующего тика (А8)
                 outcome = "link" if link_lost else state["state"]
+                if state["state"] != "done":
+                    self._state.outcome(operation, "unknown", "return.interrupted")
                 self._state.program_finished(kind, state["state"] == "done", outcome)
 
     def _op_program_run(self, args: dict) -> dict:

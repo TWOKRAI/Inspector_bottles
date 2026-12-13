@@ -110,6 +110,7 @@ class OpsMixin:
         else:
             return {"status": "error", "message": TEXT_BAD_STOP_LEVEL}
         client = self._client
+        self.close_operations("operator.stop")
         # R2-S1d (ADR-DH-016): готовность драйвера стоп не запирает — только подтверждённая прошивка и связь, не
         # закрытая законченным намеренным disconnect
         if client is None or not self._stop_reachable():

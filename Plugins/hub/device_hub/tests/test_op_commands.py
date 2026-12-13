@@ -184,12 +184,20 @@ def test_command_options_data_command_has_executor_key_and_description() -> None
 def test_command_options_driver_command_description_only_and_plain_commands_empty() -> None:
     plugin = DeviceHubPlugin()
     assert plugin.command_options("robot_stop") == {
-        "metadata": {"description": "Робот v2: стоп {device_id, level: SOFT|HARD|HALT}", "args": ["level"]},
+        "metadata": {
+            "description": "Робот v2: стоп {device_id, level: SOFT|HARD|HALT}",
+            "args": ["level"],
+            "operation": {"mode": "sync", "order_by": "device_id", "stop_class": True},
+        },
         "preempts": "device_io",
         "key_from": "device_id",
     }
     assert plugin.command_options("robot_abort") == {
-        "metadata": {"description": "Стоп робота: {device_id, mode: 1|2|3}.", "args": ["mode?"]},
+        "metadata": {
+            "description": "Стоп робота: {device_id, mode: 1|2|3}.",
+            "args": ["mode?"],
+            "operation": {"mode": "sync", "order_by": "device_id", "stop_class": True},
+        },
         "preempts": "device_io",
         "key_from": "device_id",
     }

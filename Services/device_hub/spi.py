@@ -64,7 +64,31 @@ class OpSpec:
     preempts: bool = False  # снять ждущие операции того же прибора перед обработчиком
     passes_hold: bool = False  # проходит при закрытом приёме паузой (только прекращающая движение)
 
+    result_key: str = ""
+    output: str = ""
+    ordered_key: bool = False
+    declare_sync: bool = False
+
+    def operation(self, order_by: str = "") -> dict[str, str | bool]:
+        """Projection shared by registration and recipe validation."""
+        result: dict[str, str | bool] = {"mode": "sync"}
+        if self.result_key:
+            result.update(mode="async", key=self.result_key, output=self.output, type="OperationSnapshot")
+        if order_by:
+            result.update(order_by=order_by, stop_class=self.preempts)
+        return result
+
     def __post_init__(self) -> None:
+        if self.result_key or self.output or self.ordered_key:
+            if (
+                not self.result_key.isidentifier()
+                or not self.output.strip()
+                or self.result_key in {"device_id", "run_token", "correlation_id"}
+                or self.immediate
+                or self.preempts
+                or self.declare_sync
+            ):
+                raise ValueError(f"{self.name}: invalid asynchronous operation")
         if self.executor is not None and self.immediate:
             raise ValueError(f"операция {self.name!r}: executor и immediate вместе недопустимы")
         if self.preempts and not self.immediate:
@@ -123,6 +147,13 @@ class DeviceDriver(Protocol):
     desired_connected: bool
     reconnect_exhausted: bool
     OP_SPECS: ClassVar[tuple[OpSpec, ...]]
+    pause_requires_echo: ClassVar[bool]
+    ASYNC_OPS: ClassVar[frozenset[str]]
+
+    def operation_snapshot(self, now: float) -> list[dict] | None: ...
+    def open_operations(self, owner: str, arm: str, token: str, until: float) -> bool: ...
+    def close_operations(self, reason: str) -> None: ...
+
     stop_aware: ClassVar[bool]  # драйвер получает стоп фазы 1 остановки (request_stop)
     transport: Any  # транспорт регистров или None
     disconnect_pending: bool  # C-29
@@ -196,6 +227,7 @@ SAFE_STOP_CODES: Mapping[str, str] = MappingProxyType(
 # Общие операции робота v1 и v2: объявлены один раз, входят в оба кортежа одним объектом
 _ABORT = OpSpec(  # v2 ops.py:73-78 (_operator_stop); v1 robot_driver.py:603-606
     name="abort",
+    declare_sync=True,
     description="Стоп робота: {device_id, mode: 1|2|3}.",
     args_schema=("mode?",),
     immediate=True,
@@ -204,12 +236,18 @@ _ABORT = OpSpec(  # v2 ops.py:73-78 (_operator_stop); v1 robot_driver.py:603-606
 )
 _ENQUEUE_JOB = OpSpec(
     name="enqueue_job",
+    result_key="job_id",
+    output="devices.state.{device_id}.job_outcomes",
+    ordered_key=True,
     description="Поставить CVT-задание: {device_id, x_mm, y_mm, e_capture?}.",
     args_schema=("x_mm", "y_mm", "z_mm?", "e_capture?", "place_x?", "place_y?", "place_z?", "place_rz?"),
 )
 _GET_TELEMETRY = OpSpec(name="get_telemetry", description="Телеметрия робота.")
 _RETURN_JOB = OpSpec(
     name="return_job",
+    result_key="job_id",
+    output="devices.state.{device_id}.job_outcomes",
+    ordered_key=True,
     description="Возврат буквы на ленту: {device_id, x_mm, y_mm, z_mm} (координата слота).",
     args_schema=("x_mm", "y_mm", "z_mm?"),
 )
@@ -252,6 +290,7 @@ ROBOT_V2_OPS: tuple[OpSpec, ...] = (
     ),
     OpSpec(
         name="stop",
+        declare_sync=True,
         description="Робот v2: стоп {device_id, level: SOFT|HARD|HALT}",
         args_schema=("level",),
         immediate=True,
@@ -515,10 +554,20 @@ VFD_OPS: tuple[OpSpec, ...] = (
     OpSpec(
         name="run", description="Пуск ПЧ: {device_id, direction?, freq_hz?}.", args_schema=("direction?", "freq_hz?")
     ),
-    OpSpec(name="set_freq", description="Установить частоту: {device_id, freq_hz}.", args_schema=("freq_hz",)),
+    OpSpec(
+        name="set_freq",
+        declare_sync=True,
+        description="Установить частоту: {device_id, freq_hz}.",
+        args_schema=("freq_hz",),
+    ),
     # needs_link=False (F1b, Д6): стоп доходит до драйвера и без связи; тот сам отвечает ``stop_unconfirmed``
     OpSpec(
-        name="stop", description="Стоп ПЧ: {device_id}.", immediate=True, preempts=True, needs_link=False
+        name="stop",
+        declare_sync=True,
+        description="Стоп ПЧ: {device_id}.",
+        immediate=True,
+        preempts=True,
+        needs_link=False,
     ),  # vfd_driver.py:226-229
     OpSpec(name="reset_fault", description="Сброс аварии ПЧ: {device_id}."),
     OpSpec(name="get_status", description="Статус ПЧ: {device_id}."),

@@ -146,6 +146,16 @@ def _ops_table_keys(module_file: str, class_name: str) -> set[str]:
 # --- OpSpec / OpSource ---
 
 
+def test_declared_operation_contract():
+    for key, output in [("ticket", ""), ("", "out"), ("bad key", "out")]:
+        with pytest.raises(ValueError):
+            spi.OpSpec("bin", result_key=key, output=output)
+    spec = spi.OpSpec("bin", result_key="ticket", output="line.{device_id}.out")
+    assert spec.operation()["key"] == "ticket"
+    assert spi.OpSpec("set").operation() == {"mode": "sync"}
+    assert _BUILDERS[VfdDriver]().operations is None
+
+
 def test_opspec_defaults() -> None:
     spec = spi.OpSpec(name="x")
     assert (
@@ -441,6 +451,8 @@ def test_command_sources_refuses_ops_without_prefix_and_repeated_kind() -> None:
 
 _BASE_DEFAULTS = {
     "OP_SPECS": (),
+    "ASYNC_OPS": frozenset(),
+    "pause_requires_echo": False,
     "stop_aware": False,
     "transport": None,
     "disconnect_pending": False,
@@ -495,6 +507,11 @@ def test_protocol_member_list() -> None:
         "desired_connected",
         "reconnect_exhausted",
         "OP_SPECS",
+        "ASYNC_OPS",
+        "pause_requires_echo",
+        "operation_snapshot",
+        "close_operations",
+        "open_operations",
         "stop_aware",
         "transport",
         "disconnect_pending",

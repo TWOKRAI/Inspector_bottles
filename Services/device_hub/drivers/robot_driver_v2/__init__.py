@@ -30,6 +30,8 @@ __all__ = ["JogView", "RobotDriverV2", "RobotState", "RobotStateView", "_JogRun"
 class RobotDriverV2(StopMixin, JogMixin, ProgramMixin, JobMixin, ParamMixin, OpsMixin, _RobotDriverCore):
     """Драйвер робота Delta v2: ядро ``_RobotDriverCore`` (``driver``) и миксины операций; описание — в ``driver``."""
 
+    pause_requires_echo = True
+    ASYNC_OPS = frozenset({"enqueue_job", "return_job"})
     OP_SPECS = ROBOT_V2_OPS  # описания операций _OPS (SPI хаба)
     stop_aware = True  # получает стоп фазы 1 остановки: request_stop (StopMixin)
     pause_action = ("stop", {"level": "SOFT"})  # ОСТАНОВИТЬ: стоп SOFT (решение владельца 2026-11-16, ADR-DH-015)

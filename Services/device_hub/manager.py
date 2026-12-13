@@ -446,7 +446,12 @@ class DeviceManager(BaseManager, ObservableMixin):
                 reply = driver.call(op, dict(args))
             else:
                 reply = self.call(dev_id, op, dict(args))  # копия: dict внутри ClassVar общий, драйвер вправе менять
-            if isinstance(reply, dict) and reply.get("status") == "ok":
+            if (
+                isinstance(reply, dict)
+                and reply.get("status") == "ok"
+                and reply.get("echo", driver is None or driver.pause_requires_echo is not True) is True
+                and reply.get("deferred", False) is False
+            ):
                 outcome = {"status": "ok", "op": op}
             else:
                 outcome = {"status": "error", "op": op, "message": repr(reply)}

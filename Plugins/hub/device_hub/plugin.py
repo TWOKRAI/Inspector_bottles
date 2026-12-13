@@ -364,6 +364,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
                         "Роботы v2: основная остановка всех (домой, серво OFF) {timeout_s?}; ответ — итог каждого"
                     ),
                     "args": ["timeout_s?"],
+                    "operation": {"mode": "sync", "stop_class": True},
                 },
             }
         if command_name == "device_safe_stop_all":
@@ -378,6 +379,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
                         "Безопасная остановка всех подключённых приборов параллельно {timeout_s?}; ответ — итог каждого"
                     ),
                     "args": ["timeout_s?"],
+                    "operation": {"mode": "sync", "stop_class": True},
                 },
             }
         if command_name in _KEYED_DEVICE_COMMANDS:
@@ -387,11 +389,15 @@ class DeviceHubPlugin(ProcessModulePlugin):
             return {}
         source, spec = found
         metadata: dict[str, Any] = {}
+        if spec.result_key or spec.declare_sync:
+            metadata["operation"] = spec.operation(source.key_from)
         if spec.description:
             metadata["description"] = spec.description
         if spec.args_schema:
             metadata["args"] = list(spec.args_schema)
         options: dict[str, Any] = {"metadata": metadata} if metadata else {}
+        if spec.result_key:
+            options["expects_full_message"] = True
         if spec.preempts:
             options["preempts"] = _DEVICE_IO
             options["key_from"] = source.key_from
@@ -1539,6 +1545,37 @@ class DeviceHubPlugin(ProcessModulePlugin):
         ``passes_hold`` отвечает ``preempted``, прибор её не получает. Остаток: команда, прошедшая проверку прямо
         перед закрытием приёма, исполнится (ADR-PH-005).
         """
+        if spec.result_key:
+            envelope = data if "command" in data else {}
+            data = envelope.get("data", data)
+            if not isinstance(data, dict):
+                return {"status": "error", "stage": "refused", "reason_code": "operation.invalid"}
+            key = data.get(spec.result_key)
+            if envelope.get("origin") == "line" or spec.result_key in data or "run_token" in data:
+                command = f"{source.prefix}_{spec.name}"
+                info = self._ctx.command_manager.get_command_info(command) or {}
+                meta = info.get("metadata") or {}
+                driver = self._manager.get_driver(data.get("device_id", ""))
+                if (
+                    envelope.get("origin") != "line"
+                    or not isinstance(key, str)
+                    or not key
+                    or not isinstance(data.get("run_token"), str)
+                    or not data["run_token"]
+                    or driver is None
+                    or spec.name not in driver.ASYNC_OPS
+                    or meta.get("executor") != (spec.executor or _DEVICE_IO)
+                    or meta.get("key_from") != source.key_from
+                    or self._intake_closed()
+                ):
+                    return {
+                        "status": "error",
+                        "stage": "refused",
+                        spec.result_key: key,
+                        "reason_code": "operation.not_admitted",
+                        "message": "нет допуска операции",
+                    }
+                data = {k: v for k, v in data.items() if k != "correlation_id"}
         if spec.immediate and not spec.preempts and not spec.passes_hold and self._intake_closed():
             return {"success": False, "error": "preempted"}
         if source.route == "data":

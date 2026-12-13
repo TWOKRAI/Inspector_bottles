@@ -15,11 +15,17 @@ Stats: tx_ok, tx_err, reconnects, last_latency_ms — диагностическ
 from __future__ import annotations
 
 import inspect
+import math
+import threading
+from collections import OrderedDict
+from copy import deepcopy
+from dataclasses import dataclass
 import time
 from typing import Any, ClassVar
 
 from multiprocess_framework.modules.base_manager import BaseManager, ObservableMixin
 from multiprocess_framework.modules.logger_module import get_std_logger
+from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow
 from Services.device_hub.spi import OpSpec
 
 #: Писатель драйверов. НЕ ``self._log_*`` миксина: слоты ``logger``/``error``/
@@ -35,6 +41,176 @@ logger = get_std_logger(__name__)
 #: ``immediate=True`` каталога операций не годится одно: ``park`` (возит робота «домой») и ``jog_hold`` (движение)
 #: тоже ``immediate``. Остановка — только ``stop`` и ``abort``.
 PAUSE_OPS: frozenset[str] = frozenset({"stop", "abort"})
+
+
+class OperationLease(threading.Event):
+    """Проверяется и под замком транспорта. Обновляется только владельцем очереди."""
+
+    def __init__(self, clock: Any, until: float) -> None:
+        super().__init__()
+        self._clock = clock
+        self.until = until
+
+    def is_set(self) -> bool:
+        return super().is_set() or self._clock() >= self.until
+
+
+@dataclass(frozen=True, slots=True)
+class Operation:
+    """Immutable identity, kept by the executor through retries and cancellation."""
+
+    key: str
+    op: str
+    owner: str
+    arm: str
+    token: str
+    revoked: threading.Event
+
+
+class OperationLedger:
+    """All transitions run under the owner's one queue lock. No I/O or background work."""
+
+    def __init__(self, subject: str, specs: dict[str, OpSpec], clock: Any) -> None:
+        self.subject = subject
+        self.specs = specs
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.window = EventWindow()
+        self.owner = self.arm = self.closed_reason = ""
+        self.token: str = ""  # nosec B105 — пустой идентификатор закрытого прогона
+        self.revoked = OperationLease(clock, 0.0)
+        self.revoked.set()
+        self._high = 0
+        self._tickets: set[str] = set()
+        self._active: dict[str, tuple[Operation, dict, dict]] = {}
+        self._finished: OrderedDict[str, tuple[dict, dict]] = OrderedDict()
+
+    def accepting(self) -> bool:
+        return not self.revoked.is_set()
+
+    def open(self, owner: str, arm: str, token: str, until: float) -> bool:
+        if not all(type(v) is str and v.strip() and len(v) <= 128 for v in (owner, arm, token)):
+            return False
+        if type(until) not in (int, float) or not math.isfinite(until) or until <= self.clock():
+            return False
+        if token == self.token:
+            if (owner, arm) != (self.owner, self.arm) or not self.accepting():
+                return False
+            self.revoked.until = until
+            return True
+        if self.accepting() or self._active or arm == self.arm:
+            return False
+        if owner != self.owner:
+            self._high = 0
+        self._tickets.clear()
+        self.owner, self.arm, self.token = owner, arm, token
+        self.closed_reason = ""
+        self.revoked = OperationLease(self.clock, until)
+        return True
+
+    def _record(self, item: Operation, stage: str, reason: str = "", **extra: Any) -> dict:
+        record = dict(
+            subject=self.subject,
+            op=item.op,
+            owner=item.owner,
+            arm=item.arm,
+            run_token=item.token,
+            stage=stage,
+            reason_code=reason,
+            reason=reason,
+            **extra,
+        )
+        record[self.specs[item.op].result_key] = item.key
+        self.window.append(record)
+        return record
+
+    def admit(self, op: str, args: dict) -> tuple[Operation | None, dict]:
+        spec = self.specs[op]
+        key = args.get(spec.result_key)
+        token = args.get("run_token")
+
+        def refuse(code: str, stage: str = "refused") -> tuple[None, dict]:
+            return None, dict(
+                status="error",
+                stage=stage,
+                reason_code=code,
+                message=code,
+                **{spec.result_key: key if isinstance(key, str) else ""},
+            )
+
+        if (
+            not self.accepting()
+            or token != self.token
+            or type(key) is not str
+            or not key
+            or len(key) > 128
+            or not key.isprintable()
+            or key.strip() != key
+        ):
+            return refuse("operation.not_admitted")
+        if key in self._active or key in self._finished:
+            prev, record = self._active[key][1:] if key in self._active else self._finished[key]
+            if prev != args or record["op"] != op:
+                return refuse("operation.key_conflict", "unknown")
+            return None, dict(record, status="ok", duplicate=True)
+        if spec.ordered_key:
+            prefix, _, n = key.rpartition("-")
+            if prefix != self.owner or not n.isascii() or not n.isdecimal() or n.startswith("0"):
+                return refuse("operation.key_invalid")
+            if int(n) <= self._high:
+                return refuse("operation.history_lost", "unknown")
+            self._high = int(n)
+        else:
+            if key in self._tickets or len(self._tickets) >= 64:
+                return refuse("operation.ticket_limit", "unknown")
+            self._tickets.add(key)
+        item = Operation(key, op, self.owner, self.arm, self.token, self.revoked)
+        record = self._record(item, "queued")
+        self._active[key] = item, deepcopy(args), record
+        return item, dict(status="ok", stage="queued", **{spec.result_key: key})
+
+    def transition(self, item: Operation, stage: str, reason: str = "", **extra: Any) -> bool:
+        current = self._active.get(item.key)
+        if current is None or current[0] is not item:
+            return False
+        _, args, previous = current
+        if stage not in ("sent", "done", "refused", "cancelled", "unknown"):
+            raise ValueError("invalid operation stage")
+        if stage == "done" and previous["stage"] != "sent":
+            return False
+        if stage == "sent" and previous["stage"] != "queued":
+            return False
+        if stage in ("refused", "cancelled", "unknown") and not reason:
+            raise ValueError("missing terminal reason")
+        if previous["stage"] == "sent" and stage in ("refused", "cancelled"):
+            stage = "unknown"
+        record = self._record(item, stage, reason, **extra)
+        if stage == "sent":
+            self._active[item.key] = item, args, record
+            return True
+        del self._active[item.key]
+        self._finished[item.key] = args, record
+        if len(self._finished) > 64:
+            self._finished.popitem(last=False)
+        if stage == "unknown":
+            self.revoked.set()
+        return True
+
+    def close(self, reason: str) -> None:
+        """Снятие из очереди делает исполнитель под этим же замком. Финал в полёте определяет он."""
+        self.revoked.set()
+        self.closed_reason = reason
+
+    def snapshot(self, now: float) -> list[dict]:
+        return self.window.snapshot(
+            now,
+            owner=self.owner,
+            arm=self.arm,
+            run_token=self.token,
+            accepting=self.accepting(),
+            closed_reason=self.closed_reason,
+            active=[entry[2] for entry in self._active.values()],
+        )
 
 
 class BaseDeviceDriver(BaseManager, ObservableMixin):
@@ -60,6 +236,8 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
     # Умолчания контракта ``DeviceDriver`` (``Services/device_hub/spi.py``). Атрибуты класса, не ``property``:
     # подкласс вправе присвоить имя в ``__init__`` или перекрыть его своим свойством.
     OP_SPECS: ClassVar[tuple[OpSpec, ...]] = ()
+    pause_requires_echo: ClassVar[bool] = False
+    ASYNC_OPS: ClassVar[frozenset[str]] = frozenset()
     stop_aware: ClassVar[bool] = False  # True — драйвер получает стоп фазы 1 остановки (request_stop)
     # Действие паузы: (операция из PAUSE_OPS, аргументы) или None — драйвер паузой не останавливается (ADR-DH-015)
     pause_action: ClassVar[tuple[str, dict] | None] = None
@@ -91,6 +269,10 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         self.protocol = protocol
         self._clock = clock or time.monotonic
         self._sleep = sleep or time.sleep
+        specs = {spec.name: spec for spec in self.OP_SPECS if spec.name in self.ASYNC_OPS}
+        if specs.keys() != self.ASYNC_OPS or any(not s.result_key for s in specs.values()):
+            raise ValueError("ASYNC_OPS requires declared result keys")
+        self.operations = OperationLedger(entry.id, specs, self._clock) if specs else None
 
         # Диагностические счётчики (Р8)
         self._stats: dict[str, Any] = {
@@ -119,6 +301,23 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         # Метка последней попытки переподключения (часы ``self._clock``); подкласс вправе задать иное начало
         self._last_reconnect: float = 0.0
 
+    def operation_snapshot(self, now: float) -> list[dict] | None:
+        if self.operations is None:
+            return None
+        with self.operations.lock:
+            return self.operations.snapshot(now)
+
+    def open_operations(self, owner: str, arm: str, token: str, until: float) -> bool:
+        if self.operations is None:
+            return False
+        with self.operations.lock:
+            return self.operations.open(owner, arm, token, until)
+
+    def close_operations(self, reason: str) -> None:
+        if self.operations is not None:
+            with self.operations.lock:
+                self.operations.close(reason)
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Громко отказать классу, у которого ``request_stop`` и ``stop_aware`` не совпадают.
 
@@ -138,6 +337,8 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
                 f"драйверу с request_stop"
             )
         cls._check_pause_action()
+        if not cls.ASYNC_OPS <= {s.name for s in cls.OP_SPECS if s.result_key}:
+            raise TypeError("async operation must declare a key and output")
 
     @classmethod
     def _check_pause_action(cls) -> None:
