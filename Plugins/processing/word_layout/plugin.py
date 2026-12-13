@@ -12,9 +12,12 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 from multiprocess_framework.modules.process_module.plugins import (
+    ExecutionMode,
+    ThreadConfig,
     PluginContext,
     Port,
     ProcessModulePlugin,
@@ -24,6 +27,7 @@ from multiprocess_framework.modules.process_module.plugins import (
 from . import geometry
 from .assembler import Slot, WordAssembler
 from .registers import WordLayoutRegisters
+from .outcomes import JobProgress
 
 # Период публикации прогресса в state, сек.
 _PUBLISH_PERIOD_S = 1.0
@@ -96,6 +100,14 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._ctx = ctx
         self._reg: WordLayoutRegisters = self._init_register(ctx)
         self._state_proxy = ctx.state_proxy
+        self._lock = threading.Lock()
+        self._progress = JobProgress(self._reg.device_id)
+        self._reported_fault = False
+        self._dirty = False
+        self._publishing = False
+        self._wake = threading.Event()
+        self._closed = False
+        self._unconfirmed: set[str] = set()
 
         self._assembler: WordAssembler | None = None
         self._sig: tuple | None = None  # подпись (слово+геометрия) — пересборка при смене
@@ -134,7 +146,100 @@ class WordLayoutPlugin(ProcessModulePlugin):
     # КОМАНДА — сбросить раскладку (начать слово заново)
     # ------------------------------------------------------------------ #
 
+    def start(self, ctx: PluginContext) -> None:
+        ctx.worker_manager.create_worker(
+            "layout_results", self._result_loop, ThreadConfig(execution_mode=ExecutionMode.LOOP), auto_start=True
+        )
+
+    def _result_loop(self, stop_event, pause_event) -> None:
+        """Подписки будят читателя. Через 200 мс читаем оба пути даже при потере дельты."""
+        proxy = self._state_proxy
+        wake = self._wake
+        prefix = f"processes.{self._ctx.process_name}.state"
+        paths = {
+            "transfer": f"{prefix}.robot_io.job_outcomes",
+            "execution": f"devices.state.{self._progress.subject}.job_outcomes",
+        }
+        subscriptions = []
+        try:
+            for path in paths.values():
+                if self._closed or stop_event.is_set():
+                    return
+                key = proxy.subscribe(path, lambda _: wake.set(), exclude_self=False, timeout=0.4)
+                subscriptions.append(key)
+                if not proxy.is_subscription_confirmed(key):
+                    raise RuntimeError(f"не подтверждена подписка {path}")
+            while not stop_event.is_set() and not self._closed:
+                wake.clear()
+                next_tick = time.monotonic() + 0.2
+                for role, path in paths.items():
+                    value = proxy.get(path, None, refresh=True, timeout=0.08)
+                    if value is not None:
+                        self.receive_outcomes(role, value)
+                with self._lock:
+                    if self._closed or stop_event.is_set():
+                        return
+                    if self._progress.expire(self._assembler, time.monotonic()):
+                        self._sync_progress()
+                    level = self._progress.level(time.time())
+                proxy.set(f"{prefix}.word_layout.owner", level)
+                self._publish_state()
+                wake.wait(max(0.0, next_tick - time.monotonic()))
+        except Exception as exc:
+            with self._lock:
+                self._progress.block("window.unavailable")
+                self._dirty = True
+            self._ctx.log_error(f"WordLayoutPlugin: чтение результатов остановлено: {type(exc).__name__}: {exc}")
+        finally:
+            with self._lock:
+                self._progress.blocked = True
+                self._unconfirmed.update(subscriptions)
+            # Повторяется только снятие того же id, в пределах общего срока закрытия.
+            deadline = time.monotonic() + 0.6
+            while self._unconfirmed and time.monotonic() < deadline:
+                for key in tuple(self._unconfirmed):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    if proxy.unsubscribe(key, timeout=min(0.12, remaining)):
+                        self._unconfirmed.remove(key)
+                if self._unconfirmed:
+                    time.sleep(0.02)
+            if self._unconfirmed:
+                self._ctx.log_error(f"WordLayoutPlugin: нет подтверждения снятия {len(self._unconfirmed)} подписок")
+
+    def pause(self, ctx: PluginContext) -> None:
+        super().pause(ctx)
+        with self._lock:
+            self._progress.pause()
+        self._wake.set()
+
+    def resume(self, ctx: PluginContext) -> None:
+        super().resume(ctx)
+        with self._lock:
+            self._progress.resume(time.time())
+        self._wake.set()
+
+    def receive_outcomes(self, role: str, value: list) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            before = len(self._progress.pending)
+            self._progress.expire(self._assembler, time.monotonic())
+            self._progress.receive(role, value, self._assembler, time.time())
+            if self._assembler is not None and before != len(self._progress.pending):
+                self._sync_progress()
+        self._publish_state()
+
     def cmd_reset(self, _data: dict) -> dict:
+        with self._lock:
+            if self._progress.blocked or (self._assembler is not None and self._assembler.busy):
+                return {"status": "error", "message": "есть незакрытые задания"}
+            result = self._reset()
+        self._publish_state()
+        return result
+
+    def _reset(self) -> dict:
         """Сбросить заполнение слотов (начать раскладку заново)."""
         if self._assembler is not None:
             self._assembler.reset()
@@ -154,13 +259,16 @@ class WordLayoutPlugin(ProcessModulePlugin):
 
     def process(self, items: list[dict]) -> list[dict]:
         out: list[dict] = []
-        for item in items:
-            out.append(self._handle_item(item))
-
-        now = time.monotonic()
-        if now - self._last_publish >= _PUBLISH_PERIOD_S:
-            self._publish_state()
-            self._last_publish = now
+        with self._lock:
+            if self._progress.expire(self._assembler, time.monotonic()):
+                self._sync_progress()
+            for item in items:
+                out.append(self._handle_item(item))
+            now = time.monotonic()
+            if now - self._last_publish >= _PUBLISH_PERIOD_S:
+                self._dirty = True
+                self._last_publish = now
+        self._publish_state()
         return out
 
     def _handle_item(self, item: dict) -> dict:
@@ -168,11 +276,14 @@ class WordLayoutPlugin(ProcessModulePlugin):
         if not word.strip():
             self._note_skip_guarded(item, "слово не задано")
             return item
-        self._ensure_assembler(word, self._word_src)
+        if not self._ensure_assembler(word, self._word_src):
+            return item
         assert self._assembler is not None
 
         # ВОЗВРАТ: сигнал с пульта → вернуть ВСЕ выложенные буквы на ленту, затем сброс.
         # Проверяем ДО done-выхода — возврат возможен и после готового слова.
+        if not self._progress.ready(time.time()) or any(s.returning for s in self._assembler.slots):
+            return item
         ret = self._maybe_return(item)
         if ret is not None:
             return ret
@@ -206,10 +317,12 @@ class WordLayoutPlugin(ProcessModulePlugin):
 
         self._reg.last_label = pred["label"]
         self._reg.last_angle_deg = round(float(pred["angle_deg"]), 2)
+        key = self._progress.allocate()
         job = self._assembler.offer(
             pred["label"],
             pred["angle_deg"],
             pred["angle_valid"],
+            job_id=key,
             zero_deg=float(self._reg.angle_zero_deg),
             sign=-1.0 if self._reg.angle_invert else 1.0,
         )
@@ -225,7 +338,10 @@ class WordLayoutPlugin(ProcessModulePlugin):
 
         # Команда роботу: ЗАБОР (pick с ленты, трекинг по энкодеру) + УКЛАДКА (place в слот
         # слова) + доворот r (angle_zero − угол модели). z — высота укладки (register).
+        self._progress.reserve(key, "enqueue_job")
         pose = {
+            "job_id": key,
+            "run_token": self._progress.token,
             "place_x_mm": job["x_mm"],
             "place_y_mm": job["y_mm"],
             "place_z_mm": float(self._reg.place_z_mm),
@@ -234,13 +350,15 @@ class WordLayoutPlugin(ProcessModulePlugin):
             "slot": job["slot"],
             "raw_angle_deg": job["raw_angle_deg"],
         }
+        if tid is not None:
+            pose["track_id"] = tid
         if pick is not None:
             pose["pick_x_mm"] = pick[0]
             pose["pick_y_mm"] = pick[1]
             pose["pick_z_mm"] = float(self._reg.pick_z_mm)
             e_cap = item.get(self._reg.encoder_source)
             if e_cap is not None:
-                pose["e_capture"] = int(e_cap)
+                pose["e_capture"] = e_cap
         self._reg.jobs_emitted += 1
         self._reg.slots_filled = self._assembler.filled_count
         self._reg.last_correction_deg = round(float(job["angle_deg"]), 2)
@@ -248,11 +366,13 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._reg.done = self._assembler.done
         self._sync_progress()
         pick_txt = f"взять({_fmt1(pick[0])},{_fmt1(pick[1])}) → " if pick else ""
+        # Строка P3 относится к назначению ячеек. На табло попадают только подтверждённые слоты.
+        assigned = sum(s.state in ("#", "r") for s in self._assembler.slots)
         self._log_disk(
             pred,
             f"ячейка {job['slot']}: {pick_txt}положить "
             f"x{_fmt1(pose['place_x_mm'])} y{_fmt1(pose['place_y_mm'])} z{_fmt1(pose['place_z_mm'])} "
-            f"r{_fmt1(pose['place_rz_deg'])}° [{self._reg.slots_filled}/{self._reg.slots_total}]",
+            f"r{_fmt1(pose['place_rz_deg'])}° [{assigned}/{self._reg.slots_total}]",
         )
         self._logged_skip_key = self._disk_key(pred, tid)
         return {**item, self._reg.job_key: pose}
@@ -422,14 +542,19 @@ class WordLayoutPlugin(ProcessModulePlugin):
             return None  # тот же сигнал ещё держится — не повторяем
         self._return_armed = False
 
+        if self._assembler.busy:
+            return item
         jobs = self._build_return_jobs()
         if not jobs:
             self._ctx.log_info("WordLayoutPlugin: сигнал возврата, но возвращать нечего (нет выложенных)")
             return None
 
-        self._ctx.log_info(f"WordLayoutPlugin: возврат {len(jobs)} букв на ленту → сброс раскладки")
-        self._assembler.reset()
-        self._reg.slots_filled = 0
+        self._ctx.log_info(f"WordLayoutPlugin: возврат {len(jobs)} букв на ленту")
+        for job in jobs:
+            key = self._progress.allocate()
+            job.update(job_id=key, run_token=self._progress.token)
+            self._assembler.begin_return(job["slot"], key)
+            self._progress.reserve(key, "return_job")
         self._reg.done = False
         self._reg.next_letter = self._assembler.next_letter
         # Раскладка взводится заново для нового слова.
@@ -468,7 +593,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
         slots = [Slot(ch, x, y) for ch, (x, y) in zip(letters, positions)]
         return WordAssembler(slots), positions
 
-    def _ensure_assembler(self, word: str, src: str = "") -> None:
+    def _ensure_assembler(self, word: str, src: str = "") -> bool:
         """Пересобрать матчер при смене слова или геометрии линии. ``src`` — источник слова (журнал)."""
         sig = (
             _norm(word),
@@ -483,7 +608,9 @@ class WordLayoutPlugin(ProcessModulePlugin):
             self._reg.word_gap_slots,
         )
         if sig == self._sig:
-            return
+            return True
+        if self._assembler is not None and self._assembler.busy:
+            return False
         # Старые значения — ДО пересборки: нужны для строки журнала о смене слова.
         old_sig = self._sig
         old_norm = self._reg.word_norm
@@ -519,6 +646,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
                 f"WordLayoutPlugin: ВНИМАНИЕ — слоты теснее диаметра диска "
                 f"({2.0 * self._reg.disk_radius_mm:.0f} мм), диски могут наложиться"
             )
+        return True
 
     def _top_pred(self, item: dict) -> dict | None:
         """Топ-1 уверенное предсказание (label/angle_deg/angle_valid) или None."""
@@ -619,32 +747,76 @@ class WordLayoutPlugin(ProcessModulePlugin):
 
         Ставит ``_last_publish``, чтобы периодический тик ``process()`` не дублировал публикацию.
         """
+        if self._assembler is not None:
+            self._reg.slots_filled = self._assembler.filled_count
+            self._reg.done = self._assembler.done
+            self._reg.next_letter = self._assembler.next_letter
         self._reg.assembled = self._mask()
-        self._publish_state()
+        self._dirty = True
         self._last_publish = time.monotonic()
 
     def _publish_state(self) -> None:
         """Опубликовать прогресс раскладки в StateStore (для дашборда/дисплея)."""
+        with self._lock:
+            fault = self._progress.fault if not self._reported_fault else ""
+            if fault:
+                self._reported_fault = True
+                key = self._progress.fault_job
+                self._dirty = True
+        if fault:
+            self._ctx.health.report_error(
+                RuntimeError(f"Раскладка остановлена: {fault}, job={key}"),
+                context="word_layout.outcomes",
+                throttle=0.0,
+                job_id=key,
+                reason_code=fault,
+            )
+            self._ctx.record_metric("operation.holds", tags={"reason": fault})
         if self._state_proxy is None:
             return
-        self._state_proxy.merge(
-            f"processes.{self._ctx.process_name}.state.word_layout",
-            {
-                "word": self._reg.word_norm,
-                "slots_total": self._reg.slots_total,
-                "slots_filled": self._reg.slots_filled,
-                "next_letter": self._reg.next_letter,
-                "assembled": self._reg.assembled,
-                "last_label": self._reg.last_label,
-                "last_angle_deg": self._reg.last_angle_deg,
-                "last_correction_deg": self._reg.last_correction_deg,
-                "jobs_emitted": self._reg.jobs_emitted,
-                "done": self._reg.done,
-                "spacing_warn": self._reg.spacing_warn,
-            },
-        )
+        with self._lock:
+            if self._publishing:
+                return
+            self._publishing = True
+        while True:
+            with self._lock:
+                if not self._dirty:
+                    self._publishing = False
+                    return
+                self._dirty = False
+                snapshot = self._snapshot()
+            try:
+                self._state_proxy.merge(f"processes.{self._ctx.process_name}.state.word_layout", snapshot)
+            except Exception:
+                with self._lock:
+                    self._dirty = True
+                    self._publishing = False
+                raise
+
+    def _snapshot(self) -> dict:
+        return {
+            "word": self._reg.word_norm,
+            "pending_jobs": len(self._progress.pending),
+            "outcome_fault": self._progress.fault,
+            "fault_job_id": self._progress.fault_job,
+            "slots_state": "".join(s.state for s in self._assembler.slots) if self._assembler else "",
+            "slots_total": self._reg.slots_total,
+            "slots_filled": self._reg.slots_filled,
+            "next_letter": self._reg.next_letter,
+            "assembled": self._reg.assembled,
+            "last_label": self._reg.last_label,
+            "last_angle_deg": self._reg.last_angle_deg,
+            "last_correction_deg": self._reg.last_correction_deg,
+            "jobs_emitted": self._reg.jobs_emitted,
+            "done": self._reg.done,
+            "spacing_warn": self._reg.spacing_warn,
+        }
 
     def shutdown(self, ctx: PluginContext) -> None:
+        with self._lock:
+            self._closed = True
+            self._progress.blocked = True
+        self._wake.set()
         ctx.log_info(
             f"WordLayoutPlugin: shutdown (выдано {self._reg.jobs_emitted}, "
             f"заполнено {self._reg.slots_filled}/{self._reg.slots_total})"

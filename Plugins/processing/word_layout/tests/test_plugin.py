@@ -17,6 +17,9 @@ def _make_plugin(config: dict | None = None) -> WordLayoutPlugin:
     ctx = PluginContext(services=services, config=cfg)
     plugin = WordLayoutPlugin()
     plugin.configure(ctx)
+    from .outcome_fixture import start_line
+
+    start_line(plugin)
     return plugin
 
 
@@ -26,7 +29,11 @@ def _pred(label: str, angle: float = 0.0, valid: bool = True, conf: float = 0.9)
 
 def _feed(plugin: WordLayoutPlugin, item: dict) -> dict:
     """Прогнать один кадр, вернуть выходной item."""
-    return plugin.process([item])[0]
+    from .outcome_fixture import complete
+
+    out = plugin.process([item])[0]
+    complete(plugin, out)
+    return out
 
 
 def test_registered() -> None:

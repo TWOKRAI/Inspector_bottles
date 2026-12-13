@@ -331,12 +331,14 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
     # Чтение
     # -------------------------------------------------------------------
 
-    def get(self, path: str, default: Any = _SENTINEL) -> Any:
+    def get(self, path: str, default: Any = _SENTINEL, *, refresh: bool = False, timeout: float | None = None) -> Any:
         """Чтение значения. Сначала из кэша, потом IPC fallback.
 
         Args:
             path: путь к узлу.
             default: значение по умолчанию если путь не найден.
+            refresh: запросить актуальное значение у сервера, даже если локальная копия существует.
+            timeout: ограничение времени запроса, в секундах.
 
         Returns:
             Значение из кэша или IPC.
@@ -344,8 +346,8 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         Raises:
             KeyError: если путь не в кэше, default не передан, и router=None.
         """
-        # Сначала проверяем кэш
-        if path in self._cache:
+        # Явное чтение с сервера не меняет порядок применения дельт к кэшу.
+        if not refresh and path in self._cache:
             return self._cache[path]
 
         # Fallback: IPC-запрос
@@ -361,7 +363,7 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
                     "request_id": request_id,
                 },
             }
-            response = self._send_sync(msg)
+            response = self._send_sync(msg) if timeout is None else self._send_sync(msg, timeout=timeout)
             if response is not None and response.get("status") == "ok":
                 return response["value"]
 

@@ -245,6 +245,8 @@ class RobotIoPlugin(ProcessModulePlugin):
                     if char is not None and slot is not None:
                         job_data["_label"] = f"буква '{char}', ячейка {slot}"
                     self._enqueue(job_data)
+                elif "job_id" in job or "run_token" in job:
+                    self._invalid_pose(job)
             # Возврат: список поз → команды robot_return_job (каждая отдельным заданием).
             ret_jobs = item.get(self._reg.return_jobs_source)
             if isinstance(ret_jobs, list):
@@ -252,7 +254,15 @@ class RobotIoPlugin(ProcessModulePlugin):
                     rd = self._build_return_data(rj)
                     if rd is not None:
                         self._enqueue(rd)
+                    elif isinstance(rj, dict) and ("job_id" in rj or "run_token" in rj):
+                        self._invalid_pose(rj)
         return items
+
+    def _invalid_pose(self, job: dict) -> None:
+        # Ошибка производителя не снимает пометку другого задания, уже ушедшего в хаб.
+        with self._deque_lock:
+            self._reg.jobs_dropped += 1
+        self._report_dropped(job, "некорректная поза или ключ", "robot_io.forward.invalid")
 
     def _enqueue(self, data: dict) -> None:
         """Атомарно вставить задание и взять вытесненное; после останова и на паузе прогона — не класть.
@@ -281,7 +291,11 @@ class RobotIoPlugin(ProcessModulePlugin):
 
     @staticmethod
     def _job_label(job: dict) -> str:
-        return job.get("_label") or job.get("_command") or "robot_enqueue_job"
+        label = job.get("_label") or job.get("_command") or "robot_enqueue_job"
+        key = job.get("job_id")
+        if isinstance(key, str) and key.isprintable():
+            label += f", job={key[:128]}"
+        return label
 
     def _count_dropped(self, *, preempted: bool = False) -> None:
         """Учесть потерю взятого форвардером задания и снять пометку «в отправке» одной секцией.
@@ -481,9 +495,9 @@ class RobotIoPlugin(ProcessModulePlugin):
 
         # Команда: укладка (robot_enqueue_job, дефолт) или возврат (robot_return_job).
         job = dict(job)
+        label = self._job_label(job)
         command = job.pop("_command", "robot_enqueue_job")
-        # Подпись задания (для голоса отказа) — до запроса: в хаб ключ не уходит.
-        label = job.pop("_label", None) or command
+        job.pop("_label", None)
         keyed = "job_id" in job or "run_token" in job or bool(self._gate.owner)
         # Счёт повторов этого задания: локальный, следующее задание начинает с нуля.
         retries = 0

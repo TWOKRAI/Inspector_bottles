@@ -15,6 +15,7 @@ from multiprocess_framework.modules.process_module.plugins.testing import MockPr
 
 from Plugins.filter.line_filter.plugin import LineFilterPlugin
 from Plugins.processing.center_crop.plugin import CenterCropPlugin
+from .outcome_fixture import start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 
 _LINE_CFG = {
@@ -55,6 +56,7 @@ def test_real_chain_two_same_letters_two_cells() -> None:
     line = _mk(LineFilterPlugin, _LINE_CFG)
     crop = _mk(CenterCropPlugin, _CROP_CFG)
     word = _mk(WordLayoutPlugin, _WORD_CFG)
+    start_line(word)
     frame = np.zeros((481, 800, 3), np.uint8)
 
     def feed(dets: list[dict], seq: int, label: str) -> list[dict]:
@@ -96,6 +98,7 @@ def test_real_chain_loss_inside_zone_one_disc_one_slot() -> None:
     line = _mk(LineFilterPlugin, _LINE_CFG)
     crop = _mk(CenterCropPlugin, _CROP_CFG)
     word = _mk(WordLayoutPlugin, _WORD_CFG)
+    start_line(word)
     frame = np.zeros((481, 800, 3), np.uint8)
     lost = {357, 363}  # два кадра подряд без детекции, середина прохода
 
@@ -131,6 +134,7 @@ def _run_sim_belt(frames: list[int | None]) -> tuple[list[object], list[int | No
     line = _mk(LineFilterPlugin, _LINE_CFG)
     crop = _mk(CenterCropPlugin, _CROP_CFG)
     word = _mk(WordLayoutPlugin, _WORD_CFG)
+    start_line(word)
     frame = np.zeros((481, 800, 3), np.uint8)
     pred = {"label": "Р", "confidence": 0.9, "angle_deg": 0.0, "angle_valid": True}
     tids: list[object] = []

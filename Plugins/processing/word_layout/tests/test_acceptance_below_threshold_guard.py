@@ -17,6 +17,7 @@ import pytest
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 
+from .outcome_fixture import execute, start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 
 
@@ -26,6 +27,7 @@ def _make_plugin(extra: dict | None = None) -> WordLayoutPlugin:
     services = MockProcessServices(name="layout", config=cfg)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=cfg))
+    start_line(plugin)
     return plugin
 
 
@@ -44,7 +46,7 @@ def _pred(conf: float, below: bool, label: str = "К") -> dict:
 def test_control_above_threshold_is_accepted() -> None:
     """Контроль: 0.9, below_threshold=False → диск взят, как сейчас."""
     p = _make_plugin()
-    out = p.process([{"predictions": [_pred(0.9, False)]}])[0]
+    out = execute(p, [{"predictions": [_pred(0.9, False)]}])[0]
     assert out["robot_job"]["char"] == "К"
     assert out["robot_job"]["slot"] == 0
     assert p._reg.slots_filled == 1
@@ -87,7 +89,7 @@ def test_below_threshold_frame_does_not_burn_the_slot() -> None:
     """Кадр ниже порога, затем уверенный той же буквы: диск берётся ровно один раз, слот 0."""
     p = _make_plugin()
     first = p.process([{"predictions": [_pred(0.6, True)]}])[0]
-    second = p.process([{"predictions": [_pred(0.9, False)]}])[0]
+    second = execute(p, [{"predictions": [_pred(0.9, False)]}])[0]
     assert "robot_job" not in first
     assert second["robot_job"]["slot"] == 0
     assert p._reg.slots_filled == 1

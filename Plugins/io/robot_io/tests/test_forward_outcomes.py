@@ -45,6 +45,8 @@ def test_bad_pose_never_reaches_queue(bad, monkeypatch):
         del pose["place_y_mm"]
     rig.process({"robot_job": pose})
     assert not queued
+    assert rig.reg.jobs_dropped == 1 and _KEY["job_id"] in rig.reg.last_dropped_job
+    assert rig.services.contexts() == ["robot_io.forward.invalid"]
 
 
 def _arm(rig):

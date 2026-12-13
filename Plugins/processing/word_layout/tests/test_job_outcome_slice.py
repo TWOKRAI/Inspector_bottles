@@ -268,6 +268,7 @@ def test_stale_leaf_and_lost_delta_recovered_by_explicit_get(route, monkeypatch)
         proxy.set(_LOCAL, refreshed)
         assert dropped.wait(2)
         assert proxy.get(_LOCAL) == old
+        assert proxy.get(_LOCAL, refresh=True, timeout=0.4) == refreshed
         reply = _read(proxy, _LOCAL)
         assert reply["value"] == refreshed
         assert classify(reply["value"][0], 100.0, "e1") == "fresh"
@@ -366,3 +367,111 @@ def test_missing_receive_pump_cannot_confirm_subscription(route):
         assert _wait_until(lambda: subs.subscription_count == 0, 1)
     finally:
         idle.shutdown()
+
+
+def test_mir_waits_for_last_execution_even_without_another_frame():
+    from .outcome_fixture import publish
+
+    plugin, _, state = _make("МИР")
+    keys = [_feed(plugin, _disc(ch, i))["robot_job"]["job_id"] for i, ch in enumerate("МИР", 1)]
+    for key in keys:
+        publish(plugin, "transfer", job_id=key, op="enqueue_job", stage="queued")
+        publish(plugin, "execution", job_id=key, op="enqueue_job", stage="sent", cmd_seq=keys.index(key) + 1)
+    assert state.last()["slots_filled"] == 0 and not state.last()["done"]
+    assert plugin.cmd_reset({})["status"] == "error"
+    for i, key in enumerate(reversed(keys), 1):
+        publish(plugin, "execution", job_id=key, op="enqueue_job", stage="done", cmd_seq=keys.index(key) + 1)
+        assert state.last()["slots_filled"] == i and state.last()["done"] == (i == 3)
+    assert state.last()["assembled"] == "МИР"
+
+
+@pytest.mark.parametrize(
+    "defect", ["wrong_device", "wrong_key", "transfer", "unknown", "timeout", "missing_seq", "wrong_seq"]
+)
+def test_uncertain_job_never_fills_or_resets(defect):
+    from .outcome_fixture import publish
+
+    plugin, _, state = _make("М")
+    key = _feed(plugin, _disc("М", 1))["robot_job"]["job_id"]
+    fields = dict(job_id=key, op="enqueue_job", stage="done", cmd_seq=7)
+    if defect == "wrong_seq":
+        publish(plugin, "execution", job_id=key, op="enqueue_job", stage="sent", cmd_seq=6)
+    if defect == "missing_seq":
+        del fields["cmd_seq"]
+    if defect == "wrong_device":
+        fields.update(subject="other")
+    elif defect == "wrong_key":
+        fields.update(job_id="other")
+    elif defect == "unknown":
+        fields.update(stage="unknown", reason_code="link")
+    elif defect == "timeout":
+        plugin._progress.pending[key].deadline = time.monotonic() - 1
+    publish(plugin, "transfer" if defect == "transfer" else "execution", **fields)
+    assert state.last()["slots_filled"] == 0 and not state.last()["done"]
+    assert plugin.cmd_reset({})["status"] == "error"
+    if defect != "wrong_key":
+        assert state.last()["fault_job_id"] == key and state.last()["outcome_fault"]
+        assert state.last()["slots_state"] == "!"
+        publish(plugin, "execution", job_id=key, op="enqueue_job", stage="done", cmd_seq=7)
+        assert not state.last()["done"]
+
+
+def test_layout_worker_handles_real_state_without_next_frame(route):
+    from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow
+
+    proxy, subs, _ = route
+    plugin, _, _ = _make("М", start=False)
+    plugin._state_proxy = proxy
+    progress = plugin._progress
+    sources = {_LOCAL: EventWindow(), _REMOTE: EventWindow()}
+    stopped = threading.Event()
+    worker = threading.Thread(target=plugin._result_loop, args=(stopped, threading.Event()))
+
+    def publish(token="", accepting=False):
+        for path, window in sources.items():
+            proxy.set(
+                path,
+                window.snapshot(
+                    time.time(), owner=progress.owner, arm=progress.arm, run_token=token, accepting=accepting, active=[]
+                ),
+            )
+
+    plugin.pause(plugin._ctx)
+    worker.start()
+    try:
+        assert _wait_until(lambda: subs.subscription_count == 2, 2)
+        assert _wait_until(
+            lambda: proxy.get("processes.layout.state.word_layout.owner", None, refresh=True) is not None, 2
+        )
+        publish()
+        assert _wait_until(lambda: len(progress.headers) == 2, 2)
+        plugin.resume(plugin._ctx)
+        assert progress.arm
+        publish("grant")
+        assert _wait_until(lambda: progress.token == "grant", 2)
+        publish("grant", True)
+        assert _wait_until(lambda: progress.ready(time.time()), 2)
+        job = _feed(plugin, _disc("М", 1))["robot_job"]
+        assert plugin._reg.slots_filled == 0 and not plugin._reg.done
+        sources[_REMOTE].append(
+            dict(
+                op="enqueue_job",
+                subject="robot_main",
+                owner=progress.owner,
+                arm=progress.arm,
+                run_token="grant",
+                job_id=job["job_id"],
+                stage="done",
+                cmd_seq=5,
+            )
+        )
+        publish("grant", True)
+        path = "processes.layout.state.word_layout.done"
+        assert _wait_until(lambda: proxy.get(path, False, refresh=True) is True, 2)
+        assert plugin._reg.slots_filled == 1
+    finally:
+        plugin.shutdown(plugin._ctx)
+        stopped.set()
+        worker.join(2)
+    assert not worker.is_alive() and not plugin._unconfirmed
+    assert subs.subscription_count == 0

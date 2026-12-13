@@ -20,6 +20,8 @@ from multiprocess_framework.modules.process_module.plugins import (
 class WordLayoutRegisters(SchemaBase):
     """Параметры планировщика раскладки слова + readonly-прогресс."""
 
+    device_id: Annotated[str, FieldMeta("Получатель заданий")] = "robot_main"
+
     # --- Слово ---
     target_word: Annotated[
         str,

@@ -16,6 +16,7 @@ import yaml
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
+from Plugins.processing.word_layout.tests.outcome_fixture import execute, start_line
 
 _ROOT = Path(__file__).resolve().parents[3]
 _RECIPE = _ROOT / "multiprocess_prototype" / "recipes" / "letter_robot_sim.yaml"
@@ -39,6 +40,7 @@ def _make(cfg: dict | None = None, *, full: dict | None = None) -> tuple[WordLay
     services = MockProcessServices(name="layout", config=conf)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=conf))
+    start_line(plugin)
     return plugin, services
 
 
@@ -103,7 +105,7 @@ def _L():
 
 def _feed(p: WordLayoutPlugin, discs: list[tuple[str, float]], first_tid: int) -> None:
     for tid, (letter, angle) in enumerate(discs, start=first_tid):
-        p.process([_disc(letter, tid, angle)])
+        execute(p, [_disc(letter, tid, angle)])
 
 
 def _msgs(s: MockProcessServices, start: int = 0) -> list[str]:

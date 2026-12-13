@@ -18,6 +18,7 @@ import yaml
 
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
+from .outcome_fixture import execute, start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 from Services.robot_comm.core.protocol_v2 import OP, REG
 from Services.robot_comm.server.belt import BeltDrive
@@ -49,6 +50,7 @@ def _make(cfg: dict | None = None, *, full: dict | None = None) -> tuple[WordLay
     services = MockProcessServices(name="layout", config=conf)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=conf))
+    start_line(plugin)
     return plugin, services
 
 
@@ -108,7 +110,7 @@ def _with(services: MockProcessServices, needle: str) -> list[str]:
 
 
 def _job(p: WordLayoutPlugin, item: dict) -> dict | None:
-    return p.process([item])[0].get("robot_job")
+    return execute(p, [item])[0].get("robot_job")
 
 
 def _slot(p: WordLayoutPlugin, item: dict) -> int | None:
