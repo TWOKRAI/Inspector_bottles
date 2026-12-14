@@ -402,11 +402,11 @@ def test_status_error_without_reason_says_no_reason():
 
 
 class _Abort(BaseException):
-    """Не ``Exception``: наблюдатель его не глушит (поправка 17)."""
+    """Исключение вне ``Exception`` для проверки границы вызова."""
 
 
 def test_observer_base_exception_propagates_reply_once():
-    """``BaseException`` наблюдателя не ловится; ``reply`` всё равно уходит ровно один раз."""
+    """При отказе до запуска ``BaseException`` выходит наружу, ``reply`` уходит ровно один раз."""
     cm, _log, stats = make_cm()
     ex = InlineExecutor()
     assert cm.register_command("job.run", lambda d: {"success": True}, executor=ex, key_from="process_name")
@@ -421,6 +421,35 @@ def test_observer_base_exception_propagates_reply_once():
         run_bounded(lambda: cm.handle_command({"command": "job.run", "data": {"process_name": "p"}}, reply=got.append))
     assert got == [{"success": False, "error": "system_stopping"}]
     assert "command_manager.observer.errors" not in stats.names(), "BaseException — не сбой наблюдателя"
+
+
+def test_executor_receives_handler_abort_unchanged():
+    """Исполнитель видит исходное исключение обработчика даже при сбое подписчика."""
+    cm, _log, stats = make_cm()
+    failure = SystemExit(3)
+
+    class RunInline:
+        name = "inline"
+
+        def submit(self, action, key, reply):
+            reply(action())
+
+    def handler(data: dict) -> None:
+        raise failure
+
+    def aborting(phase: str, ctx: dict) -> None:
+        raise _Abort()
+
+    assert cm.register_command(
+        "job.run", handler, executor=RunInline(), key_from="process_name", metadata={"observe": "full"}
+    )
+    cm.add_observer("abort", aborting)
+    got = []
+    with pytest.raises(SystemExit) as caught:
+        run_bounded(lambda: cm.handle_command({"command": "job.run", "data": {"process_name": "p"}}, reply=got.append))
+    assert caught.value is failure
+    assert not got
+    assert "command_manager.observer.errors" in stats.names()
 
 
 # ---------------------------------------------------------------------------

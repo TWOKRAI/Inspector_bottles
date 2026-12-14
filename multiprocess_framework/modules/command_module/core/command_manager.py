@@ -672,7 +672,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
             # Метка потока: стоп того же исполнителя и ключа изнутри этого повтора нового повтора не ставит.
             running.append((executor, key))
             try:
-                return self._run_preempt_repeat(command_name, snapshot)
+                return self._run_executor_command(command_name, snapshot, preempt_repeat=True)
             except BaseException as exc:  # noqa: BLE001 — сбой вне обработчика (наблюдатель, логгер)
                 # BaseException на рабочем общего исполнителя закрыл бы очередь ВСЕХ приборов.
                 self._log_error(
@@ -705,21 +705,26 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                 f"Command '{command_name}': повтор СТОП не поставлен — {type(exc).__name__}", module=LOG_SOURCE
             )
 
-    def _run_preempt_repeat(self, command_name: str, snapshot: Dict) -> Any:
-        """Исполнение повтора на рабочем исполнителя: как обычная команда, фазы с ``preempt_repeat=True``.
+    def _run_executor_command(self, command_name: str, message: Dict, *, preempt_repeat: bool = False) -> Any:
+        """Один путь исполнения для принятой команды и повтора СТОП на рабочем.
 
-        ``BaseException`` обработчика ловится: одна ERROR, исход — как неуспешный ответ.
+        Сбой подписчика изолирован в обеих фазах. Для самого обработчика только повтор
+        переводит ``BaseException`` в неуспешный ответ (ADR-CMD-009).
         """
         plan = _UNREAD
         if observers := self._live_observers:
-            plan = self._notify(observers, "received", plan, command_name, snapshot, preempt_repeat=True)
+            plan = self._notify(
+                observers, "received", plan, command_name, message, on_executor=True, preempt_repeat=preempt_repeat
+            )
         broke: str | None = None
         t0 = time.perf_counter()
         try:
-            res = self.dispatcher.dispatch(snapshot, key_field="command", data_field="data")
+            res = self.dispatcher.dispatch(message, key_field="command", data_field="data")
         except Exception as exc:  # noqa: BLE001 — тот же конверт, что у действия исполнителя
             res = {"status": "error", "reason": str(exc)}
         except BaseException as exc:  # noqa: BLE001 — Д2(в): не закрывать общий исполнитель
+            if not preempt_repeat:
+                raise
             broke = type(exc).__name__
             res = {"status": "error", "reason": broke}
         duration = time.perf_counter() - t0
@@ -735,11 +740,12 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                 "finished",
                 plan,
                 command_name,
-                snapshot,
+                message,
                 result=res,
                 ok=ok,
                 dur_ms=duration * 1000.0,
-                preempt_repeat=True,
+                on_executor=True,
+                preempt_repeat=preempt_repeat,
             )
         return res
 
@@ -770,31 +776,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
                 ran = [False]  # action стартовала → ответ её; иначе ответ — отказ исполнителя
 
                 def action() -> Any:
-                    # Блок после диспетчеризации (лог, метрики, длительность) — ПОСЛЕ
-                    # исполнения, на потоке исполнителя: метрика меряет исполнение, не подачу.
                     ran[0] = True
-                    plan = _UNREAD
-                    if observers := self._live_observers:
-                        plan = self._notify(observers, "received", plan, command_name, message)
-                    t0 = time.perf_counter()
-                    try:
-                        res = self.dispatcher.dispatch(message, key_field="command", data_field="data")
-                    except Exception as exc:  # noqa: BLE001 — тот же конверт, что у роутера
-                        res = {"status": "error", "reason": str(exc)}
-                    duration = time.perf_counter() - t0
-                    ok = self._finish_command(command_name, res, duration)
-                    if observers := self._live_observers:
-                        self._notify(
-                            observers,
-                            "finished",
-                            plan,
-                            command_name,
-                            message,
-                            result=res,
-                            ok=ok,
-                            dur_ms=duration * 1000.0,
-                        )
-                    return res
+                    return self._run_executor_command(command_name, message)
 
                 def counted_reply(r: Any) -> None:
                     # Отказ исполнителя (system_stopping / executor_busy) без исполнения action —
@@ -1025,6 +1008,7 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         result: Any = None,
         ok: bool = False,
         dur_ms: float = 0.0,
+        on_executor: bool = False,
         preempt_repeat: bool = False,
     ) -> Any:
         """Вызвать наблюдателей одной фазы по снимку ``observers``; вернуть режим вызова для следующих фаз.
@@ -1032,7 +1016,8 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         ``refused`` — у любой команды, кроме ``observe == "off"``; ``received`` и ``finished`` — только
         при ``observe == "full"``; у неизвестной команды — только ``refused`` с
         ``refused_by="unknown_command"`` (вызывающий передаёт готовый ``plan``, задача 1.3f). Каждый подписчик
-        получает свою копию ``ctx``; ``data`` — по ссылке. Исключение подписчика ловится (только ``Exception``).
+        получает свою копию ``ctx``; ``data`` — по ссылке. На рабочем изолируем и ``BaseException``
+        подписчика, иначе один наблюдатель может закрыть очередь всех ключей.
         ``preempt_repeat`` (F1c Д3) — аргумент замыкания повтора СТОП, не поле ``message``; в ``ctx`` есть всегда.
         """
         if plan is _UNREAD:
@@ -1070,11 +1055,13 @@ class CommandManager(BaseManager, ObservableMixin, ICommandManager):
         for name, callback in observers:
             try:
                 callback(phase, dict(ctx))
-            except Exception as exc:  # noqa: BLE001 — чужой сбой не отнимает ответ (ADR-CMD-008)
+            except BaseException as exc:  # noqa: BLE001 — только граница callback (ADR-CMD-008)
+                if not on_executor and not isinstance(exc, Exception):
+                    raise
                 self._observer_failed(name, exc)
         return plan
 
-    def _observer_failed(self, name: str, exc: Exception) -> None:
+    def _observer_failed(self, name: str, exc: BaseException) -> None:
         """Учесть сбой наблюдателя: метрика на каждый сбой, WARNING раз на имя за жизнь менеджера.
 
         Текст исключения, ``ctx`` и ``data`` в лог не идут — только имя типа исключения.

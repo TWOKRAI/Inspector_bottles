@@ -229,7 +229,8 @@ class ICommandManager(IBaseManager, ABC):
         ``origin`` (вход команды), ``data`` (по ссылке), ``result``, ``ok``, ``dur_ms``,
         ``preempt_repeat`` (F1c: ``True`` только у фаз повтора СТОП, ADR-CMD-009).
         Callback обязан быть потокобезопасным, не блокировать, не менять ``data`` и ``result``.
-        Исключение callback (``Exception``) ловится: ответ и ``reply`` не меняются.
+        Сбой callback (``Exception``) не меняет ответ и ``reply``. При исполнении команды
+        на рабочем это относится и к ``BaseException`` в ``received`` и ``finished``, включая повтор СТОП.
 
         Pre:  ``name`` — строка; ``callback`` вызываем с ``(phase, ctx)``.
         Post: ``callback`` входит в набор и зовётся на следующих фазах по правилам выше, пока
