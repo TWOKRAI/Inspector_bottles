@@ -27,6 +27,10 @@ _EXPECTED_FRAMEWORK_CODES = {
     "unknown",
     "preempted",
     "running",
+    "link.down",
+    "link.error",
+    "link.failed",
+    "link.stale",
     "readiness.hook_failed",
     "readiness.malformed",
     "readiness.truncated",
@@ -109,7 +113,6 @@ def test_framework_codes_exact_set():
 
     assert isinstance(FRAMEWORK_CODES, Mapping)
     assert set(FRAMEWORK_CODES) == _EXPECTED_FRAMEWORK_CODES
-    assert len(FRAMEWORK_CODES) == 24
     for code, description in FRAMEWORK_CODES.items():
         assert is_valid_code(code) is True, f"код словаря не проходит грамматику: {code!r}"
         assert isinstance(description, str), f"описание не str у {code!r}"
