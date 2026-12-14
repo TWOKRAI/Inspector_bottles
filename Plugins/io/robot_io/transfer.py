@@ -114,6 +114,7 @@ class TransferWindow:
             run_token=gate.token,
             accepting=self.valid(now),
             active=list(self.active.values()),
+            pause_ready=not gate.blocked and 0 <= now - gate.seen_at <= 0.4 and now <= self.echo_until,
         )
 
     def remaining(self, now: float) -> float:

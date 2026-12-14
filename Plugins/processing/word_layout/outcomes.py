@@ -93,7 +93,10 @@ class JobProgress:
             not self.blocked
             and not self.pending
             and self._both(now)
-            and not any(h["arm"] or h["token"] or h["accepting"] or h["active"] for h in self.headers.values())
+            and not any(
+                h["arm"] or h["token"] or h["accepting"] or h["active"] or not h.get("pause_ready", True)
+                for h in self.headers.values()
+            )
         )
 
     def resume(self, now: float):
@@ -199,6 +202,7 @@ class JobProgress:
             token=snap["run_token"],
             accepting=snap["accepting"],
             active=bool(snap["active"]),
+            pause_ready=snap.get("pause_ready", True) is True,
         )
         self._confirm_token(now)
         return events

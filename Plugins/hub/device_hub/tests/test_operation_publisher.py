@@ -374,3 +374,41 @@ def test_slow_first_publisher_does_not_expire_second(tmp_path):
 def test_reserved_key_rejected_at_declaration(key):
     with pytest.raises(ValueError, match="invalid asynchronous operation"):
         OpSpec("bin", result_key=key, output="sort.{device_id}.outcomes")
+
+
+@pytest.mark.parametrize("case", ["missing_execution", "driver_starting"])
+def test_empty_windows_require_usable_pause_before_start(case):
+    from Plugins.io.robot_io.transfer import TransferWindow
+    from Plugins.processing.word_layout.outcomes import JobProgress
+    from Services.device_hub.operation_gate import OperationGate
+
+    writer, driver, state = _rig()
+    p = JobProgress("sort_a")
+    p.pause()
+    writer.stop()
+    io = TransferWindow("sort_a", OperationGate())
+    if case == "driver_starting":
+        driver.disconnect()
+
+    def pulse(drop=False):
+        level = state["feeder.owner"] = p.level(time.time())
+        writer.publish_once()
+        execution = state["sorting.sort_a.outcomes"]
+        io.observe(level, None if drop else execution, time.time(), paused=p.paused)
+        p.receive("execution", execution, None, time.time())
+        p.receive("transfer", io.snapshot(time.time()), None, time.time())
+
+    pulse(case == "missing_execution")
+    if case == "driver_starting":
+        assert driver.connect()
+    assert not p.can_start(time.time())
+    pulse()
+    assert p.can_start(time.time())
+    # При разных порядках локальных хуков не потерять уже подтверждённую паузу.
+    writer.resume()
+    pulse()
+    p.resume(time.time())
+    pulse(True)
+    for _ in range(4):
+        pulse()
+    assert p.ready(time.time())

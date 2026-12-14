@@ -161,6 +161,8 @@ class OperationPublisher:
                 raise RuntimeError("Устройство не объявило отложенные операции")
             # При паузе факты сохраняют исходные ключи. Заголовок отражает текущее согласование.
             header = snapshot[0]
+            # Пустая очередь на отключённом драйвере ещё не подтверждает границу паузы.
+            header["pause_ready"] = not gate.blocked and not gate.arm and self._participant is None
             if not gate.accepting:
                 header.update(owner=gate.owner, arm=gate.arm, run_token=gate.token, accepting=False)
             if self._manager.get_driver(self.route["subject"]) is not driver:
