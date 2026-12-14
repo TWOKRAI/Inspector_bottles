@@ -341,3 +341,12 @@ def test_argument_type_change_replaces_action(qtbot):
     p.publish("devices", "r1", [_entry(args={"device_id": "r1", "on": 1})])
     p.button().click()
     assert type(p.commands.calls[0][2]["on"]) is int
+
+
+def test_removing_condition_restores_current_reason_without_state_change(qtbot):
+    p = _Panel(qtbot)
+    p.button().click()
+    p.commands.callbacks[0]({"status": "error", "message": "отказ"})
+    assert p.detail.text() == f"{LABEL}: отказ"
+    p.stack.leaf("reasons", [_reason("g1", code="gate.closed", reason="закрыто")])
+    assert p.detail.text() == "закрыто"

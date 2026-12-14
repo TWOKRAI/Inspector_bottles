@@ -279,9 +279,7 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
     stop_aware: ClassVar[bool] = False  # True — драйвер получает стоп фазы 1 остановки (request_stop)
     # Действие паузы: (операция из PAUSE_OPS, аргументы) или None — драйвер паузой не останавливается (ADR-DH-015)
     pause_action: ClassVar[tuple[str, dict] | None] = None
-    # Способность «включить серво в начале прогона» (2.15, объявление для 2.15c/2.15d): вне Protocol SPI, как
-    # ``pause_action``; хаб читает её через ``getattr``. Умолчание — не включать
-    servo_on_start: bool = False
+    run_start_action: tuple[str, dict] | None = None
     transport: Any = None  # транспорт регистров или None
     disconnect_pending: bool = False  # «Отключить» нажато, disconnect() не кончился (C-29)
     stop_unconfirmed: bool = False
@@ -305,6 +303,11 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         ObservableMixin.__init__(self)
         self.entry = entry
         self.protocol = protocol
+        params = getattr(entry, "params", None)
+        if isinstance(params, dict) and "on_run_start" in params:
+            self.run_start_action = self._parse_run_start(params["on_run_start"])
+            if self.run_start_action is None:
+                logger.warning("прибор '%s': params.on_run_start негоден — действия при пуске нет", entry.id)
         self._clock = clock or time.monotonic
         self._sleep = sleep or time.sleep
         specs = {spec.name: spec for spec in self.OP_SPECS if spec.name in self.ASYNC_OPS}
@@ -528,12 +531,28 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         """
         return None
 
-    def on_run_start(self) -> dict | None:
-        """Действие драйвера в начале прогона (объявление для 2.15c/2.15d): ответ операции или None — действия нет.
+    def _parse_run_start(self, raw: Any) -> tuple[str, dict] | None:
+        """Действие адресовано своему прибору. Проверка аргументов операции принадлежит драйверу."""
+        if type(raw) is not dict or set(raw) - {"op", "args"}:
+            return None
+        op = raw.get("op")
+        args = {} if raw.get("args") is None else raw["args"]
+        if check_action({"command": op, "args": args}, {spec.name for spec in self.OP_SPECS}):
+            return None
+        if "device_id" in args or not self._run_start_args_ok(op, args):
+            return None
+        return op, dict(args)
 
-        Умолчание — None. Способность вне Protocol SPI, как ``servo_state``.
-        """
-        return None
+    @staticmethod
+    def _run_start_args_ok(op: str, args: dict) -> bool:
+        return True
+
+    def on_run_start(self) -> dict | None:
+        """Исполнить объявленную операцию через тот же контракт, что у обычной команды."""
+        if self.run_start_action is None:
+            return None
+        op, args = self.run_start_action
+        return self.call(op, dict(args))
 
     # ------------------------------------------------------------------ #
     # Stats и snapshot

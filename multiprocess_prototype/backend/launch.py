@@ -50,6 +50,32 @@ APP_NAME = "Inspector Bottles"
 # ---------------------------------------------------------------------------
 
 
+def _exclude_start_actions(blueprint: dict) -> None:
+    """Отфильтровать итог сборки. Вложенный config имеет приоритет над плоскими параметрами."""
+    from multiprocess_framework.modules.logger_module import get_std_logger
+
+    log = get_std_logger(__name__)
+    warned = set()
+    for process in blueprint.get("processes") or ():
+        if not isinstance(process, dict):
+            continue
+        for plugin in process.get("plugins") or ():
+            if not isinstance(plugin, dict):
+                continue
+            for source in (plugin, plugin.get("config")):
+                if not isinstance(source, dict):
+                    continue
+                for device in source.get("recipe_devices") or ():
+                    params = device.get("params") if isinstance(device, dict) else None
+                    if not isinstance(params, dict) or "on_run_start" not in params:
+                        continue
+                    device["params"] = {key: value for key, value in params.items() if key != "on_run_start"}
+                    dev_id = str(device.get("id", "?"))
+                    if dev_id not in warned:
+                        warned.add(dev_id)
+                        log.warning("run_autostart: у %s on_run_start выключен — сочетание запрещено", dev_id)
+
+
 def _env_log_dir_override(env: "dict | Any") -> "str | None":
     """Волеизъявление оператора про корень логов; порядок ключей — как у ``log_paths``."""
     return env.get("MULTIPROCESS_LOG_DIR") or env.get("INSPECTOR_LOG_DIR")
@@ -610,6 +636,9 @@ class SystemBuilder:
             # `devices` расходился с живым при каждом switch. Найдено ревью.
             recipe_name = raw.get("name") or bp_path.stem
             blueprint = inject_recipe_devices(blueprint, recipe_devices, recipe_name)
+
+        if sys_config.run_autostart is True:
+            _exclude_start_actions(blueprint)
 
         return cls(
             sys_config=sys_config,

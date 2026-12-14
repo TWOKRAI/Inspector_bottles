@@ -355,6 +355,7 @@ class RunControlWidget(QWidget):
         self._cond_widgets: list[QPushButton] = []
         self._groups: tuple[CondButton, ...] = ()
         self._active_group: CondButton | None = None
+        self._refusal_group: CondButton | None = None
         self._pending: set[int] = set()
         self._cond_seq = 0
         self._cond_timer = QTimer(self)
@@ -458,6 +459,9 @@ class RunControlWidget(QWidget):
                 button.deleteLater()
             self._cond_widgets.clear()
             self._groups = view.cond_buttons
+            if self._refusal_group is not None and self._refusal_group not in self._groups:
+                self._refusal_group = None
+                self._refusal = ""
             if self._active_group is not None and self._active_group not in self._groups:
                 # Устарел текст ответа, но уже отправленные команды ещё выполняются.
                 self._active_group = None
@@ -473,6 +477,7 @@ class RunControlWidget(QWidget):
     def _send_condition(self, group: CondButton) -> None:
         if self._busy or self._pending or group not in self._groups:
             return
+        self._refusal_group = group
         send = getattr(self._commands, "process_command_async", None)
         if not callable(send):
             self._refusal = _TEXT_NO_LINK
@@ -532,6 +537,7 @@ class RunControlWidget(QWidget):
     def _on_click(self, kind: str) -> None:
         if self._busy:
             return
+        self._refusal_group = None
         if self._commands is None:
             self._refusal = _TEXT_NO_LINK
             self._render()

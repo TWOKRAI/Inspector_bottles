@@ -47,7 +47,7 @@ _OFF_FAILURE = [
         "severity": "failure",
         "code": "servo.off",
         "subject": "robot_main",
-        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ»",
     }
 ]
 _LOCKED_OUT_OF_SPEC = [
@@ -55,7 +55,7 @@ _LOCKED_OUT_OF_SPEC = [
         "severity": "out_of_spec",
         "code": "servo.locked",
         "subject": "robot_main",
-        "reason": "robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "reason": "robot_main: движение заблокировано — нажмите «Серво ВКЛ»",
     }
 ]
 _MOTION = ("PTP_MOVE", "HOME", "JOG_STEP", "JOG_CONT", "CVT_JOB", "SC_RUN")

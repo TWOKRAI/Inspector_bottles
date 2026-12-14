@@ -34,7 +34,7 @@ _PARK_S = 30.0
 _JOB = {"x_mm": 300.0, "y_mm": -250.0}
 
 # литералы задачи
-_L = "robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»"
+_L = "robot_main: движение заблокировано — нажмите «Серво ВКЛ»"
 _LOCKED_OUT_OF_SPEC = [{"severity": "out_of_spec", "code": "servo.locked", "subject": "robot_main", "reason": _L}]
 _LOCKED_FAILURE = [{"severity": "failure", "code": "servo.locked", "subject": "robot_main", "reason": _L}]
 _OFF_OUT_OF_SPEC = [
@@ -42,7 +42,7 @@ _OFF_OUT_OF_SPEC = [
         "severity": "out_of_spec",
         "code": "servo.off",
         "subject": "robot_main",
-        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ»",
     }
 ]
 _JOB_REFUSED = {"status": "error", "message": "робот остановлен: включите серво", "queue_len": 0}

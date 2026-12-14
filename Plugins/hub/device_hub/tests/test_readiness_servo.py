@@ -39,8 +39,8 @@ from Services.robot_comm.server.sim_core_v2 import RobotSimCoreV2
 _DEV = "robot_main"
 _WAIT_S = 8.0
 
-_OFF_TEXT = "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"
-_LOCKED_TEXT = "robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»"
+_OFF_TEXT = "robot_main: серво выключено — нажмите «Серво ВКЛ»"
+_LOCKED_TEXT = "robot_main: движение заблокировано — нажмите «Серво ВКЛ»"
 _BAD_KEY_WARNING = "device_hub: robot_main: params.servo_off_running негоден — в работе остановка"
 
 _OFF_FAILURE = [
@@ -48,7 +48,7 @@ _OFF_FAILURE = [
         "severity": "failure",
         "code": "servo.off",
         "subject": "robot_main",
-        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ»",
     }
 ]
 _OFF_OUT_OF_SPEC = [
@@ -56,7 +56,7 @@ _OFF_OUT_OF_SPEC = [
         "severity": "out_of_spec",
         "code": "servo.off",
         "subject": "robot_main",
-        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ»",
     }
 ]
 _LOCKED_FAILURE = [
@@ -64,7 +64,7 @@ _LOCKED_FAILURE = [
         "severity": "failure",
         "code": "servo.locked",
         "subject": "robot_main",
-        "reason": "robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "reason": "robot_main: движение заблокировано — нажмите «Серво ВКЛ»",
     }
 ]
 _NOT_CONNECTED = [

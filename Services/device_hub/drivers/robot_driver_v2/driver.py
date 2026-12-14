@@ -349,9 +349,9 @@ class _RobotDriverCore(BaseDeviceDriver):
             result.append(
                 {
                     "code": code,
-                    "text": f"{self.entry.id}: {self.CONDITION_CODES[code]} — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+                    "text": f"{self.entry.id}: {self.CONDITION_CODES[code]} — нажмите «Серво ВКЛ»",
                     "on_run": self._servo_policy,
-                    "blocks_start": not soft,
+                    "blocks_start": not soft and self.run_start_action != ("servo", {"on": True}),
                 }
             )
         hold = self._state.operation_hold
@@ -390,20 +390,18 @@ class _RobotDriverCore(BaseDeviceDriver):
         """
         return self._state.park_keep_view()
 
+    @staticmethod
+    def _run_start_args_ok(op: str, args: dict) -> bool:
+        return op != "servo" or (set(args) == {"on"} and type(args["on"]) is bool)
+
     def on_run_start(self) -> dict | None:
-        """START (2.15c): снять защёлку park, оставившего серво (``params.servo_off_on_stop: false``).
-
-        -> ``{"status": "ok", "released": bool}``: ``True`` — защёлка park вида keep стояла и TLM_SERVO = 1 по
-        последнему такту, снята; ``False`` — ничего не изменено (защёлки нет, она от подключения или «ВЫКЛ» оператора,
-        серво не 1). Записей роботу нет; только память, одна секция замка состояния (зовёт ``resume`` хаба под замком
-        сверки оркестратора). Включение серво на START — 2.15d.
-
-        C19 (ревью ветки): связи нет (``is_connected`` ложно, в том числе транспорт упал при ``_ready``) — не снимает,
-        ``released: False``. Последний TLM_SERVO тогда старый: после переподключения задание ушло бы роботу.
-        """
-        if not self.is_connected:
-            return {"status": "ok", "released": False}
-        return {"status": "ok", "released": self._state.release_park_keep()}
+        """Снять только мягкую защёлку при живой связи и исполнить действие рецепта, если есть."""
+        if self._state.operation_hold or self._state.park_failed:
+            return {"status": "error", "message": self._state.operation_hold or "возврат домой не подтверждён"}
+        released = self.is_connected and self._state.release_park_keep()
+        if self.run_start_action is not None:
+            return super().on_run_start()
+        return {"status": "ok", "released": released}
 
     @property
     def state(self) -> RobotState:

@@ -764,8 +764,11 @@ class DeviceHubPlugin(ProcessModulePlugin):
             raise
 
     def resume(self, ctx: PluginContext) -> None:
-        """PAUSED -> RUNNING. Снять признак паузы и вызвать необязательный хук драйвера без I/O."""
+        """PAUSED -> RUNNING. Выполнить действия пуска только при разрешённом переходе."""
         self._pausing = False
+        # Аварийный release_paused при отказе наблюдателя не является командой START.
+        if ctx.run_requested is False:
+            return
         for publisher in getattr(self, "_operation_publishers", {}).values():
             publisher.resume()
         drivers = getattr(self, "_cond_drivers", {})  # до configure полей нет — снимать нечего
@@ -773,6 +776,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         for dev_id in getattr(self, "_recipe_ids", ()):
             if not desired.get(dev_id):  # оператор отключил вручную (False) или желания ещё нет (None)
                 continue
+            if ctx.run_requested is False:
+                break  # STOP мог прийти во время ожидания ответа предыдущего прибора
             fn = getattr(drivers.get(dev_id), "on_run_start", None)
             if not callable(fn):
                 continue

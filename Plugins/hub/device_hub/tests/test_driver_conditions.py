@@ -22,7 +22,7 @@ from Services.device_hub.drivers.base import BaseDeviceDriver
 
 GATE = {"gate.closed": "закрыто"}
 ACTION = {"op": "open", "args": {}, "label": "Открыть"}
-OFF = "серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"
+OFF = "серво выключено — нажмите «Серво ВКЛ»"
 PARK = "не дошёл домой при остановке"
 
 
@@ -209,7 +209,7 @@ def test_park_failed_reason_kept_through_retry_until_verified_done(make_hub):
     h.tick(dev)
     assert h.plugin.readiness(h.ctx) == []
     h.plugin.state = PluginState.RUNNING
-    locked = reason(dev, "servo.locked", "движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»")
+    locked = reason(dev, "servo.locked", "движение заблокировано — нажмите «Серво ВКЛ»")
     assert h.plugin.readiness(h.ctx) == [locked]
 
 

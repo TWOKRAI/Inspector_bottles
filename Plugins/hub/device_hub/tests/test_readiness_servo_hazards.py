@@ -59,7 +59,7 @@ def _off(dev_id: str, severity: str) -> dict:
         "severity": severity,
         "code": "servo.off",
         "subject": dev_id,
-        "reason": f"{dev_id}: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "reason": f"{dev_id}: серво выключено — нажмите «Серво ВКЛ»",
     }
 
 
@@ -68,7 +68,7 @@ def _locked(dev_id: str, severity: str) -> dict:
         "severity": severity,
         "code": "servo.locked",
         "subject": dev_id,
-        "reason": f"{dev_id}: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "reason": f"{dev_id}: движение заблокировано — нажмите «Серво ВКЛ»",
     }
 
 
