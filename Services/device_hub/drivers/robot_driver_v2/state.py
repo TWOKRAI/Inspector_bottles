@@ -240,6 +240,7 @@ class RobotState:
         self._park_cancel: str | None = None
         self._program_kind: str | None = None
         self._park_home_outcome: str | None = None
+        self._park_failed = False  # последний принятый терминал, сохраняется до подтверждённого успеха
         # R2-S1: поколение подключения (растёт на каждом успешном НОВОМ подключении) и отложенное «серво ВЫКЛ»
         # робота, занятого в момент подключения (Д3)
         self._conn_generation = 0
@@ -1012,6 +1013,8 @@ class RobotState:
                 return dict(_DISCONNECTING)  # C-29 (В5): программа, возврат, смена инструмента
             if kind == "park":
                 own = self._parking and self._park_seq == park_seq and self._park_cancel is None
+                if self.operation_hold:
+                    return {"status": "error", "message": self.operation_hold}
                 if not own or self._shutdown:
                     return dict(_PARKING)
                 if self._parked:
@@ -1141,6 +1144,8 @@ class RobotState:
                 return ParkBegin(dict(_PARKING))
             if self._syncing:
                 return ParkBegin({"status": "error", "message": TEXT_SYNCING})
+            if self._park_failed and self.operation_hold:
+                return ParkBegin({"status": "error", "message": self.operation_hold, "code": "operation.unresolved"})
             self._parking = True
             self._park_seq += 1
             self._park_cancel = None
@@ -1169,6 +1174,7 @@ class RobotState:
         with self._lock:
             if not self._parking or self._park_seq != seq:
                 return False, 0, 0
+            self._park_failed = not ok
             self._parking = False
             if ok:
                 # R215 Д2: условие читает старое ``_parked`` — присваивание ДО ``_parked = True``.
@@ -1186,6 +1192,18 @@ class RobotState:
             if self._parking and self._park_cancel is None:
                 self._park_cancel = reason
 
+    @property
+    def operation_hold(self) -> str | None:
+        """Закрытие допуска после неизвестного итога запрещает ход домой до сверки."""
+        if self._operations is not None and self._operations.unresolved_reason:
+            return f"до возврата домой нужна сверка ({self._operations.unresolved_reason})"
+        return None
+
+    @property
+    def park_failed(self) -> bool:
+        """Последний завершённый park не подтвердил возврат. Чтение одного поля без замка."""
+        return self._park_failed
+
     def park_view(self) -> ParkView:
         """Срез полей park и занятости одной секцией (для ``ParkMachine``, ``_run_on_connect``)."""
         with self._lock:
@@ -1194,7 +1212,8 @@ class RobotState:
                 parking=self._parking,
                 parked=self._parked,
                 seq=self._park_seq,
-                cancel=self._park_cancel,
+                # При общей остановке сохранить release и SOFT, запретить автоматический ход домой.
+                cancel=self._park_cancel or (self.operation_hold if self._parking else None),
                 shutdown=self._shutdown,
                 disconnecting=self._disconnect_requests > 0,
                 job_active=self._job_active,

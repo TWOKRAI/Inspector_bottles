@@ -43,11 +43,18 @@ _PARK_S = 30.0
 _JOB = {"x_mm": 300.0, "y_mm": -250.0}
 _REFUSED_TEXT = "робот остановлен: включите серво"
 _OFF_FAILURE = [
-    {"severity": "failure", "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"}
+    {
+        "severity": "failure",
+        "code": "servo.off",
+        "subject": "robot_main",
+        "reason": "robot_main: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+    }
 ]
 _LOCKED_OUT_OF_SPEC = [
     {
         "severity": "out_of_spec",
+        "code": "servo.locked",
+        "subject": "robot_main",
         "reason": "robot_main: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»",
     }
 ]

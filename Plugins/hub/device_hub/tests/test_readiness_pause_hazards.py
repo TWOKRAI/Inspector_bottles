@@ -61,11 +61,11 @@ def _entry(dev_id: str, kind: str, protocol: str) -> dict:
 
 
 def _not_connected(dev_id: str) -> dict:
-    return {"severity": "failure", "reason": f"{dev_id} не подключено"}
+    return {"severity": "failure", "code": "link.down", "subject": dev_id, "reason": f"{dev_id} не подключено"}
 
 
 def _link_error(dev_id: str) -> dict:
-    return {"severity": "failure", "reason": f"{dev_id}: ошибка связи"}
+    return {"severity": "failure", "code": "link.error", "subject": dev_id, "reason": f"{dev_id}: ошибка связи"}
 
 
 @pytest.fixture

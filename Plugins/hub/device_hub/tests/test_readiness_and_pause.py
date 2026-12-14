@@ -137,8 +137,8 @@ def readiness(plugin: DeviceHubPlugin, ctx: Any) -> list[dict]:
     ("conn", "reason"),
     [
         pytest.param("disconnected", "robot_main не подключено", id="disconnected"),
-        pytest.param("connecting", "robot_main не подключено", id="connecting"),
-        pytest.param("disconnecting", "robot_main не подключено", id="disconnecting"),
+        pytest.param("connecting", "robot_main: подключается", id="connecting"),
+        pytest.param("disconnecting", "robot_main: отключается", id="disconnecting"),
         pytest.param("error", "robot_main: ошибка связи", id="error"),
         pytest.param("failed", "robot_main: ошибка связи", id="failed"),
     ],
@@ -148,7 +148,8 @@ def test_red1_reason_by_connection_state(tmp_path: Path, conn: str, reason: str)
     plugin, ctx = make_hub(tmp_path, ("robot_main",))
     publish(plugin, "robot_main", conn)
 
-    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": reason}]
+    code = {"error": "link.error", "failed": "link.failed"}.get(conn, "link.down")
+    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": reason, "code": code, "subject": "robot_main"}]
 
 
 def test_red1_snapshot_entry_with_ts_key_is_read(tmp_path: Path) -> None:
@@ -156,20 +157,26 @@ def test_red1_snapshot_entry_with_ts_key_is_read(tmp_path: Path) -> None:
     plugin, ctx = make_hub(tmp_path, ("robot_main",))
     publish(plugin, "robot_main", "disconnected", ts=7)
 
-    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": "robot_main не подключено"}]
+    assert readiness(plugin, ctx) == [
+        {"severity": "failure", "code": "link.down", "subject": "robot_main", "reason": "robot_main не подключено"}
+    ]
 
 
 def test_red1_latest_publication_wins(tmp_path: Path) -> None:
     """RED 1: снимок хранит последнюю публикацию: ``error`` -> ``connected`` даёт ``[]``, обратно — причину."""
     plugin, ctx = make_hub(tmp_path, ("robot_main",))
     publish(plugin, "robot_main", "error")
-    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": "robot_main: ошибка связи"}]
+    assert readiness(plugin, ctx) == [
+        {"severity": "failure", "code": "link.error", "subject": "robot_main", "reason": "robot_main: ошибка связи"}
+    ]
 
     publish(plugin, "robot_main", "connected")
     assert readiness(plugin, ctx) == []
 
     publish(plugin, "robot_main", "failed")
-    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": "robot_main: ошибка связи"}]
+    assert readiness(plugin, ctx) == [
+        {"severity": "failure", "code": "link.failed", "subject": "robot_main", "reason": "robot_main: ошибка связи"}
+    ]
 
 
 def test_red1_each_device_gets_its_own_reason_in_recipe_order(tmp_path: Path) -> None:
@@ -180,8 +187,8 @@ def test_red1_each_device_gets_its_own_reason_in_recipe_order(tmp_path: Path) ->
     publish(plugin, "cam_1", "connected")
 
     assert readiness(plugin, ctx) == [
-        {"severity": "failure", "reason": "vfd_belt: ошибка связи"},
-        {"severity": "failure", "reason": "robot_main не подключено"},
+        {"severity": "failure", "code": "link.error", "subject": "vfd_belt", "reason": "vfd_belt: ошибка связи"},
+        {"severity": "failure", "code": "link.down", "subject": "robot_main", "reason": "robot_main не подключено"},
     ]
 
 
@@ -205,7 +212,9 @@ def test_red2_only_the_not_connected_device_is_listed(tmp_path: Path) -> None:
     publish(plugin, "robot_main", "connected")
     publish(plugin, "vfd_belt", "disconnected")
 
-    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": "vfd_belt не подключено"}]
+    assert readiness(plugin, ctx) == [
+        {"severity": "failure", "code": "link.down", "subject": "vfd_belt", "reason": "vfd_belt не подключено"}
+    ]
 
 
 def test_red2_operator_disconnected_device_is_not_listed(tmp_path: Path) -> None:
@@ -219,7 +228,9 @@ def test_red2_operator_disconnected_device_is_not_listed(tmp_path: Path) -> None
     publish(plugin, "vfd_belt", "disconnected")
     publish(plugin, "robot_main", "disconnected")  # контроль: желаемое устройство при том же состоянии перечислено
 
-    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": "robot_main не подключено"}]
+    assert readiness(plugin, ctx) == [
+        {"severity": "failure", "code": "link.down", "subject": "robot_main", "reason": "robot_main не подключено"}
+    ]
 
 
 def test_red2_snapshot_does_not_depend_on_state_plane(tmp_path: Path) -> None:
@@ -227,7 +238,9 @@ def test_red2_snapshot_does_not_depend_on_state_plane(tmp_path: Path) -> None:
     plugin, ctx = make_hub(tmp_path, ("robot_main",))
     ctx.state_proxy = None
 
-    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": "robot_main не подключено"}]  # контроль
+    assert readiness(plugin, ctx) == [
+        {"severity": "failure", "code": "link.down", "subject": "robot_main", "reason": "robot_main не подключено"}
+    ]  # контроль
     publish(plugin, "robot_main", "connected")
 
     assert readiness(plugin, ctx) == []
@@ -239,12 +252,12 @@ def test_red2_no_publication_lists_every_desired_device_in_recipe_order(tmp_path
     plugin, ctx = make_hub(tmp_path, ids)
 
     assert readiness(plugin, ctx) == [
-        {"severity": "failure", "reason": "vfd_belt не подключено"},
-        {"severity": "failure", "reason": "robot_main не подключено"},
-        {"severity": "failure", "reason": "cam_9 не подключено"},
-        {"severity": "failure", "reason": "plc_2 не подключено"},
-        {"severity": "failure", "reason": "cam_1 не подключено"},
-        {"severity": "failure", "reason": "robot_aux не подключено"},
+        {"severity": "failure", "code": "link.down", "subject": "vfd_belt", "reason": "vfd_belt не подключено"},
+        {"severity": "failure", "code": "link.down", "subject": "robot_main", "reason": "robot_main не подключено"},
+        {"severity": "failure", "code": "link.down", "subject": "cam_9", "reason": "cam_9 не подключено"},
+        {"severity": "failure", "code": "link.down", "subject": "plc_2", "reason": "plc_2 не подключено"},
+        {"severity": "failure", "code": "link.down", "subject": "cam_1", "reason": "cam_1 не подключено"},
+        {"severity": "failure", "code": "link.down", "subject": "robot_aux", "reason": "robot_aux не подключено"},
     ]
 
 
@@ -279,7 +292,9 @@ def test_red3_readiness_returns_while_another_thread_holds_a_lock(tmp_path: Path
     try:
         assert holder_ready.wait(2.0), "обвязка: замок не взят"
         result = readiness(plugin, ctx)  # bounded: зависание -> AssertionError «вызов завис»
-        assert result == [{"severity": "failure", "reason": "robot_main: ошибка связи"}]
+        assert result == [
+            {"severity": "failure", "code": "link.error", "subject": "robot_main", "reason": "robot_main: ошибка связи"}
+        ]
     finally:
         release.set()
         holder.join(3.0)
@@ -369,7 +384,9 @@ def test_red4_wiring_supervisor_and_tick_worker_feed_the_snapshot(tmp_path: Path
     plugin.start(ctx)
 
     # до подключения: желание есть (рецепт), записи «connected» нет
-    assert readiness(plugin, ctx) == [{"severity": "failure", "reason": "robot_main не подключено"}]
+    assert readiness(plugin, ctx) == [
+        {"severity": "failure", "code": "link.down", "subject": "robot_main", "reason": "robot_main не подключено"}
+    ]
 
     bounded(plugin._process_conn_queue, _CONNECT_S)
     assert drivers["robot_main"].is_connected, "обвязка: супервизор не подключил драйвер"
@@ -387,7 +404,17 @@ def test_red4_wiring_supervisor_and_tick_worker_feed_the_snapshot(tmp_path: Path
 
         drivers["robot_main"].up = False  # обрыв; желание «подключать» остаётся True
         until(
-            lambda: readiness(plugin, ctx) == [{"severity": "failure", "reason": "robot_main не подключено"}],
+            lambda: (
+                readiness(plugin, ctx)
+                == [
+                    {
+                        "severity": "failure",
+                        "code": "link.down",
+                        "subject": "robot_main",
+                        "reason": "robot_main не подключено",
+                    }
+                ]
+            ),
             _POLL_S,
             "после обрыва и хода воркера readiness == [«robot_main не подключено»]",
         )

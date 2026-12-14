@@ -59,6 +59,12 @@ class _RecordingStateProxy:
 class _FaultyDriver:
     """Драйвер, чей tick всегда кидает — синтетика «железо выдернуто»."""
 
+    CONDITION_CODES = {}
+    CONDITION_ACTIONS = {}
+
+    def conditions(self) -> list[dict]:
+        return []
+
     def __init__(self, entry: DeviceEntry) -> None:
         self.entry = entry
         self.is_connected = True
@@ -77,6 +83,12 @@ class _FaultyDriver:
 
 class _HealthyDriver:
     """Здоровый сосед: tick стабильно отдаёт snapshot."""
+
+    CONDITION_CODES = {}
+    CONDITION_ACTIONS = {}
+
+    def conditions(self) -> list[dict]:
+        return []
 
     def __init__(self, entry: DeviceEntry) -> None:
         self.entry = entry

@@ -35,9 +35,15 @@ from Plugins.hub.device_hub.tests.test_spi_commands_acceptance import Calls, Fak
 _CALL_S = 8.0  # дедлайн любого вызова, который может повиснуть
 _STEP_S = 0.02  # период опроса
 _DEV = "robot_main"
-_STALE_FAIL = [{"severity": "failure", "reason": "robot_main: нет обновления связи"}]
-_LINK_ERROR = [{"severity": "failure", "reason": "robot_main: ошибка связи"}]
-_NOT_CONNECTED = [{"severity": "failure", "reason": "robot_main не подключено"}]
+_STALE_FAIL = [
+    {"severity": "failure", "code": "link.stale", "subject": "robot_main", "reason": "robot_main: нет обновления связи"}
+]
+_LINK_ERROR = [
+    {"severity": "failure", "code": "link.error", "subject": "robot_main", "reason": "robot_main: ошибка связи"}
+]
+_NOT_CONNECTED = [
+    {"severity": "failure", "code": "link.down", "subject": "robot_main", "reason": "robot_main не подключено"}
+]
 _TCP = {"type": "tcp", "host": "127.0.0.1", "port": 50999, "unit_id": 2}
 _BRIDGE = {"type": "bridge", "bridge": "r_v2"}
 

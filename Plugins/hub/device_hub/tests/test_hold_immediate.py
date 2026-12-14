@@ -137,7 +137,9 @@ def test_j6_marked_stop_executor_blocks_start(make_rig: Callable[..., _Rig]) -> 
     rig = make_rig(stop_marked=True)
     text = "СТОП не защищён: исполнитель стоп-команд закрывается паузой (device_stop)"
 
-    assert rig.plugin.readiness(rig.ctx) == [{"severity": "failure", "reason": text}]
+    assert rig.plugin.readiness(rig.ctx) == [
+        {"severity": "failure", "reason": text, "code": "config.invalid", "subject": rig.ctx.process_name}
+    ]
     assert rig.orch.readiness_snapshot(announced=True)["ready"] is False
     errors = rig.lines.matching("ERROR", text)
     assert len(errors) == 1, errors
@@ -159,4 +161,6 @@ def test_j7_label_read_from_preempt_on_pause_not_describe(
     rig.plugin._check_stop_protection(rig.ctx)
 
     text = "СТОП не защищён: очередь команд приборов не снимается (device_io)"
-    assert rig.plugin.readiness(rig.ctx) == [{"severity": "failure", "reason": text}]
+    assert rig.plugin.readiness(rig.ctx) == [
+        {"severity": "failure", "reason": text, "code": "config.invalid", "subject": rig.ctx.process_name}
+    ]
