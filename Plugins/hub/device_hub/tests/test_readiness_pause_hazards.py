@@ -186,7 +186,10 @@ class _NullStateProxy:
     def set(self, path: str, data: Any) -> None:
         return None
 
-    def merge(self, path: str, data: Any) -> None:
+    def delete(self, path: str) -> None:
+        return None
+
+    def merge(self, path: str, data: Any, *, replace_children: bool = False) -> None:
         return None
 
 

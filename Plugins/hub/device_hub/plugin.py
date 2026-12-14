@@ -21,11 +21,13 @@ import os
 import queue
 import threading
 import time
+import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 from multiprocess_framework.modules.base_manager import open_scope
+from multiprocess_framework.modules.state_store_module.core.freshness import FRESH_KEY, stamp
 from multiprocess_framework.modules.base_manager.interfaces import CloseReport, IScope
 from multiprocess_framework.modules.error_module.interfaces import SubsystemStartFailed
 from multiprocess_framework.modules.process_module.plugins import (
@@ -1087,6 +1089,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
                         self._tick_ok_at[did] = _clock()
                         fails = 0  # исключений ``drv.tick`` подряд
                         tick_n = 0
+                        incarnation = uuid.uuid4().hex
                         while not stop_evt.is_set():
                             if pause_evt.is_set():
                                 time.sleep(0.1)
@@ -1102,14 +1105,21 @@ class DeviceHubPlugin(ProcessModulePlugin):
                                 if not stop_evt.is_set():
                                     self._tick_ok_at[did] = _clock()
                                 fails = 0
+                                conn = _conn_of(drv, snapshot)
                                 if snapshot is not None:
-                                    self._publish_state(f"devices.state.{did}.status", snapshot)
-                                    self._publish_state(f"devices.state.{did}.stats", drv.stats)
+                                    # Метка и показания проходят одним state.merge. Пустой такт и ошибка
+                                    # связи не продлевают срок последнего успешного измерения.
+                                    image = {"status": snapshot, "stats": drv.stats}
+                                    if conn == "connected" and snapshot.get("quality") == "good":
+                                        image[FRESH_KEY] = stamp(tick_n, time.time(), incarnation, interval)
+                                    self._publish_state(
+                                        f"devices.state.{did}", image, replace_children=FRESH_KEY in image
+                                    )
                                 # conn каждый тик: иначе одноразовая дельта при connect
                                 # дедуплицируется StateStore, и поздние подписчики (список,
                                 # страница добавления) видят stale «disconnected». ts меняется
                                 # → дельта проходит. quality снапшота отражает живость чтений.
-                                self._set_conn(did, _conn_of(drv, snapshot), ts=tick_n)
+                                self._set_conn(did, conn, ts=tick_n)
                                 # io_peek для панели «Вход/Выход» (если драйвер
                                 # накапливает wire-обмен — robot/generic_modbus).
                                 io = drv.last_io
@@ -1246,21 +1256,33 @@ class DeviceHubPlugin(ProcessModulePlugin):
         self._conn_snapshot[dev_id] = conn
         self._publish_state(f"devices.state.{dev_id}.conn", {"conn": conn, **extra})
 
-    def _publish_state(self, path: str, data: Any) -> None:
+    def _publish_state(self, path: str, data: Any, *, replace_children: bool = False) -> None:
         """Публикация в state-дерево (потокобезопасно).
 
         conn/io_peek — атомарный ``set`` (одна дельта на точном пути): виджеты
         подписаны на ``devices.state.*.conn`` / ``*.io_peek``, а ``*`` матчит
         РОВНО один сегмент. merge раскладывает dict на листовые дельты
         (``…conn.conn``, ``…io_peek.input.values``), которые НЕ матчат паттерн →
-        статус/панель оставались пустыми. Остальное (status/stats/registry) —
-        merge (потребители читают листовые поля).
+        статус/панель оставались пустыми. Запись реестра заменяется целиком, пустой узел удаляется.
+        Остальное (status/stats) — merge (потребители читают листовые поля).
 
         Снимок соединений сюда не пишется: его единственный писатель — ``_set_conn``.
         """
         if self._ctx and self._ctx.state_proxy is not None:
-            if not isinstance(data, dict) or path.endswith(".conn") or path.endswith(".io_peek"):
+            if (
+                not data
+                and isinstance(data, dict)
+                and (path.startswith("devices.registry.") or path.startswith("devices.state.") and path.count(".") == 2)
+            ):
+                self._ctx.state_proxy.delete(path)
+            elif (
+                path.startswith("devices.registry.")
+                or not isinstance(data, dict)
+                or path.endswith((".conn", ".io_peek"))
+            ):
                 self._ctx.state_proxy.set(path, data)
+            elif replace_children:
+                self._ctx.state_proxy.merge(path, data, replace_children=True)
             else:
                 self._ctx.state_proxy.merge(path, data)
 

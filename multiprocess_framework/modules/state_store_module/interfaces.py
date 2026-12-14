@@ -133,7 +133,7 @@ class IStateStore(ABC):
         ...
 
     @abstractmethod
-    def merge(self, path: str, data: dict, source: str = "") -> "list[Delta]":
+    def merge(self, path: str, data: dict, source: str = "", *, replace_children: bool = False) -> "list[Delta]":
         """Глубокий merge dict в поддерево.
 
         Dict'ы мержатся рекурсивно, скаляры перезаписываются.
@@ -218,7 +218,7 @@ class IStateProxy(ABC):
         ...
 
     @abstractmethod
-    def merge(self, path: str, partial: dict) -> None:
+    def merge(self, path: str, partial: dict, *, replace_children: bool = False) -> None:
         """Отправить state.merge в StateStoreManager через IPC.
 
         Args:

@@ -248,8 +248,20 @@ def test_shutdown_overtakes_create_without_removing_neighbor(route, monkeypatch)
     entered, resume = threading.Event(), threading.Event()
     original = other._send_sync
     keys = []
+    removed = threading.Event()
+    unsubscribe = subs.unsubscribe
+    pending = []
+
+    def observe_removal(key, **kwargs):
+        result = unsubscribe(key, **kwargs)
+        if key in pending:
+            removed.set()
+        return result
+
+    monkeypatch.setattr(subs, "unsubscribe", observe_removal)
 
     def delay(msg, **kwargs):
+        pending.append(msg["data"]["sub_id"])
         entered.set()
         assert resume.wait(2)
         return original(msg, **kwargs)
@@ -260,7 +272,7 @@ def test_shutdown_overtakes_create_without_removing_neighbor(route, monkeypatch)
     try:
         assert entered.wait(1)
         other.shutdown()
-        _read(proxy, _REMOTE)
+        assert removed.wait(1), "PM не обработал снятие до запоздалого создания"
     finally:
         resume.set()
         worker.join(3)

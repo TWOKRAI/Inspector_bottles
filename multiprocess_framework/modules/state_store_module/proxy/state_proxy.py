@@ -274,12 +274,13 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         }
         self._send(msg)
 
-    def merge(self, path: str, data: dict) -> None:
+    def merge(self, path: str, data: dict, *, replace_children: bool = False) -> None:
         """Отправить state.merge в StateStoreManager через IPC.
 
         Args:
             path: путь к поддереву.
             data: dict с ключами и значениями для слияния.
+            replace_children: заменить переданные дочерние узлы целиком в одном снимке.
         """
         msg = {
             "type": "command",
@@ -295,6 +296,8 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
                 STATE_ENVELOPE_MARKER: True,
             },
         }
+        if replace_children:
+            msg["data"]["replace_children"] = True
         self._send(msg)
 
     def delete(self, path: str) -> None:

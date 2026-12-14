@@ -33,7 +33,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
-from multiprocess_framework.modules.state_store_module.core.freshness import FRESH_KEY, read_value
+from multiprocess_framework.modules.state_store_module.core.freshness import FRESH_KEY, read_value, split_fresh_path
+from multiprocess_framework.modules.state_store_module.core.subscription_manager import pattern_covers
 from multiprocess_framework.modules.telemetry_readmodel_module import (
     DEFAULT_TRACKED_SUFFIXES,
     TelemetryReadModel,
@@ -2293,8 +2294,8 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
             "gap_count": N, "last_gap_at": ts | None}``.
 
             ``value`` — сырой лист read-model. ``class`` (``fresh``/``stale``/``no_data``) и ``age_s`` —
-            свежесть по метке ``processes.<process>._fresh`` (``freshness.read_value``, часы ``clock``
-            драйвера): лист без метки, лист ``None`` и путь вне ``processes.<X>`` дают ``no_data`` /
+            свежесть по метке процесса либо devices.state.<id> при покрытии подпиской всего прибора.
+            Лист без метки, лист ``None`` и путь вне этих веток дают ``no_data`` /
             ``age_s=None``; ``writer_gone`` здесь не бывает (у драйвера нет входа «воплощение живо»).
             Листья ``_fresh.*`` служебные: в ``metrics`` и ``count`` не входят.
             ``gap_count``/``last_gap_at`` — дыры в ревизиях ``state.changed``, увиденные драйвером
@@ -2336,27 +2337,38 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         # Дальше лок не нужен. ``read_node`` НЕ звать: он берёт тот же (нереентрантный) лок.
         # Поддерево процесса строим из ``snap`` и ДО фильтра ``metric``: метка ``_fresh`` лежит на
         # корне записи, а фильтр оставил бы в ответе только запрошенные листья.
-        leaves_by_process: dict[str, dict[tuple, Any]] = {}
+        leaves_by_root: dict[str, dict[tuple, Any]] = {}
         for path, value in snap.items():
-            split = self._split_process_path(path)
-            if split is not None:
-                leaves_by_process.setdefault(split[0], {})[tuple(split[1].split("."))] = value
+            split = split_fresh_path(path)
+            if split is not None and split[1] is not None:
+                leaves_by_root.setdefault(split[0], {})[tuple(split[1].split("."))] = value
         subtrees: dict[str, dict[str, Any]] = {}
         metrics: Dict[str, Any] = {}
+        patterns = self._telemetry_ingest_patterns()
+        coverage = {}
         for path, value in snap.items():
-            split = self._split_process_path(path)
-            if split is not None and (split[1] == FRESH_KEY or split[1].startswith(FRESH_KEY + ".")):
+            split = split_fresh_path(path)
+            if (
+                split is not None
+                and split[1] is not None
+                and (split[1] == FRESH_KEY or split[1].startswith(FRESH_KEY + "."))
+            ):
                 continue  # листья метки — служебные: не метрики и не входят в count
             if metric is not None and not self._telemetry_matches_metric(path, metric):
                 continue
-            fresh: dict[str, Any] = {"class": "no_data", "age_s": None}  # вне processes.<X> метки нет
-            if split is not None:
+            fresh: dict[str, Any] = {"class": "no_data", "age_s": None}  # без метки нет возраста
+            if split is not None and split[1] is not None:
                 name, key = split
+                if name not in coverage:
+                    coverage[name] = not name.startswith("devices.state.") or any(
+                        pattern_covers(pattern, name + ".**") for pattern in patterns
+                    )
                 if name not in subtrees:
-                    subtrees[name] = _assemble(leaves_by_process[name])
+                    subtrees[name] = _assemble(leaves_by_root[name])
                 # ``value`` ответа — СЫРОЙ лист (``read_value`` отдаёт None на листе без метки); у него берём
                 # только класс и возраст, при ``alive_incarnation=None`` (у драйвера нет входа «воплощение живо»).
-                fresh = read_value(subtrees[name], key, now, None)
+                if coverage[name]:
+                    fresh = read_value(subtrees[name], key, now, None)
             metrics[path] = {
                 "value": value,
                 "class": fresh["class"],
@@ -2371,18 +2383,10 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
             "metrics": metrics,
             "ingest_active": self._telemetry_ingest_active(),
             "ingested_total": ingested_total,
-            "ingest_patterns": self._telemetry_ingest_patterns(),
+            "ingest_patterns": patterns,
             "gap_count": gap_count,
             "last_gap_at": last_gap_at,
         }
-
-    @staticmethod
-    def _split_process_path(path: str) -> tuple[str, str] | None:
-        """``processes.<X>.<rest>`` → ``(X, rest)``; любой другой путь → ``None`` (у него метки нет)."""
-        parts = path.split(".", 2)
-        if len(parts) == 3 and parts[0] == "processes" and parts[1]:
-            return parts[1], parts[2]
-        return None
 
     def telemetry_history(
         self,

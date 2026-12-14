@@ -273,7 +273,9 @@ class TreeStore(IStateStore):
                 revision=self._next_revision(),
             )
 
-    def merge(self, path: str, data: Dict[str, Any], source: str = "") -> List[Delta]:
+    def merge(
+        self, path: str, data: Dict[str, Any], source: str = "", *, replace_children: bool = False
+    ) -> List[Delta]:
         """Глубокий merge dict в поддерево.
 
         Dict'ы мержатся рекурсивно, скаляры перезаписываются.
@@ -286,7 +288,14 @@ class TreeStore(IStateStore):
         """
         with self._lock:
             deltas: List[Delta] = []
-            self._merge_recursive(path, data, source, deltas)
+            if replace_children:
+                # Полные снимки переданных дочерних узлов. Остальные ветки принадлежат другим писателям.
+                for key, value in data.items():
+                    delta = self.set(f"{path}.{key}" if path else key, value, source=source)
+                    if delta is not None:
+                        deltas.append(delta)
+            else:
+                self._merge_recursive(path, data, source, deltas)
             return deltas
 
     def _merge_recursive(

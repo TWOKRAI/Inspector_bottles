@@ -15,7 +15,7 @@ from typing import Any
 from ...base_manager import BaseManager, ObservableMixin
 
 from ..core.delta import STATE_ENVELOPE_MARKER
-from ..core.freshness import FRESH_KEY, classify, read_value
+from ..core.freshness import FRESH_KEY, classify, read_value, split_fresh_path
 from ..core.subscription_manager import SubscriptionManager
 from ..core.tree_store import TreeStore
 from ..interfaces import IRouter, IStateStoreManager
@@ -266,7 +266,9 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
                     "reason": context.get("rejection_reason", "middleware"),
                 }
 
-            deltas = self._store.merge(path, merge_data, source=source)
+            deltas = self._store.merge(
+                path, merge_data, source=source, replace_children=envelope.get("replace_children") is True
+            )
             if deltas:
                 # --- MIDDLEWARE AFTER ---
                 self._pipeline.run_after_merge(deltas, context)
@@ -321,13 +323,14 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
 
     def _read_with_age(self, path: str) -> dict[str, Any]:
         """Один снимок на часах сервера. Клиенту неизвестно достоверное воплощение писателя."""
-        parts = path.split(".", 2) if isinstance(path, str) else []
-        if len(parts) < 2 or parts[0] != "processes" or not parts[1]:
-            return read_value(None, "", time.time(), None)
-        tree = self._store.get(".".join(parts[:2]), None)
+        split = split_fresh_path(path)
+        if split is None:
+            return {"class": "no_data", "value": None, "age_s": None}
+        root, key = split
+        tree = self._store.get(root, None)
         now = time.time()
-        if len(parts) == 3:
-            return read_value(tree, parts[2], now, None)
+        if key is not None:
+            return read_value(tree, key, now, None)
         kind = classify(tree, now, None)
         if kind == "no_data":
             return {"class": kind, "value": None, "age_s": None}

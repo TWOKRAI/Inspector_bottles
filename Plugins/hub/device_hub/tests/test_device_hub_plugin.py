@@ -84,7 +84,7 @@ class TestLifecycle:
         plugin, ctx = _make_plugin(tmp_path, devices=devices)
         assert plugin._reg.devices_total == 1
         # Публикация реестра
-        ctx.state_proxy.merge.assert_any_call("devices.registry.robot_1", plugin._manager._entries["robot_1"].to_dict())
+        ctx.state_proxy.set.assert_any_call("devices.registry.robot_1", plugin._manager._entries["robot_1"].to_dict())
 
     def test_start_creates_supervisor_worker(self, tmp_path: Path) -> None:
         """start создаёт supervisor-worker."""
@@ -238,8 +238,8 @@ class TestCrudCommands:
                 "transport": {"type": "tcp", "host": "1.1.1.1", "port": 502, "unit_id": 1},
             }
         )
-        # publish_cb вызывается через state_proxy.merge
-        calls = [c.args[0] for c in ctx.state_proxy.merge.call_args_list]
+        # publish_cb вызывается через state_proxy.set
+        calls = [c.args[0] for c in ctx.state_proxy.set.call_args_list]
         assert "devices.registry.dev_2" in calls
 
     def test_device_upsert_publishes_full_registry(self, tmp_path: Path) -> None:
@@ -250,7 +250,7 @@ class TestCrudCommands:
         обновлялось через push-подписку.
         """
         plugin, ctx = _make_plugin(tmp_path)
-        ctx.state_proxy.merge.reset_mock()
+        ctx.state_proxy.set.reset_mock()
 
         plugin.cmd_device_upsert(
             {
@@ -260,8 +260,8 @@ class TestCrudCommands:
                 "transport": {"type": "tcp", "host": "1.1.1.1", "port": 502, "unit_id": 1},
             }
         )
-        # После upsert devices.registry.<id> ДОЛЖЕН быть в вызовах merge
-        paths = [c.args[0] for c in ctx.state_proxy.merge.call_args_list]
+        # После upsert devices.registry.<id> ДОЛЖЕН быть в вызовах set
+        paths = [c.args[0] for c in ctx.state_proxy.set.call_args_list]
         assert "devices.registry.dev_pub" in paths, (
             "cmd_device_upsert должен публиковать реестр через _publish_full_registry"
         )
@@ -280,15 +280,13 @@ class TestCrudCommands:
                 "transport": {"type": "tcp", "host": "1.1.1.1", "port": 502, "unit_id": 1},
             }
         )
-        ctx.state_proxy.merge.reset_mock()
+        ctx.state_proxy.set.reset_mock()
 
         result = plugin.cmd_device_remove({"device_id": "dev_del"})
         assert result["status"] == "ok"
 
-        # После remove merge должен быть вызван (хотя бы для очистки state)
-        assert ctx.state_proxy.merge.call_count >= 1, (
-            "cmd_device_remove должен вызывать merge (state/registry) после удаления"
-        )
+        ctx.state_proxy.delete.assert_any_call("devices.registry.dev_del")
+        ctx.state_proxy.delete.assert_any_call("devices.state.dev_del")
 
     def test_device_remove(self, tmp_path: Path) -> None:
         """device_remove удаляет устройство."""

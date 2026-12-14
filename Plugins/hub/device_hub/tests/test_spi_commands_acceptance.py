@@ -237,7 +237,11 @@ class Proxy:
         with self.guard:
             self.calls.append(("set", path, data))
 
-    def merge(self, path: str, data: Any) -> None:
+    def delete(self, path: str) -> None:
+        with self.guard:
+            self.calls.append(("delete", path, None))
+
+    def merge(self, path: str, data: Any, *, replace_children: bool = False) -> None:
         with self.guard:
             self.calls.append(("merge", path, data))
 
