@@ -116,5 +116,9 @@ class TransferWindow:
             active=list(self.active.values()),
         )
 
+    def remaining(self, now: float) -> float:
+        """Остаток до более раннего из двух сроков для планирования опроса."""
+        return min(self.gate.seen_at + 0.4, self.echo_until) - now
+
     def valid(self, now):
         return self._executor_accepting and self.gate.valid(now) and now <= self.echo_until

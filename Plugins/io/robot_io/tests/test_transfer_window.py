@@ -265,3 +265,51 @@ def test_partial_reply_revocation_closes_before_retry(lost):
     assert calls == ["owner", "execution"]
     t.observe(_level(4, now, "a", _TOKEN), _snapshot(writer, now, "a", True), time.time(), False)
     assert t.gate.blocked
+
+
+@pytest.mark.parametrize("lost", ["owner", "execution"])
+def test_reserve_time_for_one_missing_reply_before_next_poll(monkeypatch, lost):
+    """На стенде опрос начался на 310,5 мс. Потеря и два чтения заняли ещё 93 мс."""
+    rig = _Rig(maxlen=1)
+    plugin = rig.plugin
+    plugin._owner_path = "owner"
+    plugin._route = {"subject": "robot_main", "execution": "execution", "transfer": "transfer"}
+    writer = EventWindow()
+    t = plugin._transfer
+    t.observe(_level(1, 0.9), _snapshot(writer, 0.9), 0.9, True)
+    t.observe(_level(2, 1.0, "a", _TOKEN), _snapshot(writer, 1.0, "a", True), 1.0, False)
+    now = 1.1905
+    times, published = [], []
+    monkeypatch.setattr("Plugins.io.robot_io.plugin.time", SimpleNamespace(time=lambda: now, monotonic=lambda: now))
+
+    def read(path, default=None, *, refresh, timeout):
+        nonlocal now
+        times.append(now)
+        if not published:
+            now += 0.005
+            ts = 1.0 if path == lost else 1.16
+        elif path == lost and len(times) <= 4:
+            now += timeout
+            return None
+        else:
+            now += 0.019 if path == lost else 0.014
+            ts = 1.21
+        if path == "owner":
+            return _level(2 if ts == 1.0 else 3 if ts == 1.16 else 4, ts, "a", _TOKEN)
+        return _snapshot(writer, ts, "a", True)
+
+    def publish(path, value):
+        published.append(value[0]["accepting"])
+        if len(published) == 2:
+            rig.stop.set()
+
+    def wait(delay):
+        nonlocal now
+        now += delay
+
+    rig.services.state_proxy.get = read
+    rig.services.state_proxy.set = publish
+    monkeypatch.setattr(plugin._transfer_wake, "wait", wait)
+    plugin._transfer_loop(rig.stop, rig.pause)
+    assert published == [True, True, False], times
+    assert len(times) == 5 and 1.21 <= times[2] <= 1.25

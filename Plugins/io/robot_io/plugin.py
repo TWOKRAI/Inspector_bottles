@@ -48,6 +48,8 @@ _HUB_REQUEST_TIMEOUT = 1.0
 # Общий бюджет чтения владельца и исполнителя за один такт отправителя.
 _TRANSFER_PERIOD_S = 0.12
 _TRANSFER_READ_S = 0.06
+# До истечения подтверждения оставить полный такт чтения и 40 мс на задержку планировщика.
+_TRANSFER_RESERVE_S = _TRANSFER_PERIOD_S + 0.04
 # Сколько подписей отменённых при останове заданий называется поимённо.
 _CANCELLED_NAMED = 5
 # Причина потери задания при паузе прогона: дословно в last_dropped_job и в тексте записи health.
@@ -514,7 +516,13 @@ class RobotIoPlugin(ProcessModulePlugin):
                         if epoch != self._pause_epoch or paused != self._paused:
                             continue
                         self._transfer.observe(level, execution, time.time(), paused)
-                    snapshot = self._transfer.snapshot(time.time())
+                    now = time.time()
+                    snapshot = self._transfer.snapshot(now)
+                    if level is not None and execution is not None and self._transfer.valid(now):
+                        # Часы источников нужны только для длительности до ближайшего срока.
+                        # При застывшей публикации исключаем непрерывный опрос.
+                        delay = self._transfer.remaining(now) - _TRANSFER_RESERVE_S
+                        next_tick = min(next_tick, time.monotonic() + max(_FORWARDER_POLL_S, delay))
                 if snapshot and not closed:
                     proxy.set(self._route["transfer"], snapshot)
                 if closed:
