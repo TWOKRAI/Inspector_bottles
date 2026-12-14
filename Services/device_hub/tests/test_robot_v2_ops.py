@@ -888,3 +888,32 @@ def test_user_disconnect_during_sync_is_not_an_error(tmp_path: Path) -> None:
         assert not worker.is_alive()
         assert [e for e in hub.errors if "RobotNotConnectedError" in str(e) or "подключение к роботу" in str(e)] == []
         assert drv.stats["tx_err"] == tx_err
+
+
+@pytest.mark.parametrize("lost_echo", [False, True])
+def test_pause_reaches_confirmed_robot_while_not_ready(tmp_path: Path, monkeypatch, lost_echo: bool) -> None:
+    """R2-S1e. Нет готовности, но подтверждённый сеанс v2 всё ещё допускает остановку."""
+    with _hub(tmp_path) as hub:
+        hub.drv._ready = False
+        assert not hub.drv.is_connected
+        before = hub.rig.read("STOP_REQ")
+        if lost_echo:
+
+            def no_echo(*args, **kwargs):
+                raise RobotTimeout("echo")
+
+            monkeypatch.setattr(hub.clients.last, "await_stop_echo", no_echo)
+        result = hub.mgr.pause_all(time.monotonic() + 1.5)[DEV]
+        assert result["status"] == ("error" if lost_echo else "ok"), result
+        assert result["op"] == "stop"
+        assert hub.rig.read("STOP_REQ") != before
+        assert not hub.drv.is_connected
+
+
+def test_pause_does_not_reopen_deliberately_disconnected_robot(tmp_path: Path) -> None:
+    with _hub(tmp_path) as hub:
+        hub.mgr.disconnect(DEV)
+        before = hub.rig.read("STOP_REQ")
+        result = hub.mgr.pause_all(time.monotonic() + 1.5)[DEV]
+        assert result == {"status": "skipped", "reason": "not_connected"}
+        assert hub.rig.read("STOP_REQ") == before

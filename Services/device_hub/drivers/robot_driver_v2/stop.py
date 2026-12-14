@@ -93,6 +93,11 @@ class StopMixin:
         """Текст причины для health: ``TEXT_STOP_UNCONFIRMED`` или ``TEXT_NO_ECHO_WINDOW``; ``None`` — не помечен."""
         return self._state.stop_unconfirmed_text()
 
+    @property
+    def stop_without_link(self) -> bool:
+        """Пауза может послать STOP подтверждённому v2 даже во время потери готовности."""
+        return self._stop_reachable()
+
     def _transport_up(self) -> bool:
         """Транспорт подключён сейчас (без ``_ready``); замков не берёт — зовётся под замком состояния."""
         return self._transport is not None and bool(self._transport.is_connected)
