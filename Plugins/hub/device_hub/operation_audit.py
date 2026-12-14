@@ -10,8 +10,6 @@ from typing import Any
 from Services.device_hub.spi import OperationReceipt
 from Services.journal import journal_of
 
-_JOURNAL = "device_command"
-
 
 @dataclass(slots=True)
 class _Entry:
@@ -20,25 +18,37 @@ class _Entry:
     seq: int = 0
     boot: str = ""
     excluded: bool = False
+    reported: bool = False
+    request_id: str = ""
 
 
 class OperationAudit:
     """Ссылка на квитанцию живёт до терминала. Забирает существующий supervisor хаба."""
 
+    journal_name = "device_command"
+
     def __init__(self, ctx: Any):
         self.ctx = ctx
         self._lock = threading.Lock()
         self._pending: dict[OperationReceipt, _Entry] = {}
+        self._closing = False
         self.errors = 0
 
-    def _failed(self, what: str):
+    def _failed(self, entry: _Entry, what: str):
         with self._lock:
             self.errors += 1
-            first = self.errors == 1
+            first = not entry.reported
+            entry.reported = True
         try:
-            self.ctx.record_metric("operation.journal_errors")
             if first:
-                self.ctx.log_warning(f"device_command: пропуск диагностики ({what})")
+                # HealthState сам направляет инцидент в ErrorManager и голос в LoggerManager.
+                self.ctx.health.report_error(
+                    RuntimeError(f"{self.journal_name}: пропуск диагностики ({what})"),
+                    context="device_hub.operation_audit",
+                    reason_code="operation.audit_failed",
+                    **entry.fields,
+                )
+            self.ctx.record_metric("operation.journal_errors")
         except Exception:
             # no-health: повторное исключение самой диагностики не должно менять исход операции
             return
@@ -59,11 +69,11 @@ class OperationAudit:
                 reason_code=extra.get("reason_code", ""),
             )
         except Exception as exc:
-            self._failed(type(exc).__name__)
+            self._failed(entry, type(exc).__name__)
         try:
             journal = journal_of(self.ctx.services)
             if event != "outcome":
-                profile = journal.passport(_JOURNAL)
+                profile = journal.passport(self.journal_name)
                 entry.excluded = not profile or fields["op"] in profile.get("exclude_ops", ())
             if entry.excluded:
                 return 0
@@ -71,19 +81,24 @@ class OperationAudit:
             if event == "admit":
                 entry.boot = boot
             if event == "outcome" and (not entry.boot or boot != entry.boot):
-                self._failed("boot")
+                self._failed(entry, "boot")
                 return 0
-            seq = journal.record(_JOURNAL, event, **fields, **extra)
+            if entry.request_id:
+                extra.setdefault("data", {})["request_id"] = entry.request_id
+            seq = journal.record(self.journal_name, event, **fields, **extra)
             if type(seq) is int and seq > 0:
                 return seq
-            self._failed("record")
+            self._failed(entry, "record")
         except Exception as exc:
-            self._failed(type(exc).__name__)
+            self._failed(entry, type(exc).__name__)
         return 0
 
     @staticmethod
     def _entry(subject, op, key, envelope):
         sender = envelope.get("author") or envelope.get("sender")
+        request = envelope.get("request_id")
+        if not request and isinstance(envelope.get("data"), dict):
+            request = envelope["data"].get("correlation_id")
         return _Entry(
             dict(
                 subject=subject[:256],
@@ -94,6 +109,7 @@ class OperationAudit:
                 author=sender[:128] if type(sender) is str else "",
             ),
             time.monotonic(),
+            request_id=request[:128] if type(request) is str else "",
         )
 
     def refuse(self, subject, op, key, envelope, reply):
@@ -101,6 +117,14 @@ class OperationAudit:
         code = reply.get("reason_code", "operation.not_admitted")
         self._record(entry, "refuse", reason_code=code, reason=code)
         return reply
+
+    def _admit(self, driver, spec, args, envelope):
+        entry = self._entry(driver.entry.id, spec.name, args[spec.result_key], envelope)
+        details = dict(kind=driver.kind)
+        if type(args.get("track_id")) in (str, int):
+            details["track_id"] = str(args["track_id"])[:128]
+        entry.seq = self._record(entry, "admit", data=details)
+        return entry
 
     def run(self, driver, spec, args, envelope, call):
         key = args[spec.result_key]
@@ -111,19 +135,26 @@ class OperationAudit:
                 if receipt.prior.get("duplicate"):
                     return receipt.prior
                 return self.refuse(subject, spec.name, key, envelope, receipt.prior)
-            entry = self._entry(subject, spec.name, key, envelope)
-            details = dict(kind=driver.kind)
-            if type(args.get("track_id")) in (str, int):
-                details["track_id"] = str(args["track_id"])[:128]
-            entry.seq = self._record(entry, "admit", data=details)
-            reply = call(driver.call, spec.name, args)
+            entry = self._admit(driver, spec, args, envelope)
+            # Драйвер может завершить операцию или остановиться до возврата из call.
+            # Право записать исход получает только тот, кто забрал квитанцию.
+            with self._lock:
+                closing = self._closing
+                if not closing:
+                    self._pending[receipt] = entry
+            if closing:
+                reply = dict(status="error", stage="refused", reason_code="hub.closed")
+            else:
+                reply = call(driver.call, spec.name, args)
         if not receipt.accepted:
             if reply.get("stage") != "refused":
                 reply = dict(reply, status="error", stage="unknown", reason_code="operation.no_receipt")
-            self._finish(entry, reply)
-        else:
+            reply = dict(reply, **{spec.result_key: key})
             with self._lock:
-                self._pending[receipt] = entry
+                owned = self._pending.pop(receipt, None)
+            if closing or owned is not None:
+                self._finish(entry, reply)
+        else:
             self.drain()
         result = dict(reply)
         if entry.seq:
@@ -150,6 +181,8 @@ class OperationAudit:
 
     def drain(self, *, closing=False):
         with self._lock:
+            if closing:
+                self._closing = True
             ready = [
                 (self._pending.pop(r), r.terminal) for r in tuple(self._pending) if r.terminal is not None or closing
             ]

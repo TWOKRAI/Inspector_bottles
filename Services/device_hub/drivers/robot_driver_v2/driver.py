@@ -863,7 +863,7 @@ class _RobotDriverCore(BaseDeviceDriver):
     # ------------------------------------------------------------------ #
 
     def close_operations(self, reason: str) -> None:
-        self._state.close_operations(reason)
+        self._state.revoke_queued_operations(reason)
 
     def call(self, op: str, args: dict) -> dict:
         handler = self._OPS.get(op)
@@ -879,7 +879,11 @@ class _RobotDriverCore(BaseDeviceDriver):
                 or getattr(self._client, "supports_revocation", False) is not True
             ):
                 return dict(
-                    status="error", stage="refused", job_id=args.get("job_id"), reason_code="operation.not_admitted"
+                    status="error",
+                    stage="refused",
+                    job_id=args.get("job_id"),
+                    reason_code="operation.not_admitted",
+                    message="Нет действующего допуска для задания",
                 )
         try:
             # Д4: допуск — вызов операции; сеанс берётся здесь, до проверки связи и до первого обмена обработчика

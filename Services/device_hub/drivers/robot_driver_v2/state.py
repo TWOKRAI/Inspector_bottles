@@ -366,6 +366,9 @@ class RobotState:
     def set_ready(self, value: bool) -> None:
         with self._lock:
             self._ready = value
+            if not value:
+                # Отозвать и уже захваченный возврат до выхода из секции потери связи.
+                self._close_locked("connection.lost")
 
     def connect_intent(self, still_desired: Callable[[], bool]) -> None:
         """Путь тика (R2-S1, C-38): «подключение всё ещё желаемо» для ближайшего ``connect_begin``.
@@ -513,6 +516,7 @@ class RobotState:
     def disconnect_begin(self) -> bool:
         """``disconnect``: выключение; не выключение — новое поколение защёлки. Отложенное «серво ВЫКЛ» снимается."""
         with self._lock:
+            self._close_locked("device.disconnect")
             self._servo_off_pending = False
             shutdown = self._shutdown
             if not shutdown:
@@ -726,7 +730,7 @@ class RobotState:
                 else:
                     self._cancel_locked(item, reason)
 
-    def close_operations(self, reason: str) -> None:
+    def revoke_queued_operations(self, reason: str) -> None:
         with self._lock:
             self._close_locked(reason)
 
@@ -751,12 +755,20 @@ class RobotState:
                 or self._syncing
                 or not self._ready
             ):
-                return dict(status="error", stage="refused", job_id=args.get("job_id"), reason_code="device.not_ready")
+                return dict(
+                    status="error",
+                    stage="refused",
+                    job_id=args.get("job_id"),
+                    reason_code="device.not_ready",
+                    message="Устройство не готово к постановке задания",
+                )
             admission, reply = self._operations.admit(op, args)
             if admission is not None:
                 queue = self._job_queue if isinstance(item, _Job) else self._return_queue
                 self._insert_locked(queue, item._replace(operation=admission))
                 reply.update(queue_len=len(queue), position=len(queue))
+                if isinstance(item, _Return):
+                    reply["return_queue_len"] = len(queue)
             return reply
 
     def outcome(self, item: Operation | None, stage: str, reason: str = "", **extra) -> None:
@@ -1084,8 +1096,11 @@ class RobotState:
             return {"status": "error", "message": TEXT_SYNCING}
         return None
 
-    def program_running(self) -> bool:
+    def program_abort_begin(self) -> bool:
+        """Отзыв захваченного возврата предшествует SOFT, даже до входа в run_chunks."""
         with self._lock:
+            if self._program_active and self._program_kind == "return":
+                self._close_locked("program.abort")
             return self._program_active
 
     def param_refusal(self) -> str | None:

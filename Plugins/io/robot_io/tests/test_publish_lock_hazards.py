@@ -109,6 +109,21 @@ def test_enqueue_passes_while_forwarder_publish_hangs_in_merge() -> None:
     assert _done(publisher)
 
 
+def test_synchronous_merge_callback_can_request_fresh_snapshot():
+    written = []
+
+    class Proxy:
+        def merge(self, path, value):
+            written.append(value["jobs_dropped"])
+            if len(written) == 1:
+                plugin._count_dropped()
+            plugin._publish_state()
+
+    plugin, _ = _make(Proxy())
+    assert _done(_start(plugin._publish_state), 1.0)
+    assert written == [0, 1]
+
+
 def test_evicting_process_puts_job_first_then_waits_only_for_publish_order() -> None:
     """С вытеснением ``process()`` ждёт ``_publish_lock``, но новое задание уже в очереди и очередь свободна."""
     proxy = _HoldingProxy()

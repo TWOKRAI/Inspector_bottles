@@ -55,7 +55,7 @@ _DISCONNECT_S = 0.5  # бриф RED 19: возврат disconnect() просто
 
 
 def _last_error_texts(ctx: Any) -> list[str]:
-    return [str(c.args[1]) for c in ctx.state_proxy.merge.call_args_list if c.args and c.args[0] == _LAST_ERROR]
+    return [str(c.args[1]) for c in ctx.state_proxy.set.call_args_list if c.args and c.args[0] == _LAST_ERROR]
 
 
 def _stop_echo_reports(ctx: Any) -> list[tuple[Any, Any]]:

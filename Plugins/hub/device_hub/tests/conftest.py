@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from multiprocess_framework.modules.message_module import MessageContractRegistry
 from Services.device_hub.registry.entry import DeviceEntry
 from Services.robot_comm.server.sim_core import RobotSimCore
 from Services.robot_comm.testing.fake_transport import FakeRobotTransport
@@ -100,6 +101,7 @@ def make_ctx(
     ctx.command_manager = MagicMock()  # тесты зовут reset_mock() и смотрят вызовы регистрации
     ctx.command_manager.get_command_info.side_effect = _stop_protected_info
     ctx.services = MagicMock()
+    ctx.services.contract_registry = MessageContractRegistry()
     ctx.services.executor_manager = _StopProtectedExecutors()
     return ctx
 

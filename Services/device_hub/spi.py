@@ -27,6 +27,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from pkgutil import resolve_name
 from types import MappingProxyType
 from typing import Any, ClassVar, Literal, Protocol
 
@@ -79,6 +80,11 @@ class OpSpec:
     output: str = ""
     ordered_key: bool = False
     declare_sync: bool = False
+    args_model: type | str | None = None
+
+    def argument_type(self) -> type | None:
+        """Модель поставщика или ссылка из каталога. Импорт SPI остаётся независимым от Pydantic."""
+        return resolve_name(self.args_model) if isinstance(self.args_model, str) else self.args_model
 
     def operation(self, order_by: str = "") -> dict[str, str | bool]:
         """Projection shared by registration and recipe validation."""
@@ -94,7 +100,35 @@ class OpSpec:
             if (
                 not self.result_key.isidentifier()
                 or not self.output.strip()
-                or self.result_key in {"device_id", "run_token", "correlation_id"}
+                or self.result_key
+                in {
+                    "device_id",
+                    "run_token",
+                    "correlation_id",
+                    "owner",
+                    "arm",
+                    "seq",
+                    "subject",
+                    "op",
+                    "stage",
+                    "reason_code",
+                    "reason",
+                    "cmd_seq",
+                    "status",
+                    "message",
+                    "duplicate",
+                    "error",
+                    "success",
+                    "origin",
+                    "sender",
+                    "request_id",
+                    "attempt",
+                    "queue_len",
+                    "position",
+                    "return_queue_len",
+                    "journal_seq",
+                    "journal_boot",
+                }
                 or self.immediate
                 or self.preempts
                 or self.declare_sync
@@ -165,6 +199,7 @@ class DeviceDriver(Protocol):
     def operation_snapshot(self, now: float) -> list[dict] | None: ...
     def open_operations(self, owner: str, arm: str, token: str, until: float) -> bool: ...
     def close_operations(self, reason: str) -> None: ...
+    def operations_quiescent(self) -> bool: ...
 
     stop_aware: ClassVar[bool]  # драйвер получает стоп фазы 1 остановки (request_stop)
     transport: Any  # транспорт регистров или None
@@ -248,6 +283,7 @@ _ABORT = OpSpec(  # v2 ops.py:73-78 (_operator_stop); v1 robot_driver.py:603-606
 )
 _ENQUEUE_JOB = OpSpec(
     name="enqueue_job",
+    args_model="Services.device_hub.operation_models:EnqueueJob",
     result_key="job_id",
     output="devices.state.{device_id}.job_outcomes",
     ordered_key=True,
@@ -257,6 +293,7 @@ _ENQUEUE_JOB = OpSpec(
 _GET_TELEMETRY = OpSpec(name="get_telemetry", description="Телеметрия робота.")
 _RETURN_JOB = OpSpec(
     name="return_job",
+    args_model="Services.device_hub.operation_models:ReturnJob",
     result_key="job_id",
     output="devices.state.{device_id}.job_outcomes",
     ordered_key=True,
@@ -568,6 +605,7 @@ VFD_OPS: tuple[OpSpec, ...] = (
     ),
     OpSpec(
         name="set_freq",
+        args_model="Services.device_hub.operation_models:SetFrequency",
         declare_sync=True,
         description="Установить частоту: {device_id, freq_hz}.",
         args_schema=("freq_hz",),

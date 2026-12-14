@@ -28,7 +28,6 @@ import pickle
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -499,7 +498,8 @@ def test_race_error_zero_accepted_floor_once(lm, monkeypatch):
 def test_warning_race_no_true_after_shutdown_returns(lm):
     """Hazard: ни одной ``True`` у записи, НАЧАТОЙ после возврата ``shutdown()``.
 
-    Записи «в полёте» (``t_start < t_ret < t_end``) допустимы. Тест вакуумен без
+    Записи «в полёте» допустимы. Граница задаётся событием, поскольку на Windows
+    несколько записей и shutdown могут попасть на один тик часов. Тест вакуумен без
     ``True`` ДО останова и без записи ПОСЛЕ — оба факта проверяются явно. Путь (б)
     он не доказывает (его доказывает ``test_race_zero_accepted_returns_refused``).
     """
@@ -508,18 +508,18 @@ def test_warning_race_no_true_after_shutdown_returns(lm):
     stop = threading.Event()
     saw_true = threading.Event()
     saw_after = threading.Event()
-    t_ret_box: list[int] = []
-    results: list[list[tuple[int, int, object]]] = [[] for _ in range(4)]
+    returned = threading.Event()
+    results: list[list[tuple[bool, object]]] = [[] for _ in range(4)]
 
     def worker(slot):
         mine = results[slot]
         while not stop.is_set():
-            t0 = time.monotonic_ns()
+            after = returned.is_set()
             value = m._log_warning("race line")
-            mine.append((t0, time.monotonic_ns(), value))
+            mine.append((after, value))
             if value is True:
                 saw_true.set()
-            if t_ret_box and t0 >= t_ret_box[0]:
+            if after:
                 saw_after.set()
 
     threads = [threading.Thread(target=worker, args=(k,), daemon=True) for k in range(4)]
@@ -528,16 +528,15 @@ def test_warning_race_no_true_after_shutdown_returns(lm):
     try:
         assert saw_true.wait(_JOIN_DEADLINE_S), "ни одной True до останова — тест вакуумен"
         lm.shutdown()
-        t_ret_box.append(time.monotonic_ns())
+        returned.set()
         assert saw_after.wait(_JOIN_DEADLINE_S), "ни одной записи после останова — тест вакуумен"
     finally:
         stop.set()
         for t in threads:
             t.join(_JOIN_DEADLINE_S)
     assert not any(t.is_alive() for t in threads)
-    t_ret = t_ret_box[0]
     flat = [r for per_thread in results for r in per_thread]
-    late_true = [r for r in flat if r[0] >= t_ret and r[2] is True]
+    late_true = [r for r in flat if r[0] and r[1] is True]
     assert late_true == [], f"{len(late_true)} записей, начатых после shutdown(), ответили True"
-    assert any(r[2] is True and r[1] < t_ret for r in flat)
-    assert any(r[0] >= t_ret and r[2] is False for r in flat)
+    assert any(not after and value is True for after, value in flat)
+    assert any(after and value is False for after, value in flat)

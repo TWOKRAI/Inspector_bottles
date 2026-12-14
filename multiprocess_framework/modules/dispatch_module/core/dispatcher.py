@@ -657,6 +657,7 @@ class Dispatcher(BaseManager, ObservableMixin):
         return {
             "key": handler_info.key,
             "metadata": handler_info.metadata,
+            "expects_full_message": handler_info.expects_full_message,
             "efficiency": handler_info.efficiency,
             "tags": list(handler_info.tags),
             "stage": handler_info.stage,

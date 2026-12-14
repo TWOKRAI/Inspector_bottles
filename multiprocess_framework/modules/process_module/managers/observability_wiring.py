@@ -1466,6 +1466,28 @@ def resolve_factory(path: str) -> Callable[..., Any]:
 _COMMAND_OBSERVER_NAME = "documents"
 
 
+def _document_observer(manager: Any, observer: Any):
+    """Обогатить только отказ для стока документов. Остальные подписчики получают исходный контекст."""
+
+    def observe(phase: str, ctx: dict) -> None:
+        if phase == "refused" and ctx.get("refused_by") != "unknown_command":
+            # Обработчики регистрируются и после запуска процесса. Второй каталог быстро устарел бы.
+            lookup = getattr(manager, "get_command_info", None)
+            if callable(lookup):
+                try:
+                    info = lookup(ctx["command"]) or {}
+                    operation = (info.get("metadata") or {}).get("operation")
+                except Exception as exc:
+                    # Недоступность каталога не отменяет сам факт отказа.
+                    _command_observe_log.warning(f"[observability] command metadata unavailable ({type(exc).__name__})")
+                    operation = None
+                if isinstance(operation, dict):
+                    ctx = dict(ctx, operation={k: operation.get(k) for k in ("key", "order_by")})
+        observer(phase, ctx)
+
+    return observe
+
+
 _command_observe_log = FallbackLogger(__name__)
 
 
@@ -1777,7 +1799,7 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
     subscribe = getattr(getattr(svc, "command_manager", None), "add_observer", None)
     if callable(observer) and callable(subscribe):
         try:
-            subscribe(_COMMAND_OBSERVER_NAME, observer)
+            subscribe(_COMMAND_OBSERVER_NAME, _document_observer(svc.command_manager, observer))
         except Exception as exc:  # noqa: BLE001 — громко, но не фатально
             _process_warn(
                 svc,

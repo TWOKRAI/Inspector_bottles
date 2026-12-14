@@ -28,6 +28,7 @@ from typing import Any, ClassVar
 from multiprocess_framework.modules.base_manager import BaseManager, ObservableMixin
 from multiprocess_framework.modules.logger_module import get_std_logger
 from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow
+from Services.device_hub.operation_gate import ordered_key_number
 from Services.device_hub.spi import OperationReceipt, OpSpec
 
 #: Писатель драйверов. НЕ ``self._log_*`` миксина: слоты ``logger``/``error``/
@@ -92,6 +93,9 @@ class OperationLedger:
     def accepting(self) -> bool:
         return not self.revoked.is_set()
 
+    def quiescent(self) -> bool:
+        return not self.accepting() and not self._active
+
     def open(self, owner: str, arm: str, token: str, until: float) -> bool:
         if not all(type(v) is str and v.strip() and len(v) <= 128 for v in (owner, arm, token)):
             return False
@@ -134,6 +138,9 @@ class OperationLedger:
         token = args.get("run_token")
 
         def refuse(code: str, stage: str = "refused") -> tuple[None, dict]:
+            if stage == "unknown":
+                # Противоречие ключа обнаруживается и при предварительной проверке до admit.
+                self.close(code)
             return None, dict(
                 status="error",
                 stage=stage,
@@ -158,14 +165,14 @@ class OperationLedger:
                 return refuse("operation.key_conflict", "unknown")
             return None, dict(record, status="ok", duplicate=True)
         if spec.ordered_key:
-            prefix, _, n = key.rpartition("-")
-            if prefix != self.owner or not n.isascii() or not n.isdecimal() or n.startswith("0"):
+            n = ordered_key_number(key, self.owner)
+            if n is None:
                 return refuse("operation.key_invalid")
-            if int(n) <= self._high:
+            if n <= self._high:
                 return refuse("operation.history_lost", "unknown")
             if check_only:
                 return None, {}
-            self._high = int(n)
+            self._high = n
         else:
             if key in self._tickets or len(self._tickets) >= 64:
                 return refuse("operation.ticket_limit", "unknown")
@@ -352,6 +359,13 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         if self.operations is not None:
             with self.operations.lock:
                 self.operations.close(reason)
+
+    def operations_quiescent(self) -> bool:
+        """Допуск закрыт, нет операций в очереди и в исполнении. Только память, без опроса прибора."""
+        if self.operations is None:
+            return True
+        with self.operations.lock:
+            return self.operations.quiescent()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Громко отказать классу, у которого ``request_stop`` и ``stop_aware`` не совпадают.

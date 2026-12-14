@@ -1,0 +1,151 @@
+"""Допуск к передаче требует двух свежих источников даже при занятом клиенте хаба."""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import pytest
+
+from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow
+from multiprocess_framework.modules.state_store_module.core.freshness import stamp
+from Plugins.io.robot_io.tests.test_forward_outcomes import _KEY, _POSE
+from Plugins.io.robot_io.tests.test_robot_io_hub_busy import _Rig, _wait
+from Plugins.io.robot_io.transfer import TransferWindow
+from Services.device_hub.operation_gate import OperationGate
+
+_OWNER = _KEY["job_id"].split("-")[0]
+_TOKEN = _KEY["run_token"]
+
+
+def _level(rev, now, arm="", token=""):
+    return [
+        dict(owner=_OWNER, rev=rev, arm=arm, run_token=token, enabled=bool(token), _fresh=stamp(rev, now, _OWNER, 0.2))
+    ]
+
+
+def _snapshot(writer, now, arm="", accepting=False):
+    return writer.snapshot(now, owner=_OWNER, arm=arm, run_token=_TOKEN if arm else "", accepting=accepting, active=[])
+
+
+@pytest.mark.parametrize("loss", ["gap", "same_rev", "revoke", "expired", "replacement"])
+def test_delivery_loses_authority_until_pause(loss):
+    t = TransferWindow("robot_main", OperationGate())
+    writer = EventWindow(limit=1)
+    t.observe(_level(1, 1.0), _snapshot(writer, 1.0), 1.0, True)
+    t.observe(_level(2, 1.1, "a"), _snapshot(writer, 1.1, "a"), 1.1, False)
+    assert t.snapshot(1.1)[0]["run_token"] == _TOKEN
+    t.observe(_level(3, 1.2, "a", _TOKEN), _snapshot(writer, 1.2, "a"), 1.2, False)
+    assert not t.valid(1.2)
+    last = _snapshot(writer, 1.3, "a", True)
+    t.observe(_level(4, 1.3, "a", _TOKEN), last, 1.3, False)
+    assert t.valid(1.3)
+    if loss == "gap":
+        writer.append({"job_id": "first"})
+        writer.append({"job_id": "second"})
+    if loss == "replacement":
+        writer = EventWindow()
+    snapshot = _snapshot(writer, 1.4, "a", loss != "revoke")
+    if loss == "same_rev":
+        snapshot[0]["rev"] = snapshot[0]["_fresh"]["seq"] = last[0]["rev"]
+    if loss == "expired":
+        snapshot[0]["_fresh"]["src_ts"] = 0.9
+    t.observe(_level(5, 1.4, "a", _TOKEN), snapshot, 1.4, False)
+    assert not t.valid(1.4)
+    t.observe(_level(6, 1.5, "a", _TOKEN), _snapshot(writer, 1.5, "a", True), 1.5, False)
+    assert not t.valid(1.5)
+
+
+def test_transfer_failure_closes_before_health_even_when_last_write_fails():
+    rig = _Rig(maxlen=1)
+    plugin = rig.plugin
+    plugin._route = {"subject": "robot_main", "execution": "execution", "transfer": "transfer"}
+    plugin._gate.owner = _OWNER
+    incidents = []
+
+    def report(exc, **fields):
+        assert plugin._gate.blocked
+        incidents.append((str(exc), fields["context"]))
+
+    def fail_read(*args, **kwargs):
+        raise RuntimeError("read")
+
+    def fail_write(*args):
+        raise RuntimeError("write")
+
+    rig.services.state_proxy.get = fail_read
+    rig.services.state_proxy.set = fail_write
+    rig.ctx.health.report_error = report
+    plugin._transfer_loop(rig.stop, rig.pause)
+    assert incidents == [("read", "robot_io.transfer")]
+
+
+def test_publisher_survives_slow_reply_and_reports_eviction_and_lost_owner():
+    rig = _Rig(maxlen=1)
+    plugin = rig.plugin
+    plugin._route = {"subject": "robot_main", "execution": "execution", "transfer": "transfer"}
+    writer = EventWindow()
+    levels, published = [], []
+    arm = ""
+    frozen = threading.Event()
+    entered, release = threading.Event(), threading.Event()
+
+    def read(path, default=None, *, refresh, timeout):
+        assert refresh and 0 < timeout <= 0.1
+        if path == plugin._owner_path:
+            if not frozen.is_set():
+                levels.append(_level(len(levels) + 1, time.time(), arm, _TOKEN if arm else ""))
+            return levels[-1]
+        assert path == "execution"
+        return _snapshot(writer, time.time(), arm, bool(arm))
+
+    def request(command, args, timeout):
+        calls.append(args["job_id"])
+        entered.set()
+        assert release.wait(3)
+        return {"status": "ok", "stage": "queued", "job_id": args["job_id"]}
+
+    def enqueue(number):
+        rig.process({"robot_job": dict(_POSE, **dict(_KEY, job_id=f"{_OWNER}-{number}"))})
+
+    calls = []
+    rig.hub.request = request
+    rig.services.state_proxy.get = read
+    rig.services.state_proxy.set = lambda path, snapshot: published.append(snapshot[0])
+    plugin.pause(rig.ctx)
+    publisher = threading.Thread(target=plugin._transfer_loop, args=(rig.stop, rig.pause))
+    publisher.start()
+    rig.start()
+    try:
+        assert _wait(lambda: bool(published))
+        plugin.resume(rig.ctx)
+        arm = "a"
+        assert _wait(lambda: published[-1]["accepting"])
+        enqueue(1)
+        assert entered.wait(1)
+        enqueue(2)
+        enqueue(3)
+        start = time.time()
+        assert _wait(lambda: published[-1]["_fresh"]["src_ts"] > start + 0.55)
+        assert published[-1]["accepting"]
+        assert len(published[-1]["active"]) == 2
+        release.set()
+        assert _wait(lambda: len(published[-1]["events"]) == 3)
+        frozen.set()
+        assert _wait(lambda: not published[-1]["accepting"])
+        frozen.clear()
+        enqueue(4)
+        assert _wait(lambda: len(published[-1]["events"]) == 4)
+        assert calls == [f"{_OWNER}-1", f"{_OWNER}-3"]
+        assert [(e["job_id"].split("-")[-1], e["stage"], e["reason_code"]) for e in published[-1]["events"]] == [
+            ("2", "dropped", "transfer.evicted"),
+            ("1", "queued", ""),
+            ("3", "queued", ""),
+            ("4", "dropped", "transfer.stale"),
+        ]
+    finally:
+        release.set()
+        rig.finish()
+        publisher.join(2)
+        assert not publisher.is_alive()
+    assert not published[-1]["accepting"] and published[-1]["active"] == []

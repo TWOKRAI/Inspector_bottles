@@ -38,6 +38,7 @@ from multiprocess_framework.modules.process_module.plugins import (
 )
 
 from Services.device_hub import DeviceHubError
+from pydantic import ValidationError
 from Services.device_hub.manager import DeviceManager
 from Services.device_hub.registry.store import RegistryStore
 from Services.device_hub.kinds import DEFAULT_KINDS, DeviceKind, command_sources
@@ -46,6 +47,7 @@ from Services.robot_comm.store import RobotDataStore
 
 from .registers import DeviceHubRegisters
 from .operation_audit import OperationAudit
+from .operation_publisher import OperationPublisher
 
 # Корень проекта — для резолва относительных путей.
 # <repo>/Plugins/hub/device_hub/plugin.py: [0]=device_hub, [1]=hub, [2]=Plugins, [3]=<repo> (как segmentation/plugin.py)
@@ -284,6 +286,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 conn_cb=self._set_conn,
             )
             self._manager.initialize()
+            self._operation_publishers = OperationPublisher.for_routes(
+                ctx.config.get("operation_routes", ()), self._manager, ctx
+            )
 
             # Очередь async connect/disconnect (Б2)
             self._conn_queue: queue.Queue[tuple[str, str]] = queue.Queue()
@@ -353,6 +358,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
             auto_start=True,
         )
         ctx.log_info(f"DeviceHubPlugin: started ({self._manager.device_count()} устройств)")
+        for subject, publisher in self._operation_publishers.items():
+            ctx.worker_manager.create_worker(
+                f"operation_results_{subject}",
+                publisher.run,
+                ThreadConfig(execution_mode=ExecutionMode.LOOP),
+                auto_start=True,
+            )
 
     def command_options(self, command_name: str) -> dict[str, Any]:
         """Опции регистрации: порядок по прибору, стоп-класс и общий стоп на отдельном исполнителе."""
@@ -393,11 +405,15 @@ class DeviceHubPlugin(ProcessModulePlugin):
         metadata: dict[str, Any] = {}
         if spec.result_key or spec.declare_sync:
             metadata["operation"] = spec.operation(source.key_from)
+        if spec.result_key:
+            metadata["observe_tag"] = OperationAudit.journal_name
         if spec.description:
             metadata["description"] = spec.description
         if spec.args_schema:
             metadata["args"] = list(spec.args_schema)
         options: dict[str, Any] = {"metadata": metadata} if metadata else {}
+        if spec.args_model is not None:
+            options["contract"] = spec.argument_type()
         if spec.result_key:
             options["expects_full_message"] = True
         if spec.preempts:
@@ -491,6 +507,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # Без _workers_lock: присваивание атрибута атомарно; супервизор читает флаг без замка и под замком; воркер,
         # созданный в окне, удалит shutdown (под замком)
         self._shutting_down = True
+        for publisher in getattr(self, "_operation_publishers", {}).values():
+            publisher.stop(permanent=True)
         self._manager.request_stop_all_begin(deadline)
 
     def readiness(self, ctx: PluginContext) -> list[dict]:
@@ -641,8 +659,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         зовёт ``request_stop_all_begin`` (он одноразов и защёлкивает срок процесса).
 
         Граница блокировки — ``_PAUSE_BUDGET_S`` (замок сверки оркестратора 2 с); менеджер без ``spawn`` идёт в этом
-        потоке без соблюдения срока. Очередь заданий драйвера не чистится: поставленные задания после ``stop``
-        продолжают идти. Поток, не вышедший к сроку, даёт инцидент ``device_hub.scope`` (принято, ADR-DH-015).
+        потоке. Запоздалый ответ не подтверждает паузу. До STOP издатели отзывают допуск линии
+        и снимают её очередь. Для участника запуска нужны положительный ответ и отсутствие активных операций.
 
         Флаг ``_pausing`` (2.15a2) ставится первой строкой: ``PAUSED`` оркестратор ставит после возврата хука, а причина
         серво в окне хука должна блокировать (``failure``). Выход исключением (любым) флаг снимает — степень снова по
@@ -650,12 +668,22 @@ class DeviceHubPlugin(ProcessModulePlugin):
         """
         self._pausing = True
         try:
+            deadline = time.monotonic() + _PAUSE_BUDGET_S
+            publishers = getattr(self, "_operation_publishers", {})
             failures: list[str] = []  # тексты для лога; пишутся после обхода (сбой логгера не должен прервать останов)
+            for dev_id, publisher in publishers.items():
+                try:
+                    publisher.stop()
+                except Exception as exc:
+                    failures.append(f"DeviceHubPlugin.pause: {dev_id!r}: сбой отзыва допуска: {exc!r}")
             try:
-                results = self._manager.pause_all(time.monotonic() + _PAUSE_BUDGET_S)
+                results = self._manager.pause_all(deadline)
             except Exception as exc:  # no-health: сбой обхода — в лог после и итоговое исключение
                 results = {}
                 failures.append(f"DeviceHubPlugin.pause: сбой обхода: {exc!r}")
+            for dev_id, publisher in publishers.items():
+                if not publisher.confirm_pause(results.get(dev_id), deadline):
+                    failures.append(f"DeviceHubPlugin.pause: {dev_id!r}: остановка участника запуска не подтверждена")
             for dev_id, res in results.items():
                 if res.get("status") == "error":
                     failures.append(
@@ -688,6 +716,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         поверх них — R215 Д2) не снимается и остаётся ``"locked"`` до «серво ВКЛ».
         """
         self._pausing = False
+        for publisher in getattr(self, "_operation_publishers", {}).values():
+            publisher.resume()
         drivers = getattr(self, "_servo_drivers", {})  # до configure полей нет — снимать нечего
         desired = getattr(self, "_desired_connected", {})
         for dev_id in getattr(self, "_recipe_ids", ()):
@@ -733,6 +763,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         try:
             with self._workers_lock:
                 self._shutting_down = True
+            for publisher in self._operation_publishers.values():
+                publisher.stop(permanent=True)
 
             # Фаза 1: стоп роботам уходит до любых ожиданий, параллельно, до срока
             self._manager.request_stop_all(deadline)
@@ -1125,7 +1157,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         Снимок соединений сюда не пишется: его единственный писатель — ``_set_conn``.
         """
         if self._ctx and self._ctx.state_proxy is not None:
-            if path.endswith(".conn") or path.endswith(".io_peek"):
+            if not isinstance(data, dict) or path.endswith(".conn") or path.endswith(".io_peek"):
                 self._ctx.state_proxy.set(path, data)
             else:
                 self._ctx.state_proxy.merge(path, data)
@@ -1541,6 +1573,65 @@ class DeviceHubPlugin(ProcessModulePlugin):
     # КОМАНДЫ — robot_* / vfd_* из описаний операций (install_op_commands)
     # ------------------------------------------------------------------ #
 
+    def _registered_for_line(self, source: OpSource, spec: OpSpec) -> bool:
+        """Сверить фактическую регистрацию, включая возможный отказ исполнителя при старте."""
+        info = self._ctx.command_manager.get_command_info(f"{source.prefix}_{spec.name}") or {}
+        meta = info.get("metadata") or {}
+        return (
+            info.get("expects_full_message") is True
+            and meta.get("operation") == spec.operation(source.key_from)
+            and not meta.get("preempts")
+            and meta.get("executor") == (spec.executor or _DEVICE_IO)
+            and meta.get("key_from") == source.key_from
+        )
+
+    def _line_operation(self, data: dict, envelope: dict, source: OpSource, spec: OpSpec) -> dict:
+        subject = data.get("device_id")
+        key = data.get(spec.result_key)
+
+        def refuse(code: str, message: str) -> dict:
+            reply = {
+                "status": "error",
+                "stage": "refused",
+                spec.result_key: key if type(key) is str else "",
+                "reason_code": code,
+                "message": message,
+            }
+            return self._operation_audit.refuse(
+                subject if type(subject) is str else "", spec.name, key, envelope, reply
+            )
+
+        try:
+            data = _operation_arguments(spec, data)
+        except ValidationError:
+            return refuse("operation.invalid", "некорректные параметры операции")
+        subject = data.get("device_id")
+        if type(subject) is not str or not subject:
+            return refuse("operation.invalid", "некорректные параметры операции")
+        publisher = self._operation_publishers.get(subject)
+        if (
+            envelope.get("origin") != "line"
+            or not self._registered_for_line(source, spec)
+            or (self._operation_publishers and publisher is None)
+            or (publisher is not None and envelope.get("sender") != publisher.route["sender"])
+            or not isinstance(key, str)
+            or not key
+            or not isinstance(data.get("run_token"), str)
+            or not data["run_token"]
+        ):
+            return refuse("operation.not_admitted", "нет допуска операции")
+        driver = self._manager.get_driver(subject)
+        if (
+            driver is None
+            or driver.kind != source.kind
+            or not driver.is_connected
+            or spec.name not in driver.ASYNC_OPS
+            or self._intake_closed()
+        ):
+            return refuse("operation.not_admitted", "нет допуска операции")
+        args = {k: v for k, v in data.items() if k not in ("correlation_id", "device_id")}
+        return self._operation_audit.run(driver, spec, args, envelope, self._safe_call)
+
     def _op_command(self, data: dict, source: OpSource, spec: OpSpec) -> dict:
         """Тело сгенерированной команды: данные робота -> ``_robot_data``; операция без связи -> ``_driver_call``;
         прочие -> ``_kind_call`` (тела и тексты отказов прежние).
@@ -1554,44 +1645,17 @@ class DeviceHubPlugin(ProcessModulePlugin):
             data = envelope.get("data", data)
             if not isinstance(data, dict):
                 return {"status": "error", "stage": "refused", "reason_code": "operation.invalid"}
-            key = data.get(spec.result_key)
             if envelope.get("origin") == "line" or spec.result_key in data or "run_token" in data:
-                command = f"{source.prefix}_{spec.name}"
-                info = self._ctx.command_manager.get_command_info(command) or {}
-                meta = info.get("metadata") or {}
-                subject = data.get("device_id", "")
-                if type(subject) is not str:
-                    subject = ""
-                driver = self._manager.get_driver(subject)
-                if (
-                    envelope.get("origin") != "line"
-                    or not isinstance(key, str)
-                    or not key
-                    or not isinstance(data.get("run_token"), str)
-                    or not data["run_token"]
-                    or driver is None
-                    or driver.kind != source.kind
-                    or not driver.is_connected
-                    or spec.name not in driver.ASYNC_OPS
-                    or meta.get("executor") != (spec.executor or _DEVICE_IO)
-                    or meta.get("key_from") != source.key_from
-                    or self._intake_closed()
-                ):
-                    return self._operation_audit.refuse(
-                        subject,
-                        spec.name,
-                        key,
-                        envelope,
-                        {
-                            "status": "error",
-                            "stage": "refused",
-                            spec.result_key: key,
-                            "reason_code": "operation.not_admitted",
-                            "message": "нет допуска операции",
-                        },
-                    )
-                args = {k: v for k, v in data.items() if k not in ("correlation_id", "device_id")}
-                return self._operation_audit.run(driver, spec, args, envelope, self._safe_call)
+                return self._line_operation(data, envelope, source, spec)
+        elif spec.args_model is not None:
+            try:
+                data = _operation_arguments(spec, data)
+            except ValidationError:
+                return {
+                    "status": "error",
+                    "reason_code": "operation.invalid",
+                    "message": "некорректные параметры операции",
+                }
         if spec.immediate and not spec.preempts and not spec.passes_hold and self._intake_closed():
             return {"success": False, "error": "preempted"}
         if source.route == "data":
@@ -1689,6 +1753,14 @@ class DeviceHubPlugin(ProcessModulePlugin):
                     # best-effort release-all: не прерываем обход, но отказ учитываем в health
                     self._ctx.health.report_error(exc, context="device_hub.hik_release")
         return {"status": "ok", "released": released}
+
+
+def _operation_arguments(spec: OpSpec, data: dict) -> dict:
+    model = spec.argument_type()
+    if model is None:
+        return data
+    payload = {k: v for k, v in data.items() if k != "correlation_id"}
+    return model.model_validate(payload).model_dump(exclude_unset=True)
 
 
 def _make_op_command(source: OpSource, spec: OpSpec) -> Callable[[DeviceHubPlugin, dict], dict]:

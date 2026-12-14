@@ -512,6 +512,7 @@ def test_protocol_member_list() -> None:
         "operation_snapshot",
         "observe_operation",
         "close_operations",
+        "operations_quiescent",
         "open_operations",
         "stop_aware",
         "transport",

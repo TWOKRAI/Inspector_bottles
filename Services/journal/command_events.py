@@ -148,6 +148,22 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
     author = (ctx.get("sender") or "")[:_WHO_MAX]
     column = subject[:_SUBJECT_MAX] if isinstance(subject, str) else ""
     extra: dict[str, Any] = {"refused_by": refused_by}
+    fields = {}
+    operation = ctx.get("operation")
+    if not unknown and isinstance(operation, dict) and isinstance(data, dict):
+        # Имена полей берём только из регистрации. В журнал не копируем произвольные аргументы команды.
+        subject_field = operation.get("order_by")
+        key_field = operation.get("key")
+        if isinstance(subject_field, str) and subject_field:
+            subject = data.get(subject_field)
+            column = subject[:_SUBJECT_MAX] if isinstance(subject, str) else ""
+        if isinstance(key_field, str) and key_field:
+            key = data.get(key_field)
+            if isinstance(key, str):
+                fields["job_id"] = key[:128]
+        request = data.get("correlation_id")
+        if isinstance(request, str) and request:
+            extra["request_id"] = request[:128]
     if unknown:
         op, column = command[:_UNKNOWN_MAX], ""
         if isinstance(subject, str) and subject:
@@ -155,7 +171,15 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
         if len(command) > _UNKNOWN_MAX:
             extra["name_len"] = len(command)
     journal.record(
-        name, "refuse", op=op, reason_code=refused_by, origin=origin, author=author, subject=column, data=extra
+        name,
+        "refuse",
+        op=op,
+        reason_code=refused_by,
+        origin=origin,
+        author=author,
+        subject=column,
+        data=extra,
+        **fields,
     )
     return None
 

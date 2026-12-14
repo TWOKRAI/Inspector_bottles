@@ -72,7 +72,8 @@ class RecipeValidationError(ValueError):
     docs/audits/2026-07-12_recipe-lifecycle-audit.md, класс C-4).
     """
 
-    def __init__(self, errors: list[str]) -> None:
+    def __init__(self, errors: list[str], *, path: str | None = None) -> None:
+        self.path = path
         self.errors = list(errors)
         super().__init__("; ".join(errors) or "рецепт не прошёл валидацию")
 

@@ -18,8 +18,7 @@ Task 2.3b: наблюдаемость средствами framework. Уровн
 `busy`/`not_found`/`error` вместе с `degraded`, новый ключ `param_errors`, `on_stall` вместе с
 `flight_dump("owner_stall")`). Замеры сеанса: `open` -> `open_ms`,
 `apply` -> `apply` (секунды), `get_frame` агрегируется окном в одну запись `get_frame_ms` (среднее за окно).
-Логгер сеанса `camera_device.session` пробрасывается в `ctx.log_*` (`_SessionLogBridge`): стандартный `logging` в файлы
-framework не попадает.
+Сеанс получает свой логгер с единственным адресатом `ctx.log_*`. Параллельные камеры не получают чужих записей.
 При КАЖДОМ `take_device` план run/rest строится из register'а (`params.build_plan`) и передаётся сеансу через
 `set_cycle` (идущий цикл не меняется). Уровни публикуются через `ctx.declare_metric` + `ctx.publish_metric` (путь
 `processes.<p>.state.plugins.camera_device.<имя>`), без прямого `merge`; прямой `state_proxy.merge` — только у
@@ -315,6 +314,7 @@ class CameraDevicePlugin(ProcessModulePlugin):
         self._get_frame_sum = 0.0
         self._tick_t0 = time.monotonic()
         self._tick_frames = 0
+        self._session_logger = logging.Logger(f"{self.name}.{self._reg.camera_id}", level=logging.INFO)
         self._log_bridge: _SessionLogBridge | None = None
         # (менеджер, поле, колбэк) для `unsubscribe`; повторный `configure` список не обнуляет (старые снимаются)
         self._subscriptions: list[tuple[Any, str, Callable[[Any], None]]] = getattr(self, "_subscriptions", [])
@@ -475,10 +475,11 @@ class CameraDevicePlugin(ProcessModulePlugin):
         self._unsubscribe_fields()
         try:
             self.cmd_release_device({})
-        finally:  # отказ release не оставляет мост на общем логгере
+        finally:
             bridge, self._log_bridge = self._log_bridge, None
             if bridge is not None:
-                logging.getLogger("camera_device.session").removeHandler(bridge)
+                self._session_logger.removeHandler(bridge)
+                bridge.close()
 
     def readiness(self, ctx: PluginContext) -> list[dict]:
         """Причина неготовности по состоянию сеанса камеры (Task 2.2c). Только чтение полей.
@@ -945,6 +946,7 @@ class CameraDevicePlugin(ProcessModulePlugin):
                 self._identity(),
                 workers=self._ctx.worker_manager,
                 worker_prefix=f"{self.name}_{self._reg.camera_id}",
+                session_logger=self._session_logger,
                 timeout_ms=self._reg.timeout_ms,
                 watchdog_s=self._reg.watchdog_s,
                 on_frame=self._on_frame,
@@ -963,14 +965,11 @@ class CameraDevicePlugin(ProcessModulePlugin):
         return session
 
     def _attach_log_bridge(self) -> None:
-        """Строки `camera_device.session` -> журнал framework; уровень INFO ставится, только если не задан явно."""
+        """Адаптер формата сеанса к LoggerManager своего процесса через PluginContext."""
         if self._log_bridge is not None:  # второй мост тому же плагину удвоил бы каждую строку
             return
-        session_logger = logging.getLogger("camera_device.session")
-        if session_logger.level == logging.NOTSET:
-            session_logger.setLevel(logging.INFO)
         self._log_bridge = _SessionLogBridge(self._ctx)
-        session_logger.addHandler(self._log_bridge)
+        self._session_logger.addHandler(self._log_bridge)
 
     def cmd_take_device(self, data: dict) -> dict:
         """Открыть прибор и начать захват. Отказ — `status: error`, не исключение. `timeout_s` — срок `start`."""

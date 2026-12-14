@@ -65,6 +65,8 @@ def inject_recipe_devices(
     merged_topology: dict[str, Any],
     recipe_devices: list[dict[str, Any]],
     recipe_name: str = "",
+    *,
+    device_kinds=None,
 ) -> dict[str, Any]:
     """Инжектировать recipe_devices в конфиг плагина device_hub merged-топологии.
 
@@ -86,12 +88,18 @@ def inject_recipe_devices(
 
     result = copy.deepcopy(merged_topology)
     processes = result.get("processes", [])
+    routes = _resolve_operation_routes({"devices": recipe_devices}, result, device_kinds)
+    for layout, sender, binding in routes:
+        for plugin in (layout, sender):
+            plugin.setdefault("config", {}).update(device_id=binding["subject"], operation_route=dict(binding))
 
     for proc in processes:
         for plugin_cfg in proc.get("plugins", []):
             pname = plugin_cfg.get("plugin_name", "")
             if pname == "device_hub":
                 plugin_cfg["recipe_devices"] = recipe_devices
+                if routes:
+                    plugin_cfg.setdefault("config", {})["operation_routes"] = [binding for _, _, binding in routes]
                 if recipe_name:
                     plugin_cfg["recipe_origin"] = f"recipe:{recipe_name}"
                 logger.info(
@@ -105,16 +113,22 @@ def inject_recipe_devices(
     return result
 
 
-def validate_operation_routes(raw: dict[str, Any], effective: dict[str, Any] | None = None) -> None:
+def validate_operation_routes(
+    raw: dict[str, Any], effective: dict[str, Any] | None = None, *, device_kinds=None
+) -> None:
+    _resolve_operation_routes(raw, effective, device_kinds)
+
+
+def _resolve_operation_routes(raw, effective, device_kinds) -> list[tuple[dict, dict, dict]]:
     """Проверка полного рецепта до применения. Профиль выбирается связью производителя и получателя."""
     from .save import RecipeValidationError
 
-    def reject(message: str) -> None:
-        raise RecipeValidationError([f"devices: {message}"])
+    def reject(message: str, path="devices") -> None:
+        raise RecipeValidationError([f"{path}: {message}"], path=path)
 
     topology = effective if effective is not None else raw.get("blueprint", raw)
     if not isinstance(topology, dict):
-        return
+        return []
     processes = topology.get("processes") or []
     plugins = [
         (proc, plugin)
@@ -123,49 +137,128 @@ def validate_operation_routes(raw: dict[str, Any], effective: dict[str, Any] | N
         for plugin in (proc.get("plugins") or [])
         if isinstance(plugin, dict)
     ]
-    producers = [proc for proc, pl in plugins if pl.get("plugin_name") == "word_layout"]
+    producers = [(proc, pl) for proc, pl in plugins if pl.get("plugin_name") == "word_layout"]
     receivers = [(proc, pl) for proc, pl in plugins if pl.get("plugin_name") == "robot_io"]
-    if not producers or not receivers:
-        return
-    hubs = [proc for proc, pl in plugins if pl.get("plugin_name") == "device_hub"]
-    if len(producers) != 1 or len(receivers) != 1 or producers[0] is not receivers[0][0]:
-        reject("неоднозначная связь word_layout и robot_io")
-    # Защищённый процесс может принадлежать фундаменту и отсутствовать в файле.
-    if len(hubs) > 1 or (effective is not None and not hubs):
+    if not producers:
+        return []
+    hubs = [(proc, pl) for proc, pl in plugins if pl.get("plugin_name") == "device_hub"]
+    # При горячей активации используется сам рецепт, без дополнений из фундамента.
+    if len(hubs) != 1:
         reject("нужен один получатель device_hub")
-    config = receivers[0][1].get("config") or {}
-    if not isinstance(config, dict):
-        reject("некорректный config маршрута")
-    target = config.get("device_id")
-    if not isinstance(target, str) or not target or target.strip() != target:
-        reject("нет однозначного device_id")
-    if hubs and hubs[0].get("process_name") != config.get("target_process", "devices"):
-        reject("не совпадает адрес процесса device_hub")
+    hub_process, hub = hubs[0]
+    nested = hub.get("config", {})
+    if not isinstance(nested, dict):
+        reject("device_hub.config должен быть словарём")
+    for field in ("recipe_devices", "recipe_origin"):
+        if field in nested or field in hub:
+            reject(f"device_hub.{field} задаётся только при сборке рецепта")
+
     entries = raw.get("devices")
     if not isinstance(entries, list):
         reject("нет списка устройств")
     by_id = {}
-    for entry in entries:
+    for index, entry in enumerate(entries):
         key = entry.get("id") if isinstance(entry, dict) else None
         if not isinstance(key, str) or not key or key.strip() != key or key in by_id:
-            reject(f"некорректный или повторный id {key!r}")
-        by_id[key] = entry
+            reject(f"некорректный или повторный id {key!r}", f"devices[{index}].id")
+        by_id[key] = index, entry
+
+    from Services.device_hub.kinds import DEFAULT_KINDS, validate_operation_bindings
+
+    kinds = DEFAULT_KINDS if device_kinds is None else device_kinds
+    routes = []
+    for proc, layout in producers:
+        local = [pl for p, pl in receivers if p is proc]
+        if len(local) != 1:
+            reject("неоднозначная связь word_layout и robot_io")
+        sender = local[0]
+        if proc["plugins"].index(layout) >= proc["plugins"].index(sender):
+            reject("word_layout должен предшествовать robot_io")
+        binding = _layout_route(proc, layout, sender, hub_process, by_id, kinds, reject)
+        routes.append((layout, sender, binding))
+    try:
+        validate_operation_bindings(binding for _, _, binding in routes)
+    except ValueError as exc:
+        reject(str(exc))
+    return routes
+
+
+def _layout_endpoints(layout, sender, reject):
+    def settings(plugin):
+        nested = plugin.get("config", {})
+        if not isinstance(nested, dict):
+            reject(f"{plugin['plugin_name']}.config должен быть словарём")
+        return {**plugin, **nested}
+
+    config = settings(sender)
+    owner = settings(layout)
+    target = config.get("device_id")
+    if not isinstance(target, str) or not target or target.strip() != target or any(c in target for c in ".*"):
+        reject("нет однозначного device_id")
+    if owner.get("device_id", target) != target:
+        reject(f"word_layout.config.device_id не совпадает с robot_io.config.device_id ({target!r})")
+    ports = set()
+    for output, source, default in (
+        ("job_key", "job_source", "robot_job"),
+        ("return_jobs_key", "return_jobs_source", "robot_return_jobs"),
+    ):
+        port = owner.get(output, default)
+        if type(port) is not str or not port.strip() or port in ports or port != config.get(source, default):
+            reject(f"word_layout.config.{output} не совпадает с robot_io.config.{source}")
+        ports.add(port)
+    return target, config.get("target_process", "devices")
+
+
+def _layout_route(proc, layout, sender, hub_process, by_id, kinds, reject):
+    """Проверить поля и команды конкретного прикладного маршрута раскладки."""
+    from multiprocess_framework.modules.process_module.health.actions import check_action
+    from Services.device_hub.kinds import command_sources
+    from Services.device_hub.operation_models import EnqueueJob, ReturnJob
+    from Services.device_hub.spi import command_table
+
+    target, address = _layout_endpoints(layout, sender, reject)
+    process = proc.get("process_name")
+    if not isinstance(process, str) or not process or any(c in process for c in ".*"):
+        reject("нет однозначного адреса процесса word_layout")
+    if type(address) is not str or not address.strip() or hub_process.get("process_name") != address:
+        reject("не совпадает адрес процесса device_hub")
     if target not in by_id:
         reject(f"нет устройства {target!r}")
-    from Services.device_hub.kinds import DEFAULT_KINDS
 
-    entry = by_id[target]
+    index, entry = by_id[target]
     protocol = entry.get("protocol")
-    kind = next((k for k in DEFAULT_KINDS if k.kind == entry.get("kind")), None)
-    if kind is None or not isinstance(protocol, str) or protocol not in kind.drivers:
-        reject(f"{target}: нет явного профиля {protocol!r}")
+    kind = next((k for k in kinds if k.kind == entry.get("kind")), None)
+    if kind is None:
+        reject(f"{target}: неизвестный вид", f"devices[{index}].kind")
+    profile = f"devices[{index}].protocol"
+    if not isinstance(protocol, str) or protocol not in kind.drivers:
+        reject(f"{target}: нет явного профиля {protocol!r}", profile)
     driver = kind.driver_class(protocol)
     specs = {spec.name: spec for spec in driver.OP_SPECS}
-    for op in ("enqueue_job", "return_job"):
+    for op, model in (("enqueue_job", EnqueueJob), ("return_job", ReturnJob)):
         if (
             op not in driver.ASYNC_OPS
             or op not in specs
             or specs[op].result_key != "job_id"
-            or specs[op].output != "devices.state.{device_id}.job_outcomes"
+            or specs[op].argument_type() is not model
+            or kind.prefix != "robot"
         ):
-            reject(f"{target}: нет контракта результата {op}")
+            reject(f"{target}: нет контракта результата {op}", profile)
+    if "stop" not in specs or not specs["stop"].preempts:
+        reject(f"{target}: нет команды остановки с вытеснением")
+    prefix = f"processes.{process}.state"
+    try:
+        commands = command_table(command_sources([kind]))
+        for op in ("enqueue_job", "return_job"):
+            errors = check_action({"command": f"{kind.prefix}_{op}", "args": {"device_id": target}}, commands)
+            if errors:
+                raise ValueError(", ".join(errors))
+        return kind.operation_route(
+            target,
+            protocol,
+            sender=process,
+            owner=f"{prefix}.word_layout.owner",
+            transfer=f"{prefix}.robot_io.job_outcomes",
+        )
+    except ValueError as exc:
+        reject(str(exc))

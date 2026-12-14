@@ -23,6 +23,7 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     _next_thread_k,
 )
 from Services.device_hub.robot_data_ops import TEXT_BAD_ARGS
+from Services.robot_comm.core.client_v2 import AdmissionRevoked
 from Services.robot_comm.core.protocol_v2 import STOP_LEVEL
 
 __all__ = ["JogMixin"]
@@ -70,7 +71,13 @@ class JogMixin:
                 with self._admitted_as(session):
                     if self._state.is_stopping():
                         return {"status": "error", "message": TEXT_STOPPING}
-                    result = client.jog_cont(direction, speed)
+                    try:
+                        result = client.jog_cont(direction, speed)
+                    except AdmissionRevoked:
+                        # STOP опередил запись. Без принятой команды нет нового запуска и второго стопа.
+                        if self._state.is_stopping():
+                            return {"status": "error", "message": TEXT_STOPPING}
+                        raise
                 run = _JogRun(seq=result.seq)
                 # _last_hold — ДО spawn: spawn запускает поток при вызове, поток читает _last_hold (К3)
                 # H-A: запись движения — новое поколение защёлки ПОСЛЕ неё (стоп prev выше её не покрывает)

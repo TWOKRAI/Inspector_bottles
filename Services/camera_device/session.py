@@ -34,7 +34,6 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 import weakref
@@ -42,13 +41,14 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
+from multiprocess_framework.modules.logger_module import get_std_logger
 from multiprocess_framework.modules.worker_module import ExecutionMode, ThreadConfig, WorkerType
 
 from .interface import DeviceIdentity, DevicePort, DeviceSdk, LinkEventSource, PortError, RawFrame
 from .params import Step
 from .profiles import ProfileRunner, ProfileState
 
-logger = logging.getLogger("camera_device.session")
+logger = get_std_logger(__name__, fallback_name="camera_device.session")
 
 # Подряд идущих ошибок `get_frame` до перехода в `error`.
 MAX_CONSECUTIVE_ERRORS = 3
@@ -171,12 +171,14 @@ class DeviceSession:
         link_silence_s: float = 0.0,
         reconnect_interval_s: float = 2.0,
         on_link: Callable[[], None] | None = None,
+        session_logger: Any = None,
     ) -> None:
         if watchdog_s <= timeout_ms / 1000.0:
             raise ValueError("watchdog_s должен быть больше timeout_ms/1000")
         # Потоки владельца и сторожа — воркеры `WorkerManager` процесса (утиный интерфейс: create_worker,
         # start_worker, has_worker); сеанс сам потоков не создаёт. Имена должны быть уникальны в менеджере.
         self._workers = workers
+        self._logger = session_logger if session_logger is not None else logger
         self._owner_name = f"{worker_prefix}_owner"
         self._wd_name = f"{worker_prefix}_watchdog"
         self._wd_stop = threading.Event()
@@ -479,9 +481,9 @@ class DeviceSession:
                     self._drain_queued = True
                     self._box.cmds.append(_Cmd(self._drain))
         if merged:
-            logger.info("apply policy=%s: переподключение, правка войдёт в план открытия", policy)
+            self._logger.info("apply policy=%s: переподключение, правка войдёт в план открытия", policy)
         elif not accepted:
-            logger.info("apply policy=%s: цикл не идёт, правка не принята (значения войдут в план run)", policy)
+            self._logger.info("apply policy=%s: цикл не идёт, правка не принята (значения войдут в план run)", policy)
 
     def _enqueue(self, fn: Callable[[], Any], while_reconnecting: bool = False) -> _Cmd | None:
         """Команда в ящик: в `grabbing`; с `while_reconnecting` — и при переподключении (исполнится между попытками)."""
@@ -536,17 +538,16 @@ class DeviceSession:
         for old, new in pending:
             ms = int((time.monotonic() - self._cycle_t0) * 1000)
             device_id = self._device.value if self._device is not None else ""
-            logger.info("session state=%s->%s device_id=%s ms=%d", old, new, device_id, ms)
+            self._logger.info("session state=%s->%s device_id=%s ms=%d", old, new, device_id, ms)
             self._notify(self._on_state, old, new)
 
-    @staticmethod
-    def _notify(callback: Callable | None, *args) -> None:
+    def _notify(self, callback: Callable | None, *args) -> None:
         if callback is None:
             return
         try:
             callback(*args)
         except Exception:  # noqa: BLE001 — колбэк плагина не должен ронять владельца или сторожа
-            logger.exception("session: колбэк %s завершился исключением", getattr(callback, "__name__", callback))
+            self._logger.exception("session: колбэк %s завершился исключением", getattr(callback, "__name__", callback))
 
     # ------------------------------------------------------------------ #
     # Поток-владелец
@@ -568,7 +569,7 @@ class DeviceSession:
 
     def _fail(self, state: str, exc: BaseException) -> None:
         self._last_error = describe_error(exc)
-        logger.error("session: %s", self._last_error)
+        self._logger.error("session: %s", self._last_error)
         self._cas(("opening", "grabbing"), state)
 
     def _launch_owner(self, prev: threading.Thread | None, cmd: _StartCmd) -> bool:
@@ -591,7 +592,7 @@ class DeviceSession:
         if not reason:
             return True
         self._last_error = reason
-        logger.error("session: %s", reason)
+        self._logger.error("session: %s", reason)
         pending: list[tuple[str, str]] = []
         with self._lock:
             self._set_locked("error", pending)
@@ -701,7 +702,7 @@ class DeviceSession:
                 if first and not hold.up:  # (а) отказ первой попытки: прибор ещё не брался
                     state = self._refusal_state(error, hold)
                     self._last_error = describe_error(error) if error is not None else outcome
-                    logger.error("session: %s", self._last_error)  # прежняя строка `_fail`, ровно одна
+                    self._logger.error("session: %s", self._last_error)  # прежняя строка `_fail`, ровно одна
                     self._outage = _Outage(ever_grabbed=False)
                     # состояние, `reconnecting` и слияние правок — ОДИН захват: `apply` из `on_state(busy)` не теряется
                     entered = self._set_loop_state(state, then=self._enter_reconnect_locked)
@@ -812,7 +813,7 @@ class DeviceSession:
         elif outcome == "lost":
             # тишина/событие прибора без `reconnect`: иначе рецепт с `trigger_managed true` + `Off` молча держал бы
             # мёртвый поток (решение лида по ревью)
-            logger.error("session: связь с прибором потеряна (%s); переподключение выключено", self._last_error)
+            self._logger.error("session: связь с прибором потеряна (%s); переподключение выключено", self._last_error)
             self._link = "lost"
             self._cas(("grabbing",), "error")
 
@@ -824,7 +825,7 @@ class DeviceSession:
         self._outages += 1
         self._lost_since = time.monotonic()
         self._outage = _Outage(ever_grabbed=True)
-        logger.warning(
+        self._logger.warning(
             "session: связь с прибором потеряна (%s); переподключение каждые %s с",
             self._last_error,
             f"{self._reconnect_interval_s:g}",
@@ -844,10 +845,10 @@ class DeviceSession:
         now = time.monotonic()
         if error is not None and not isinstance(error, PortError) and not outage.stack_logged:
             outage.stack_logged = True  # первое не-`PortError` (например `OSError` из ctypes) — со стеком
-            logger.error("session: повтор открытия: исключение %s", self._last_error, exc_info=error)
+            self._logger.error("session: повтор открытия: исключение %s", self._last_error, exc_info=error)
         elif now >= outage.next_warn:
             outage.next_warn = now + _RETRY_WARN_S
-            logger.warning("session: прибора нет %.0f с, попыток %d", now - outage.t0, outage.tries)
+            self._logger.warning("session: прибора нет %.0f с, попыток %d", now - outage.t0, outage.tries)
         state = "lost" if ever_grabbed else self._refusal_state(error, hold)
         # правки, поставленные повтором в `_drain` и не исполненные, — снова в план: между попытками порт закрыт
         return self._set_loop_state(state, then=self._enter_reconnect_locked)
@@ -879,7 +880,7 @@ class DeviceSession:
             self._port_call("acquire", self._sdk.acquire)
             acquired = True
         except Exception:  # noqa: BLE001 — без SDK команды ответят своими отказами
-            logger.exception("session: SDK для команд между попытками не взят")
+            self._logger.exception("session: SDK для команд между попытками не взят")
         try:
             self._poll_box(box, stop_evt)
         finally:
@@ -887,7 +888,7 @@ class DeviceSession:
                 try:
                     self._port_call("release", self._sdk.release)
                 except Exception:  # noqa: BLE001 — отказ release не роняет цикл попыток
-                    logger.exception("session: SDK после команд между попытками не отпущен")
+                    self._logger.exception("session: SDK после команд между попытками не отпущен")
 
     def _link_tick(self) -> None:
         """Владелец при переподключении: `on_link()`, если сменился `attempts` или целая секунда `lost_for_s`."""
@@ -952,11 +953,11 @@ class DeviceSession:
         if outage is None:
             return
         if outage.ever_grabbed:
-            logger.info(
+            self._logger.info(
                 "session: связь восстановлена за %.1f с, попыток %d", time.monotonic() - outage.t0, outage.tries
             )
         else:
-            logger.info("session: прибор взят, попыток %d", outage.tries)
+            self._logger.info("session: прибор взят, попыток %d", outage.tries)
 
     def _trigger_mode(self) -> Any:
         """Значение шага `trigger_mode` в плане `run` (`None` — шага нет или он пропущен: режим не задан)."""
@@ -967,7 +968,7 @@ class DeviceSession:
         """Перед `start_grabbing`: события связи прошлого сеанса прибора устарели — вычитать и отбросить."""
         if isinstance(self._port, LinkEventSource):
             stale = self._port.drain_link_events()
-            logger.debug("session: отброшено событий прибора до start_grabbing: %d", len(stale))
+            self._logger.debug("session: отброшено событий прибора до start_grabbing: %d", len(stale))
 
     def _resolve_ident(self) -> DeviceIdentity:
         found = self._port_call("enum_devices", self._sdk.enum_devices)
@@ -998,7 +999,7 @@ class DeviceSession:
                 else:
                     self._port_call(name, fn)
             except Exception as exc:  # noqa: BLE001 — остальные шаги закрытия обязаны выполниться
-                logger.exception("session: %s при закрытии не удался", name)
+                self._logger.exception("session: %s при закрытии не удался", name)
                 if self._last_error is None:
                     self._last_error = describe_error(exc)
 
@@ -1060,7 +1061,7 @@ class DeviceSession:
                 try:
                     self._on_frame(raw)
                 except Exception:  # noqa: BLE001 — исключение колбэка не ошибка порта, захват не останавливается
-                    logger.exception("session: on_frame завершился исключением")
+                    self._logger.exception("session: on_frame завершился исключением")
             if reason is not None:
                 self._last_error = reason
                 return "lost"
@@ -1113,14 +1114,13 @@ class DeviceSession:
                 return False
         return True
 
-    @staticmethod
-    def _execute(cmd: _Cmd) -> None:
+    def _execute(self, cmd: _Cmd) -> None:
         """`fn` команды; исключение -> `error` команды, цикл продолжается."""
         try:
             cmd.result = cmd.fn()
         except Exception as exc:  # noqa: BLE001 — команда другого потока не роняет владельца
             cmd.error = describe_error(exc)
-            logger.exception("session: команда ящика завершилась исключением")
+            self._logger.exception("session: команда ящика завершилась исключением")
         except BaseException:
             cmd.error = "команда прервана"
             raise
@@ -1218,11 +1218,10 @@ class DeviceSession:
         finally:
             self._timing("regrab", time.perf_counter() - t0)
 
-    @staticmethod
-    def _log_apply(steps: Sequence[Step], policy: str, t0: float) -> None:
+    def _log_apply(self, steps: Sequence[Step], policy: str, t0: float) -> None:
         ms = int((time.perf_counter() - t0) * 1000)
         for step in steps:
-            logger.info("apply field=%s policy=%s ms=%d", step.field, policy, ms)
+            self._logger.info("apply field=%s policy=%s ms=%d", step.field, policy, ms)
 
     # ------------------------------------------------------------------ #
     # Сторож
@@ -1235,7 +1234,7 @@ class DeviceSession:
             if self._workers.start_worker(self._wd_name):
                 self._wd_started.wait(self._watchdog_s)
         except Exception:  # noqa: BLE001 — без сторожа захват работает, но зависание не будет замечено
-            logger.exception("session: сторож не запущен")
+            self._logger.exception("session: сторож не запущен")
 
     def _stop_watchdog(self) -> None:
         """Остановить сторожа и дождаться его выхода: иначе следующий `start_worker` вернёт `True` без потока."""

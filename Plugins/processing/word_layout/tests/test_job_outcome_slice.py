@@ -180,6 +180,38 @@ def test_lost_reply_does_not_leave_orphans(route, monkeypatch):
     assert remaining == [1, 1, 1]
 
 
+def test_reader_reuses_cleanup_id_across_outage(route, monkeypatch):
+    proxy, subs, _ = route
+    neighbor = proxy.subscribe(_REMOTE, lambda ds: None)
+    layout, _, _ = _make("М", start=False)
+    layout._state_proxy = proxy
+    original = proxy._send_sync
+    attempts = []
+    offline = True
+    stop = threading.Event()
+
+    def interrupt(msg, **kwargs):
+        if msg["command"] == "state.unsubscribe" and offline:
+            return None
+        if msg["command"] == "state.subscribe":
+            attempts.append(subs.subscription_count)
+            if offline:
+                original(msg, **kwargs)
+                return None
+            stop.set()
+        return original(msg, **kwargs)
+
+    monkeypatch.setattr(proxy, "_send_sync", interrupt)
+    for _ in range(3):
+        layout._result_loop(stop, threading.Event())
+        assert subs.subscription_count == 2 and len(layout._unconfirmed) == 1
+    offline = False
+    layout._result_loop(stop, threading.Event())
+    assert attempts == [1, 1]
+    assert not layout._unconfirmed and subs.subscription_count == 1
+    assert proxy.unsubscribe(neighbor, timeout=0.4)
+
+
 def test_confirm_exact_id_and_resolve_lost_close(route, monkeypatch):
     proxy, subs, _ = route
     neighbor = proxy.subscribe(_REMOTE, lambda ds: None)
@@ -414,6 +446,57 @@ def test_uncertain_job_never_fills_or_resets(defect):
         assert state.last()["slots_state"] == "!"
         publish(plugin, "execution", job_id=key, op="enqueue_job", stage="done", cmd_seq=7)
         assert not state.last()["done"]
+
+
+@pytest.mark.parametrize("interrupt", ["epoch", "stop"])
+def test_reader_remembers_transient_replacement_and_stops_before_second_get(interrupt):
+    from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow
+
+    layout, _, state = _make("М")
+    key = _feed(layout, _disc("М", 1))["robot_job"]["job_id"]
+    progress = layout._progress
+    callbacks, reads, levels = {}, [], []
+    stop = threading.Event()
+
+    def subscribe(path, callback, *, exclude_self, sync=True, **kwargs):
+        callbacks[path] = callback, exclude_self, sync
+        return path
+
+    def read(path, *args, **kwargs):
+        reads.append(path)
+        if path != _REMOTE:
+            return None
+        if interrupt == "stop":
+            stop.set()
+            return None
+        for writer in (EventWindow(), layout._test_sources["execution"]):
+            value = writer.snapshot(
+                time.time(), owner=progress.owner, arm=progress.arm, run_token=progress.token, accepting=True, active=[]
+            )
+            callbacks[path][0]([_make_delta(path, new=value, source="devices")])
+        return value
+
+    def publish(path, value):
+        levels.append(value[0])
+        stop.set()
+
+    state.subscribe = subscribe
+    state.is_subscription_confirmed = lambda key: True
+    state.unsubscribe = lambda *a, **k: True
+    state.get = read
+    state.set = publish
+    layout._result_loop(stop, threading.Event())
+    if interrupt == "stop":
+        assert reads == [_REMOTE] and not levels
+    else:
+        assert not levels[0]["enabled"] and not levels[0]["ready_for_jobs"]
+        assert progress.fault_job == key and state.last()["cells"] == "!"
+    assert callbacks[_REMOTE][1:] == (True, True)
+    assert callbacks[_LOCAL][1:] == (False, True)
+    before = len(state.calls)
+    layout.request_stop(layout._ctx)
+    callbacks[_REMOTE][0]([_make_delta(_REMOTE, new=[])])
+    assert len(state.calls) == before
 
 
 def test_layout_worker_handles_real_state_without_next_frame(route):

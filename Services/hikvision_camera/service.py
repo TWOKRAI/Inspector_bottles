@@ -5,12 +5,11 @@
 
 from __future__ import annotations
 
-import logging
-
+from multiprocess_framework.modules.logger_module import get_std_logger
 from multiprocess_framework.modules.service_module import IService, register_service
 
 
-logger = logging.getLogger(__name__)
+logger = get_std_logger(__name__, fallback_name=__name__)
 
 
 @register_service(name="hikvision_camera")

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 from typing import Any
 
+from multiprocess_framework.modules.logger_module import get_std_logger
 from Services.camera_device.interface import (
     Binding,
     DeviceIdentity,
@@ -20,7 +20,7 @@ from Services.code_reader.core.sdk_frame import frame_from_raw
 from Services.code_reader.sdk.api import MvCodeReaderApi
 from Services.code_reader.sdk.errors import E_ACCESS_DENIED, E_GC_ACCESS, E_GC_RANGE, E_NODATA, SdkError
 
-logger = logging.getLogger("code_reader.driver")
+logger = get_std_logger(__name__, fallback_name="code_reader.driver")
 
 CAPABILITIES = frozenset({"read_back"})
 BINDINGS: dict[str, Binding] = {

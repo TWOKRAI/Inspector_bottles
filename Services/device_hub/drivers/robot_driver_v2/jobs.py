@@ -88,7 +88,10 @@ class JobMixin:
                 if revoked is not None and revoked.is_set():
                     terminal, reason = "cancelled", "admission.closed"
                     return
-                with self._admitted_as(session, revoked=revoked):  # принятое до обрыва по новому соединению не уходит
+                with (
+                    self._admitted_as(session, revoked=revoked),
+                    self._exchange_log.job(operation.key if operation else ""),
+                ):
                     res = client.cvt_job(ecap & 0xFFFFFFFF, x, y, z, flags, px, py, pz, prz)
             except RobotNak as exc:
                 if exc.errno != ERR["E_BUSY"]:

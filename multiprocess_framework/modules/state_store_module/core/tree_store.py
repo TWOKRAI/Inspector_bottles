@@ -11,11 +11,11 @@ TreeStore — иерархическое dict-хранилище с путевы
 
 from __future__ import annotations
 
-import copy
 import threading
 from typing import Any, Dict, List, Optional
 
 from .delta import Delta, MISSING, Transaction
+from .value_copy import copy_value as _deep_copy
 from ..interfaces import IStateStore
 
 # Приватные сентинелы для внутренних проверок
@@ -39,11 +39,6 @@ def _resolve_path(path: str) -> List[str]:
     if not path:
         return []
     return path.split(".")
-
-
-def _deep_copy(value: Any) -> Any:
-    """Возвращает глубокую копию значения."""
-    return copy.deepcopy(value)
 
 
 def _values_equal(a: Any, b: Any) -> bool:

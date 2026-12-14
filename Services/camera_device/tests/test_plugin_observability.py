@@ -296,13 +296,15 @@ def test_мост_логгера_доводит_строки_сеанса_до_c
     rig = make()
     assert len(_bridges()) == 0
     assert rig.take()["status"] == "ok"
-    assert len(_bridges()) == 1
+    assert not _bridges()
+    assert rig.plugin._session_logger.handlers == [rig.plugin._log_bridge]
     lines = [text for level, text in rig.logs if level == "info"]
     assert any(text.startswith("session state=opening->grabbing") for text in lines), lines
     rig.plugin.shutdown(rig.ctx)
     assert _bridges() == []
     count = len(rig.logs)
-    logging.getLogger(_SESSION_LOGGER).warning("после shutdown")
+    assert not rig.plugin._session_logger.handlers
+    rig.plugin._session_logger.warning("после shutdown")
     assert len(rig.logs) == count, "снятый мост всё ещё пишет в ctx"
 
 
@@ -320,7 +322,22 @@ def test_мост_снимается_даже_если_release_бросил(make
     assert _bridges() == []
     rig.plugin._attach_log_bridge()
     rig.plugin._attach_log_bridge()  # второй вызов моста не вешает
-    assert len(_bridges()) == 1
+    assert not _bridges()
+    assert rig.plugin._session_logger.handlers == [rig.plugin._log_bridge]
+
+
+def test_камера_не_дублирует_строки_соседа(make):
+    a = make(camera_id=1)
+    assert a.take()["status"] == "ok"
+    b = make(camera_id=2)
+    assert b.take()["status"] == "ok"
+    a.plugin._session_logger.warning("первая камера")
+    assert a.logs.count(("warning", "первая камера")) == 1
+    assert ("warning", "первая камера") not in b.logs
+    a.plugin.shutdown(a.ctx)
+    b.plugin._session_logger.warning("вторая камера")
+    assert b.logs.count(("warning", "вторая камера")) == 1
+    assert ("warning", "вторая камера") not in a.logs
 
 
 def test_битый_кадр_виден_в_dropped_и_уровни_несут_значения(make, monkeypatch):

@@ -49,6 +49,14 @@ def test_bad_pose_never_reaches_queue(bad, monkeypatch):
     assert rig.services.contexts() == ["robot_io.forward.invalid"]
 
 
+@pytest.mark.parametrize("bad", [{"device_id": "other"}, {"track_id": True}, {"extra": 1}])
+def test_line_fields_not_silently_discarded(bad):
+    plugin = _Rig().plugin
+    assert plugin._build_job_data(dict(_POSE, **_KEY, **bad)) is None
+    assert plugin._build_return_data(dict(x_mm=1, y_mm=2, **_KEY, **bad)) is None
+    assert plugin._build_return_data(dict(x_mm=1, y_mm=2, **_KEY, place_x_mm=300)) is None
+
+
 def _arm(rig):
     owner = dict(owner="ab12" * 8, enabled=False, arm="", run_token="", rev=0)
 
@@ -182,3 +190,78 @@ def test_restart_cannot_forward_retained_item_before_new_handshake():
         assert not rig.hub.calls, rig.hub.calls
     finally:
         rig.finish()
+
+
+@pytest.mark.parametrize(
+    "answer,stage,reason",
+    [
+        ({"success": False, "result": {"error": "system_stopping"}}, "refused", "system_stopping"),
+        ({"success": False, "result": {"error": "key_missing"}}, "refused", "key_missing"),
+        ({"success": False, "result": {"error": "preempted"}}, "cancelled", "preempted"),
+        ({"success": False, "error": "timeout"}, "unknown", "transfer.timeout"),
+        ({"success": False, "error": "executor_busy"}, "unknown", "transfer.no_confirmation"),
+        ({"success": True, "result": {"error": "executor_busy"}}, "unknown", "transfer.no_confirmation"),
+        (
+            {"success": False, "result": {"error": "executor_busy", "stage": "unknown"}},
+            "unknown",
+            "transfer.no_confirmation",
+        ),
+        (TimeoutError("no response"), "unknown", "transfer.exception"),
+    ],
+)
+def test_one_incident_per_lost_attempt_with_identity(answer, stage, reason):
+    rig = _Rig(limit=1)
+    _arm(rig)
+    calls = []
+
+    def request(msg, timeout):
+        calls.append(msg)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    rig.ctx.router_manager = SimpleNamespace(request=request)
+    plugin = rig.plugin
+    plugin._client = plugin._make_client(rig.ctx)
+    rig.process({"robot_job": dict(_POSE, **_KEY)})
+    plugin._forward_job(plugin._deque.popleft(), rig.stop, rig.pause, plugin._pause_epoch)
+    assert len(calls) == 1
+    (event,) = plugin._transfer.snapshot(time.time())[0]["events"]
+    assert (event["job_id"], event["stage"], event["reason_code"]) == (_KEY["job_id"], stage, reason)
+    (incident,) = rig.services.payloads
+    assert (incident["job_id"], incident["stage"], incident["reason_code"]) == (_KEY["job_id"], stage, reason)
+
+
+def test_malformed_duplicate_cannot_finish_original_transfer():
+    rig = _Rig(maxlen=1)
+    _arm(rig)
+    job = dict(_POSE, **_KEY)
+    rig.process({"robot_job": job}, {"robot_job": dict(job, pick_x_mm=True)}, {"robot_job": job})
+    snapshot = rig.plugin._transfer.snapshot(time.time())[0]
+    assert len(rig.plugin._deque) == len(snapshot["active"]) == 1
+    assert not snapshot["events"]
+
+
+@pytest.mark.parametrize("repeat", ["invalid", "paused", "same", "after_wrap"])
+def test_only_first_frame_owns_transfer_after_queued(repeat):
+    rig = _Rig()
+    _arm(rig)
+    plugin = rig.plugin
+    job = dict(_POSE, **_KEY)
+    assert plugin._observe_owner(job)
+    rig.process({"robot_job": job})
+    transfer = plugin._transfer
+    transfer.finish(plugin._deque.popleft(), "queued")
+    if repeat == "invalid":
+        job["place_y_mm"] = "bad"
+    if repeat == "paused":
+        plugin.pause(rig.ctx)
+    if repeat == "after_wrap":
+        for n in range(2, 70):
+            newer = dict(job, job_id=f"{plugin._gate.owner}-{n}")
+            assert transfer.begin(newer)
+            transfer.finish(newer, "queued")
+    before = transfer.snapshot(time.time())[0]["events"]
+    rig.process({"robot_job": job})
+    assert not plugin._deque
+    assert transfer.snapshot(time.time())[0]["events"] == before

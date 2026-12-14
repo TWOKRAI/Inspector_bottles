@@ -26,6 +26,7 @@ class Slot:
     state: str = "."
     job_id: str = ""
     returning: bool = False
+    last_job_id: str = ""
 
     @property
     def filled(self) -> bool:
@@ -99,6 +100,7 @@ class WordAssembler:
             return False
         for s in self._slots:
             s.state = "."
+            s.last_job_id = ""
         return True
 
     def begin_return(self, idx: int, key: str) -> None:
@@ -119,9 +121,18 @@ class WordAssembler:
             slot.state = "!"
         else:
             slot.state = "#" if (stage == "done") != slot.returning else "."
+            slot.last_job_id = key
             slot.job_id = ""
             slot.returning = False
         return True
+
+    def dispute(self, key: str) -> None:
+        """Позднее противоречие не меняет резерв уже другой попытки."""
+        for slot in self._slots:
+            if slot.last_job_id == key and not slot.job_id:
+                slot.state = "!"
+                slot.job_id = key
+                return
 
     def slots_of(self, label: str) -> list[int]:
         """Индексы ячеек с буквой ``label`` по возрастанию, независимо от заполнения (``[]`` — буквы нет)."""

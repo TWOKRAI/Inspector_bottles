@@ -281,7 +281,7 @@ class ProgramMixin:
     def _op_program_abort(self, _args: dict) -> dict:
         """Программа идёт -> ТОЛЬКО запись SOFT (``_write_stop``), без эха: подтверждение — итог ``.program``
         ``aborted``. Программы нет -> ``stopped: False``, ``STOP_REQ`` не пишется. ``_stopping`` не ставится."""
-        running = self._state.program_running()
+        running = self._state.program_abort_begin()
         if not running:
             return {"status": "ok", "stopped": False}
         self._write_stop(STOP_LEVEL["SOFT"])

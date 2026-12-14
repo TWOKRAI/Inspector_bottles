@@ -479,6 +479,33 @@ def test_plugin_command_resolves_by_name_through_command_manager(tmp_path: Any) 
         _bounded(lambda: plugin.shutdown(ctx))
 
 
+def test_job_marker_and_actual_seq_in_same_block():
+    from Services.robot_comm.core.protocol_v2 import OP
+
+    log = ExchangeLog("cell")
+    tr = ExchangeLogTransport(_Fake(), log)
+
+    def write(seq):
+        return tr.transaction([("wm", _CMD_SEQ, [seq, OP["CVT_JOB"], 1, 777])])
+
+    with pytest.raises(RuntimeError), log.job("feed-7"):
+        assert write(65535)
+        assert write(1)
+        assert tr.transaction([("wm", _CMD_SEQ, [2, OP["SERVO"], 0])])
+        raise RuntimeError("прервано")
+    assert write(3)
+    with log.job("feed-7\n# job=another"):
+        assert write(4)
+    lines = log.get()["lines"]
+    markers = [i for i, line in enumerate(lines) if line["text"].startswith("# job=")]
+    assert [lines[i]["text"] for i in markers] == ["# job=feed-7 cmd_seq=65535", "# job=feed-7 cmd_seq=1"]
+    for i, seq in zip(markers, (65535, 1), strict=True):
+        assert lines[i + 1]["text"] == f"W* CMD_SEQ = {seq}"
+        assert "CVT_JOB" in lines[i + 2]["text"]
+        assert lines[i + 4]["text"] == "W* CMD_ARGS[0] = 777"
+        assert len({line["t"] for line in lines[i : i + 5]}) == 1
+
+
 def test_driver_wraps_injected_transport_so_its_calls_reach_the_journal() -> None:
     """Транспорт, внедрённый в ``RobotDriverV2(transport=...)``, обёрнут: его ``connect`` виден в журнале драйвера."""
     from Services.device_hub.drivers.robot_driver_v2 import RobotDriverV2
@@ -518,12 +545,12 @@ def test_time_is_monotonic_by_seq_when_one_call_is_held_in_the_formatter(monkeyp
     real = exchange_log._tx_entries
     calls: list[int] = []
 
-    def held(ops: Any, failed: bool, exc: Any) -> Any:
+    def held(ops: Any, failed: bool, exc: Any, job_id: str = "") -> Any:
         calls.append(1)
         if len(calls) == 1:  # первый вызов — поток A
             entered.set()
             assert gate.wait(_DEADLINE_S), "форматтер не дождался освобождения"
-        return real(ops, failed, exc)
+        return real(ops, failed, exc, job_id)
 
     monkeypatch.setattr(exchange_log, "_tx_entries", held)
     log = ExchangeLog("held", periodic=True)

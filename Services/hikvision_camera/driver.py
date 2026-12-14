@@ -14,13 +14,13 @@
 from __future__ import annotations
 
 import ctypes
-import logging
 import queue
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
+from multiprocess_framework.modules.logger_module import get_std_logger
 from Services.camera_device.interface import (
     Binding,
     DeviceIdentity,
@@ -60,7 +60,7 @@ from Services.hikvision_camera.sdk.structures import (
     MVCC_INTVALUE_EX,
 )
 
-logger = logging.getLogger("hikvision_camera.driver")
+logger = get_std_logger(__name__, fallback_name="hikvision_camera.driver")
 
 CAPABILITIES = frozenset({"read_back", "node_describe", "software_trigger", "exception_cb"})
 

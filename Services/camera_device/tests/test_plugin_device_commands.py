@@ -160,8 +160,9 @@ def test_list_devices_без_сеанса_не_создаёт_сеанс_и_не
     assert rig.plugin._session is None
     assert rig.plugin._log_bridge is None
     assert _bridges() == bridges_before
-    rig.take()  # контроль: настоящий take_device мост ставит, проверка выше не вакуумна
-    assert len(_bridges()) == len(bridges_before) + 1
+    rig.take()
+    assert rig.plugin._session_logger.handlers == [rig.plugin._log_bridge]
+    assert _bridges() == bridges_before
 
 
 def test_list_devices_дважды_и_take_device_используют_один_порт(make):

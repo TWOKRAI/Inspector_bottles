@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import uuid
 from collections import deque
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
 from .freshness import classify, stamp
+from .value_copy import copy_value
 
 __all__ = ["EventWindow", "WindowCursor"]
 
@@ -25,7 +25,7 @@ class EventWindow:
         self._rev = 0
 
     def append(self, event: dict) -> int:
-        record = deepcopy(event)
+        record = copy_value(event)
         self._last += 1
         record["seq"] = self._last
         self._events.append(record)
@@ -36,13 +36,13 @@ class EventWindow:
         self._rev += 1
         return [
             dict(
-                deepcopy(fields),
+                copy_value(fields),
                 epoch=self.epoch,
                 rev=self._rev,
                 _fresh=stamp(self._rev, now, self.epoch, tick_sec),
                 first=self._last - len(self._events) + 1,
                 last=self._last,
-                events=deepcopy(list(self._events)),
+                events=copy_value(list(self._events)),
             )
         ]
 
@@ -90,6 +90,6 @@ class WindowCursor:
         if last < self.last:
             raise ValueError("sequence regressed")
         gap = first > self.last + 1
-        records = deepcopy(events[max(0, self.last + 1 - first) :])
+        records = copy_value(events[max(0, self.last + 1 - first) :])
         self.epoch, self.rev, self.last = epoch, rev, last
         return records, gap

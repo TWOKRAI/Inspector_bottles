@@ -836,7 +836,7 @@ _LATCH_ROWS: list[tuple[str, str, Callable[[Any], Any], Callable[[Any], Any], bo
     # не точки сброса
     ("jog_hold_admit", "jog_hold_admit", _no_setup, lambda st: st.jog_hold_admit(), False),
     ("jog_hold_check", "jog_hold_check", _no_setup, lambda st: st.jog_hold_check(), False),
-    ("operation_closed", "close_operations", _no_setup, lambda st: st.close_operations("pause"), False),
+    ("operation_closed", "revoke_queued_operations", _no_setup, lambda st: st.revoke_queued_operations("pause"), False),
     (
         "operation_refused",
         "enqueue_operation",

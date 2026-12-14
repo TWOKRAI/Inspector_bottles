@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import uuid4
 
 from multiprocess_framework.modules.state_store_module.core.freshness import classify
+
+
+def ordered_key_number(key: object, owner: str) -> int | None:
+    """Номер последовательного задания одного владельца, общий для отправителя и допуска."""
+    if not owner or type(key) is not str or len(key) > 128:
+        return None
+    prefix, _, n = key.rpartition("-")
+    if prefix != owner or not n.isascii() or not n.isdecimal() or n.startswith("0"):
+        return None
+    return int(n)
 
 
 @dataclass(slots=True)
@@ -17,11 +28,22 @@ class OperationGate:
     token: str = ""
     seen_at: float = 0.0
     blocked: bool = True
+    accepting: bool = False
+    _level: tuple = ()
+    _previous_arm: str = ""
 
     def close(self) -> None:
         self.blocked = True
+        self.accepting = False
 
-    def observe(self, value: object, now: float, *, paused: bool) -> bool:
+    def observe(
+        self, value: object, now: float, *, paused: bool, issuer: bool = False, proposal: str | None = None
+    ) -> bool:
+        """Издатель предлагает токен, отправитель отражает его только для той же метки запуска.
+
+        Пустой уровень перед новым arm и ожидание подтверждения токена допустимы
+        только до открытия. При повторном чтении срок остаётся исходным.
+        """
         if not isinstance(value, list) or len(value) != 1 or not isinstance(value[0], dict):
             self.close()
             return False
@@ -35,7 +57,7 @@ class OperationGate:
             or type(enabled) is not bool
             or type(arm) is not str
             or type(token) is not str
-            or classify(state, now, owner) != "fresh"
+            or classify(state, now, self.owner or owner) != "fresh"
         ):
             self.close()
             return False
@@ -50,24 +72,50 @@ class OperationGate:
         ):
             self.close()
             return False
-        if rev == self.rev and (self.seen_at != stamp["src_ts"] or (arm, token) != (self.arm, self.token)):
+        level = (arm, token, enabled, stamp["src_ts"])
+        if rev == self.rev and level != self._level:
             self.close()
             return False
         if paused:
-            if enabled or arm or token or rev <= self.rev:
+            if enabled or arm or token:
                 return False
+            if rev <= self.rev:
+                return False
+            self._previous_arm = self.arm or self._previous_arm
+            self.arm = self.token = ""  # nosec B105
             self.owner = owner
             self.blocked = False
+            self.accepting = False
         elif (
             self.blocked
             or not self.owner
-            or not enabled
-            or not token
-            or not arm
-            or (self.arm and (arm, token) != (self.arm, self.token))
+            or bool(token) != enabled
+            or (enabled and not arm)
+            or (arm and arm == self._previous_arm)
+            or (self.arm and arm != self.arm)
+            or (self.accepting and not enabled)
             or now - self.seen_at > 0.4
         ):
             self.close()
             return False
-        self.rev, self.arm, self.token, self.seen_at = rev, arm, token, stamp["src_ts"]
-        return not paused and not self.blocked
+        elif arm:
+            self.arm = arm
+            if issuer:
+                if not self.token:
+                    self.token = uuid4().hex
+            elif proposal is not None:
+                if self.token and self.token != proposal:
+                    self.close()
+                    return False
+                self.token = proposal
+            elif not self.token:
+                self.token = token
+            if enabled and self.token != token:
+                self.close()
+                return False
+            self.accepting = enabled
+        self.rev, self.seen_at, self._level = rev, stamp["src_ts"], level
+        return self.accepting
+
+    def valid(self, now: float) -> bool:
+        return self.accepting and not self.blocked and 0 <= now - self.seen_at <= 0.4

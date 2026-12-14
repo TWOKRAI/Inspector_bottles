@@ -141,6 +141,8 @@ class WordLayoutRegisters(SchemaBase):
     word_norm: Annotated[str, FieldMeta("Слово (норм.)", readonly=True)] = ""
     slots_total: Annotated[int, FieldMeta("Слотов всего", readonly=True)] = 0
     slots_filled: Annotated[int, FieldMeta("Заполнено", readonly=True)] = 0
+    cells: Annotated[str, FieldMeta("Состояния ячеек", readonly=True)] = ""
+    last_job_outcome: Annotated[str, FieldMeta("Последний итог задания", readonly=True)] = ""
     next_letter: Annotated[str, FieldMeta("Следующая буква", readonly=True)] = ""
     assembled: Annotated[
         str,

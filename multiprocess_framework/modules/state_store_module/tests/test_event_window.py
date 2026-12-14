@@ -38,3 +38,21 @@ def test_two_publishers_two_readers_and_wrap():
     damaged[0]["events"][0]["seq"] = 99
     with pytest.raises(ValueError):
         fast.read(damaged, 1.0, a.epoch)
+
+
+def test_snapshot_isolates_nested_values_and_preserves_aliases():
+    from multiprocess_framework.modules.state_store_module.core.tree_store import TreeStore
+
+    leaf = [bytearray(b"abc")]
+    value = {"first": leaf, "second": (leaf,), "nested": [{1: leaf}]}
+    value["loop"] = value
+    store = TreeStore()
+    delta = store.set("sample", value)
+    leaf[0].clear()
+    delta.new_value["first"][0].clear()
+    result = store.get("sample")
+    assert result["loop"] is result
+    assert result["first"] is result["second"][0] is result["nested"][0][1]
+    assert result["first"] == [bytearray(b"abc")]
+    result["first"].clear()
+    assert store.get("sample")["first"] == [bytearray(b"abc")]

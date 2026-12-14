@@ -504,7 +504,7 @@ def _s9_part_plugin(tmp_path: Path) -> None:
             assert len(reports) == 1, [c.kwargs for c in ctx.health.report_error.call_args_list]
             survivors = reports[0].kwargs["survivors"]
             assert len(survivors) == 1 and survivors[0].startswith("device_hub/r1-prog-"), survivors
-            published = [c.args for c in ctx.state_proxy.merge.call_args_list]
+            published = [c.args for c in ctx.state_proxy.set.call_args_list]
             assert ("devices.state.r1.last_error", _TEXT_SURVIVED) in published, published[-5:]
     finally:
         done_evt.set()

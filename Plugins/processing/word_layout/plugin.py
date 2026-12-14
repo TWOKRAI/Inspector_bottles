@@ -102,6 +102,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._state_proxy = ctx.state_proxy
         self._lock = threading.Lock()
         self._progress = JobProgress(self._reg.device_id)
+        self._route = ctx.config.get("operation_route", {})
         self._reported_fault = False
         self._dirty = False
         self._publishing = False
@@ -154,59 +155,126 @@ class WordLayoutPlugin(ProcessModulePlugin):
     def _result_loop(self, stop_event, pause_event) -> None:
         """Подписки будят читателя. Через 200 мс читаем оба пути даже при потере дельты."""
         proxy = self._state_proxy
+        if self._unconfirmed:
+            self._unsubscribe_results(proxy)
+            if self._unconfirmed:
+                return
         wake = self._wake
         prefix = f"processes.{self._ctx.process_name}.state"
         paths = {
-            "transfer": f"{prefix}.robot_io.job_outcomes",
-            "execution": f"devices.state.{self._progress.subject}.job_outcomes",
+            "execution": self._route.get("execution", f"devices.state.{self._progress.subject}.job_outcomes"),
+            "transfer": self._route.get("transfer", f"{prefix}.robot_io.job_outcomes"),
         }
         subscriptions = []
+        active = True
+
+        def notify(role, deltas):
+            # Дельты могут схлопнуться до следующего get. Смену издателя забывать нельзя.
+            with self._lock:
+                if not active or self._closed or stop_event.is_set():
+                    return
+                for delta in deltas:
+                    self._progress.note_publication(role, delta.new_value)
+            wake.set()
+
         try:
-            for path in paths.values():
+            for role, path in paths.items():
                 if self._closed or stop_event.is_set():
                     return
-                key = proxy.subscribe(path, lambda _: wake.set(), exclude_self=False, timeout=0.4)
+                key = proxy.subscribe(
+                    path,
+                    lambda ds, role=role: notify(role, ds),
+                    exclude_self=role == "execution",
+                    sync=True,
+                    timeout=0.4,
+                )
                 subscriptions.append(key)
                 if not proxy.is_subscription_confirmed(key):
                     raise RuntimeError(f"не подтверждена подписка {path}")
-            while not stop_event.is_set() and not self._closed:
-                wake.clear()
-                next_tick = time.monotonic() + 0.2
-                for role, path in paths.items():
-                    value = proxy.get(path, None, refresh=True, timeout=0.08)
-                    if value is not None:
-                        self.receive_outcomes(role, value)
-                with self._lock:
-                    if self._closed or stop_event.is_set():
-                        return
-                    if self._progress.expire(self._assembler, time.monotonic()):
-                        self._sync_progress()
-                    level = self._progress.level(time.time())
-                proxy.set(f"{prefix}.word_layout.owner", level)
-                self._publish_state()
-                wake.wait(max(0.0, next_tick - time.monotonic()))
+            self._read_results(stop_event, paths, self._route.get("owner", f"{prefix}.word_layout.owner"))
         except Exception as exc:
             with self._lock:
                 self._progress.block("window.unavailable")
                 self._dirty = True
-            self._ctx.log_error(f"WordLayoutPlugin: чтение результатов остановлено: {type(exc).__name__}: {exc}")
+            self._report_fault(exc)
         finally:
             with self._lock:
+                active = False
                 self._progress.blocked = True
                 self._unconfirmed.update(subscriptions)
-            # Повторяется только снятие того же id, в пределах общего срока закрытия.
-            deadline = time.monotonic() + 0.6
-            while self._unconfirmed and time.monotonic() < deadline:
-                for key in tuple(self._unconfirmed):
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
+            self._unsubscribe_results(proxy)
+
+    def _read_results(self, stop_event, paths, owner_path) -> None:
+        proxy = self._state_proxy
+        while not stop_event.is_set() and not self._closed:
+            self._wake.clear()
+            next_tick = time.monotonic() + 0.2
+            for role, path in paths.items():
+                if self._closed or stop_event.is_set():
+                    return
+                value = proxy.get(path, None, refresh=True, timeout=0.08)
+                with self._lock:
+                    if self._closed or stop_event.is_set():
+                        return
+                    changed = self._progress.source_changed(role)
+                if value is not None or changed:
+                    self.receive_outcomes(role, value)
+            with self._lock:
+                if self._closed or stop_event.is_set():
+                    return
+                if self._progress.expire(self._assembler, time.monotonic()):
+                    self._sync_progress()
+                level = self._progress.level(time.time())
+            proxy.set(owner_path, level)
+            self._publish_state()
+            self._wake.wait(max(0.0, next_tick - time.monotonic()))
+
+    def _unsubscribe_results(self, proxy) -> None:
+        # Повторяется только снятие того же id, в пределах общего срока закрытия.
+        deadline = time.monotonic() + 0.6
+        cleanup_error = None
+        while self._unconfirmed and time.monotonic() < deadline:
+            for key in tuple(self._unconfirmed):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
                     if proxy.unsubscribe(key, timeout=min(0.12, remaining)):
                         self._unconfirmed.remove(key)
-                if self._unconfirmed:
-                    time.sleep(0.02)
+                except Exception as exc:
+                    cleanup_error = exc
             if self._unconfirmed:
-                self._ctx.log_error(f"WordLayoutPlugin: нет подтверждения снятия {len(self._unconfirmed)} подписок")
+                time.sleep(0.02)
+        if self._unconfirmed:
+            self._ctx.health.report_error(
+                cleanup_error or TimeoutError("Не подтверждено снятие подписок"),
+                context="word_layout.unsubscribe",
+                device_id=self._progress.subject,
+                pending=len(self._unconfirmed),
+            )
+
+    def readiness(self, ctx: PluginContext) -> list[dict]:
+        with self._lock:
+            p = self._progress
+            if p.fault:
+                return [
+                    dict(
+                        severity="failure",
+                        subject=p.subject,
+                        code=p.fault,
+                        reason=f"Раскладка остановлена: {p.fault} {p.fault_job}".strip(),
+                    )
+                ]
+            if self._route and p.paused and not p.can_start(time.time()):
+                return [
+                    dict(
+                        severity="failure",
+                        subject=p.subject,
+                        code="operation.waiting",
+                        reason=f"{p.subject}: ожидание подтверждения паузы",
+                    )
+                ]
+        return []
 
     def pause(self, ctx: PluginContext) -> None:
         super().pause(ctx)
@@ -220,14 +288,14 @@ class WordLayoutPlugin(ProcessModulePlugin):
             self._progress.resume(time.time())
         self._wake.set()
 
-    def receive_outcomes(self, role: str, value: list) -> None:
+    def receive_outcomes(self, role: str, value: list | None) -> None:
         with self._lock:
             if self._closed:
                 return
-            before = len(self._progress.pending)
+            before = len(self._progress.pending), self._progress.last_outcome
             self._progress.expire(self._assembler, time.monotonic())
             self._progress.receive(role, value, self._assembler, time.time())
-            if self._assembler is not None and before != len(self._progress.pending):
+            if self._assembler is not None and before != (len(self._progress.pending), self._progress.last_outcome):
                 self._sync_progress()
         self._publish_state()
 
@@ -506,6 +574,8 @@ class WordLayoutPlugin(ProcessModulePlugin):
         """Координата забора с ленты (мм робота) из item[pick_source] = {x_mm, y_mm}."""
         p = item.get(self._reg.pick_source)
         if isinstance(p, dict) and "x_mm" in p and "y_mm" in p:
+            if any(type(v) not in (int, float) or not -1e308 <= v <= 1e308 for v in (p["x_mm"], p["y_mm"])):
+                return None
             self._warned_no_pick = False
             return float(p["x_mm"]), float(p["y_mm"])
         return None
@@ -751,12 +821,14 @@ class WordLayoutPlugin(ProcessModulePlugin):
             self._reg.slots_filled = self._assembler.filled_count
             self._reg.done = self._assembler.done
             self._reg.next_letter = self._assembler.next_letter
+            self._reg.cells = "".join(s.state for s in self._assembler.slots)
+        self._reg.last_job_outcome = self._progress.last_outcome
         self._reg.assembled = self._mask()
         self._dirty = True
         self._last_publish = time.monotonic()
 
-    def _publish_state(self) -> None:
-        """Опубликовать прогресс раскладки в StateStore (для дашборда/дисплея)."""
+    def _report_fault(self, cause: Exception | None = None) -> None:
+        """Первый инцидент удержания регистрируется даже при потере канала состояния."""
         with self._lock:
             fault = self._progress.fault if not self._reported_fault else ""
             if fault:
@@ -765,13 +837,18 @@ class WordLayoutPlugin(ProcessModulePlugin):
                 self._dirty = True
         if fault:
             self._ctx.health.report_error(
-                RuntimeError(f"Раскладка остановлена: {fault}, job={key}"),
+                cause or RuntimeError(f"Раскладка остановлена: {fault}, job={key}"),
                 context="word_layout.outcomes",
+                device_id=self._progress.subject,
                 throttle=0.0,
                 job_id=key,
                 reason_code=fault,
             )
             self._ctx.record_metric("operation.holds", tags={"reason": fault})
+
+    def _publish_state(self) -> None:
+        """Опубликовать прогресс раскладки в StateStore (для дашборда/дисплея)."""
+        self._report_fault()
         if self._state_proxy is None:
             return
         with self._lock:
@@ -799,7 +876,10 @@ class WordLayoutPlugin(ProcessModulePlugin):
             "pending_jobs": len(self._progress.pending),
             "outcome_fault": self._progress.fault,
             "fault_job_id": self._progress.fault_job,
-            "slots_state": "".join(s.state for s in self._assembler.slots) if self._assembler else "",
+            "slots_state": self._reg.cells,
+            "cells": self._reg.cells,
+            "last_job_outcome": self._reg.last_job_outcome,
+            "conflicting_outcomes": list(self._progress.conflict),
             "slots_total": self._reg.slots_total,
             "slots_filled": self._reg.slots_filled,
             "next_letter": self._reg.next_letter,
@@ -812,11 +892,14 @@ class WordLayoutPlugin(ProcessModulePlugin):
             "spacing_warn": self._reg.spacing_warn,
         }
 
-    def shutdown(self, ctx: PluginContext) -> None:
+    def request_stop(self, ctx: PluginContext) -> None:
         with self._lock:
             self._closed = True
             self._progress.blocked = True
         self._wake.set()
+
+    def shutdown(self, ctx: PluginContext) -> None:
+        self.request_stop(ctx)
         ctx.log_info(
             f"WordLayoutPlugin: shutdown (выдано {self._reg.jobs_emitted}, "
             f"заполнено {self._reg.slots_filled}/{self._reg.slots_total})"

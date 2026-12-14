@@ -4,7 +4,8 @@ import time
 from types import SimpleNamespace
 from uuid import uuid4
 
-from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow
+import pytest
+
 from Plugins.hub.device_hub.tests.test_stop_not_blocked import _Reply, make_rig  # noqa: F401
 from Plugins.io.robot_io.tests.test_robot_io_hub_busy import _Rig
 from Services.device_hub.tests.test_robot_driver_v2 import driver_scope  # noqa: F401
@@ -20,7 +21,8 @@ def test_cold_layout_stays_closed():
     assert state.last()["done"] is False
 
 
-def test_mir_through_command_manager_and_driver(make_rig):  # noqa: F811
+@pytest.mark.parametrize("fault", [None, "servo_off", "lost_reply", "lost_after_done"])
+def test_mir_through_command_manager_and_driver(make_rig, fault):  # noqa: F811
     hub = make_rig()
     driver, client = _armed()
     hub.factory("robot", lambda *_: driver)
@@ -29,8 +31,7 @@ def test_mir_through_command_manager_and_driver(make_rig):  # noqa: F811
     driver.close_operations("fixture.pause")
     layout, _, state = _make("МИР", {"device_id": "rv2"}, start=False)
     progress = layout._progress
-    rio = _Rig()
-    rio.reg.device_id = "rv2"
+    rio = _Rig(device_id="rv2")
     messages = []
 
     def request(message, timeout):
@@ -38,6 +39,11 @@ def test_mir_through_command_manager_and_driver(make_rig):  # noqa: F811
         messages.append(message)
         hub.cm.handle_command(message, reply=response)
         assert response.done.wait(timeout)
+        if fault == "lost_after_done":
+            driver.tick(None)
+            layout.receive_outcomes("execution", driver.operation_snapshot(time.time()))
+        if fault in ("lost_reply", "lost_after_done"):
+            return {"success": False, "error": "timeout"}
         return response.items[0]
 
     rio.plugin._client = rio.plugin._make_client(
@@ -47,7 +53,7 @@ def test_mir_through_command_manager_and_driver(make_rig):  # noqa: F811
     layout.pause(layout._ctx)
     rio.plugin.pause(rio.ctx)
     rio.plugin._observe_owner()
-    transfer = EventWindow()
+    transfer = rio.plugin._transfer.window
 
     # Две публикации покоя и предложение токена — стенд. Финалы только из реальной очереди драйвера.
     def echo(token):
@@ -63,7 +69,7 @@ def test_mir_through_command_manager_and_driver(make_rig):  # noqa: F811
     token = uuid4().hex
     echo(token)
     assert not progress.ready(time.time())
-    assert driver.open_operations(progress.owner, progress.arm, token, driver._clock() + 10)
+    assert driver.open_operations(progress.owner, progress.arm, token, time.monotonic() + 10)
     layout.receive_outcomes("execution", driver.operation_snapshot(time.time()))
     layout.receive_outcomes(
         "transfer",
@@ -73,9 +79,32 @@ def test_mir_through_command_manager_and_driver(make_rig):  # noqa: F811
     )
     for n, ch in enumerate("МИР", 1):
         output = _feed(layout, _disc(ch, n))
+        assert rio.plugin._observe_owner(output["robot_job"])
+        if fault == "servo_off":
+            servo = []
+            client.servo = servo.append
+            assert driver.call("servo", {"on": False})["status"] == "ok"
+            assert servo == [False]
         rio.process(output)
         payload = rio.plugin._deque.popleft()
         rio.plugin._forward_job(payload, rio.stop, rio.pause, rio.plugin._pause_epoch)
+        if fault:
+            assert len(messages) == 1
+            layout.receive_outcomes("transfer", rio.plugin._transfer.snapshot(time.time()))
+            key = payload["job_id"]
+            if fault == "servo_off":
+                assert state.last()["cells"] == "..." and not client.cvt
+                assert state.last()["last_job_outcome"].startswith(f"{key} refused: ")
+            elif fault == "lost_after_done":
+                assert state.last()["cells"] == "#.." and len(client.cvt) == 1
+                assert state.last()["last_job_outcome"] == f"{key} done"
+            else:
+                assert state.last()["last_job_outcome"] == f"{key} unknown: transfer.timeout"
+                assert state.last()["cells"] == "!.." and layout.readiness(layout._ctx)
+                driver.tick(None)
+                layout.receive_outcomes("execution", driver.operation_snapshot(time.time()))
+                assert state.last()["cells"] == "!.." and len(client.cvt) == 1
+            return
         assert rio.reg.jobs_forwarded == n
     assert len(messages) == 3 and all(m["origin"] == "line" for m in messages)
     layout.receive_outcomes("execution", driver.operation_snapshot(time.time()))
