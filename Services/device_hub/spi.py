@@ -192,6 +192,13 @@ class DeviceDriver(Protocol):
     desired_connected: bool
     reconnect_exhausted: bool
     OP_SPECS: ClassVar[tuple[OpSpec, ...]]
+    CONDITION_CODES: ClassVar[Mapping[str, str]]
+    CONDITION_ACTIONS: ClassVar[Mapping[str, dict]]
+
+    def conditions(self) -> list[dict]:
+        """Причины готовности без замков и ввода-вывода. Поля code, text, on_run и необязательное blocks_start."""
+        ...
+
     pause_requires_echo: ClassVar[bool]
     ASYNC_OPS: ClassVar[frozenset[str]]
 

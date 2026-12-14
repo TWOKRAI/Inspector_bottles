@@ -25,13 +25,15 @@ import shiboken6
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from multiprocess_prototype.frontend.widgets.tabs.services.devices_common.reply import unwrap_reply
+from multiprocess_framework.modules.process_module.health import check_action
 from multiprocess_framework.modules.process_module.health import schema as _readiness_schema
 from multiprocess_framework.modules.logger_module import get_std_logger
 from multiprocess_prototype.frontend.state.bindings import DELETED
 
 _logger = get_std_logger(__name__, fallback_name=__name__)
 
-__all__ = ["BUSY_SAFETY_MS", "RunControlWidget", "RunView", "build_view"]
+__all__ = ["BUSY_SAFETY_MS", "CondButton", "RunControlWidget", "RunView", "build_view"]
 
 # Страховка «занято»: если после успешного ответа лист state так и не сменился,
 # кнопки разблокируются сами через это время. Тест подменяет через monkeypatch.
@@ -75,6 +77,52 @@ _TEXT_FAULT_STOPPING = "идёт остановка"
 _TEXT_GATE_OFF = "Гейт выключен: кадры идут без ЗАПУСТИТЬ"
 
 
+def _argument_key(args: dict) -> frozenset:
+    """Различать True, 1 и 1.0 в данных устройства."""
+    return frozenset((key, type(value), value) for key, value in args.items())
+
+
+@dataclass(frozen=True)
+class CondButton:
+    """Одна команда процесса с аргументами по приборам в порядке причин."""
+
+    process: str
+    command: str
+    label: str
+    args: tuple[dict, ...]
+    argument_keys: tuple[frozenset, ...]
+
+
+def _condition_buttons(reasons: list[dict], conditions: Any) -> tuple[CondButton, ...]:
+    groups: dict[tuple[str, str, str], dict[frozenset, dict]] = {}
+    if not isinstance(conditions, dict):
+        return ()
+    for reason in reasons:
+        code, subject, node = (reason.get(key) for key in ("code", "subject", "node"))
+        if not all(isinstance(s, str) and s.strip() for s in (code, subject, node)):
+            continue
+        process, _, plugin = node.partition(".")
+        if not process.strip() or not plugin.strip():
+            continue
+        devices = conditions.get(process)
+        actions = devices.get(subject) if isinstance(devices, dict) else None
+        if not isinstance(actions, list):
+            continue
+        matches = [a for a in actions if isinstance(a, dict) and a.get("code") == code]
+        if len(matches) != 1:
+            continue
+        action = dict(matches[0])
+        del action["code"]
+        if check_action(action, button=True):
+            continue
+        args = action["args"]
+        if args.get("device_id") != subject:
+            continue
+        group = groups.setdefault((process, action["command"], action["label"]), {})
+        group.setdefault(_argument_key(args), dict(args))
+    return tuple(CondButton(*key, tuple(group.values()), tuple(group)) for key, group in groups.items())
+
+
 @dataclass(frozen=True)
 class RunView:
     """Готовое к отрисовке представление пульта (без Qt)."""
@@ -89,6 +137,8 @@ class RunView:
     detail_text: str
     indicators_text: str
     fault_text: str
+    cond_buttons: tuple[CondButton, ...] = ()
+    cond_enabled: bool = False
     gate_text: str = ""  # подпись «гейт выключен»; пусто — гейт включён или лист не пришёл
 
 
@@ -186,7 +236,9 @@ def _fault_text(last_fault: Any) -> str:
     return text
 
 
-def build_view(snapshot: dict[str, Any], busy: bool) -> RunView:
+def build_view(
+    snapshot: dict[str, Any], busy: bool, cond_busy: bool = False, conditions: dict | None = None
+) -> RunView:
     """Собрать представление пульта из снимка листьев ``system.run.*``.
 
     Args:
@@ -230,7 +282,10 @@ def build_view(snapshot: dict[str, Any], busy: bool) -> RunView:
                 lines.append(f"{node}: {reason}" if node else reason)
             start_tooltip = "\n".join(lines)
 
+    groups = _condition_buttons(reasons, conditions) if state in ("not_ready", "fault", "running") else ()
     return RunView(
+        cond_buttons=groups,
+        cond_enabled=bool(groups) and not busy and not cond_busy,
         state_text=state_text,
         level=level,
         start_enabled=start_allowed and state == "ready" and not busy,
@@ -296,7 +351,17 @@ class RunControlWidget(QWidget):
         self._stop_btn = self._make_button("RunStopButton", "ОСТАНОВИТЬ", "stop")
         self._ack_btn = self._make_button("RunAckButton", "Квитировать", "ack")
 
-        top = QHBoxLayout()
+        self._conditions: dict[str, dict[str, list]] = {}
+        self._cond_widgets: list[QPushButton] = []
+        self._groups: tuple[CondButton, ...] = ()
+        self._active_group: CondButton | None = None
+        self._refusal_group: CondButton | None = None
+        self._pending: set[int] = set()
+        self._cond_seq = 0
+        self._cond_timer = QTimer(self)
+        self._cond_timer.setSingleShot(True)
+        self._cond_timer.timeout.connect(self._condition_timeout)
+        top = self._top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.addWidget(self._state_label)
         top.addWidget(self._gate_label)
@@ -370,9 +435,109 @@ class RunControlWidget(QWidget):
 
     # -- Команды -------------------------------------------------------------
 
+    def apply_conditions(self, path: str, value: Any) -> None:
+        """Подписка на <процесс>.conditions.<прибор>, включая начальный снимок и удаления."""
+        process, _, subject = path.partition(".conditions.")
+        if not process or not subject:
+            return
+        if isinstance(value, list):
+            self._conditions.setdefault(process, {})[subject] = value
+        elif process in self._conditions:
+            devices = self._conditions[process]
+            devices.pop(subject, None)
+            if not devices:
+                del self._conditions[process]
+        self._render()
+
+    def _render_conditions(self, view: RunView) -> None:
+        if self._groups != view.cond_buttons:
+            for button in self._cond_widgets:
+                button.setEnabled(False)
+                self._top.removeWidget(button)
+                button.hide()
+                button.setParent(None)
+                button.deleteLater()
+            self._cond_widgets.clear()
+            self._groups = view.cond_buttons
+            if self._refusal_group is not None and self._refusal_group not in self._groups:
+                self._refusal_group = None
+                self._refusal = ""
+            if self._active_group is not None and self._active_group not in self._groups:
+                # Устарел текст ответа, но уже отправленные команды ещё выполняются.
+                self._active_group = None
+            for group in self._groups:
+                button = QPushButton(group.label.replace("&", "&&"))
+                button.setObjectName("RunConditionButton")
+                button.clicked.connect(lambda _checked=False, g=group: self._send_condition(g))
+                self._top.insertWidget(self._top.indexOf(self._start_btn), button)
+                self._cond_widgets.append(button)
+        for button in self._cond_widgets:
+            button.setEnabled(view.cond_enabled)
+
+    def _send_condition(self, group: CondButton) -> None:
+        if self._busy or self._pending or group not in self._groups:
+            return
+        self._refusal_group = group
+        send = getattr(self._commands, "process_command_async", None)
+        if not callable(send):
+            self._refusal = _TEXT_NO_LINK
+            self._render()
+            return
+        self._refusal = ""
+        self._active_group = group
+        self._cond_seq += 1
+        seq = self._cond_seq
+        self._pending = set(range(len(group.args)))
+        self._cond_timer.start(BUSY_SAFETY_MS)
+        self._render()
+        for index, args in enumerate(group.args):
+            if seq != self._cond_seq or index not in self._pending:
+                break
+            if self._active_group is None:
+                # Синхронный ответ мог сменить состав группы прямо внутри send().
+                self._pending.difference_update(range(index, len(group.args)))
+                if not self._pending:
+                    self._finish_condition()
+                self._render()
+                break
+
+            def accept(reply: Any, i: int = index) -> None:
+                if shiboken6.isValid(self) and seq == self._cond_seq and i in self._pending:
+                    body = unwrap_reply(reply)
+                    failed = isinstance(reply, dict) and reply.get("success") is False
+                    if self._active_group is not None and (
+                        failed or body.get("status") not in ("ok", "queued", "accepted")
+                    ):
+                        self._refusal = f"{group.label}: {body.get('message') or 'нет ответа'}"
+                    self._pending.remove(i)
+                    if not self._pending:
+                        self._finish_condition()
+                    self._render()
+
+            try:
+                send(group.process, group.command, dict(args), accept)
+            except Exception:
+                self._refusal = _TEXT_NO_LINK
+                self._pending.discard(index)
+                if not self._pending:
+                    self._finish_condition()
+                self._render()
+
+    def _finish_condition(self) -> None:
+        self._cond_timer.stop()
+        self._pending.clear()
+        self._active_group = None
+
+    def _condition_timeout(self) -> None:
+        if self._active_group is not None:
+            self._refusal = f"{self._active_group.label}: нет ответа"
+        self._finish_condition()
+        self._render()
+
     def _on_click(self, kind: str) -> None:
         if self._busy:
             return
+        self._refusal_group = None
         if self._commands is None:
             self._refusal = _TEXT_NO_LINK
             self._render()
@@ -442,7 +607,8 @@ class RunControlWidget(QWidget):
     # -- Отрисовка -----------------------------------------------------------
 
     def _render(self) -> None:
-        view = build_view(self._snapshot, self._busy)
+        view = build_view(self._snapshot, self._busy, bool(self._pending), self._conditions)
+        self._render_conditions(view)
 
         self._state_label.setText(view.state_text)
         if view.level != self._level:

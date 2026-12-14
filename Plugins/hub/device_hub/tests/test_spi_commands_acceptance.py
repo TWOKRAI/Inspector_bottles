@@ -433,6 +433,11 @@ class PlainObjectDriver:
     """Простой объект: ни ``set_degraded``, ни ``stop_unconfirmed``, ни ``stop_aware``, ни ``request_disconnect``."""
 
     kind = "plain"
+    CONDITION_CODES = {}
+    CONDITION_ACTIONS = {}
+
+    def conditions(self) -> list[dict]:
+        return []
 
     def __init__(self, entry: Any, protocol: Any = None) -> None:
         self.entry = entry

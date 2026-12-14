@@ -372,7 +372,9 @@ def test_unprotected_stop_reason(make_rig: Callable[..., _Rig]) -> None:
     rig = make_rig(marked=False)
     text = "СТОП не защищён: очередь команд приборов не снимается (device_io)"
 
-    assert rig.plugin.readiness(rig.ctx) == [{"severity": "failure", "reason": text}]
+    assert rig.plugin.readiness(rig.ctx) == [
+        {"severity": "failure", "reason": text, "code": "config.invalid", "subject": rig.ctx.process_name}
+    ]
     assert rig.orch.readiness_snapshot(announced=True)["ready"] is False
     errors = rig.lines.matching("ERROR", text)
     assert len(errors) == 1, errors

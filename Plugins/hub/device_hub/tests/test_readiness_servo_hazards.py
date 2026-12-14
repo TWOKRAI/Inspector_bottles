@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import sys
 import threading
+from types import SimpleNamespace
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -54,13 +55,20 @@ _LOCK_TYPES = (type(threading.Lock()), type(threading.RLock()))
 
 
 def _off(dev_id: str, severity: str) -> dict:
-    return {"severity": severity, "reason": f"{dev_id}: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"}
+    return {
+        "severity": severity,
+        "code": "servo.off",
+        "subject": dev_id,
+        "reason": f"{dev_id}: серво выключено — нажмите «Серво ВКЛ»",
+    }
 
 
 def _locked(dev_id: str, severity: str) -> dict:
     return {
         "severity": severity,
-        "reason": f"{dev_id}: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»",
+        "code": "servo.locked",
+        "subject": dev_id,
+        "reason": f"{dev_id}: движение заблокировано — нажмите «Серво ВКЛ»",
     }
 
 
@@ -71,6 +79,15 @@ class ServoDouble(Double):
         super().__init__(entry, protocol)
         self.servo: str | None = "off"
         self.servo_calls = 0
+        self._servo_policy = entry.params.get("servo_off_running", "stop")
+        self.motion = SimpleNamespace(park_keep_view=lambda: False, park_failed=False, operation_hold=None)
+
+    CONDITION_CODES = RobotDriverV2.CONDITION_CODES
+    conditions = RobotDriverV2.conditions
+
+    @property
+    def _state(self):
+        return self.motion
 
     def servo_state(self) -> str | None:
         self.servo_calls += 1
@@ -191,11 +208,9 @@ def test_readiness_survives_concurrent_servo_dict_churn(make_hub: Callable[..., 
     def churn() -> None:
         while not stop.is_set():
             for key in keys:
-                plugin._servo_run_stop[key] = True
-                plugin._servo_drivers[key] = ghost
+                plugin._cond_drivers[key] = ghost
             for key in keys:
-                plugin._servo_drivers.pop(key, None)
-                plugin._servo_run_stop.pop(key, None)
+                plugin._cond_drivers.pop(key, None)
             rounds[0] += 1
 
     old_interval = sys.getswitchinterval()
@@ -301,7 +316,7 @@ def test_two_robots_reason_per_device(make_hub: Callable[..., HubScene]) -> None
 
 @pytest.mark.parametrize("after", ["off", "locked"])
 def test_c20_servo_change_between_hub_reads_keeps_reason(make_hub: Callable[..., HubScene], after: str) -> None:
-    """``servo_state() == "ready"``, затем (между чтениями) серво стало ``after`` и ``park_keep_latched()`` — False:
+    """``servo_state() == "ready"``, затем (между чтениями) серво стало ``after`` и ``park_keep_view()`` — False:
     хаб перечитывает ``servo_state()`` и отдаёт причину ``after``, а не ``[]``."""
     sc = make_hub([("r_a", {"servo_off_running": "warning"})], state=PluginState.RUNNING)
     drv = sc.drivers["r_a"]
@@ -316,7 +331,7 @@ def test_c20_servo_change_between_hub_reads_keeps_reason(make_hub: Callable[...,
         drv.servo = after  # «ВЫКЛ» оператора снял мягкую защёлку: вида keep больше нет
         return False
 
-    drv.park_keep_latched = operator_between  # type: ignore[attr-defined]
+    drv.motion.park_keep_view = operator_between  # type: ignore[attr-defined]
     got = sc.readiness()
     assert seen == ["ready"]  # не-вакуумность: второе чтение было, первое видело "ready"
     expected = _off("r_a", "out_of_spec") if after == "off" else _locked("r_a", "out_of_spec")
@@ -327,7 +342,7 @@ def test_c20_servo_change_between_hub_reads_keeps_reason(make_hub: Callable[...,
 
 
 def test_resume_skips_device_operator_disconnected(make_hub: Callable[..., HubScene]) -> None:
-    """Желание «подключать» снято («Отключить»), драйвер ещё в ``_servo_drivers``: ``resume`` его не трогает."""
+    """Желание «подключать» снято («Отключить»), драйвер ещё в ``_cond_drivers``: ``resume`` его не трогает."""
     sc = make_hub([("r_a", {}), ("r_b", {})], state=PluginState.PAUSED)
     calls: list[str] = []
     for dev_id in ("r_a", "r_b"):
@@ -337,7 +352,7 @@ def test_resume_skips_device_operator_disconnected(make_hub: Callable[..., HubSc
         sc.start_worker(dev_id)
     sc.wait_readiness([_off("r_a", "failure"), _off("r_b", "failure")], _WAIT_S)  # оба драйвера серво записаны
     sc.plugin._desired_connected["r_a"] = False  # «Отключить» пишет желание раньше, чем уходит воркер
-    assert "r_a" in sc.plugin._servo_drivers  # не-вакуумность: драйвер ещё виден resume
+    assert "r_a" in sc.plugin._cond_drivers  # не-вакуумность: драйвер ещё виден resume
 
     bounded(lambda: sc.plugin.resume(sc.ctx))
 

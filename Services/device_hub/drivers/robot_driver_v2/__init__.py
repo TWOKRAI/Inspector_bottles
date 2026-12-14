@@ -32,6 +32,17 @@ class RobotDriverV2(StopMixin, JogMixin, ProgramMixin, JobMixin, ParamMixin, Ops
 
     pause_requires_echo = True
     ASYNC_OPS = frozenset({"enqueue_job", "return_job"})
+    CONDITION_CODES = {
+        "servo.off": "серво выключено",
+        "servo.locked": "движение заблокировано",
+        "park.failed": "не дошёл домой при остановке",
+        "operation.unresolved": "нужна сверка результата операции",
+    }
+    CONDITION_ACTIONS = {
+        "servo.off": {"op": "servo", "args": {"on": True}, "label": "Серво ВКЛ"},
+        "servo.locked": {"op": "servo", "args": {"on": True}, "label": "Серво ВКЛ"},
+        "park.failed": {"op": "park", "args": {}, "label": "Домой"},
+    }
     OP_SPECS = ROBOT_V2_OPS  # описания операций _OPS (SPI хаба)
     stop_aware = True  # получает стоп фазы 1 остановки: request_stop (StopMixin)
     pause_action = ("stop", {"level": "SOFT"})  # ОСТАНОВИТЬ: стоп SOFT (решение владельца 2026-11-16, ADR-DH-015)

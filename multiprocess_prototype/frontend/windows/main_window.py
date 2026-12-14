@@ -676,6 +676,7 @@ class MainWindow(QMainWindow):
 
         # Пульт запуска: восемь листьев system.run.* (вид run_view PM; last_fault приходит листом целиком).
         bindings.bind_fanout("system.run.*", self._run_control.apply_leaf, owner=self._run_control)
+        bindings.bind_fanout("*.conditions.*", self._run_control.apply_conditions, owner=self._run_control)
 
     # -- Обратная совместимость (старый API) --
 

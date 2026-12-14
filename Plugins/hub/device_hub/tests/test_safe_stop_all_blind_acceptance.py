@@ -356,7 +356,12 @@ def test_harness_unprotected_stop_command_gives_readiness_reason(
     _hide_preempts(rig, monkeypatch, "robot_park_all")
     rig.start_hub()
     assert rig.plugin.readiness(rig.ctx) == [
-        {"severity": "failure", "reason": "СТОП не защищён: очередь команд приборов не снимается (robot_park_all)"}
+        {
+            "severity": "failure",
+            "code": "config.invalid",
+            "subject": rig.ctx.process_name,
+            "reason": "СТОП не защищён: очередь команд приборов не снимается (robot_park_all)",
+        }
     ]
 
 
@@ -747,6 +752,8 @@ def test_9_command_is_in_stop_protection_check(make_rig: Callable[..., _Rig], mo
         {
             "severity": "failure",
             "reason": "СТОП не защищён: очередь команд приборов не снимается (device_safe_stop_all)",
+            "code": "config.invalid",
+            "subject": rig.ctx.process_name,
         }
     ]
 

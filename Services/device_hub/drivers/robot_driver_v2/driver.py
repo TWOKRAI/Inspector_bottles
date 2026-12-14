@@ -177,6 +177,10 @@ class _RobotDriverCore(BaseDeviceDriver):
         super().__init__(entry, protocol, clock=clock, sleep=sleep)
         params: Mapping[str, Any] = getattr(entry, "params", None) or {}
         self._params = params
+        policy = params.get("servo_off_running")
+        self._servo_policy = "warning" if policy == "warning" else "stop"
+        if policy not in (None, "stop", "warning"):
+            self.config_warnings = ("params.servo_off_running негоден — в работе остановка",)
 
         cfg: dict[str, Any] = {key: params[key] for key in _CLIENT_KEYS if key in params}
         if "client_poll_interval_s" in params:
@@ -332,6 +336,38 @@ class _RobotDriverCore(BaseDeviceDriver):
         transport = self._transport
         return self._ready and transport is not None and bool(transport.is_connected)
 
+    def conditions(self) -> list[dict]:
+        """Причины готовности робота. Не дожидаемся такта и не читаем транспорт."""
+        result = []
+        state = self.servo_state()
+        soft = state == "ready" and self._state.park_keep_view()
+        if state == "ready":
+            # C20. Выключение между чтениями могло снять мягкую защёлку.
+            state = "locked" if soft else self.servo_state()
+        if state in ("off", "locked"):
+            code = f"servo.{state}"
+            result.append(
+                {
+                    "code": code,
+                    "text": f"{self.entry.id}: {self.CONDITION_CODES[code]} — нажмите «Серво ВКЛ»",
+                    "on_run": self._servo_policy,
+                    "blocks_start": not soft and self.run_start_action != ("servo", {"on": True}),
+                }
+            )
+        hold = self._state.operation_hold
+        if hold:
+            text = f"{self.CONDITION_CODES['park.failed']}, {hold}" if self._state.park_failed else hold
+            return [{"code": "operation.unresolved", "text": f"{self.entry.id}: {text}", "on_run": "stop"}]
+        if self._state.park_failed:
+            result.append(
+                {
+                    "code": "park.failed",
+                    "text": f"{self.entry.id}: {self.CONDITION_CODES['park.failed']}",
+                    "on_run": "warning",
+                }
+            )
+        return result
+
     def servo_state(self) -> str | None:
         """Серво робота (2.15a): ``"ready"`` | ``"off"`` | ``"locked"``; связи нет — None. Без замков и ввода-вывода.
 
@@ -348,26 +384,24 @@ class _RobotDriverCore(BaseDeviceDriver):
     def park_keep_latched(self) -> bool:
         """Стоит мягкая защёлка park, оставившего серво (R215 Д6): ``True`` — START её снимет. Без замков и I/O.
 
-        Хаб читает её в ``readiness`` при ``servo_state() == "ready"`` в работе: «Домой» в «Работает» оставил серво,
+        В ``conditions`` при ``servo_state() == "ready"`` в работе «Домой» в «Работает» оставил серво,
         но движение заблокировано до «серво ВКЛ» или START. Строгая защёлка (подключение, «ВЫКЛ» оператора) —
-        ``False``: её вид ``servo_state()`` уже ``"locked"``. Временная частная способность серво (уйдёт с N7).
+        ``False``: её вид ``servo_state()`` уже ``"locked"``.
         """
         return self._state.park_keep_view()
 
+    @staticmethod
+    def _run_start_args_ok(op: str, args: dict) -> bool:
+        return op != "servo" or (set(args) == {"on"} and type(args["on"]) is bool)
+
     def on_run_start(self) -> dict | None:
-        """START (2.15c): снять защёлку park, оставившего серво (``params.servo_off_on_stop: false``).
-
-        -> ``{"status": "ok", "released": bool}``: ``True`` — защёлка park вида keep стояла и TLM_SERVO = 1 по
-        последнему такту, снята; ``False`` — ничего не изменено (защёлки нет, она от подключения или «ВЫКЛ» оператора,
-        серво не 1). Записей роботу нет; только память, одна секция замка состояния (зовёт ``resume`` хаба под замком
-        сверки оркестратора). Включение серво на START — 2.15d.
-
-        C19 (ревью ветки): связи нет (``is_connected`` ложно, в том числе транспорт упал при ``_ready``) — не снимает,
-        ``released: False``. Последний TLM_SERVO тогда старый: после переподключения задание ушло бы роботу.
-        """
-        if not self.is_connected:
-            return {"status": "ok", "released": False}
-        return {"status": "ok", "released": self._state.release_park_keep()}
+        """Снять только мягкую защёлку при живой связи и исполнить действие рецепта, если есть."""
+        if self._state.operation_hold or self._state.park_failed:
+            return {"status": "error", "message": self._state.operation_hold or "возврат домой не подтверждён"}
+        released = self.is_connected and self._state.release_park_keep()
+        if self.run_start_action is not None:
+            return super().on_run_start()
+        return {"status": "ok", "released": released}
 
     @property
     def state(self) -> RobotState:

@@ -26,6 +26,7 @@ from .breaker import (
     CircuitBreaker,
 )
 from .codes import FRAMEWORK_CODES, is_valid_code, merge_codes
+from .link_state import LinkState
 from .schema import (
     HEALTH_FIELDS,
     LAST_ERROR_KEYS,
@@ -49,6 +50,7 @@ from .state import (
 
 __all__ = [
     # contract / schema
+    "LinkState",
     "HealthStatus",
     "HealthField",
     "LastErrorKey",

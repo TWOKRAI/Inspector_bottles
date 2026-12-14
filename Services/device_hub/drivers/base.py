@@ -20,12 +20,14 @@ import threading
 from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 import time
 from typing import Any, ClassVar
 
 from multiprocess_framework.modules.base_manager import BaseManager, ObservableMixin
+from multiprocess_framework.modules.process_module.health import FRAMEWORK_CODES, check_action, merge_codes
 from multiprocess_framework.modules.logger_module import get_std_logger
 from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow
 from Services.device_hub.operation_gate import ordered_key_number
@@ -84,6 +86,7 @@ class OperationLedger:
         self.token: str = ""  # nosec B105 — пустой идентификатор закрытого прогона
         self.revoked = OperationLease(clock, 0.0)
         self.revoked.set()
+        self.unresolved_reason = ""  # Сверка после unknown. Смена допуска и park не являются сверкой.
         self._high = 0
         self._tickets: set[str] = set()
         self.observers: dict[str, OperationReceipt] = {}
@@ -100,6 +103,8 @@ class OperationLedger:
         if not all(type(v) is str and v.strip() and len(v) <= 128 for v in (owner, arm, token)):
             return False
         if type(until) not in (int, float) or not math.isfinite(until) or until <= self.clock():
+            return False
+        if self.unresolved_reason:
             return False
         if token == self.token:
             if (owner, arm) != (self.owner, self.arm) or not self.accepting():
@@ -140,7 +145,7 @@ class OperationLedger:
         def refuse(code: str, stage: str = "refused") -> tuple[None, dict]:
             if stage == "unknown":
                 # Противоречие ключа обнаруживается и при предварительной проверке до admit.
-                self.close(code)
+                self.hold(code)
             return None, dict(
                 status="error",
                 stage=stage,
@@ -213,8 +218,13 @@ class OperationLedger:
         if len(self._finished) > 64:
             self._finished.popitem(last=False)
         if stage == "unknown":
-            self.revoked.set()
+            self.hold(reason)
         return True
+
+    def hold(self, reason: str) -> None:
+        """Сохранить первую неопределённость до сверки даже при последующей остановке."""
+        self.unresolved_reason = self.unresolved_reason or reason
+        self.close(self.unresolved_reason)
 
     def close(self, reason: str) -> None:
         """Снятие из очереди делает исполнитель под этим же замком. Финал в полёте определяет он."""
@@ -228,7 +238,7 @@ class OperationLedger:
             arm=self.arm,
             run_token=self.token,
             accepting=self.accepting(),
-            closed_reason=self.closed_reason,
+            closed_reason=self.unresolved_reason or self.closed_reason,
             active=[entry[2] for entry in self._active.values()],
         )
 
@@ -256,14 +266,20 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
     # Умолчания контракта ``DeviceDriver`` (``Services/device_hub/spi.py``). Атрибуты класса, не ``property``:
     # подкласс вправе присвоить имя в ``__init__`` или перекрыть его своим свойством.
     OP_SPECS: ClassVar[tuple[OpSpec, ...]] = ()
+    CONDITION_CODES: ClassVar[Mapping[str, str]] = {}
+    CONDITION_ACTIONS: ClassVar[Mapping[str, dict]] = {}
+    config_warnings: tuple[str, ...] = ()
+
+    def conditions(self) -> list[dict]:
+        """Текущие условия готовности. Чтение снимка не захватывает замки."""
+        return []
+
     pause_requires_echo: ClassVar[bool] = False
     ASYNC_OPS: ClassVar[frozenset[str]] = frozenset()
     stop_aware: ClassVar[bool] = False  # True — драйвер получает стоп фазы 1 остановки (request_stop)
     # Действие паузы: (операция из PAUSE_OPS, аргументы) или None — драйвер паузой не останавливается (ADR-DH-015)
     pause_action: ClassVar[tuple[str, dict] | None] = None
-    # Способность «включить серво в начале прогона» (2.15, объявление для 2.15c/2.15d): вне Protocol SPI, как
-    # ``pause_action``; хаб читает её через ``getattr``. Умолчание — не включать
-    servo_on_start: bool = False
+    run_start_action: tuple[str, dict] | None = None
     transport: Any = None  # транспорт регистров или None
     disconnect_pending: bool = False  # «Отключить» нажато, disconnect() не кончился (C-29)
     stop_unconfirmed: bool = False
@@ -287,6 +303,11 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         ObservableMixin.__init__(self)
         self.entry = entry
         self.protocol = protocol
+        params = getattr(entry, "params", None)
+        if isinstance(params, dict) and "on_run_start" in params:
+            self.run_start_action = self._parse_run_start(params["on_run_start"])
+            if self.run_start_action is None:
+                logger.warning("прибор '%s': params.on_run_start негоден — действия при пуске нет", entry.id)
         self._clock = clock or time.monotonic
         self._sleep = sleep or time.sleep
         specs = {spec.name: spec for spec in self.OP_SPECS if spec.name in self.ASYNC_OPS}
@@ -333,6 +354,7 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
             key = args.get(ledger.specs[op].result_key)
             if not prior:
                 if key in ledger.observers:
+                    ledger.hold("operation.concurrent")
                     receipt.prior = dict(status="error", stage="unknown", reason_code="operation.concurrent")
                 else:
                     ledger.observers[key] = receipt
@@ -386,8 +408,25 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
                 f"драйверу с request_stop"
             )
         cls._check_pause_action()
+        cls._check_conditions()
         if not cls.ASYNC_OPS <= {s.name for s in cls.OP_SPECS if s.result_key}:
             raise TypeError("async operation must declare a key and output")
+
+    @classmethod
+    def _check_conditions(cls) -> None:
+        if not isinstance(cls.CONDITION_CODES, Mapping) or not isinstance(cls.CONDITION_ACTIONS, Mapping):
+            raise TypeError(f"{cls.__name__}: ожидались словари условий и действий")
+        try:
+            merge_codes(FRAMEWORK_CODES, cls.CONDITION_CODES)
+        except ValueError as exc:
+            raise TypeError(f"{cls.__name__}: {exc}") from exc
+        for code, action in cls.CONDITION_ACTIONS.items():
+            if code not in cls.CONDITION_CODES or type(action) is not dict or set(action) != {"op", "args", "label"}:
+                raise TypeError(f"{cls.__name__}: неверное действие для {code!r}")
+            button = {"command": action["op"], "args": action["args"], "label": action["label"]}
+            errors = check_action(button, {spec.name for spec in cls.OP_SPECS}, button=True)
+            if errors or "device_id" in action["args"]:
+                raise TypeError(f"{cls.__name__}: {code}: {errors or 'адрес прибора задаёт хаб'}")
 
     @classmethod
     def _check_pause_action(cls) -> None:
@@ -488,26 +527,32 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
     def servo_state(self) -> str | None:
         """Состояние серво (2.15a): ``"ready"`` | ``"off"`` | ``"locked"`` или None. Умолчание — None: у вида нет серво.
 
-        Module contract: lite — способность вне Protocol SPI (как ``pause_action``): хаб читает её через ``getattr``,
-        драйвер не от базы её может не иметь. Без ввода-вывода и без замков: зовёт поток снимка готовности (~2 Гц),
-        а контракт хука ``readiness`` замки запрещает (``Plugins/hub/device_hub/DECISIONS.md``).
+        Данные для конкретного драйвера. Хаб читает только conditions().
         """
         return None
 
-    def park_keep_latched(self) -> bool:
-        """Стоит защёлка park, которую снимет START (R215 Д6). Умолчание — False: у вида такой защёлки нет.
+    def _parse_run_start(self, raw: Any) -> tuple[str, dict] | None:
+        """Действие адресовано своему прибору. Проверка аргументов операции принадлежит драйверу."""
+        if type(raw) is not dict or set(raw) - {"op", "args"}:
+            return None
+        op = raw.get("op")
+        args = {} if raw.get("args") is None else raw["args"]
+        if check_action({"command": op, "args": args}, {spec.name for spec in self.OP_SPECS}):
+            return None
+        if "device_id" in args or not self._run_start_args_ok(op, args):
+            return None
+        return op, dict(args)
 
-        Способность вне Protocol SPI, как ``servo_state``: хаб читает её через ``getattr`` в ``readiness``. Без
-        ввода-вывода и без замков (поток снимка готовности). Временная частная вставка серво — уйдёт в драйвер с N7.
-        """
-        return False
+    @staticmethod
+    def _run_start_args_ok(op: str, args: dict) -> bool:
+        return True
 
     def on_run_start(self) -> dict | None:
-        """Действие драйвера в начале прогона (объявление для 2.15c/2.15d): ответ операции или None — действия нет.
-
-        Умолчание — None. Способность вне Protocol SPI, как ``servo_state``.
-        """
-        return None
+        """Исполнить объявленную операцию через тот же контракт, что у обычной команды."""
+        if self.run_start_action is None:
+            return None
+        op, args = self.run_start_action
+        return self.call(op, dict(args))
 
     # ------------------------------------------------------------------ #
     # Stats и snapshot

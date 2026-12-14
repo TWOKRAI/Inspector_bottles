@@ -31,6 +31,7 @@ from multiprocess_framework.modules.base_manager import open_scope
 from multiprocess_framework.modules.state_store_module.core.freshness import FRESH_KEY, stamp
 from multiprocess_framework.modules.base_manager.interfaces import CloseReport, IScope
 from multiprocess_framework.modules.error_module.interfaces import SubsystemStartFailed
+from multiprocess_framework.modules.process_module.health import LinkState, check_action
 from multiprocess_framework.modules.process_module.plugins import (
     ExecutionMode,
     PluginContext,
@@ -71,9 +72,6 @@ TEXT_STOP_UNCONFIRMED = "стоп не подтверждён роботом"
 # Постоянные тексты хуков run-state (R8: без входных значений)
 TEXT_STATE_UNAVAILABLE = "device_hub: состояние устройств недоступно"
 TEXT_PAUSE_FAILED = "pause: сбой останова устройств"
-# Причины серво робота (2.15a2): ``{id}`` — id устройства; текст — контракт шапки GUI (2.15b)
-TEXT_SERVO_OFF = "{id}: серво выключено — нажмите «Серво ВКЛ» на вкладке «Пульт»"
-TEXT_SERVO_LOCKED = "{id}: движение заблокировано — нажмите «Серво ВКЛ» на вкладке «Пульт»"
 # Часы плагина: возраст связи. Модульное имя — точка подмены в тестах; срок ``pause_all`` берёт
 # ``time.monotonic()`` (часы менеджера)
 _clock = time.monotonic
@@ -319,14 +317,11 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # ``params.conn_stale_s`` устройства; пишет tick-воркер, читает ``readiness`` (``.get``, без замков)
         self._tick_ok_at: dict[str, float] = {}
         self._conn_stale_s: dict[str, float] = {}
-        # Серво (2.15a2): драйвер подключённого устройства по id (его ``servo_state`` читает ``readiness``) и степень
-        # причины серво в работе по ``params.servo_off_running`` (True — ``failure``: ``"stop"``, нет ключа и негодное;
-        # False — ``out_of_spec``: только ``"warning"``, F2). Пишет ``_set_conn`` при переходе в ``connected`` до записи
-        # снимка, снимает ``cmd_device_remove``; ``readiness`` читает ``.get`` без замков
-        self._servo_drivers: dict[str, Any] = {}
-        self._servo_run_stop: dict[str, bool] = {}
+        # Ссылка ставится до connected. Читатель готовности не захватывает замок реестра.
+        self._cond_drivers: dict[str, Any] = {}
+        self._cond_epochs: dict[str, object] = {}
         # Идёт ``pause()``: ``PAUSED`` оркестратор ставит только после возврата хука, а снимок готовности читает
-        # причины раньше — в окне хука причина серво блокирует, как в паузе
+        # причины раньше — в окне хука причина блокирует, как в паузе
         self._pausing = False
         # Устройства рецепта в порядке рецепта; перезаписывается целым кортежем (start, cmd_device_sync_set)
         self._recipe_ids: tuple[str, ...] = ()
@@ -620,47 +615,34 @@ class DeviceHubPlugin(ProcessModulePlugin):
         self._manager.request_stop_all_begin(deadline)
 
     def readiness(self, ctx: PluginContext) -> list[dict]:
-        """Причины неготовности: устройства рецепта, которые оператор не отключал, но связи с ними нет (Task 2.2a).
-
-        Зовётся из потока снимка готовности (~2 Гц): БЕЗ ``_workers_lock``, ``_registry_lock`` и ввода-вывода —
-        только ``.get`` по снимку соединений (его пишет ``_set_conn``), по ``_desired_connected`` и по возрасту связи.
-        Для каждого ``id`` из ``_recipe_ids`` с желанием «подключать»: ``connected`` — причины нет, КРОМЕ случая, когда
-        у устройства задан ``params.conn_stale_s`` и с последнего успешного ``drv.tick`` прошло больше —
-        ``failure`` «<id>: нет обновления связи»; ``error`` / ``failed`` — ``failure`` «<id>: ошибка связи»; иначе
-        (в том числе нет записи) — ``failure`` «<id> не подключено». Порядок — как в рецепте. Дребезга нет по замыслу:
-        любой обрыв связи — потеря готовности. Возраст — только по успешному такту (``_tick_ok_at``): повторная запись
-        ``connected`` кем угодно его не освежает; порог выключен, пока ``conn_stale_s`` не задан (ADR-PH-004).
-        ``connected`` без причины возраста — ещё причина серво (``_servo_reason``, 2.15a2): серво ``off`` / ``locked``
-        у драйвера из ``_servo_drivers``, а в работе (``RUNNING``, не ``pause()``) ещё ``ready`` с защёлкой park,
-        которую снимет START (R215 Д6: «Домой» в «Работает» — «движение заблокировано»); ``failure`` вне ``RUNNING``
-        и во время ``pause()``, в работе — по ``servo_off_running``.
-        Не бросает: сбой чтения — один ``failure`` с постоянным текстом; в лог идёт только первый сбой серии.
-        До ``configure`` — ``[]``.
-        """
+        """Причины в порядке рецепта. Чтение снимка и условий драйвера без замков и ввода-вывода."""
         try:
             snapshot = getattr(self, "_conn_snapshot", {})
             desired = getattr(self, "_desired_connected", {})
-            reasons: list[dict] = []
-            for text in getattr(self, "_stop_protection_reasons", ()):
-                reasons.append({"severity": "failure", "reason": text})
+            reasons = [
+                {"severity": "failure", "reason": text, "code": "config.invalid", "subject": ctx.process_name}
+                for text in getattr(self, "_stop_protection_reasons", ())
+            ]
             for dev_id in getattr(self, "_recipe_ids", ()):
-                if not desired.get(dev_id):  # оператор отключил вручную (False) или желания ещё нет (None)
+                if not desired.get(dev_id):
                     continue
-                conn = snapshot.get(dev_id)
-                if conn == "connected":
+                link = from_hub_conn(snapshot.get(dev_id, "disconnected"))
+                if link is not LinkState.UP:
+                    code, text = {
+                        LinkState.DOWN: ("link.down", f"{dev_id} не подключено"),
+                        LinkState.CONNECTING: ("link.down", f"{dev_id}: подключается"),
+                        LinkState.DISCONNECTING: ("link.down", f"{dev_id}: отключается"),
+                        LinkState.FAILED: ("link.failed", f"{dev_id}: ошибка связи"),
+                        LinkState.ERROR: ("link.error", f"{dev_id}: ошибка связи"),
+                    }[link]
+                else:
                     limit = self._conn_stale_s.get(dev_id)
                     ok_at = self._tick_ok_at.get(dev_id)
-                    if limit is not None and ok_at is not None and _clock() - ok_at > limit:
-                        reasons.append({"severity": "failure", "reason": f"{dev_id}: нет обновления связи"})
+                    if limit is None or ok_at is None or _clock() - ok_at <= limit:
+                        reasons.extend(self._driver_reasons(dev_id))
                         continue
-                    servo = self._servo_reason(dev_id)
-                    if servo is not None:
-                        reasons.append(servo)
-                    continue
-                if conn in ("error", "failed"):
-                    reasons.append({"severity": "failure", "reason": f"{dev_id}: ошибка связи"})
-                else:
-                    reasons.append({"severity": "failure", "reason": f"{dev_id} не подключено"})
+                    code, text = "link.stale", f"{dev_id}: нет обновления связи"
+                reasons.append({"severity": "failure", "reason": text, "code": code, "subject": dev_id})
             if getattr(self, "_readiness_fault_logged", False):  # серия сбоев кончилась: следующий сбой — снова в лог
                 self._readiness_fault_logged = False
             return reasons
@@ -674,82 +656,55 @@ class DeviceHubPlugin(ProcessModulePlugin):
                     pass
             return [{"severity": "failure", "reason": TEXT_STATE_UNAVAILABLE}]
 
-    def _servo_reason(self, dev_id: str) -> dict | None:
-        """Причина серво подключённого устройства (2.15a2) или ``None``.
-
-        Драйвер — из ``_servo_drivers`` (пишет ``_set_conn``), не ``get_driver`` (замок реестра). ``servo_state`` —
-        способность вне Protocol SPI, как ``pause_action``: драйвер не от базы без неё причины не даёт.
-        ``"off"`` / ``"locked"`` -> ``TEXT_SERVO_OFF`` / ``TEXT_SERVO_LOCKED``. R215 Д6: ``"ready"`` в работе
-        (``RUNNING``, не ``pause()``) при ``park_keep_latched() is True`` (способность вне Protocol SPI, как
-        ``servo_state``) — тоже ``TEXT_SERVO_LOCKED``: «Домой» оставил серво, но задания отклоняются до «серво ВКЛ»
-        или START; вне работы и во время ``pause()`` такая защёлка причины не даёт (START её снимет). Степень:
-        ``failure``, пока плагин не ``RUNNING`` или идёт ``pause()``; в работе — по ``params.servo_off_running``
-        (``failure`` по умолчанию, пока воркер ключ не прочитал). Без замков и ввода-вывода; исключение драйвера —
-        у ``readiness``.
-        """
-        drv = self._servo_drivers.get(dev_id)
-        fn = getattr(drv, "servo_state", None)
-        st = fn() if callable(fn) else None
+    def _driver_reasons(self, dev_id: str) -> list[dict]:
+        drv = self._cond_drivers.get(dev_id)
+        if drv is None:
+            return []
         running = self.state is PluginState.RUNNING and not self._pausing
-        if st == "ready" and running:
-            # R215 Д6: «Домой» в работе при servo_off_on_stop: false — мягкая защёлка park, причина «заблокировано».
-            # C20 (ревью ветки): мягкой нет — перечитать servo_state(): «ВЫКЛ» оператора между двумя чтениями
-            # снимает мягкую защёлку, и без перечитывания снимок отдал бы [] вместо «off» / «locked».
-            st = "locked" if self._park_keep_latched(drv) else fn()
-        if st == "off":
-            text = TEXT_SERVO_OFF
-        elif st == "locked":
-            text = TEXT_SERVO_LOCKED
-        else:
-            return None
-        if not running:
-            severity = "failure"
-        else:
-            severity = "failure" if self._servo_run_stop.get(dev_id, True) else "out_of_spec"
-        return {"severity": severity, "reason": text.format(id=dev_id)}
+        reasons = []
+        for condition in drv.conditions():
+            code, text, policy = condition["code"], condition["text"], condition["on_run"]
+            blocks = condition.get("blocks_start", True)
+            if (
+                code not in drv.CONDITION_CODES
+                or not isinstance(text, str)
+                or not text.strip()
+                or policy not in ("stop", "warning")
+                or type(blocks) is not bool
+            ):
+                raise ValueError(f"{dev_id}: неверное условие готовности")
+            if running or blocks:
+                severity = "out_of_spec" if running and policy == "warning" else "failure"
+                reasons.append({"severity": severity, "reason": text, "code": code, "subject": dev_id})
+        return reasons
 
-    @staticmethod
-    def _park_keep_latched(drv: Any) -> bool:
-        """``drv.park_keep_latched() is True`` (R215 Д6); способности нет — False. Без замков и ввода-вывода."""
-        fn = getattr(drv, "park_keep_latched", None)
-        return callable(fn) and fn() is True
+    def _register_cond_driver(self, dev_id: str, drv: Any) -> None:
+        """Под замком доставки. Ссылка устанавливается перед connected, публикация идёт снаружи."""
+        self._cond_drivers[dev_id] = drv
 
-    def _register_servo(self, dev_id: str) -> None:
-        """Драйвер устройства и степень его причины серво — для ``readiness`` (2.15a2, ревью круг 1 замечание 1).
-
-        Зовёт ``_set_conn`` при переходе в ``connected`` ДО записи снимка: снимка «связь есть, драйвера серво нет»
-        не бывает (иначе ``readiness`` давал бы ``[]`` до старта воркера, а воркеры создаются после разбора всей
-        очереди соединений). Драйвер — ``get_driver`` (замок реестра здесь, не в ``readiness``; вызывающие
-        ``connected`` замков не держат). Тот же объект — без действия (ключ и WARNING не повторяются). Степень
-        пишется раньше драйвера: в окне между записями ``readiness`` берёт умолчание ``failure``.
-        """
-        manager = getattr(self, "_manager", None)  # менеджер публикует и из своего конструктора
-        drv = manager.get_driver(dev_id) if manager is not None else None
-        if drv is None or self._servo_drivers.get(dev_id) is drv:
-            return
-        params = getattr(getattr(drv, "entry", None), "params", None)
-        value = params.get("servo_off_running") if isinstance(params, dict) else None
-        self._servo_run_stop[dev_id] = self._read_servo_off_running(dev_id, value)
-        self._servo_drivers[dev_id] = drv
-
-    def _read_servo_off_running(self, dev_id: str, value: Any) -> bool:
-        """Ключ ``params.servo_off_running`` при записи драйвера серво (2.15a2): True — серво выключено в работе даёт
-        ``failure`` (остановка), False — ``out_of_spec``.
-
-        ``"warning"`` — False; ``"stop"`` и нет ключа (``None``) — True (F2: умолчание — остановка, рецепт, которому
-        нужно предупреждение, пишет ``"warning"`` явно); иное — True и одна WARNING на запись драйвера: на негодном
-        значении ключ безопасности закрывает (правило 2.7d M1). Сбой лога не мешает записи связи.
-        """
-        if value == "warning":
-            return False
-        if value is None or value == "stop":
-            return True
-        if self._ctx:
+    def _publish_conditions(self, dev_id: str, drv: Any) -> None:
+        actions = []
+        for code, action in drv.CONDITION_ACTIONS.items():
+            name = next(
+                (
+                    name
+                    for name, (source, spec) in self._op_commands.items()
+                    if source.kind == drv.kind and spec.name == action.get("op")
+                ),
+                "",
+            )
+            button = {"command": name, "args": action.get("args"), "label": action.get("label")}
+            errors = check_action(button, self.commands, button=True)
+            if errors or code not in drv.CONDITION_CODES or "device_id" in button["args"]:
+                self._ctx.log_error(f"device_hub: {dev_id}: {code}: {errors or 'неверное действие'}")
+                continue
+            actions.append({**button, "args": {"device_id": dev_id, **button["args"]}, "code": code})
+        self._publish_state(f"devices.conditions.{dev_id}", actions)
+        for warning in getattr(drv, "config_warnings", ()):
             try:
-                self._ctx.log_warning(f"device_hub: {dev_id}: params.servo_off_running негоден — в работе остановка")
-            except Exception:  # no-health: сбой самого лога не должен сорвать запись снимка соединений
+                self._ctx.log_warning(f"device_hub: {dev_id}: {warning}")
+            except Exception:  # no-health: отказ диагностики не мешает публикации соединения
                 pass
-        return True
 
     def pause(self, ctx: PluginContext) -> None:
         """RUNNING -> PAUSED: остановить движение роботов и ленту на месте (Task 2.2a); «домой» (``park``) НЕ зовётся.
@@ -771,7 +726,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         и снимают её очередь. Для участника запуска нужны положительный ответ и отсутствие активных операций.
 
         Флаг ``_pausing`` (2.15a2) ставится первой строкой: ``PAUSED`` оркестратор ставит после возврата хука, а причина
-        серво в окне хука должна блокировать (``failure``). Выход исключением (любым) флаг снимает — степень снова по
+        в окне хука должна блокировать (``failure``). Выход исключением (любым) флаг снимает — степень снова по
         ключу; штатный возврат флаг оставляет до ``resume``.
         """
         self._pausing = True
@@ -809,28 +764,20 @@ class DeviceHubPlugin(ProcessModulePlugin):
             raise
 
     def resume(self, ctx: PluginContext) -> None:
-        """PAUSED -> RUNNING: снимает защёлку park, записей роботу нет (2.15c); включение серво — 2.15d.
-
-        Движение и лента стартуют своими командами (лента — кнопкой пульта, Task 2.2a, П.4): возобновление само
-        оборудование не двигает. Первой строкой снимает флаг ``_pausing`` (2.15a2): иначе причина серво в работе
-        осталась бы ``failure``. Дальше — по ``_recipe_ids`` с желанием «подключать»: драйвер из ``_servo_drivers``
-        (пишет ``_set_conn``), его ``on_run_start`` (способность вне Protocol SPI, как ``servo_state``); ``None`` или
-        способности нет — пропуск; ответ не ``ok`` или исключение — WARNING ``DeviceHubPlugin.resume: <id>: <message
-        или тип исключения>``, обход продолжается. Идёт под замком сверки оркестратора: только память, без
-        ввода-вывода и без замков реестра. НЕ бросает: брошенный хук оставил бы плагин ``PAUSED``, причина серво
-        стала бы ``failure`` и линия встала бы при любом ``servo_off_running``; видимый сигнал неудачи — причина серво
-        2.15a2 (защёлка осталась — ``"locked"`` / ``"off"``). R215 Д6: снятая здесь защёлка park, оставившего серво,
-        причины «движение заблокировано» в работе больше не даёт; строгая защёлка (подключение, «ВЫКЛ» оператора, park
-        поверх них — R215 Д2) не снимается и остаётся ``"locked"`` до «серво ВКЛ».
-        """
+        """PAUSED -> RUNNING. Выполнить действия пуска только при разрешённом переходе."""
         self._pausing = False
+        # Аварийный release_paused при отказе наблюдателя не является командой START.
+        if ctx.run_requested is False:
+            return
         for publisher in getattr(self, "_operation_publishers", {}).values():
             publisher.resume()
-        drivers = getattr(self, "_servo_drivers", {})  # до configure полей нет — снимать нечего
+        drivers = getattr(self, "_cond_drivers", {})  # до configure полей нет — снимать нечего
         desired = getattr(self, "_desired_connected", {})
         for dev_id in getattr(self, "_recipe_ids", ()):
             if not desired.get(dev_id):  # оператор отключил вручную (False) или желания ещё нет (None)
                 continue
+            if ctx.run_requested is False:
+                break  # STOP мог прийти во время ожидания ответа предыдущего прибора
             fn = getattr(drivers.get(dev_id), "on_run_start", None)
             if not callable(fn):
                 continue
@@ -1265,18 +1212,24 @@ class DeviceHubPlugin(ProcessModulePlugin):
         Снимок — одна запись по ключу ``dev_id`` (атомарна под GIL; писателей несколько — супервизор, tick-воркеры,
         менеджер через ``conn_cb``, потоки команд; copy-on-write терял бы запись при двух потоках). Значения — строки.
         ``extra`` (``ts`` такта) уходит в стор вместе с ``conn``. Возраст связи этот вызов НЕ обновляет: его даёт
-        только успешный ``drv.tick`` (``_tick_ok_at``). Переход в ``connected`` (или ``connected`` без драйвера серво)
-        сначала записывает драйвер серво (``_register_servo``, 2.15a2), потом снимок.
+        только успешный ``drv.tick`` (``_tick_ok_at``). Переход в ``connected`` (или ``connected`` без драйвера условий)
+        сначала записывает драйвер условий (``_register_cond_driver``, 2.15a2), потом снимок.
         """
-        if conn == "connected" and (
-            self._conn_snapshot.get(dev_id) != "connected" or dev_id not in self._servo_drivers
-        ):
-            self._register_servo(dev_id)
         self._deliver_conn(dev_id, conn, extra)
 
     def _deliver_conn(self, dev_id: str, conn: str | None, extra: dict) -> None:
         """Первый писатель доставляет переходы своего прибора по порядку, без замка вокруг IPC и журнала."""
+        epoch = None
+        drv = None
+        if conn == "connected" and (self._conn_snapshot.get(dev_id) != conn or dev_id not in self._cond_drivers):
+            # Не вкладываем замок реестра в замок доставки. Удаление во время lookup отменяет регистрацию.
+            with self._conn_lock:
+                epoch = self._cond_epochs.setdefault(dev_id, object())
+            manager = getattr(self, "_manager", None)
+            drv = manager.get_driver(dev_id) if manager is not None else None
         with self._conn_lock:
+            if epoch is not None and self._cond_epochs.get(dev_id) is not epoch:
+                return
             writer = extra.pop("_writer", None)
             if writer is not None and self._tick_writers.get(dev_id) != writer:
                 return
@@ -1284,8 +1237,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 self._tick_writers.pop(dev_id, None)
             previous = self._conn_snapshot.get(dev_id)
             if conn is None:
+                self._cond_epochs.pop(dev_id, None)
+                self._cond_drivers.pop(dev_id, None)
                 self._conn_snapshot.pop(dev_id, None)
             else:
+                if drv is not None and self._cond_drivers.get(dev_id) is not drv:
+                    self._register_cond_driver(dev_id, drv)
+                    extra["_conditions"] = drv
                 self._conn_snapshot[dev_id] = conn
             pending = self._conn_deliveries.get(dev_id)
             if pending is not None:
@@ -1297,8 +1255,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
         while True:
             try:
                 if conn is None:
+                    if self._ctx and self._ctx.state_proxy is not None:
+                        self._ctx.state_proxy.delete(f"devices.conditions.{dev_id}")
                     self._publish_state(f"devices.state.{dev_id}", {})
                 else:
+                    registered = extra.pop("_conditions", None)
+                    if registered is not None:
+                        self._publish_conditions(dev_id, registered)
                     reason = extra.pop("reason", "")
                     if previous is not None and previous != conn:
                         before, after = from_hub_conn(previous), from_hub_conn(conn)
@@ -1776,10 +1739,6 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._deliver_conn(dev_id, None, {})
             # ``_tick_ok_at`` снял ``_stop_device_worker``; порог — гигиена словаря (новый воркер его перечитает)
             self._conn_stale_s.pop(dev_id, None)
-            # Драйвер серво удалённого устройства (2.15a2): снимается со снимком, после ``manager.remove``. Новый
-            # драйвер того же id запишет ``_set_conn`` при подключении (другой объект)
-            self._servo_drivers.pop(dev_id, None)
-            self._servo_run_stop.pop(dev_id, None)
             self._publish_full_registry()
         self._update_counters()
         return result

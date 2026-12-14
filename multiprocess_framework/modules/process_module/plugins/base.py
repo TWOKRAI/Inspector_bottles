@@ -172,6 +172,12 @@ class PluginContext:
         # общий экземпляр безопасен (сверено по коду, не по обещанию).
         self._stats_tags: dict[str, str] | None = {"plugin": plugin_name} if plugin_name else None
 
+    @property
+    def run_requested(self) -> bool | None:
+        """Текущая цель ProcessManager. None означает автономный процесс без события запуска."""
+        event = getattr(self.services, "_run_event", None)
+        return bool(event.is_set()) if event is not None else None
+
     def _stamped(self, log_fn: Callable[..., None]) -> Callable[..., None]:
         """Обернуть log-функцию процесса штампом имени плагина (Ф2.1).
 

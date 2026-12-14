@@ -57,7 +57,8 @@ _OTHER_DRIVER_TESTS = (
 # LK1: Services/device_hub/tests/test_link_state.py.
 # 4.1: test_command_journal.py и test_command_journal_blind.py.
 # 4.4: test_link_journal.py.
-_SCANNED_FILES = 109
+# N7 и 2.15d: test_driver_conditions, test_run_start_action и test_readiness_run_start_action.
+_SCANNED_FILES = 112
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(
