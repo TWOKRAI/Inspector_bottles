@@ -798,6 +798,14 @@ def _launch(st: Any) -> Any:
     return st.admit_launch(lambda: True)
 
 
+def _launch_return(st: Any) -> None:
+    assert st.admit_launch(lambda: True, kind="return") is None
+
+
+def _abort_active(st: Any) -> None:
+    assert st.program_abort_begin() is True
+
+
 def _take_job(st: Any) -> Any:
     st.enqueue_job(("job", "j"))
     return st.take_next_action()
@@ -834,6 +842,8 @@ _LATCH_ROWS: list[tuple[str, str, Callable[[Any], Any], Callable[[Any], Any], bo
     # T5.3g: вход connect — сброс только в ветке "go" (как connect_reset)
     ("connect_begin_go", "connect_begin", _no_setup, _connect_begin_is("go"), True),
     # не точки сброса
+    ("program_abort_return", "program_abort_begin", _launch_return, _abort_active, False),
+    ("program_abort_idle", "program_abort_begin", _no_setup, lambda st: st.program_abort_begin(), False),
     ("jog_hold_admit", "jog_hold_admit", _no_setup, lambda st: st.jog_hold_admit(), False),
     ("jog_hold_check", "jog_hold_check", _no_setup, lambda st: st.jog_hold_check(), False),
     ("operation_closed", "revoke_queued_operations", _no_setup, lambda st: st.revoke_queued_operations("pause"), False),
@@ -954,7 +964,6 @@ _LATCH_EXEMPT = frozenset(
         "param_refusal",
         "process_stop_plan",
         "program_finished",
-        "program_running",
         "program_started",
         "requeue_job",
         "requeue_return",
