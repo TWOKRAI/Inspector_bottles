@@ -45,9 +45,11 @@ class _RecordingStateProxy:
         with self._lock:
             self.calls.append(("set", path))
 
-    def merge(self, path: str, data: Any) -> None:
+    def merge(self, path: str, data: Any, *, replace_children: bool = False) -> None:
         with self._lock:
             self.calls.append(("merge", path))
+            if isinstance(data, dict):
+                self.calls.extend(("field", f"{path}.{key}") for key in data)
 
     def count_suffix(self, suffix: str) -> int:
         with self._lock:

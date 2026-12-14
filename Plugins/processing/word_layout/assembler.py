@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import uuid4
 
 from . import geometry
 from .geometry import Point
@@ -22,7 +23,14 @@ class Slot:
     char: str
     x_mm: float
     y_mm: float
-    filled: bool = False
+    state: str = "."
+    job_id: str = ""
+    returning: bool = False
+    last_job_id: str = ""
+
+    @property
+    def filled(self) -> bool:
+        return self.state == "#"
 
 
 class WordAssembler:
@@ -30,6 +38,8 @@ class WordAssembler:
 
     def __init__(self, slots: list[Slot]) -> None:
         self._slots: list[Slot] = list(slots)
+        self._owner = uuid4().hex
+        self._counter = 0
 
     @classmethod
     def from_word(
@@ -71,20 +81,58 @@ class WordAssembler:
     @property
     def done(self) -> bool:
         """Все слоты заполнены (и слово непустое)."""
-        return bool(self._slots) and all(s.filled for s in self._slots)
+        return bool(self._slots) and all(s.filled and not s.job_id for s in self._slots)
 
     @property
     def next_letter(self) -> str:
         """Первая ещё не заполненная буква (или '')."""
         for s in self._slots:
-            if not s.filled:
+            if s.state == ".":
                 return s.char
         return ""
 
-    def reset(self) -> None:
-        """Снять все заполнения (начать раскладку заново)."""
+    @property
+    def busy(self) -> bool:
+        return any(s.job_id or s.state == "!" for s in self._slots)
+
+    def reset(self) -> bool:
+        if self.busy:
+            return False
         for s in self._slots:
-            s.filled = False
+            s.state = "."
+            s.last_job_id = ""
+        return True
+
+    def begin_return(self, idx: int, key: str) -> None:
+        slot = self._slots[idx]
+        if not key or not slot.filled or slot.job_id or any(s.job_id == key for s in self._slots):
+            raise ValueError("нет подтверждённой укладки для возврата")
+        slot.job_id = key
+        slot.returning = True
+
+    def finish(self, key: str, stage: str) -> bool:
+        """Закрыть только собственный резерв. Неопределённость снимается отдельной сверкой."""
+        if not key or stage not in ("done", "refused", "dropped", "cancelled", "unknown"):
+            return False
+        slot = next((s for s in self._slots if s.job_id == key), None)
+        if slot is None or slot.state == "!":
+            return False
+        if stage == "unknown":
+            slot.state = "!"
+        else:
+            slot.state = "#" if (stage == "done") != slot.returning else "."
+            slot.last_job_id = key
+            slot.job_id = ""
+            slot.returning = False
+        return True
+
+    def dispute(self, key: str) -> None:
+        """Позднее противоречие не меняет резерв уже другой попытки."""
+        for slot in self._slots:
+            if slot.last_job_id == key and not slot.job_id:
+                slot.state = "!"
+                slot.job_id = key
+                return
 
     def slots_of(self, label: str) -> list[int]:
         """Индексы ячеек с буквой ``label`` по возрастанию, независимо от заполнения (``[]`` — буквы нет)."""
@@ -99,6 +147,7 @@ class WordAssembler:
         angle_deg: float,
         angle_valid: bool,
         *,
+        job_id: str | None = None,
         zero_deg: float = 0.0,
         sign: float = 1.0,
     ) -> dict | None:
@@ -111,10 +160,17 @@ class WordAssembler:
         if not norm:
             return None
         for idx, s in enumerate(self._slots):
-            if not s.filled and s.char == norm:
-                s.filled = True
+            if s.state == "." and s.char == norm:
                 corr = geometry.correction_angle(angle_deg, angle_valid, zero_deg, sign)
+                if job_id is None:
+                    self._counter += 1
+                    job_id = f"{self._owner}-{self._counter}"
+                if not job_id or any(slot.job_id == job_id for slot in self._slots):
+                    raise ValueError("повтор ключа задания")
+                s.state = "r"
+                s.job_id = job_id
                 return {
+                    "job_id": job_id,
                     "slot": idx,
                     "char": norm,
                     "x_mm": s.x_mm,

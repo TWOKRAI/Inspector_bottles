@@ -8,6 +8,7 @@ from __future__ import annotations
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 
+from .outcome_fixture import start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 
 _BASE = {"require_pick": False, "word_source": "", "settle_frames": 1, "target_word": "ПЕРЕМИРИЕ"}
@@ -19,6 +20,7 @@ def _make(cfg: dict | None = None) -> WordLayoutPlugin:
     services = MockProcessServices(name="layout", config=full)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=full))
+    start_line(plugin)
     return plugin
 
 

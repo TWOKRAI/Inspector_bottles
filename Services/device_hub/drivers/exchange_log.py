@@ -35,10 +35,12 @@ Stability: lite
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 from multiprocess_framework.modules.logger_module import get_std_logger
@@ -126,7 +128,7 @@ def _write_word(address: int, value: Any) -> _Entry:
     return ("in", f"{name} = {value}{suffix}", _TAG_BY_ADDR.get(address, ""), kind, None)
 
 
-def _tx_entries(ops: Sequence[tuple], failed: bool, exc: BaseException | None) -> list[_Entry]:
+def _tx_entries(ops: Sequence[tuple], failed: bool, exc: BaseException | None, job_id: str = "") -> list[_Entry]:
     """Строки одной транзакции: по строке на слово (``W`` / ``W*``), блоки ``SC_BUF`` / ``PMIR`` — одна строка."""
     entries: list[_Entry] = []
     for kind, address, value in ops:
@@ -134,6 +136,15 @@ def _tx_entries(ops: Sequence[tuple], failed: bool, exc: BaseException | None) -
             side, text, tag, vis, extra = _write_word(address, value)
             entries.append((side, f"W {text}", tag, vis, extra))
             continue
+        if (
+            job_id
+            and kind == "wm"
+            and address == REG["CMD_SEQ"]
+            and len(value) >= 2
+            and value[1] == OP["CVT_JOB"]
+            and type(value[0]) is int
+        ):
+            entries.append(("in", f"# job={job_id} cmd_seq={value[0]}", "", _ALWAYS, None))
         first = _addr_name(address)
         if first.partition("[")[0] in _BLOCK_NAMES:
             start = int(first[first.index("[") + 1 : -1])
@@ -229,6 +240,17 @@ class ExchangeLog:
         self._log_errors = 0
         self._warned = False
         self._logger = get_std_logger(f"{__name__}.{device_id}")
+        self._local = threading.local()
+
+    @contextmanager
+    def job(self, key: str) -> Iterator[None]:
+        """Привязать ключ к записям текущей попытки. Параллельные команды контекст не наследуют."""
+        previous = getattr(self._local, "job_id", "")
+        self._local.job_id = key if re.fullmatch(r"[A-Za-z0-9._-]{1,128}", key) else ""
+        try:
+            yield
+        finally:
+            self._local.job_id = previous
 
     # --- публичный API ---
 
@@ -447,9 +469,12 @@ class ExchangeLogTransport:
         *,
         expected_session: int | None = None,
         lock_timeout_s: float | None = None,
+        revoked: tuple[threading.Event, ...] = (),
     ) -> bool:
         # Аргументы уходят внутрь, только когда заданы: транспорт без счётчика/срока зовётся как раньше (Д7, F1b Д2)
         kw: dict = {}
+        if revoked:
+            kw["revoked"] = revoked
         if expected_session is not None:
             kw["expected_session"] = expected_session
         if lock_timeout_s is not None:
@@ -457,15 +482,34 @@ class ExchangeLogTransport:
         log = self._log
         if not log._enabled:
             return self._inner.transaction(ops, **kw)
+        job_id = getattr(log._local, "job_id", "")
         clock = log._clock
         start = clock()
         try:
             ok = self._inner.transaction(ops, **kw)
         except BaseException as exc:
-            log._record(_tx_op_name(ops), (clock() - start) * 1000.0, True, _tx_entries, ops, True, exc)
+            log._record(
+                _tx_op_name(ops),
+                (clock() - start) * 1000.0,
+                True,
+                _tx_entries,
+                ops,
+                True,
+                exc,
+                job_id,
+            )
             raise
         failed = ok is False
-        log._record(_tx_op_name(ops), (clock() - start) * 1000.0, failed, _tx_entries, ops, failed, None)
+        log._record(
+            _tx_op_name(ops),
+            (clock() - start) * 1000.0,
+            failed,
+            _tx_entries,
+            ops,
+            failed,
+            None,
+            job_id,
+        )
         return ok
 
     def connect(self) -> bool:

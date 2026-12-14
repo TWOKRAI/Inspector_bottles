@@ -7,6 +7,7 @@ Protocol вместо ABC — structural subtyping, единственная т�
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Protocol, runtime_checkable
 
 from Services.modbus.core.status import ConnectionState
@@ -38,7 +39,14 @@ class RegisterTransport(Protocol):
         """Читать блок holding-регистров."""
         ...
 
-    def transaction(self, ops: list[tuple], *, lock_timeout_s: float | None = None) -> bool:
+    def transaction(
+        self,
+        ops: list[tuple],
+        *,
+        lock_timeout_s: float | None = None,
+        expected_session: int | None = None,
+        revoked: tuple[threading.Event, ...] = (),
+    ) -> bool:
         """Атомарная серия записей: ("w", addr, value) | ("wm", addr, [vals]).
 
         ``lock_timeout_s`` (F1b, Д1): ``None`` — ждать замок сколько нужно; иначе замок не взят за срок —

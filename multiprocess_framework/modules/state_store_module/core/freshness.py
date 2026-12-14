@@ -32,7 +32,7 @@ from __future__ import annotations
 import math
 from typing import Any, Literal
 
-__all__ = ["FRESH_KEY", "FreshClass", "stamp", "classify", "read_value"]
+__all__ = ["FRESH_KEY", "FreshClass", "stamp", "classify", "read_value", "split_fresh_path"]
 
 FRESH_KEY = "_fresh"
 
@@ -50,6 +50,18 @@ def _is_finite_number(x: Any) -> bool:
         return math.isfinite(x)
     except OverflowError:  # int > 1e308 не приводится к float
         return False
+
+
+def split_fresh_path(path: str) -> tuple[str, str | None] | None:
+    """Вернуть корень писателя и путь значения. У самого корня нет относительного пути."""
+    if not isinstance(path, str):
+        return None
+    for prefix in ("processes.", "devices.state."):
+        if path.startswith(prefix):
+            writer, dot, key = path[len(prefix) :].partition(".")
+            if writer:
+                return prefix + writer, key if dot else None
+    return None
 
 
 def stamp(seq: int, src_ts: float, incarnation: str, tick_sec: float) -> dict[str, Any]:

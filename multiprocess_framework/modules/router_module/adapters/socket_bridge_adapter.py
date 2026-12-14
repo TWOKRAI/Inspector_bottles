@@ -31,6 +31,8 @@ from ...channel_routing_module.interfaces import outcome_of
 # проекта для utility-классов без DI (см. multiprocess_framework/modules/_fallback.py).
 _logger = FallbackLogger(__name__)
 
+_STATE_SUBSCRIPTION_COMMANDS = ("state.subscribe", "state.unsubscribe", "state.unsubscribe_all")
+
 
 class SocketBridgeAdapter:
     """Колбэк on_inbound для SocketChannel: dict → router.request → router.send.
@@ -86,6 +88,9 @@ class SocketBridgeAdapter:
         # обрабатывается идентично прежней). Обратный адрес вернём в response только
         # при включённой изоляции — иначе wire бит-в-бит прежним.
         sid: Optional[str] = msg.pop("session", None)
+        if msg.get("command") in _STATE_SUBSCRIPTION_COMMANDS:
+            # Владельцем подписки является адрес привязанного сокета.
+            msg["sender"] = f"{self._channel_name}.{sid}" if sid else self._channel_name
         timeout = msg.get("timeout", self._default_timeout)
 
         # Универсальность драйвера: ответ handler'а должен вернуться ХОСТУ (где

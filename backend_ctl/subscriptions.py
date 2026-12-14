@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Dict, List, Optional
 
 
@@ -31,43 +32,79 @@ class _SubscriptionRegistry:
 
     def __init__(self) -> None:
         self._intents: Dict[tuple, Dict[str, Any]] = {}
+        self._lock = threading.RLock()
+        self._requests: dict[tuple, object] = {}
+        self._confirmed: dict[tuple, tuple[str, frozenset[str]]] = {}
 
     @staticmethod
     def _key(command: str, target: str, args: Dict[str, Any]) -> tuple:
         identity = args.get("pattern") or args.get("subscriber") or ""
         return (command, target, identity)
 
+    def begin(self, command, target, args):
+        """Отзыв прежнего подтверждения до отправки, включая replay."""
+        key = self._key(command, target, args)
+        token = object()
+        with self._lock:
+            self._requests[key] = token
+            self._confirmed.pop(key, None)
+        return key, token
+
+    def finish(self, request, args, session, planes, *, remember):
+        key, token = request
+        with self._lock:
+            if self._requests.get(key) is not token:
+                return
+            del self._requests[key]
+            if remember:
+                self.add(key[0], key[1], args)
+            if planes and session and key in self._intents:
+                self._confirmed[key] = session, frozenset(planes)
+
+    def invalidate(self, commands=None):
+        """Закончить наблюдение. Сохранить намерения для повторной подписки."""
+        with self._lock:
+            for key in self._requests.keys() | self._confirmed.keys():
+                if commands is None or key[0] in commands:
+                    self._requests.pop(key, None)
+                    self._confirmed.pop(key, None)
+
+    def observing(self, session, plane):
+        with self._lock:
+            return any(owner == session and plane in planes for owner, planes in self._confirmed.values())
+
     def add(self, command: str, target: str, args: Dict[str, Any]) -> None:
-        """Запомнить намерение подписки (idempotent по ключу)."""
-        self._intents[self._key(command, target, args)] = {
-            "command": command,
-            "target": target,
-            "args": dict(args),
-        }
+        """Импорт и регистрация намерения сами по себе не подтверждают доставку."""
+        key = self._key(command, target, args)
+        with self._lock:
+            self._confirmed.pop(key, None)
+            self._requests.pop(key, None)
+            self._intents[key] = {"command": command, "target": target, "args": dict(args)}
 
     def remove(self, command: str, target: str, args: Optional[Dict[str, Any]] = None) -> None:
-        """Снять намерение. ``args=None`` → снять все с данными command+target
-        (напр. ``ui.tap.unsubscribe`` без subscriber снимает tap процесса целиком)."""
-        if args is not None:
-            self._intents.pop(self._key(command, target, args), None)
-            return
-        for k in [k for k in self._intents if k[0] == command and k[1] == target]:
-            del self._intents[k]
+        """Снять указанное намерение и ожидающее подтверждение. Без args снимаются все у цели."""
+        with self._lock:
+            keys = (
+                {self._key(command, target, args)}
+                if args is not None
+                else {k for k in self._intents.keys() | self._requests.keys() if k[:2] == (command, target)}
+            )
+            for key in keys:
+                self._requests.pop(key, None)
+                self._confirmed.pop(key, None)
+                self._intents.pop(key, None)
 
     def remove_by_command(self, command: str) -> None:
-        """Снять ВСЕ намерения данной команды по всем target'ам (F2: подчистка watch).
-
-        Используется unwatch'ем как safety-net: полу-durable watch (контур потерян при
-        реконнекте) не должен воскресить obs-tail-намерения на любом процессе.
-        """
-        for k in [k for k in self._intents if k[0] == command]:
-            del self._intents[k]
+        """Снять команду по всем целям, включая ожидающие ответы."""
+        with self._lock:
+            self.invalidate({command})
+            for k in [k for k in self._intents if k[0] == command]:
+                del self._intents[k]
 
     def export(self) -> List[Dict[str, Any]]:
-        """Снимок намерений (для передачи новому driver'у при реконнекте)."""
-        return [
-            {"command": v["command"], "target": v["target"], "args": dict(v["args"])} for v in self._intents.values()
-        ]
+        """При переподключении переносится только запрос."""
+        with self._lock:
+            return [dict(v, args=dict(v["args"])) for v in self._intents.values()]
 
     def load(self, intents: List[Dict[str, Any]]) -> None:
         """Загрузить намерения (в новый driver после реконнекта)."""

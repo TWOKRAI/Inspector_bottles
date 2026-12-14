@@ -15,6 +15,7 @@ import pytest
 
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
+from .outcome_fixture import execute, start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 
 _PATH = "processes.layout.state.word_layout"
@@ -58,6 +59,7 @@ def _make(word: str = "МИР") -> tuple[WordLayoutPlugin, RecordingStateProxy]:
     services = MockProcessServices(name="layout", config=conf, state_proxy=proxy)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=conf))
+    start_line(plugin)
     return plugin, proxy
 
 
@@ -67,7 +69,7 @@ def _disc(label: str, tid: object, angle: float = 0.0) -> dict:
 
 
 def _feed(p: WordLayoutPlugin, item: dict) -> dict:
-    return p.process([item])[0]
+    return execute(p, [item])[0]
 
 
 # --- (а) пропуск диска без смены ячеек публикует state на решении ----------------

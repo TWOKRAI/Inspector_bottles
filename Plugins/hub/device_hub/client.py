@@ -76,6 +76,7 @@ class DeviceHubClient:
         ctx:            PluginContext с router_manager.
         target_process: Имя целевого процесса (default: "devices").
         default_timeout: Таймаут по умолчанию (секунды).
+        origin: для «line» исход неизвестен при сбое IPC. Исключение учитывает отправитель с ключом операции.
     """
 
     def __init__(
@@ -83,9 +84,12 @@ class DeviceHubClient:
         ctx: Any,
         target_process: str = "devices",
         default_timeout: float = 2.0,
+        *,
+        origin: str | None = None,
     ) -> None:
         self._ctx = ctx
         self._target = target_process
+        self._origin = origin
         self._timeout = default_timeout
 
     def request(
@@ -119,14 +123,17 @@ class DeviceHubClient:
         msg = build_command_message(
             target=self._target,
             command=command,
-            args=args or {},
+            args=dict(args or {}),
             sender=sender,
+            origin=self._origin,
         )
 
         t = timeout if timeout is not None else self._timeout
         try:
             raw = router.request(msg, timeout=t)
         except Exception as exc:
+            if self._origin == "line":
+                raise
             # IPC-отказ — операционная ошибка процесса-вызывателя: кормим его health,
             # даже если вызыватель обработает только dict-ответ (getattr — ctx может быть Sub/mock).
             health = getattr(self._ctx, "health", None)
@@ -134,7 +141,20 @@ class DeviceHubClient:
                 health.report_error(exc, context="device_hub_client.request", throttle=30.0)
             return {"status": "error", "message": f"IPC ошибка: {exc}"}
 
-        return _normalize_response(raw)
+        reply = _normalize_response(raw)
+        if self._origin == "line" and isinstance(raw, dict):
+            # Только явный отказ исполнителя доказывает, что запрос не успел дойти до обработчика.
+            detail = raw.get("result")
+            if not isinstance(detail, dict) and raw.get("error") == "timeout":
+                return {"status": "error", "message": "timeout", "transport_error": "timeout"}
+            if (
+                not isinstance(detail, dict)
+                or raw.get("success") is not False
+                or "stage" in detail
+                or detail.get("status") == "ok"
+            ):
+                reply = {k: v for k, v in reply.items() if k != "error"}
+        return reply
 
     def send_fire_and_forget(
         self,
@@ -166,8 +186,9 @@ class DeviceHubClient:
         msg = build_command_message(
             target=self._target,
             command=command,
-            args=args or {},
+            args=dict(args or {}),
             sender=sender,
+            origin=self._origin,
         )
 
         try:

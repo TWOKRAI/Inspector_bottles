@@ -237,7 +237,11 @@ class Proxy:
         with self.guard:
             self.calls.append(("set", path, data))
 
-    def merge(self, path: str, data: Any) -> None:
+    def delete(self, path: str) -> None:
+        with self.guard:
+            self.calls.append(("delete", path, None))
+
+    def merge(self, path: str, data: Any, *, replace_children: bool = False) -> None:
         with self.guard:
             self.calls.append(("merge", path, data))
 
@@ -713,11 +717,16 @@ def _drive_all(rig: Rig, kind: str, protocol: str, commands: list[str], prefix: 
     bad: list[str] = []
     for name in commands:
         before = len(calls.items)
-        rig.cmd(name, {"device_id": "d1", "k": 1})
+        args = {"freq_hz": 20.0} if name == "vfd_set_freq" else {"k": 1}
+        rig.cmd(name, {"device_id": "d1", **args})
         got = calls.items[before:]
         expected_op = name.removeprefix(prefix)
-        if got != [("d1", expected_op, {"k": 1})]:
-            bad.append(f"{name}: ожидали [('d1', {expected_op!r}, {{'k': 1}})], получили {got}")
+        if got != [("d1", expected_op, args)]:
+            bad.append(f"{name}: ожидали [('d1', {expected_op!r}, {args!r})], получили {got}")
+        if name == "vfd_set_freq":
+            before = len(calls.items)
+            assert rig.cmd(name, {"device_id": "d1", "k": 1})["reason_code"] == "operation.invalid"
+            assert len(calls.items) == before
     return bad, len(commands)
 
 
@@ -730,7 +739,7 @@ def test_a19_robot_driver_route_commands_call_driver_with_stripped_op(rig: Rig, 
 
 
 def test_a19_vfd_commands_call_driver_with_stripped_op(rig: Rig) -> None:
-    """А19: 5 команд ``vfd_*`` → ``call(op без vfd_, {"k": 1})``."""
+    """А19: все 5 команд доходят без префикса, для задания частоты нужен параметр freq_hz."""
     bad, checked = _drive_all(rig, "vfd", "gd20_bridge", _VFD_COMMANDS, "vfd_")
     assert checked == 5
     assert bad == [], "\n".join(bad)

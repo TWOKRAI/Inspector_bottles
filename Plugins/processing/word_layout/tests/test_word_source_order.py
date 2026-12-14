@@ -17,6 +17,7 @@ from multiprocess_framework.modules.process_module.plugins.base import PluginCon
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from multiprocess_framework.modules.registers_module import RegistersManager
 
+from .outcome_fixture import complete, execute, start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 from Plugins.processing.word_layout.registers import WordLayoutRegisters
 
@@ -35,6 +36,7 @@ def _make(
     rm = RegistersManager(registers={_REG: WordLayoutRegisters()}) if managed else None
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=full, registers=rm))
+    start_line(plugin)
     return plugin, services, rm
 
 
@@ -47,7 +49,7 @@ def _disk(label: str, tid: object, angle: float = 0.0) -> dict:
 
 
 def _slot(p: WordLayoutPlugin, item: dict) -> int | None:
-    out = p.process([item])[0]
+    out = execute(p, [item])[0]
     job = out.get("robot_job")
     return job["slot"] if job else None
 
@@ -286,7 +288,7 @@ def test_return_right_after_word_change_has_nothing() -> None:
     _port(p, "МИР")
     assert _slot(p, _disk("М", 1)) == 0
     _write(rm, "РИМ")
-    out = p.process([{"signal_1": 1}])[0]
+    out = execute(p, [{"signal_1": 1}])[0]
     assert "robot_return_jobs" not in out
     assert p._reg.word_norm == "РИМ"
     assert p._reg.slots_filled == 0
@@ -312,4 +314,9 @@ def test_batch_order() -> None:
     _write(rm2, "РИМ")
     outs = q.process([_disk("Р", 1), {"signal_2": "МИР"}])
     assert outs[0]["robot_job"]["slot"] == 0
+    assert q._reg.word_norm == "РИМ"  # резерв первого item сохраняется до подтверждения
+    assert q._reg.slots_filled == 0
+    complete(q, outs[0])
+    assert q._reg.slots_filled == 1
+    _port(q, "МИР")
     assert q._reg.word_norm == "МИР"

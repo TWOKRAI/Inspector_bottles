@@ -94,9 +94,16 @@ class _Hub:
 
 
 class _Rig:
-    def __init__(self, *, limit: int | None = None, maxlen: int | None = None, hub: _Hub | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        limit: int | None = None,
+        maxlen: int | None = None,
+        hub: _Hub | None = None,
+        device_id: str = "robot_main",
+    ) -> None:
         self.services = _Services()
-        config: dict[str, Any] = {"device_id": "robot_main"}
+        config: dict[str, Any] = {"device_id": device_id}
         if limit is not None:
             config["hub_busy_retry_limit"] = limit
         if maxlen is not None:

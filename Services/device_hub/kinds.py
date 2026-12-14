@@ -16,7 +16,7 @@ Stability: lite
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -94,11 +94,58 @@ class DeviceKind:
         """Классы драйверов вида без повторов, в порядке ``drivers``."""
         return tuple(dict.fromkeys(self.drivers.values()))
 
+    def operation_route(self, subject: str, protocol: str, *, sender: str, owner: str, transfer: str) -> dict[str, str]:
+        """Один исполнитель — одно окно его отложенных операций. Пути входов задаёт приложение."""
+        driver = self.driver_class(protocol)
+        paths = {
+            spec.output.replace("{device_id}", subject) for spec in driver.OP_SPECS if spec.name in driver.ASYNC_OPS
+        }
+        if len(paths) != 1:
+            raise ValueError(f"{subject}: требуется один путь результатов операций")
+        route = dict(subject=subject, sender=sender, owner=owner, transfer=transfer, execution=paths.pop())
+        validate_operation_bindings([route])
+        return route
+
     def create(self, entry: DeviceEntry, proto: Any, ctx: DriverContext) -> DeviceDriver:
         """Драйвер записи: класс строки по ``entry.protocol``, сборка ``build``. Подстановка класса (тесты, расширения)
         — только явно: своя строка таблицы с подклассом в ``drivers`` (``DeviceManager(kinds=...)``, ``device_kinds``
         подкласса плагина)."""
         return self.build(self.driver_class(entry.protocol), entry, proto, ctx)
+
+
+def _binding_segments(role: str, path: object) -> tuple[str, ...]:
+    if not isinstance(path, str) or not path or not path.isprintable() or set("*{}") & set(path):
+        raise ValueError(f"некорректный путь {role} {path!r}")
+    parts = tuple(path.split("."))
+    if any(not part or part.strip() != part for part in parts):
+        raise ValueError(f"некорректный путь {role} {path!r}")
+    return parts
+
+
+def validate_operation_bindings(routes: Iterable[Mapping[str, str]]) -> None:
+    """У каждого писателя StateStore свой лист. Замена родителя затёрла бы дочернее окно."""
+    subjects: set[str] = set()
+    leaves: list[tuple[str, ...]] = []
+    for route in routes:
+        if not isinstance(route, Mapping):
+            raise ValueError("Маршрут операции должен быть словарём")
+        subject = _binding_segments("subject", route.get("subject"))
+        sender = _binding_segments("sender", route.get("sender"))
+        if len(subject) != 1 or len(sender) != 1:
+            raise ValueError("неоднозначный адрес устройства или отправителя")
+        if subject[0] in subjects:
+            raise ValueError(f"повторный писатель subject {subject[0]!r}")
+        subjects.add(subject[0])
+        for role in ("owner", "transfer", "execution"):
+            leaves.append(_binding_segments(role, route.get(role)))
+    # В порядке сегментов родитель всегда соседствует с первым потомком.
+    previous: tuple[str, ...] = ()
+    for parts in sorted(leaves):
+        if parts == previous:
+            raise ValueError(f"повторный писатель {'.'.join(parts)!r}")
+        if previous and parts[: len(previous)] == previous:
+            raise ValueError(f"пересечение путей {'.'.join(previous)!r} и {'.'.join(parts)!r}")
+        previous = parts
 
 
 def command_sources(kinds: Sequence[DeviceKind]) -> tuple[OpSource, ...]:

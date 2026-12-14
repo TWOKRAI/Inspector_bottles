@@ -53,7 +53,11 @@ _OTHER_DRIVER_TESTS = (
 # F1s: +2 — test_safe_stop_blind_acceptance.py (слепая приёмка) и test_safe_stop_driver.py (тесты рисков)
 # F1t: +2 — Plugins/.../test_safe_stop_all_blind_acceptance.py (слепая приёмка) и test_safe_stop_all.py (тесты рисков)
 # F1b: +2 — test_vfd_stop_unconfirmed_acceptance.py (слепая приёмка) и test_vfd_stop_bridge_busy.py (тесты исполнителя)
-_SCANNED_FILES = 101
+# R2-A1d: +2 — test_operation_journal.py и test_operation_publisher.py.
+# LK1: Services/device_hub/tests/test_link_state.py.
+# 4.1: test_command_journal.py и test_command_journal_blind.py.
+# 4.4: test_link_journal.py.
+_SCANNED_FILES = 109
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(

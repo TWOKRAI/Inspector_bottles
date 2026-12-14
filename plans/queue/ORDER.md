@@ -484,17 +484,17 @@ Worktree 81 (с главным деревом). Удаление — тольк�
 В блоке и на странице — только очередь: планы §4.1, §4.2 и те, которых нет в таблицах §4; закрытые §4.3 и `_archive/` скрыты и считаются в строке `в архиве`.
 
 <!-- progress:begin -->
-- 2026-11-26_device-common-base — 7 из 24 · 29%
+- 2026-11-26_device-common-base — 7 из 35 · 20%
 - robot-protocol-v2 — 36 из 49 · 73%
 - letters-retrain — 2 из 3 · 67%
-- 2026-11-30_device-signal-foundation — 4 из 25 · 16%
+- 2026-11-30_device-signal-foundation — 9 из 29 · 31%
 - 2026-11-28_foundation-hardening — 1 из 2 · 50%
 - 2026-10-27_system-run-state — 32 из 39 · 82%
-- 2026-11-27_journal-unified-service — 32 из 40 · 80%
+- 2026-11-27_journal-unified-service — 41 из 45 · 91%
 - camera-robot-calibration — 6 из 9 · 67%
 - 2026-11-21_observability-signal-contracts — 17 из 84 · 20%
 - word-layout — 0 из 2 · 0%
-- word-layout — 4 из 10 · 40%
+- word-layout — 5 из 10 · 50%
 - lifecycle-stop-ownership — 4 из 6 · 67%
 - lifecycle-stop-ownership — 11 из 17 · 65% · без отметки 5
 - release-1.0 — 3 из 5 · 60%
@@ -517,7 +517,7 @@ Worktree 81 (с главным деревом). Удаление — тольк�
 - qr-code-reader — 3 из 9 · 33%
 - 2026-10-02_plans-progress-dashboard — 25 из 34 · 74%
 - 2026-10-03_commit-mechanism — 9 из 11 · 82%
-- 2026-10-04_atlas — 28 из 34 · 82%
+- 2026-10-04_atlas — 28 из 37 · 76%
 - 2026-10-11_memory-rules-delivery — 1 из 2 · 50%
 - 2026-10-20_gui-graceful-close — 9 из 9 · 100% · без статуса 6
 - pult-control-panel-phase6 — 0 из 0
@@ -539,5 +539,7 @@ Worktree 81 (с главным деревом). Удаление — тольк�
 - device-tree-recipe — 4 из 7 · 57%
 - storage-stack-embedded-first — 0 из 11 · 0%
 - 2026-07-06_constructor-master — 107 из 146 · 73%
+- 2026-12-13_developer-tools — 5 из 6 · 83%
+- 2026-12-13_platform-unification — 4 из 5 · 80%
 в архиве: 127
 <!-- progress:end -->

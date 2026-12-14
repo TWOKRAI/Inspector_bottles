@@ -131,6 +131,15 @@ class TestSessionIsolation:
         adapter.on_inbound(_msg())  # без session
         assert "session" not in router.sent[0]
 
+    def test_state_subscription_uses_the_canonical_socket_sender(self) -> None:
+        router = FakeRouter()
+        adapter = SocketBridgeAdapter(router, "backend_ctl", session_isolation=True)
+        for command in ("state.subscribe", "state.unsubscribe", "state.unsubscribe_all"):
+            adapter.on_inbound(_msg(command=command, sender="gui", session="sid-x"))
+            forwarded = router.request_calls[-1]
+            assert forwarded["sender"] == "backend_ctl.sid-x"
+            assert "session" not in forwarded
+
 
 class TestErrorHandling:
     def test_request_error_becomes_error_response(self) -> None:

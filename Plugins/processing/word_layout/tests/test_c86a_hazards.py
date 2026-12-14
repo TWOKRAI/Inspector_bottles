@@ -12,6 +12,7 @@ import pytest
 
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
+from .outcome_fixture import start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 
 _BASE = {
@@ -36,6 +37,7 @@ def _make(cfg: dict | None = None) -> tuple[WordLayoutPlugin, MockProcessService
     services = MockProcessServices(name="layout", config=conf)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=conf))
+    start_line(plugin)
     return plugin, services
 
 

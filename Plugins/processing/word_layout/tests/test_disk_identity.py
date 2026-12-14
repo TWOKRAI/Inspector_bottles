@@ -9,6 +9,7 @@ from __future__ import annotations
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 
+from .outcome_fixture import execute, start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 
 _BASE = {"require_pick": False, "word_source": "", "settle_frames": 1, "target_word": "ПЕРЕМИРИЕ"}
@@ -21,6 +22,7 @@ def _make(cfg: dict | None = None) -> tuple[WordLayoutPlugin, MockProcessService
     services = MockProcessServices(name="layout", config=full)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=full))
+    start_line(plugin)
     return plugin, services
 
 
@@ -33,7 +35,7 @@ def _disk(label: str, tid: object, angle: float = 0.0) -> dict:
 
 
 def _slot(p: WordLayoutPlugin, item: dict) -> int | None:
-    out = p.process([item])[0]
+    out = execute(p, [item])[0]
     job = out.get("robot_job")
     return job["slot"] if job else None
 
@@ -97,7 +99,7 @@ def test_case_b_d_c_sequence() -> None:
     # C: обратно на «ПЕРЕМИРИЕ», Е под углами 0/30/60/90, tid 18..21
     ok, _ = p._reg.update_field("target_word", "ПЕРЕМИРИЕ")
     assert ok is True
-    outs = [p.process([_disk("Е", 18 + i, ang)])[0] for i, ang in enumerate([0.0, 30.0, 60.0, 90.0])]
+    outs = [execute(p, [_disk("Е", 18 + i, ang)])[0] for i, ang in enumerate([0.0, 30.0, 60.0, 90.0])]
     jobs = [o.get("robot_job") for o in outs]
     assert [j["slot"] if j else None for j in jobs] == [1, 3, 8, None]
     assert [jobs[0]["place_rz_deg"], jobs[1]["place_rz_deg"], jobs[2]["place_rz_deg"]] == [0.0, -30.0, -60.0]
@@ -184,7 +186,7 @@ def test_reset_keeps_taken_track() -> None:
 def test_return_keeps_taken_track() -> None:
     p, _ = _make()
     assert _slot(p, _disk("Р", 5)) == 2
-    out = p.process([{"signal_1": 1}])[0]
+    out = execute(p, [{"signal_1": 1}])[0]
     assert "robot_return_jobs" in out
     assert _slot(p, _disk("Р", 5)) is None
     assert _slot(p, _disk("Р", 6)) == 2

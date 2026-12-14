@@ -8,12 +8,14 @@ IPC-сообщения от процессов: state.set, state.get, state.subs
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
 
 from ...base_manager import BaseManager, ObservableMixin
 
 from ..core.delta import STATE_ENVELOPE_MARKER
+from ..core.freshness import FRESH_KEY, classify, read_value, split_fresh_path
 from ..core.subscription_manager import SubscriptionManager
 from ..core.tree_store import TreeStore
 from ..interfaces import IRouter, IStateStoreManager
@@ -264,7 +266,9 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
                     "reason": context.get("rejection_reason", "middleware"),
                 }
 
-            deltas = self._store.merge(path, merge_data, source=source)
+            deltas = self._store.merge(
+                path, merge_data, source=source, replace_children=envelope.get("replace_children") is True
+            )
             if deltas:
                 # --- MIDDLEWARE AFTER ---
                 self._pipeline.run_after_merge(deltas, context)
@@ -317,18 +321,35 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
             self._log_warning(f"state.delete ошибка: {exc}")
             return {"status": "error", "error": str(exc)}
 
+    def _read_with_age(self, path: str) -> dict[str, Any]:
+        """Один снимок на часах сервера. Клиенту неизвестно достоверное воплощение писателя."""
+        split = split_fresh_path(path)
+        if split is None:
+            return {"class": "no_data", "value": None, "age_s": None}
+        root, key = split
+        tree = self._store.get(root, None)
+        now = time.time()
+        if key is not None:
+            return read_value(tree, key, now, None)
+        kind = classify(tree, now, None)
+        if kind == "no_data":
+            return {"class": kind, "value": None, "age_s": None}
+        return {"class": kind, "value": tree, "age_s": now - tree[FRESH_KEY]["src_ts"]}
+
     def handle_state_get(self, msg: dict) -> dict:
         """Обработчик state.get: прочитать значение по пути.
 
-        msg.data: {path: str, request_id: str}
+        msg.data: {path: str, request_id: str, with_age?: bool}
 
         Returns:
-            dict с value и request_id, или ошибкой.
+            При with_age=True также class и age_s для единого снимка. Без флага прежний ответ.
         """
         data = self._extract_data(msg)
         path = data.get("path", "")
         request_id = data.get("request_id", "")
 
+        if data.get("with_age") is True:
+            return {"status": "ok", "request_id": request_id, **self._read_with_age(path)}
         try:
             value = self._store.get(path)
             return {
@@ -390,6 +411,11 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
                 "error": str(exc),
             }
 
+    @staticmethod
+    def _subscriber_matches(msg: dict, subscriber: str) -> bool:
+        # У внешнего подключения мост уже подставил адрес сокета в sender.
+        return ("sender" not in msg and "command" not in msg) or msg.get("sender") == subscriber
+
     def handle_state_subscribe(self, msg: dict) -> dict:
         """Обработчик state.subscribe: подписаться на изменения.
 
@@ -412,11 +438,23 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
         if isinstance(exclude_sources, list):
             exclude_sources = tuple(exclude_sources)
 
-        sub_id = self._subs.subscribe(
-            pattern=pattern,
-            subscriber=subscriber,
-            exclude_sources=exclude_sources,
-        )
+        key = data.get("sub_id")
+        if not self._subscriber_matches(msg, subscriber):
+            return {"status": "error", "error": "subscription owner mismatch"}
+        if key is not None and (not isinstance(key, str) or not 1 <= len(key) <= 128 or not msg.get("sender")):
+            return {"status": "error", "error": "invalid subscription identity"}
+        if not isinstance(exclude_sources, tuple) or not all(isinstance(s, str) for s in exclude_sources):
+            return {"status": "error", "error": "invalid exclude_sources"}
+        try:
+            sub_id = self._subs.subscribe(
+                pattern=pattern,
+                subscriber=subscriber,
+                exclude_sources=exclude_sources,
+                sub_id=key,
+                issued_ns=data.get("issued_ns"),
+            )
+        except ValueError as exc:
+            return {"status": "error", "error": str(exc)}
         self._log_debug(f"Подписка создана: sub_id={sub_id}, subscriber={subscriber}, pattern={pattern}")
 
         # Initial-state replay: адресно отправить новому подписчику снимок
@@ -543,11 +581,21 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
         data = self._extract_data(msg)
         sub_id = data.get("sub_id")
 
-        if not sub_id:
+        if not isinstance(sub_id, str) or not 1 <= len(sub_id) <= 128:
             return {"status": "error", "error": "Поле 'sub_id' обязательно"}
 
-        success = self._subs.unsubscribe(sub_id)
-        return {"status": "ok", "success": success}
+        owner = data.get("subscriber", msg.get("sender"))
+        if ("sender" in msg or "command" in msg) and not owner:
+            return {"status": "error", "error": "missing subscription owner"}
+        if owner is not None and (not isinstance(owner, str) or not self._subscriber_matches(msg, owner)):
+            return {"status": "error", "error": "subscription owner mismatch"}
+        try:
+            success = self._subs.unsubscribe(sub_id, owner=owner)
+        except ValueError as exc:
+            return {"status": "error", "error": str(exc)}
+        # A retry after a lost reply confirms absence too. Legacy clients
+        # requesting just sub_id retain the original removed/not-found flag.
+        return {"status": "ok", "success": success or "subscriber" in data, "removed": success, "sub_id": sub_id}
 
     def handle_state_unsubscribe_all(self, msg: dict) -> dict:
         """Обработчик state.unsubscribe_all: отписать все подписки процесса.
@@ -563,7 +611,18 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
         if not subscriber:
             return {"status": "error", "error": "Поле 'subscriber' обязательно"}
 
-        count = self._subs.unsubscribe_all(subscriber)
+        if not isinstance(subscriber, str) or not self._subscriber_matches(msg, subscriber):
+            return {"status": "error", "error": "subscription owner mismatch"}
+        keys = data.get("sub_ids")
+        if keys is not None:
+            if not isinstance(keys, list) or not all(isinstance(k, str) and 1 <= len(k) <= 128 for k in keys):
+                return {"status": "error", "error": "invalid sub_ids"}
+            try:
+                count = sum(self._subs.unsubscribe(key, owner=subscriber) for key in keys)
+            except ValueError as exc:
+                return {"status": "error", "error": str(exc)}
+        else:
+            count = self._subs.unsubscribe_all(subscriber, issued_ns=data.get("issued_ns"))
         return {"status": "ok", "count": count}
 
     def forget_session(self, session_id: str) -> list[str]:
@@ -638,6 +697,7 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
                 handler,
                 metadata={"description": description},
                 tags=["state_store"],
+                expects_full_message=name in {"state.subscribe", "state.unsubscribe", "state.unsubscribe_all"},
             )
 
         self._log_info(f"StateStoreManager: зарегистрировано {len(commands)} команд в CommandManager")

@@ -16,6 +16,7 @@ from multiprocess_framework.modules.process_module.plugins.base import PluginCon
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from multiprocess_framework.modules.registers_module import RegistersManager
 
+from .outcome_fixture import start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 from Plugins.processing.word_layout.registers import WordLayoutRegisters
 
@@ -31,6 +32,7 @@ def _make() -> tuple[WordLayoutPlugin, RegistersManager]:
     rm = RegistersManager(registers={_REG: WordLayoutRegisters()})
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=dict(_CFG), registers=rm))
+    start_line(plugin)
     return plugin, rm
 
 
@@ -144,6 +146,7 @@ def _make_with(
     rm = RegistersManager(registers={_REG: reg_cls()})
     plugin = plugin_cls()
     plugin.configure(PluginContext(services=services, config=dict(cfg), registers=rm))
+    start_line(plugin)
     return plugin, services, rm
 
 

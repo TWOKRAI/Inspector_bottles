@@ -372,7 +372,10 @@ def _register_rollback_log(drv: BackendDriver, args: Dict[str, Any]) -> Any:
 
 
 def _state_get(drv: BackendDriver, args: Dict[str, Any]) -> Any:
-    return drv.send_command("ProcessManager", "state.get", {"path": args["path"]}, **_kw_timeout(args))
+    data = {"path": args["path"]}
+    if args.get("with_age") is True:
+        data["with_age"] = True
+    return drv.send_command("ProcessManager", "state.get", data, **_kw_timeout(args))
 
 
 def _state_get_subtree(drv: BackendDriver, args: Dict[str, Any]) -> Any:
@@ -1106,6 +1109,10 @@ TOOLS: List[ToolSpec] = [
         _obj(
             {
                 "path": {"type": "string", "description": "Путь в дереве, например 'processes.gui.status'"},
+                "with_age": {
+                    "type": "boolean",
+                    "description": "Вернуть класс свежести и возраст снимка писателя в секундах.",
+                },
                 "timeout": _TIMEOUT,
             },
             ["path"],

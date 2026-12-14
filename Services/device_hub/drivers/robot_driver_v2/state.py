@@ -15,6 +15,9 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import NamedTuple
+
+from Services.device_hub.drivers.base import Operation, OperationLedger
 
 from multiprocess_framework.modules.base_manager.interfaces import IHandle
 
@@ -39,7 +42,22 @@ __all__ = ["JogView", "ParkBegin", "ParkView", "RobotState", "RobotStateView", "
 type _Place = tuple[float, float, float, float]
 
 
-type _Job = tuple[float, float, float, int, _Place | None]
+class _Job(NamedTuple):
+    x: float
+    y: float
+    z: float
+    e_capture: int
+    place: _Place | None
+    session: int | None = None
+    operation: Operation | None = None
+
+
+class _Return(NamedTuple):
+    x: float
+    y: float
+    z: float
+    session: int | None = None
+    operation: Operation | None = None
 
 
 @dataclass
@@ -168,8 +186,11 @@ class RobotState:
     счётчики ``jobs_*``.
     """
 
-    def __init__(self, *, clock: Callable[[], float], queue_maxlen: int) -> None:
-        self._lock = threading.Lock()
+    def __init__(
+        self, *, clock: Callable[[], float], queue_maxlen: int, operations: OperationLedger | None = None
+    ) -> None:
+        self._operations = operations
+        self._lock = operations.lock if operations is not None else threading.Lock()
         self._clock = clock
         self._program_active = False  # исполнитель занят от захвата до конца _program_loop (бывшие _busy, _prog_alive)
         self._prog_handle: IHandle | None = None  # запись потока исполнителя в области
@@ -345,6 +366,9 @@ class RobotState:
     def set_ready(self, value: bool) -> None:
         with self._lock:
             self._ready = value
+            if not value:
+                # Отозвать и уже захваченный возврат до выхода из секции потери связи.
+                self._close_locked("connection.lost")
 
     def connect_intent(self, still_desired: Callable[[], bool]) -> None:
         """Путь тика (R2-S1, C-38): «подключение всё ещё желаемо» для ближайшего ``connect_begin``.
@@ -401,6 +425,7 @@ class RobotState:
     def connect_new(self, *, latch: bool, servo_off_pending: bool) -> None:
         """Подключение новое (R2-S1): решение, которое ``connect_finish`` применит той же секцией, что и готовность."""
         with self._lock:
+            self._close_locked("connection.changed")
             self._connect_plan = (latch, servo_off_pending)
 
     def connect_finish(self) -> bool:
@@ -456,6 +481,7 @@ class RobotState:
         with self._lock:
             if self._shutdown:
                 return
+            self._close_locked("device.disconnect")
             self._disconnect_requests += 1
             if self._connecting:
                 self._stop_linked = (self._stopping and self._stop_linked) or (self._connect_linked and link_up())
@@ -490,6 +516,7 @@ class RobotState:
     def disconnect_begin(self) -> bool:
         """``disconnect``: выключение; не выключение — новое поколение защёлки. Отложенное «серво ВЫКЛ» снимается."""
         with self._lock:
+            self._close_locked("device.disconnect")
             self._servo_off_pending = False
             shutdown = self._shutdown
             if not shutdown:
@@ -508,6 +535,7 @@ class RobotState:
     def request_stop_begin(self) -> None:
         """``request_stop``: защёлка выключения; первый вызов открывает новое поколение защёлки."""
         with self._lock:
+            self._close_locked("device.shutdown")
             if not self._shutdown:
                 # Первый запрос выключения открывает новое поколение защёлки: стопы до него (оператор, отпускание
                 # jog) стоп выключения не покрывают; повторные вызовы в этом выключении поколение не сбрасывают
@@ -679,6 +707,83 @@ class RobotState:
 
     # --- задания и возвраты (тик) ---
 
+    @staticmethod
+    def _identity(item: object) -> Operation | None:
+        return item.operation if isinstance(item, (_Job, _Return)) else None
+
+    def _cancel_locked(self, item: object, reason: str) -> None:
+        operation = self._identity(item)
+        if operation is not None:
+            self._operations.transition(operation, "cancelled", reason)
+
+    def _close_locked(self, reason: str) -> None:
+        if self._operations is None:
+            return
+        self._operations.close(reason)
+        # Не трогаем независимые команды ручного режима. Снятая тиком запись
+        # остаётся активной до решения исполнителя (запись могла состояться).
+        for queue in (self._job_queue, self._return_queue):
+            for _ in range(len(queue)):
+                item = queue.popleft()
+                if self._identity(item) is None:
+                    queue.append(item)
+                else:
+                    self._cancel_locked(item, reason)
+
+    def revoke_queued_operations(self, reason: str) -> None:
+        with self._lock:
+            self._close_locked(reason)
+
+    def _insert_locked(self, queue, item, *, first: bool = False) -> None:
+        if len(queue) == queue.maxlen:
+            self._cancel_locked(queue[-1 if first else 0], "queue.evicted")
+        if first:
+            queue.appendleft(item)
+        else:
+            queue.append(item)
+
+    def enqueue_operation(self, op: str, args: dict, item: _Job | _Return) -> dict:
+        with self._lock:
+            if (
+                self._operations is None
+                or self._parked
+                or self._parking
+                or self._disconnect_requests
+                or self._shutdown
+                or self._stopping
+                or self._connecting
+                or self._syncing
+                or not self._ready
+            ):
+                return dict(
+                    status="error",
+                    stage="refused",
+                    job_id=args.get("job_id"),
+                    reason_code="device.not_ready",
+                    message="Устройство не готово к постановке задания",
+                )
+            admission, reply = self._operations.admit(op, args)
+            if admission is not None:
+                queue = self._job_queue if isinstance(item, _Job) else self._return_queue
+                self._insert_locked(queue, item._replace(operation=admission))
+                reply.update(queue_len=len(queue), position=len(queue))
+                if isinstance(item, _Return):
+                    reply["return_queue_len"] = len(queue)
+            return reply
+
+    def outcome(self, item: Operation | None, stage: str, reason: str = "", **extra) -> None:
+        if item is not None:
+            with self._lock:
+                self._operations.transition(item, stage, reason, **extra)
+
+    def _retry_locked(self, queue, item) -> bool:
+        operation = self._identity(item)
+        if self._parked or (operation is not None and operation.revoked.is_set()):
+            self._cancel_locked(item, "retry.closed")
+            return False
+        self._insert_locked(queue, item, first=True)
+        return True
+
     def take_next_action(self) -> tuple[tuple[float, float, float] | None, _Job | None]:
         """Одно действие за тик: (возврат, None) / (None, задание: ``job_active``, сброс защёлки) / (None, None)."""
         with self._lock:
@@ -697,6 +802,8 @@ class RobotState:
                 or self._parked
             ):
                 return None, None
+            if self._operations is not None and not self._operations.accepting():
+                self._close_locked(self._operations.closed_reason or "lease.expired")
             if self._return_queue:
                 return self._return_queue.popleft(), None
             if self._job_queue:
@@ -709,10 +816,7 @@ class RobotState:
     def requeue_job(self, job: _Job) -> bool:
         """Задание обратно в начало очереди. False (R2-S1) — стоит защёлка: задание отброшено."""
         with self._lock:
-            if self._parked:
-                return False
-            self._job_queue.appendleft(job)  # робот занят — повтор следующим тиком (паритет v1)
-            return True
+            return self._retry_locked(self._job_queue, job)
 
     def job_finished(self) -> None:
         with self._lock:
@@ -721,10 +825,7 @@ class RobotState:
     def requeue_return(self, item: tuple[float, float, float]) -> bool:
         """Возврат обратно в начало очереди. False (R2-S1) — стоит защёлка: возврат отброшен."""
         with self._lock:
-            if self._parked:
-                return False
-            self._return_queue.appendleft(item)  # захват перехвачен между секциями — повтор следующим тиком
-            return True
+            return self._retry_locked(self._return_queue, item)
 
     def return_failed(self) -> None:
         with self._lock:
@@ -735,7 +836,7 @@ class RobotState:
         with self._lock:
             if self._parked:
                 return None
-            self._job_queue.append(job)  # maxlen: старейшее вытесняется (паритет v1)
+            self._insert_locked(self._job_queue, job)  # maxlen: старейшее вытесняется (паритет v1)
             return len(self._job_queue)
 
     def enqueue_return(self, item: tuple[float, float, float]) -> int | None:
@@ -743,7 +844,7 @@ class RobotState:
         with self._lock:
             if self._parked:
                 return None
-            self._return_queue.append(item)
+            self._insert_locked(self._return_queue, item)
             return len(self._return_queue)
 
     # --- синхронизация параметров ---
@@ -995,8 +1096,11 @@ class RobotState:
             return {"status": "error", "message": TEXT_SYNCING}
         return None
 
-    def program_running(self) -> bool:
+    def program_abort_begin(self) -> bool:
+        """Отзыв захваченного возврата предшествует SOFT, даже до входа в run_chunks."""
         with self._lock:
+            if self._program_active and self._program_kind == "return":
+                self._close_locked("program.abort")
             return self._program_active
 
     def param_refusal(self) -> str | None:
@@ -1071,6 +1175,7 @@ class RobotState:
                 self._parked_keep = keep and (not self._parked or self._parked_keep)
                 self._parked = True
             jobs, returns = len(self._job_queue), len(self._return_queue)
+            self._close_locked("device.park")
             self._job_queue.clear()
             self._return_queue.clear()
             return True, jobs, returns
@@ -1109,6 +1214,7 @@ class RobotState:
         self._parked_keep = False
         self._parked = True
         jobs, returns = len(self._job_queue), len(self._return_queue)
+        self._close_locked("motion.latched")
         self._job_queue.clear()
         self._return_queue.clear()
         return jobs, returns

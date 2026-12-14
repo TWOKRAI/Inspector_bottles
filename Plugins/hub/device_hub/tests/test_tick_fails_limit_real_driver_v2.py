@@ -124,7 +124,7 @@ class Real:
         return [c for c in self.sc.ctx.health.report_error.call_args_list if c.kwargs.get("context") == _TICK_CONTEXT]
 
     def last_errors(self) -> list[Any]:
-        calls = self.sc.ctx.state_proxy.merge.call_args_list
+        calls = self.sc.ctx.state_proxy.set.call_args_list
         return [c.args[1] for c in calls if c.args and c.args[0] == _LAST_ERROR_PATH]
 
 

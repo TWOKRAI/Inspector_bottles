@@ -14,7 +14,7 @@ Purpose:
       своих подкаталогах ``tmp_path``.
     * Робот — ``E2eRig`` (sim v2 по TCP); у каждого случая свой стенд (счётчик ``TLM_CFG_EPOCH`` и события sim не
       тянутся из случая в случай).
-    * Публикации хаба читаются из ``ctx.state_proxy``: ``last_error`` — ``merge``, ``conn`` — ``set`` (так их
+    * Публикации хаба читаются из ``ctx.state_proxy``: ``last_error`` и ``conn`` — через ``set`` (так их
       публикует ``_publish_state``). Свежесть: каждый случай ищет публикацию, появившуюся ПОСЛЕ отметки перед
       подключением.
     * Формат ``params.yaml`` везде ``{"version": 1, "epoch": N, "values": {...}}``; запись — ``RobotDataStore.write``;
@@ -108,7 +108,7 @@ class _Hub:
 
     def last_errors(self, dev_id: str = _DEV) -> list[Any]:
         path = f"devices.state.{dev_id}.last_error"
-        return [c.args[1] for c in self.ctx.state_proxy.merge.call_args_list if c.args[0] == path]
+        return [c.args[1] for c in self.ctx.state_proxy.set.call_args_list if c.args[0] == path]
 
     def conns(self, dev_id: str = _DEV) -> list[Any]:
         path = f"devices.state.{dev_id}.conn"

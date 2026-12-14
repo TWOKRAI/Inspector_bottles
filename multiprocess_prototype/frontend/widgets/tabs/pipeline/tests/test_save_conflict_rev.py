@@ -371,26 +371,32 @@ def test_save_then_save_again_uses_returned_rev(tmp_path: Path) -> None:
 
 def test_recipes_save_into_other_slug_uses_own_read_rev(tmp_path: Path) -> None:
     """База — рецепт A; Recipes Save в рецепт B (другие байты): запись проходит, база A прежняя."""
-    _put(tmp_path, _SLUG, _fixture_a_lf())
+    from multiprocess_prototype.recipes.tests.test_save_protected_owner_extra import _live_topology, _recipe_bytes
+
+    src = _recipe_bytes(_BRIDGE_SLUG)
+    original = _put(tmp_path, _BRIDGE_SLUG, src)
     other = _put(tmp_path, "b_recipe", _B_RECIPE)
-    store = _build_store(tmp_path, _SLUG)
-    session = _session_with_base(store, _SLUG)
+    store = _build_store(tmp_path, _BRIDGE_SLUG)
+    session = _session_with_base(store, _BRIDGE_SLUG)
     session.capture_foundation(["devices"])
-    base_before = session.base_rev_for(_SLUG)
+    base_before = session.base_rev_for(_BRIDGE_SLUG)
+    target_rev = store.read_raw_with_rev("b_recipe")[1]
+    assert target_rev is not None and target_rev != base_before
     session.mark_edited()
-    # B без определений дисплеев: привязки A сюда не переносим (1.13 отказывает на висячих привязках)
-    presenter, view = _recipes_presenter(store, _Repo({**_topology_of_a(), "displays": []}), session)
+    presenter, view = _recipes_presenter(store, _Repo(_live_topology(_BRIDGE_SLUG)), session)
+    save_raw = MagicMock(wraps=store.save_raw)
+    store.save_raw = save_raw
 
     ok = _within(60, presenter.on_save, "b_recipe")
 
     assert ok is True
-    assert b"camera_0" in other.read_bytes()
-    # B не имеет ни gui, ни devices: gui (узел рецепта) переезжает вместе с графом, фундамент devices — нет (1.14b, F2).
+    save_raw.assert_called_once()
+    assert save_raw.call_args.kwargs["expected_rev"] == target_rev
+    assert original.read_bytes() == src
     names = [p["process_name"] for p in yaml.safe_load(other.read_bytes().decode("utf-8"))["blueprint"]["processes"]]
-    assert "gui" in names
-    assert "devices" not in names
+    assert names == ["synthetic_source", "gui"]
     assert session.dirty is False
-    assert session.base_rev_for(_SLUG) == base_before
+    assert session.base_rev_for(_BRIDGE_SLUG) == base_before
     view.show_error.assert_not_called()
 
 

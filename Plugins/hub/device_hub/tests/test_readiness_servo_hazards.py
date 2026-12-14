@@ -476,6 +476,8 @@ def test_readiness_takes_no_lock_and_no_transport(
     import importlib
 
     tracking = _TrackingThreading()
+    # Общий замок RobotState и очереди операций теперь создаёт OperationLedger в базе.
+    monkeypatch.setattr(importlib.import_module("Services.device_hub.drivers.base"), "threading", tracking)
     for name in _V2_MODULES:  # до создания драйвера: его замки и замки состояния — следящие
         monkeypatch.setattr(
             importlib.import_module(f"Services.device_hub.drivers.robot_driver_v2.{name}"), "threading", tracking
@@ -492,11 +494,12 @@ def test_readiness_takes_no_lock_and_no_transport(
     link = sc.links["robot_main"]  # type: ignore[attr-defined]
     held = [
         value
-        for owner in (sc.plugin, sc.plugin._manager, drv)
+        for owner in (sc.plugin, sc.plugin._manager, drv, drv.operations)
         for value in vars(owner).values()
         if isinstance(value, (*_LOCK_TYPES, _TrackedLock))
     ]
     assert any(lock is sc.plugin._workers_lock for lock in held), "обход замков слеп: нет замка воркеров"
+    assert drv.operations.lock in tracking.made and drv.operations.lock in held
     assert any(lock is sc.plugin._manager._registry_lock for lock in held), "обход замков слеп: нет замка реестра"
     assert len(held) >= 8, f"обход замков нашёл мало: {len(held)}"
 

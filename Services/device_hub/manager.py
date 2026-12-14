@@ -185,7 +185,7 @@ class DeviceManager(BaseManager, ObservableMixin):
         self._registry_lock = threading.RLock()
 
         # Фабрики драйверов: kind -> callable(entry, protocol) -> driver
-        self._factories: dict[str, Callable] = {}
+        self._factories: dict[str, DeviceKind | Callable] = {}
 
         # Фабрики по умолчанию — из таблицы видов
         self._register_kinds(kinds)
@@ -357,7 +357,8 @@ class DeviceManager(BaseManager, ObservableMixin):
                 results[dev_id] = {"status": "error", "op": "", "message": f"{type(exc).__name__}: {exc}"}
 
         jobs = [
-            (dev_id, lambda d=dev_id, o=op, a=args: self._pause_one(d, o, a, results)) for dev_id, op, args in targets
+            (dev_id, lambda d=dev_id, o=op, a=args: self._pause_one(d, o, a, results, deadline))
+            for dev_id, op, args in targets
         ]
         # Без spawn или отказ spawn: fail-closed, вызов в этом потоке — остановка не пропускается
         self._run_threads(
@@ -436,7 +437,9 @@ class DeviceManager(BaseManager, ObservableMixin):
             return None
         return op, args or {}
 
-    def _pause_one(self, dev_id: str, op: str, args: dict, results: dict[str, dict]) -> None:
+    def _pause_one(
+        self, dev_id: str, op: str, args: dict, results: dict[str, dict], deadline: float = float("inf")
+    ) -> None:
         """Одна команда паузы устройству (поток ``pause-<id>-<k>`` или вызывающий поток); итог — в ``results``."""
         try:
             driver = self.get_driver(dev_id)
@@ -446,17 +449,24 @@ class DeviceManager(BaseManager, ObservableMixin):
                 reply = driver.call(op, dict(args))
             else:
                 reply = self.call(dev_id, op, dict(args))  # копия: dict внутри ClassVar общий, драйвер вправе менять
-            if isinstance(reply, dict) and reply.get("status") == "ok":
+            if (
+                isinstance(reply, dict)
+                and reply.get("status") == "ok"
+                and driver is not None
+                and driver is self.get_driver(dev_id)
+                and reply.get("echo", driver.pause_requires_echo is not True) is True
+                and reply.get("deferred", False) is False
+            ):
                 outcome = {"status": "ok", "op": op}
             else:
                 outcome = {"status": "error", "op": op, "message": repr(reply)}
         except Exception as exc:
             outcome = {"status": "error", "op": op, "message": f"{type(exc).__name__}: {exc}"}
-        finally:
-            with self._pause_lock:
-                self._pause_inflight.discard(dev_id)
         with self._pause_lock:
+            if time.monotonic() > deadline:
+                outcome = {"status": "error", "op": op, "message": "нет ответа к сроку"}
             results[dev_id] = outcome
+            self._pause_inflight.discard(dev_id)
 
     def _run_threads(
         self,
@@ -768,22 +778,19 @@ class DeviceManager(BaseManager, ObservableMixin):
         for row in kinds:
             if row.kind in self._factories:
                 raise ValueError(f"вид {row.kind!r} повторён в таблице видов")
-            self._factories[row.kind] = self._kind_factory(row)
+            self._factories[row.kind] = row
 
-    def _kind_factory(self, row: DeviceKind) -> Callable[[DeviceEntry, Any], DeviceDriver]:
-        """Фабрика ``(entry, protocol) -> драйвер`` строки таблицы видов; контекст сборки — на момент создания."""
-
-        def factory(entry: DeviceEntry, proto: Any) -> DeviceDriver:
-            ctx = DriverContext(
-                publish=self._publish,
-                spawn=self._spawn,
-                robot_store=self._robot_store,
-                options=self._options_for(row.kind, entry.protocol),
-                resolve_device=self._get_driver,
-            )
-            return row.create(entry, proto, ctx)
-
-        return factory
+    def _create_driver(self, factory: DeviceKind | Callable, entry: DeviceEntry, proto: Any) -> DeviceDriver:
+        if not isinstance(factory, DeviceKind):
+            return factory(entry, proto)
+        ctx = DriverContext(
+            publish=self._publish,
+            spawn=self._spawn,
+            robot_store=self._robot_store,
+            options=self._options_for(entry.kind, entry.protocol),
+            resolve_device=self._get_driver,
+        )
+        return factory.create(entry, proto, ctx)
 
     # ------------------------------------------------------------------ #
     # CRUD реестра
@@ -1032,7 +1039,7 @@ class DeviceManager(BaseManager, ObservableMixin):
         """
         args = args or {}
         try:
-            self.get(dev_id)  # проверка существования
+            entry = self.get(dev_id)
         except DeviceNotFoundError as exc:
             return {"status": "error", "message": str(exc)}
 
@@ -1040,7 +1047,24 @@ class DeviceManager(BaseManager, ObservableMixin):
         if driver is None or not driver.is_connected:
             # error= дублирует message для CommandManager-лога (он читает reason/error)
             msg = f"Устройство {dev_id!r} не подключено"
-            return {"status": "error", "message": msg, "error": msg}
+            result = {"status": "error", "message": msg, "error": msg}
+            factory = self._factories.get(entry.kind)
+            if driver is not None:
+                specs = driver.OP_SPECS
+            elif isinstance(factory, DeviceKind):
+                try:
+                    specs = factory.driver_class(entry.protocol).OP_SPECS
+                except KeyError:
+                    return result
+            else:
+                return result
+            for spec in specs:
+                if spec.name == op and spec.result_key and spec.result_key in args:
+                    key = args[spec.result_key]
+                    result.update(stage="refused", reason_code="device.not_connected")
+                    result[spec.result_key] = key if isinstance(key, str) else ""
+                    break
+            return result
 
         return driver.call(op, args)
 
@@ -1371,7 +1395,7 @@ class DeviceManager(BaseManager, ObservableMixin):
         if entry.protocol:
             protocol = self._load_protocol(entry.protocol)
 
-        driver = factory(entry, protocol)
+        driver = self._create_driver(factory, entry, protocol)
         with self._registry_lock:
             # Double-check: другой поток мог создать
             existing = self._drivers.get(entry.id)

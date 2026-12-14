@@ -5851,6 +5851,11 @@ class ProcessManagerProcess(ProcessModule):
         # очередях брошенные метит ``_mark_abandoned_queues_gone`` (ADR-PMM-054).
         if not self.stop_process(process_name, mark_reader_gone=False):
             return False
+        # A dead client cannot send its final unsubscribe. Retire only that
+        # instance, before installing its successor under the same address.
+        store = getattr(self, "_state_store_manager", None)
+        if store is not None:
+            store.subscription_manager.forget_process(process_name)
         self._process_registry.remove_process(process_name)
 
         # Ф3.5: старый инстанс мёртв → задетые wire-провода реально оборваны.

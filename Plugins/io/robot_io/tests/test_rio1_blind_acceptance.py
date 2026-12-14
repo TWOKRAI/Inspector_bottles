@@ -910,7 +910,12 @@ def test_l14_limit_written_during_run_is_honoured_at_next_decision() -> None:
 
 def test_wire_start_builds_worker_that_retries_with_limit_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
     hub = _Hub(default=BUSY)
-    monkeypatch.setattr(_CLIENT_PATH, lambda _ctx: hub)
+
+    def make_client(_ctx, *, target_process, origin):
+        assert (target_process, origin) == ("devices", "line")
+        return hub
+
+    monkeypatch.setattr(_CLIENT_PATH, make_client)
     rig = _Rig(limit=1)
     _call(lambda: rig.plugin.start(rig.ctx), "start")
     hub.bind(rig.plugin)

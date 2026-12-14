@@ -27,6 +27,7 @@ from multiprocess_framework.modules.registers_module import RegistersManager
 
 from Plugins.filter.line_filter.plugin import LineFilterPlugin
 from Plugins.processing.center_crop.plugin import CenterCropPlugin
+from .outcome_fixture import execute, start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 from Plugins.processing.word_layout.registers import WordLayoutRegisters
 from Services.phone_gateway.plugin.plugin import PhoneCameraPlugin
@@ -125,6 +126,7 @@ def test_chain_on_real_objects_port_and_register() -> None:
     rm = RegistersManager(registers={"word_layout": WordLayoutRegisters()})
     word = WordLayoutPlugin()
     word.configure(PluginContext(services=layout_services, config=dict(_WORD_CFG), registers=rm))
+    start_line(word)
     assert word._reg is rm.get_register("word_layout")  # плагин держит тот же экземпляр, что менеджер
 
     orch = PluginOrchestrator(MockProcessServices(name="layout", config={}))
@@ -158,7 +160,7 @@ def test_chain_on_real_objects_port_and_register() -> None:
         ov = line.process([{"detections": dets, "seq_id": seq}])[0]
         crops = crop.process([{"frame": frame, "filtered": ov["filtered"], "detections": dets, "seq_id": seq}])
         pred = {"label": label, "confidence": 0.9, "angle_deg": 0.0, "angle_valid": True}
-        return [word.process([{**c, "predictions": [pred]}])[0] for c in crops]
+        return [execute(word, [{**c, "predictions": [pred]}])[0] for c in crops]
 
     seq = 0
 

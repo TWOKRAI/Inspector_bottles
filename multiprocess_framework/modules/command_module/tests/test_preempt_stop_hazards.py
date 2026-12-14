@@ -247,8 +247,7 @@ def test_h5_observer_exception_during_repeat(stand: Stand) -> None:
 
 
 def test_h5b_observer_base_exception_during_repeat_keeps_executor(stand: Stand) -> None:
-    """Наблюдатель бросает ``BaseException`` в ``received`` повтора: одна ERROR менеджера, исполнитель жив
-    (команда другого прибора исполняется), ERROR исполнителя нет. Обработчик повтора не вызван."""
+    """Сбой наблюдателя не отменяет повтор и не закрывает исполнитель другого прибора."""
     stand.executor(max_workers=1)
     stand.ordinary("move", "status")
     stand.stop_class("stop", metadata={"observe": "full"})
@@ -266,9 +265,40 @@ def test_h5b_observer_base_exception_during_repeat_keeps_executor(stand: Stand) 
     other = stand.queue("status", "E")
 
     assert other.wait() == [{"success": True, "did": "status"}]
-    assert stand.wire("D") == ["stop", "move"]
-    assert len(stand.log.of("error")) == 1, stand.log.of("error")
+    assert stand.wire("D") == ["stop", "move", "stop"]
+    assert stand.stats.of(_OBSERVER_ERRORS) == [{"observer": "h5b"}] * 2
+    assert len(stand.log.of("warning")) == 1
+    assert not stand.log.of("error")
     assert [text for level, text in stand.ex_logs["io"].records if level == "ERROR"] == []
+
+
+@pytest.mark.parametrize("broken_phase", ["received", "finished"])
+def test_stop_executor_survives_observer_abort(stand: Stand, broken_phase: str) -> None:
+    """Один рабочий обслуживает обе команды. После сбоя первый ответ и следующий СТОП обязательны."""
+    stand.executor()
+    stand.executor("stop_ex", max_workers=1)
+    stand.park_all(executor="stop_ex", metadata={"observe": "full"})
+
+    def abort(phase: str, ctx: dict) -> None:
+        if phase == broken_phase:
+            raise _Abort("private")
+
+    healthy = Observer()
+    stand.cm.add_observer("broken", abort)
+    stand.cm.add_observer("healthy", healthy)
+    first = stand.queue("park_all", "A")
+    first.wait()
+    second = stand.queue("park_all", "B")
+    second.wait()
+    stand.drain("stop_ex")
+
+    assert first.got() == second.got() == [{"success": True, "did": "park_all"}]
+    assert stand.wire("R") == ["park", "park"]
+    assert healthy.marks("park_all") == [("received", "", False), ("finished", "", False)] * 2
+    assert stand.stats.of(_OBSERVER_ERRORS) == [{"observer": "broken"}] * 2
+    assert not stand.stats.of(_ERRORS)
+    warnings = stand.log.of("warning")
+    assert len(warnings) == 1 and "_Abort" in warnings[0] and "private" not in warnings[0]
 
 
 # ---------------------------------------------------------------------------

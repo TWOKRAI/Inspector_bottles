@@ -22,6 +22,8 @@ class RobotIoRegisters(SchemaBase):
     # --- Привязка к устройству в реестре hub ---
     device_id: Annotated[str, FieldMeta("ID устройства", info="id робота в реестре devices")] = "robot_main"
 
+    target_process: Annotated[str, FieldMeta("Процесс хаба")] = "devices"
+
     # --- Поведение в pipeline ---
     job_source: Annotated[str, FieldMeta("Ключ задания в item", info="dict {x_mm, y_mm} -> очередь forward")] = (
         "robot_job"

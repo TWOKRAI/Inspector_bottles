@@ -49,9 +49,12 @@ class InspectorRecipeFormatHook:
         if not isinstance(target, dict):
             return [{"path": prefix, "message": f"ожидался mapping, получено {type(target).__name__}"}]
         try:
+            from multiprocess_prototype.recipes.devices_sync import validate_operation_routes
+
+            validate_operation_routes(body)
             validate_recipe_blueprint(target)
         except RecipeValidationError as exc:
-            return [{"path": prefix, "message": str(msg)} for msg in exc.errors]
+            return [{"path": exc.path or prefix, "message": str(msg)} for msg in exc.errors]
         except Exception as exc:  # noqa: BLE001 — pydantic ValidationError и пр.: контракт «не бросать»
             errors = getattr(exc, "errors", None)
             if callable(errors):

@@ -12,7 +12,7 @@ from typing import Any
 
 from Services.device_hub.drivers.base import logger
 from Services.device_hub.drivers.robot_driver_v2.args import _BadArgs, _check_wire, _coord, _whole
-from Services.device_hub.drivers.robot_driver_v2.state import _Job, _Place
+from Services.device_hub.drivers.robot_driver_v2.state import _Job, _Place, _Return
 from Services.device_hub.drivers.robot_driver_v2.texts import (
     TEXT_BAD_JOB_ARGS,
     TEXT_BAD_RETURN_ARGS,
@@ -23,7 +23,7 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     _PARKED,
 )
 from Services.device_hub.drivers.robot_driver_v2.tlm import _parse_tlm
-from Services.robot_comm.core.client_v2 import RobotClientV2, SessionChanged
+from Services.robot_comm.core.client_v2 import AdmissionRevoked, RobotClientV2, SessionChanged
 from Services.robot_comm.core.params_v2 import to_eng
 from Services.robot_comm.core.protocol_v2 import ERR, STOP_LEVEL
 from Services.robot_comm.errors import RobotCommandError, RobotNak, RobotTimeout
@@ -63,8 +63,9 @@ class JobMixin:
 
     def _run_next_job(self, client: RobotClientV2, job: _Job, stop_event: Any) -> None:
         """CVT_JOB + ожидание завершения в потоке тика (R1); пульс — ``on_poll``. Исключения из тика не выходят."""
-        x, y, z, ecap, place, *admitted = job
-        session = admitted[0] if admitted else None  # сеанс допуска enqueue_job (R2-S1a)
+        x, y, z, ecap, place, session, operation = _Job(*job)
+        revoked = operation.revoked if operation is not None else None
+        terminal, reason = "unknown", "execution.interrupted"
         # 2.15a (ревью, B): такт, занятый заданием, кормит состояние серво из каждого чтения TLM ожидания. Метка —
         # ДО чтения, чьё значение пишется: первая — до wait_done, следующая — в конце on_poll (чтение идёт после)
         servo_mark = [0]
@@ -84,17 +85,28 @@ class JobMixin:
             else:
                 px = py = pz = prz = 0.0
             try:
-                with self._admitted_as(session):  # принятое до обрыва по новому соединению не уходит
+                if revoked is not None and revoked.is_set():
+                    terminal, reason = "cancelled", "admission.closed"
+                    return
+                with (
+                    self._admitted_as(session, revoked=revoked),
+                    self._exchange_log.job(operation.key if operation else ""),
+                ):
                     res = client.cvt_job(ecap & 0xFFFFFFFF, x, y, z, flags, px, py, pz, prz)
             except RobotNak as exc:
                 if exc.errno != ERR["E_BUSY"]:
+                    terminal, reason = "refused", "device.nak"
                     raise
+                terminal = ""
                 if not self._state.requeue_job(job):  # робот занят — повтор следующим тиком (паритет v1)
                     self._report_not_requeued(TEXT_JOB_NOT_REQUEUED)
                 return
+            self._state.outcome(operation, "sent", cmd_seq=res.seq)
             self.jobs_sent += 1
             servo_mark[0] = self._state.servo_mark()  # строкой перед wait_done: первое чтение TLM — после неё
             client.wait_done(res.seq, on_poll=on_poll)
+            self._state.outcome(operation, "done", cmd_seq=res.seq)
+            terminal = ""
             self.jobs_done += 1
             self._record_ok()
         except (RobotTimeout, _JobStopped) as exc:
@@ -111,6 +123,9 @@ class JobMixin:
                 logger.warning(f"робот {self.entry.id!r}: стоп задания не доставлен: {type(stop_exc).__name__}")
             text = "останов хаба" if isinstance(exc, _JobStopped) else str(exc)
             self._publish_error(f"задание прервано: {text}")
+        except AdmissionRevoked:
+            terminal, reason = "cancelled", "admission.closed"
+            self.jobs_failed += 1
         except (RobotNak, RobotCommandError) as exc:
             self.jobs_failed += 1  # RobotAborted — подкласс RobotCommandError; задание теряется (паритет v1)
             self._publish_error(exc.text)
@@ -118,6 +133,7 @@ class JobMixin:
             self.jobs_failed += 1  # R8: аргумент вне провода — не обрыв связи
             self._publish_error(f"задание не отправлено: {exc}")
         except SessionChanged as exc:
+            terminal, reason = "cancelled", "connection.changed"
             # Сеанс сменился после допуска: на провод ничего не ушло. _link_lost не зовём — он закрыл бы уже новое
             # соединение
             self.jobs_failed += 1
@@ -130,12 +146,16 @@ class JobMixin:
             logger.warning(f"робот {self.entry.id!r}: задание прервано сбоем связи: {type(exc).__name__}: {exc}")
             self._link_lost()  # урок fd5c003e8: сырой OSError оставляет is_connected == True
         finally:
+            if terminal:
+                self._state.outcome(operation, terminal, reason)
             self._state.job_finished()
 
     def _start_next_return(self, item: tuple[float, float, float]) -> None:
         """Возврат, взятый тиком из очереди, — программой ``return_slot`` на потоке исполнителя (R2, DESIGN п.6)."""
-        x, y, z, *admitted = item
-        session = admitted[0] if admitted else None  # сеанс допуска return_job (R2-S1a)
+        x, y, z, session, operation = _Return(*item)
+        if operation is not None and operation.revoked.is_set():
+            self._state.outcome(operation, "cancelled", "admission.closed")
+            return
         v = self._values
         slot = Point(
             name="return_slot",
@@ -147,7 +167,7 @@ class JobMixin:
         )
         try:
             with self._admitted_as(session):  # поток программы возьмёт это значение в _launch
-                res = self.start_return(slot)
+                res = self.start_return(slot, operation=operation) if operation is not None else self.start_return(slot)
         except Exception as exc:  # H2: возврат не теряется молча — отказ считается и виден
             res = {"status": "error", "message": str(exc)}
         if res.get("status") == "ok":
@@ -156,6 +176,7 @@ class JobMixin:
             if not self._state.requeue_return(item):  # захват перехвачен между секциями — повтор следующим тиком
                 self._report_not_requeued(TEXT_RETURN_NOT_REQUEUED)
             return
+        self._state.outcome(operation, "refused", "return.not_started")
         self._state.return_failed()
         self._publish_error(str(res.get("message")))
 
@@ -190,7 +211,10 @@ class JobMixin:
             # R4: ход ленты на импульс — P_BELT_FACTOR × 1e-5 мм/имп (не константа v1)
             ecap -= round(self._pick_lead_mm / (self._values["P_BELT_FACTOR"] * 1e-5))
         # maxlen: старейшее вытесняется (паритет v1); шестое поле — сеанс допуска, requeue его сохраняет
-        n = self._state.enqueue_job((x, y, z, ecap, place, self._admission()))
+        job = _Job(x, y, z, ecap, place, self._admission())
+        if "job_id" in args:
+            return self._state.enqueue_operation("enqueue_job", args, job)
+        n = self._state.enqueue_job(job)
         if n is None:  # R2-S1: защёлка легла, пока операция читала TLM
             return {**_PARKED, "queue_len": self._state.job_queue_len()}
         return {"status": "ok", "queue_len": n}
@@ -214,7 +238,10 @@ class JobMixin:
             return {**refusal, "return_queue_len": self._state.return_queue_len()}
         if not self.is_connected:
             return {**_NOT_CONNECTED, "return_queue_len": self._state.return_queue_len()}
-        n = self._state.enqueue_return((*item, self._admission()))  # четвёртое поле — сеанс допуска
+        work = _Return(*item, self._admission())
+        if "job_id" in args:
+            return self._state.enqueue_operation("return_job", args, work)
+        n = self._state.enqueue_return(work)  # четвёртое поле — сеанс допуска
         if n is None:  # R2-S1: защёлка легла после ранней проверки
             return {**_PARKED, "return_queue_len": self._state.return_queue_len()}
         return {"status": "ok", "return_queue_len": n}

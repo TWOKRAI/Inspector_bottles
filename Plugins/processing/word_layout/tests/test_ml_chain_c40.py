@@ -22,6 +22,7 @@ from multiprocess_framework.modules.process_module.plugins.testing import MockPr
 
 from Plugins.filter.line_filter.plugin import LineFilterPlugin
 from Plugins.processing.center_crop.plugin import CenterCropPlugin
+from .outcome_fixture import start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 from Services.ml_inference.backends.base import BaseInferenceBackend
 from Services.ml_inference.core.model_spec import ModelSpec
@@ -118,6 +119,7 @@ def test_a7_real_chain_every_disc_recognised_with_old_every_n_config(tmp_path: P
     crop = _mk(CenterCropPlugin, _CROP_CFG)
     ml, backend = _make_ml(tmp_path)
     word = _mk(WordLayoutPlugin, _WORD_CFG)
+    start_line(word)
 
     # Сторож заглушки: средние однотонных кадров упорядочены и разведены порогами (кроп квадратный 128x128).
     spec = ml._engine._spec

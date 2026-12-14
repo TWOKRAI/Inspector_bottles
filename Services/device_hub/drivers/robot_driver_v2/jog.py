@@ -23,6 +23,7 @@ from Services.device_hub.drivers.robot_driver_v2.texts import (
     _next_thread_k,
 )
 from Services.device_hub.robot_data_ops import TEXT_BAD_ARGS
+from Services.robot_comm.core.client_v2 import AdmissionRevoked
 from Services.robot_comm.core.protocol_v2 import STOP_LEVEL
 
 __all__ = ["JogMixin"]
@@ -37,7 +38,7 @@ class JogMixin:
         ``_spawn_failed``, ``_spawn_fn``, ``_stop_and_wait``, ``_write_stop``, ``is_connected``.
     """
 
-    def _op_jog_hold(self, args: dict) -> dict:
+    def _op_jog_hold(self, args: dict, *, session: int | None) -> dict:
         """Подтверждение удержания: нет своего jog -> JOG_CONT и поток поводка; есть -> только ``_last_hold``.
 
         Без ``spawn`` — ``RuntimeError`` до любой записи.
@@ -66,7 +67,17 @@ class JogMixin:
             try:
                 if prev is not None and prev.stop_requested and not prev.stop_sent:
                     self._stop_jog_locked(prev)  # release / окно ещё не дослали стоп — шлём его сами, один раз
-                result = client.jog_cont(direction, speed)
+                # Сеанс сохранён с момента вызова. Новый допуск только после стопа прежнего jog.
+                with self._admitted_as(session):
+                    if self._state.is_stopping():
+                        return {"status": "error", "message": TEXT_STOPPING}
+                    try:
+                        result = client.jog_cont(direction, speed)
+                    except AdmissionRevoked:
+                        # STOP опередил запись. Без принятой команды нет нового запуска и второго стопа.
+                        if self._state.is_stopping():
+                            return {"status": "error", "message": TEXT_STOPPING}
+                        raise
                 run = _JogRun(seq=result.seq)
                 # _last_hold — ДО spawn: spawn запускает поток при вызове, поток читает _last_hold (К3)
                 # H-A: запись движения — новое поколение защёлки ПОСЛЕ неё (стоп prev выше её не покрывает)
@@ -87,7 +98,6 @@ class JogMixin:
                     return {"status": "error", "message": TEXT_STOPPING}
                 thread_name = f"{self.entry.id}-lease-{_next_thread_k()}"
                 try:
-                    session = self._admission()  # R2-S1a: поток поводка пишет аренду только в сеансе этого JOG_CONT
                     run.handle = spawn(lambda ev: self._lease_loop(run, ev, session), name=thread_name)
                 except Exception as exc:
                     # JOG_CONT уже подтверждён: без поводка робот остался бы в JOG_CONT, а его E_ABORTED ушёл бы в

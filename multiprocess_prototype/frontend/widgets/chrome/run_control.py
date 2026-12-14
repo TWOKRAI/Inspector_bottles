@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import html
-import logging
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -27,9 +26,10 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from multiprocess_framework.modules.process_module.health import schema as _readiness_schema
+from multiprocess_framework.modules.logger_module import get_std_logger
 from multiprocess_prototype.frontend.state.bindings import DELETED
 
-_logger = logging.getLogger(__name__)
+_logger = get_std_logger(__name__, fallback_name=__name__)
 
 __all__ = ["BUSY_SAFETY_MS", "RunControlWidget", "RunView", "build_view"]
 

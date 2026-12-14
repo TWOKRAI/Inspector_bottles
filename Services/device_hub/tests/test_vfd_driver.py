@@ -376,3 +376,9 @@ class TestVfdDriverBridgeValidation:
         d = VfdDriver(cycle_entry, clock=clock.clock, sleep=clock.sleep, resolve_device=lambda _: None)
         with pytest.raises(TransportBuildError, match="цикл"):
             d.connect()
+
+
+def test_sync_has_no_async_storage(vfd_driver):
+    assert vfd_driver.operations is None
+    assert not vfd_driver.open_operations("one", "a", "t", vfd_driver._clock() + 1)
+    assert vfd_driver.operation_snapshot(vfd_driver._clock()) is None

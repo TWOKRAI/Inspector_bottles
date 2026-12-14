@@ -26,6 +26,8 @@ def test_offer_fills_slot_and_returns_job() -> None:
     assert job["x_mm"] == 0.0
     assert job["angle_deg"] == -30.0  # доворот до прямой
     assert job["raw_angle_deg"] == 30.0
+    assert a.filled_count == 0
+    assert a.finish(job["job_id"], "done")
     assert a.filled_count == 1
 
 
@@ -45,6 +47,9 @@ def test_offer_out_of_order() -> None:
     assert a.offer("Т", 0.0, True)["slot"] == 2
     assert a.offer("К", 0.0, True)["slot"] == 0
     assert a.offer("О", 0.0, True)["slot"] == 1
+    assert not a.done
+    for slot in a.slots:
+        assert a.finish(slot.job_id, "done")
     assert a.done
 
 
@@ -66,6 +71,9 @@ def test_done_after_all() -> None:
     a = _kot()
     for ch in "КОТ":
         a.offer(ch, 0.0, True)
+    assert not a.done
+    for slot in a.slots:
+        assert a.finish(slot.job_id, "done")
     assert a.done
     assert a.remaining == 0
     assert a.next_letter == ""
@@ -73,8 +81,10 @@ def test_done_after_all() -> None:
 
 def test_reset() -> None:
     a = _kot()
-    a.offer("К", 0.0, True)
-    a.reset()
+    job = a.offer("К", 0.0, True)
+    assert not a.reset()
+    assert a.finish(job["job_id"], "done")
+    assert a.reset()
     assert a.filled_count == 0
     assert a.next_letter == "К"
 

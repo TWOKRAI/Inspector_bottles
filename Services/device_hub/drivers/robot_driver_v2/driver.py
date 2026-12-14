@@ -214,7 +214,7 @@ class _RobotDriverCore(BaseDeviceDriver):
         # Состояние (T5.3f): флаги, jog, защёлка стопа, очереди заданий и возвратов — поля RobotState под его замком
         # Задания CVT_JOB и возвраты (T3.7 DESIGN п.1): очереди — паритет v1, дренаж — тик, по одному действию
         maxlen = int(params.get("job_queue_maxlen", _JOB_QUEUE_MAXLEN))
-        self._state = RobotState(clock=self._clock, queue_maxlen=maxlen)
+        self._state = RobotState(clock=self._clock, queue_maxlen=maxlen, operations=self.operations)
         # Основная остановка (T5.3e, В2): автомат в тике, единственный писатель devices.state.<id>.park
         self._park = ParkMachine(
             state=self._state,
@@ -862,16 +862,51 @@ class _RobotDriverCore(BaseDeviceDriver):
     # Операции
     # ------------------------------------------------------------------ #
 
+    def close_operations(self, reason: str) -> None:
+        self._state.revoke_queued_operations(reason)
+
     def call(self, op: str, args: dict) -> dict:
         handler = self._OPS.get(op)
         if handler is None:
             return {"status": "error", "message": f"Неизвестная операция робота: {op!r}"}
+        keyed = op in self.ASYNC_OPS and ("job_id" in args or "run_token" in args)
+        if keyed:
+            with self.operations.lock:
+                admitted = self.operations.accepting() and self.operations.token == args.get("run_token")
+            if (
+                not admitted
+                or not args.get("job_id")
+                or getattr(self._client, "supports_revocation", False) is not True
+            ):
+                return dict(
+                    status="error",
+                    stage="refused",
+                    job_id=args.get("job_id"),
+                    reason_code="operation.not_admitted",
+                    message="Нет действующего допуска для задания",
+                )
         try:
             # Д4: допуск — вызов операции; сеанс берётся здесь, до проверки связи и до первого обмена обработчика
-            with self._admitted_as(self._session_now()):
-                return handler(self, args)
+            session = self._session_now()
+            if op == "jog_hold":
+                # Стоп предыдущего jog может ещё держать замок перехода.
+                return handler(self, args, session=session)
+            with self._admitted_as(session):
+                result = handler(self, args)
+                if keyed and "stage" not in result:
+                    result.update(stage="refused", job_id=args["job_id"], reason_code="device.refused")
+                return result
         except Exception as exc:
             self._record_err()
+            if keyed:
+                self.close_operations("device.exception")
+                return dict(
+                    status="error",
+                    stage="unknown",
+                    job_id=args["job_id"],
+                    reason_code="device.exception",
+                    message=str(exc),
+                )
             return {"status": "error", "message": str(exc)}
 
     # --- сеанс допуска (R2-S1a) ---
@@ -886,8 +921,12 @@ class _RobotDriverCore(BaseDeviceDriver):
         read = getattr(self._client, "admission", None) if self._session_now() is not None else None
         return None if read is None else read()
 
-    def _admitted_as(self, session: int | None) -> AbstractContextManager[None]:
+    def _admitted_as(
+        self, session: int | None, *, revoked: threading.Event | None = None
+    ) -> AbstractContextManager[None]:
         """Записи движения клиента в блоке — только по сеансу ``session``; клиент-дублёр без метода — как раньше."""
+        if revoked is not None:
+            return self._client.admitted(session, revoked=revoked)
         enter = getattr(self._client, "admitted", None) if session is not None else None
         return nullcontext() if enter is None else enter(session)
 

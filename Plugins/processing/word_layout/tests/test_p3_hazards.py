@@ -15,6 +15,7 @@ from multiprocess_framework.modules.process_module.plugins.base import PluginCon
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from Plugins.io.robot_io.plugin import RobotIoPlugin
 from Plugins.processing.word_layout.assembler import WordAssembler
+from .outcome_fixture import execute, start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 
 _RECIPE = Path(__file__).resolve().parents[4] / "multiprocess_prototype" / "recipes" / "letter_robot_sim.yaml"
@@ -54,6 +55,7 @@ def _layout(**over: object) -> tuple[WordLayoutPlugin, MockProcessServices]:
     services = MockProcessServices(name="layout", config=conf)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=conf))
+    start_line(plugin)
     return plugin, services
 
 
@@ -96,6 +98,11 @@ def test_g1a_place_rz_in_robot_io_payload() -> None:
     payload = _through_robot_io(layout, io, _disc("Е", 1, 0.0))
     assert "place_rz" in payload
     assert payload == {
+        "job_id": layout._progress.owner + "-1",
+        "run_token": layout._progress.token,
+        "char": "Е",
+        "slot": 1,
+        "track_id": 1,
         "device_id": "robot_main",
         "x_mm": 458.2,
         "y_mm": -343.0,
@@ -134,10 +141,10 @@ def test_g1b_place_rz_sign_from_recipe() -> None:
 def test_g4_geometry_change_midword_line_and_reset() -> None:
     layout, services = _layout()
     for tid, label in ((1, "П"), (2, "Е")):
-        assert "robot_job" in layout.process([_disc(label, tid, 0.0)])[0]
+        assert "robot_job" in execute(layout, [_disc(label, tid, 0.0)])[0]
     ok, err = layout._reg.update_field("first_y", -430.0)
     assert ok, err
-    out = layout.process([_disc("Р", 3, 0.0)])[0]
+    out = execute(layout, [_disc("Р", 3, 0.0)])[0]
     lines = [e["msg"] for e in services.logs if "геометрия ячеек изменена" in e["msg"]]
     assert lines == ["WordLayoutPlugin: геометрия ячеек изменена — ячейки с нуля (было заполнено 2/9)"]
     job = out["robot_job"]
@@ -153,7 +160,9 @@ def test_g6_slots_of_independent_of_filling() -> None:
     asm = WordAssembler.from_word(_WORD, (0.0, 0.0), (0.0, 800.0))
     assert asm.slots_of("Е") == [1, 3, 8]
     for _ in range(3):
-        assert asm.offer("Е", 0.0, True) is not None
+        job = asm.offer("Е", 0.0, True)
+        assert job is not None
+        assert asm.finish(job["job_id"], "done")
     assert asm.filled_count == 3
     assert asm.slots_of("Е") == [1, 3, 8]
     assert asm.slots_of(" е ") == [1, 3, 8]
@@ -189,7 +198,7 @@ def _done_layout(*, with_tid: bool) -> tuple[WordLayoutPlugin, MockProcessServic
     """Плагин, у которого слово «ПЕРЕМИРИЕ» собрано полностью (диски tid 1-9 или без track_id)."""
     layout, services = _layout()
     for n, label in enumerate(_WORD, start=1):
-        assert "robot_job" in layout.process([_plain(label, n if with_tid else None)])[0]
+        assert "robot_job" in execute(layout, [_plain(label, n if with_tid else None)])[0]
     assert layout._reg.done is True
     return layout, services
 

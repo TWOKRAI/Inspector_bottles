@@ -9,6 +9,7 @@ from __future__ import annotations
 from multiprocess_framework.modules.process_module.plugins.base import PluginContext
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 
+from .outcome_fixture import start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 
 
@@ -17,6 +18,7 @@ def _make_plugin() -> WordLayoutPlugin:
     services = MockProcessServices(name="layout", config=cfg)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=cfg))
+    start_line(plugin)
     return plugin
 
 

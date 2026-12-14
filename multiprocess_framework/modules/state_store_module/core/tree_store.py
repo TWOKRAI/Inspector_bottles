@@ -11,11 +11,11 @@ TreeStore — иерархическое dict-хранилище с путевы
 
 from __future__ import annotations
 
-import copy
 import threading
 from typing import Any, Dict, List, Optional
 
 from .delta import Delta, MISSING, Transaction
+from .value_copy import copy_value as _deep_copy
 from ..interfaces import IStateStore
 
 # Приватные сентинелы для внутренних проверок
@@ -39,11 +39,6 @@ def _resolve_path(path: str) -> List[str]:
     if not path:
         return []
     return path.split(".")
-
-
-def _deep_copy(value: Any) -> Any:
-    """Возвращает глубокую копию значения."""
-    return copy.deepcopy(value)
 
 
 def _values_equal(a: Any, b: Any) -> bool:
@@ -278,7 +273,9 @@ class TreeStore(IStateStore):
                 revision=self._next_revision(),
             )
 
-    def merge(self, path: str, data: Dict[str, Any], source: str = "") -> List[Delta]:
+    def merge(
+        self, path: str, data: Dict[str, Any], source: str = "", *, replace_children: bool = False
+    ) -> List[Delta]:
         """Глубокий merge dict в поддерево.
 
         Dict'ы мержатся рекурсивно, скаляры перезаписываются.
@@ -291,7 +288,14 @@ class TreeStore(IStateStore):
         """
         with self._lock:
             deltas: List[Delta] = []
-            self._merge_recursive(path, data, source, deltas)
+            if replace_children:
+                # Полные снимки переданных дочерних узлов. Остальные ветки принадлежат другим писателям.
+                for key, value in data.items():
+                    delta = self.set(f"{path}.{key}" if path else key, value, source=source)
+                    if delta is not None:
+                        deltas.append(delta)
+            else:
+                self._merge_recursive(path, data, source, deltas)
             return deltas
 
     def _merge_recursive(

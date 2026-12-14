@@ -533,9 +533,9 @@ def test_rehold_after_failed_release_stop_then_process_stop_writes() -> None:
             _quiet(drv.disconnect)
 
 
-def test_jog_cont_in_flight_during_lockless_stop_gets_its_own_stop() -> None:
-    """H-B: стоп процесса не взял замок перехода и лёг на робота РАНЬШЕ JOG_CONT (JOG_CONT в полёте) — jog_hold
-    после возврата JOG_CONT пишет стоп этого jog сам и поводок не запускает."""
+@pytest.mark.parametrize("written", [False, True])
+def test_jog_cont_in_flight_during_lockless_stop_gets_its_own_stop(written) -> None:
+    """H-B: до записи отзыв исключает JOG_CONT. После записи гонка требует собственного стопа jog."""
     rec = _Rec()
     with _Rig() as rig, _scope() as scope:
         clients = ClientRecorder()
@@ -544,10 +544,17 @@ def test_jog_cont_in_flight_during_lockless_stop_gets_its_own_stop() -> None:
             client = clients.last
             real_jog_cont = client.jog_cont
             jog_cont_returned: list[float] = []
+            barrier = threading.Event()
+            release = threading.Event()
+            mark = len(rig.core.events())
 
             def slow_jog_cont(direction: int, speed: int) -> Any:
-                time.sleep(0.6)  # шов: JOG_CONT уходит на провод ПОСЛЕ стопа процесса
-                result = real_jog_cont(direction, speed)
+                if written:
+                    result = real_jog_cont(direction, speed)
+                barrier.set()
+                assert release.wait(5)
+                if not written:
+                    result = real_jog_cont(direction, speed)
                 jog_cont_returned.append(time.perf_counter())
                 return result
 
@@ -556,14 +563,22 @@ def test_jog_cont_in_flight_during_lockless_stop_gets_its_own_stop() -> None:
             t = threading.Thread(target=lambda: box.setdefault("r", drv.call("jog_hold", dict(_JOG))), daemon=True)
             t0 = time.perf_counter()
             t.start()
-            _until(lambda: drv.state.view().jog_starting, 5.0, "jog_hold не начался")
-            bounded(lambda: drv.request_stop(time.monotonic() + 0.2), 5.0)
+            try:
+                assert barrier.wait(5) and drv.state.view().jog_starting
+                bounded(lambda: drv.request_stop(time.monotonic() + 0.2), 5.0)
+                assert rig.journal.count(t0) == 1
+            finally:
+                release.set()
             t.join(5.0)
             assert not t.is_alive()
             assert box["r"] == {"status": "error", "message": TEXT_STOPPING}
             stamps = [s for s in rig.journal.stamps() if s >= t0]
-            assert len(stamps) == 2, [s - t0 for s in stamps]
-            assert stamps[-1] >= jog_cont_returned[0]
+            assert len(stamps) == (2 if written else 1), [s - t0 for s in stamps]
+            assert bool(jog_cont_returned) is written
+            if written:
+                assert stamps[-1] >= jog_cont_returned[0]
+            else:
+                assert not any("JOG_CONT" in text for _, text in rig.core.events()[mark:])
             _until(lambda: _moving(rig) == 0, 1.5, "робот не остановился")
         finally:
             _quiet(drv.disconnect)

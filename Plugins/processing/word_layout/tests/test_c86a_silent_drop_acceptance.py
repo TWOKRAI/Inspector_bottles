@@ -24,6 +24,7 @@ from multiprocess_framework.modules.process_module.plugins.base import PluginCon
 from multiprocess_framework.modules.process_module.plugins.testing import MockProcessServices
 from Plugins.filter.line_filter.plugin import LineFilterPlugin
 from Plugins.processing.center_crop.plugin import CenterCropPlugin
+from .outcome_fixture import execute, start_line
 from Plugins.processing.word_layout.plugin import WordLayoutPlugin
 from Services.ml_inference.backends.base import BaseInferenceBackend
 from Services.ml_inference.core.model_spec import ModelSpec
@@ -54,6 +55,7 @@ def _make(cfg: dict | None = None) -> tuple[WordLayoutPlugin, MockProcessService
     services = MockProcessServices(name="layout", config=conf)
     plugin = WordLayoutPlugin()
     plugin.configure(PluginContext(services=services, config=conf))
+    start_line(plugin)
     return plugin, services
 
 
@@ -88,7 +90,7 @@ def _lines(services: MockProcessServices) -> list[str]:
 
 
 def _run(p: WordLayoutPlugin, item: dict) -> dict:
-    return p.process([item])[0]
+    return execute(p, [item])[0]
 
 
 # --- RED 1: слабый диск с track_id -------------------------------------------
@@ -303,6 +305,7 @@ def test_real_chain_weak_top1_leaves_one_layout_line(tmp_path: Path) -> None:
     services = MockProcessServices(name="layout", config=_WORD_CFG)
     word = WordLayoutPlugin()
     word.configure(PluginContext(services=services, config=_WORD_CFG))
+    start_line(word)
 
     frame = np.full((481, 800, 3), 120, np.uint8)
     outs: list[dict] = []
