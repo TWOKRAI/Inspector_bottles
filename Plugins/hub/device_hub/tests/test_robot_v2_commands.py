@@ -257,7 +257,7 @@ def test_descriptions_go_with_registration_refusal_only_logged(tmp_path: Path, m
             name: kw["metadata"]["description"]
             for name, kw in registry.registered.items()
             # ручные команды хаба (T5.3e.5, F1t) — не из каталога операций
-            if "metadata" in kw and name not in ("robot_park_all", "device_safe_stop_all")
+            if "description" in kw.get("metadata", {}) and name not in ("robot_park_all", "device_safe_stop_all")
         }
         assert got == {name: text for name, text in described.items() if name != "robot_stop"}
         assert registry.registered["robot_park_all"]["executor"] == "device_stop"

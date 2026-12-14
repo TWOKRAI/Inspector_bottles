@@ -1476,7 +1476,10 @@ def _document_observer(manager: Any, observer: Any):
             if callable(lookup):
                 try:
                     info = lookup(ctx["command"]) or {}
-                    operation = (info.get("metadata") or {}).get("operation")
+                    metadata = info.get("metadata") or {}
+                    operation = metadata.get("operation")
+                    if not isinstance(operation, dict) and metadata.get("key_from"):
+                        operation = {"order_by": metadata["key_from"]}
                 except Exception as exc:
                     # Недоступность каталога не отменяет сам факт отказа.
                     _command_observe_log.warning(f"[observability] command metadata unavailable ({type(exc).__name__})")

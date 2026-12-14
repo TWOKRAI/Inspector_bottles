@@ -150,10 +150,12 @@ def observe(journal: Any, phase: str, ctx: dict, /) -> None:
     extra: dict[str, Any] = {"refused_by": refused_by}
     fields = {}
     operation = ctx.get("operation")
-    if not unknown and isinstance(operation, dict) and isinstance(data, dict):
+    device_command = isinstance(tag, str) and tag == "device_command"
+    if not unknown and (isinstance(operation, dict) or device_command) and isinstance(data, dict):
+        operation = operation if isinstance(operation, dict) else {}
         # Имена полей берём только из регистрации. В журнал не копируем произвольные аргументы команды.
         subject_field = operation.get("order_by")
-        key_field = operation.get("key")
+        key_field = operation.get("key") or ("job_id" if device_command else None)
         if isinstance(subject_field, str) and subject_field:
             subject = data.get(subject_field)
             column = subject[:_SUBJECT_MAX] if isinstance(subject, str) else ""

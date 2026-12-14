@@ -42,11 +42,11 @@ from pydantic import ValidationError
 from Services.device_hub.manager import DeviceManager
 from Services.device_hub.registry.store import RegistryStore
 from Services.device_hub.kinds import DEFAULT_KINDS, DeviceKind, command_sources
-from Services.device_hub.spi import OpSource, OpSpec, command_table
+from Services.device_hub.spi import STOP_UNCONFIRMED_CODE, OpSource, OpSpec, command_table
 from Services.robot_comm.store import RobotDataStore
 
 from .registers import DeviceHubRegisters
-from .operation_audit import OperationAudit
+from .operation_audit import OperationAudit, _is_ok
 from .operation_publisher import OperationPublisher
 
 # Корень проекта — для резолва относительных путей.
@@ -81,6 +81,79 @@ _TICK_FAILS_LIMIT = 3
 _KEYED_DEVICE_COMMANDS = frozenset(
     {"device_read", "device_write", "hik_open", "hik_close", "hik_get_params", "hik_set_params"}
 )
+
+
+_JOURNAL = OperationAudit.journal_name
+# Усечение ненадёжных строк записи: прибор (id из ввода) — 256; задание, вход, отправитель — 128; причина — 256
+_WHO_MAX = 128
+# Имя наблюдателя ``CommandManager`` и тег регистрации: отказы ДО обработчика уходят в тот же журнал по тегу
+_OBSERVER_NAME = "device_hub"
+# Операции без связи, не относящиеся к стоп-классу (журнал обмена); прочие операции ``needs_link=False`` — СТОП
+_EXCHANGE_LOG_OPS = ("exchange_log_get", "exchange_log_set")
+# Строки ``robots`` ответа ``robot_park_all`` несут ``result``, а не ``status``. Не отказ: ``done`` и ``skipped`` с
+# причиной из этого набора — дубль ``_PARK_ALL_OK_SKIPS`` менеджера (``Services/device_hub/manager.py``, приватное: не
+# импортируется); прочее (``failed``, ``timeout``, ``refused``, ``error``, ``skipped/no_time``, ``skipped/stopping``) —
+# отказ, как у менеджера (``status: error``). Строки ``devices`` ``safe_stop_all`` — по ``status``
+_PARK_ALL_OK_SKIPS = ("not_connected", "not_v2")
+
+
+def _entry_failed(row: Any) -> bool:
+    """Строка ответа общей команды — отказ: ``status: error`` или ``result`` не ``done`` / не ``skipped`` из набора."""
+    if not isinstance(row, dict):
+        return False
+    if row.get("status") == "error":
+        return True
+    result = row.get("result")
+    if result is None:  # строка ``devices`` (``status``), не ``robots``
+        return False
+    return not (result == "done" or (result == "skipped" and row.get("reason") in _PARK_ALL_OK_SKIPS))
+
+
+# Метаданные регистрации команд прибора: ``full`` — наблюдатель видит ``received`` (источник ``origin``/``author``)
+_OBSERVE_META: dict[str, str] = {"observe": "full", "observe_tag": _JOURNAL}
+# Маршрут данных робота: пары записей нет, но отказ до обработчика (``key_missing`` и др.) попадает в журнал по тегу
+_OBSERVE_TAG_ONLY: dict[str, str] = {"observe_tag": _JOURNAL}
+# Пара «вход, отправитель, повтор СТОП» команды без наблюдателя (прямой вызов, наблюдатели выключены)
+_SYSTEM_PAIR: tuple[str, str, bool] = ("system", "", False)
+
+# Коды ``reason_code`` записей хаба (F3): ``merge_codes(FRAMEWORK_CODES, SAFE_STOP_CODES, HUB_COMMAND_CODES)``
+# не бросает.
+# Перенос в ``Services/device_hub/spi.py`` — отдельная задача (файл вне 4.1)
+HUB_COMMAND_CODES: dict[str, str] = {
+    "device.id_required": "в команде нет device_id",
+    "device.not_found": "прибора нет в реестре",
+    "device.kind_mismatch": "вид прибора не тот, что ждёт команда",
+    "device.not_connected": "прибор не подключён, драйвер не вызван",
+    "device.driver_missing": "драйвера прибора нет (его не создавали), журнал обмена недоступен",
+    "device.call_failed": "принятая команда закончилась ошибкой: исключение или ответ без годного кода",
+    "device.safe_stop.incomplete": "безопасная остановка не подтверждена: у прибора неподтверждённый стоп или ошибка",
+    STOP_UNCONFIRMED_CODE: "стоп не подтверждён: запись не прошла, состояние «стоп ждёт записи»",
+}
+
+# Пара «вход, отправитель, повтор» текущей команды: кладёт наблюдатель на ``received`` (поток обработчика), забирает
+# первая строка ``cmd_*``. Модульный (а не атрибут экземпляра): колбэк и ``_take_origin`` не читают состояния плагина
+_ORIGIN_LOCAL = threading.local()
+
+
+def _origin_observer(phase: str, ctx: dict) -> None:
+    """Наблюдатель ``CommandManager``: ``received`` команды прибора -> пара «вход, отправитель, повтор» в потоке.
+
+    ``received`` зовётся на том же потоке, что обработчик. ``finished`` очищает пару как страховку: следующая команда
+    потока без своего ``received`` получает ``origin == "system"``. Значения — только из сообщения (``ctx``), не из
+    ``data``. Чужие команды (тег не наш) пары не ставят. Не бросает: ``ctx`` без нужных ключей — пустые значения.
+    """
+    if phase == "finished":
+        _ORIGIN_LOCAL.pair = None
+        return
+    if phase != "received" or ctx.get("tag") != _JOURNAL:
+        return
+    origin = ctx.get("origin")
+    sender = ctx.get("sender")
+    _ORIGIN_LOCAL.pair = (
+        (origin if isinstance(origin, str) and origin else "system")[:_WHO_MAX],
+        (sender if isinstance(sender, str) else "")[:_WHO_MAX],
+        ctx.get("preempt_repeat") is True,
+    )
 
 
 def _conn_of(drv: Any, snapshot: dict | None) -> str:
@@ -322,6 +395,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         поэтому проверка защиты СТОП стоит первой: ``_update_counters`` ниже читает из неё ``max_workers``.
         """
         self._check_stop_protection(ctx)
+        self._add_origin_observer(ctx)
         # Upsert устройств из конфига рецепта (опционально).
         # н6: читаем recipe_origin из конфига плагина, чтобы slug не терялся
         # (origin="recipe" не позволяет отличить один рецепт от другого).
@@ -366,6 +440,31 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 auto_start=True,
             )
 
+    def _add_origin_observer(self, ctx: PluginContext) -> None:
+        """Подписать ``_origin_observer`` на ``CommandManager`` (4.1, п.15): ``origin``/``author`` записей журнала.
+
+        Нет ``add_observer`` у менеджера команд или он бросил — WARNING, запуск идёт, записи получают ``origin ==
+        "system"``. Выключатель ``observability.commands.observe: false`` гасит и этого наблюдателя (та же причина).
+        """
+        add_observer = getattr(getattr(ctx, "command_manager", None), "add_observer", None)
+        if not callable(add_observer):
+            ctx.log_warning("DeviceHubPlugin: у менеджера команд нет add_observer — origin записей журнала «system»")
+            return
+        try:
+            add_observer(_OBSERVER_NAME, _origin_observer)
+        except Exception as exc:  # no-health: запись журнала без origin не повод остановить запуск
+            ctx.log_warning(f"DeviceHubPlugin: наблюдатель origin не подписан ({exc!r}) — origin записей «system»")
+
+    def _remove_origin_observer(self, ctx: PluginContext) -> None:
+        """Снять наблюдателя (``shutdown``): сбой снятия — в лог, остановка идёт дальше."""
+        remove_observer = getattr(getattr(ctx, "command_manager", None), "remove_observer", None)
+        if not callable(remove_observer):
+            return
+        try:
+            remove_observer(_OBSERVER_NAME)
+        except Exception as exc:  # no-health: остановка важнее наблюдателя
+            ctx.log_warning(f"DeviceHubPlugin: наблюдатель origin не снят: {exc!r}")
+
     def command_options(self, command_name: str) -> dict[str, Any]:
         """Опции регистрации: порядок по прибору, стоп-класс и общий стоп на отдельном исполнителе."""
         if command_name == "robot_park_all":
@@ -378,6 +477,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
                         "Роботы v2: основная остановка всех (домой, серво OFF) {timeout_s?}; ответ — итог каждого"
                     ),
                     "args": ["timeout_s?"],
+                    **_OBSERVE_META,
                     "operation": {"mode": "sync", "stop_class": True},
                 },
             }
@@ -393,20 +493,21 @@ class DeviceHubPlugin(ProcessModulePlugin):
                         "Безопасная остановка всех подключённых приборов параллельно {timeout_s?}; ответ — итог каждого"
                     ),
                     "args": ["timeout_s?"],
+                    **_OBSERVE_META,
                     "operation": {"mode": "sync", "stop_class": True},
                 },
             }
         if command_name in _KEYED_DEVICE_COMMANDS:
-            return {"executor": _DEVICE_IO, "key_from": "device_id"}
+            return {"executor": _DEVICE_IO, "key_from": "device_id", "metadata": dict(_OBSERVE_META)}
+        if command_name == "hik_release":
+            return {"metadata": dict(_OBSERVE_META)}
         found = self._op_commands.get(command_name)
         if found is None:
             return {}
         source, spec = found
-        metadata: dict[str, Any] = {}
+        metadata: dict[str, Any] = dict(_OBSERVE_TAG_ONLY if source.route == "data" else _OBSERVE_META)
         if spec.result_key or spec.declare_sync:
             metadata["operation"] = spec.operation(source.key_from)
-        if spec.result_key:
-            metadata["observe_tag"] = OperationAudit.journal_name
         if spec.description:
             metadata["description"] = spec.description
         if spec.args_schema:
@@ -787,6 +888,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
         # Фаза 4: disconnect каждого без записи стопа (потоков уже нет) + сохранить реестр
         self._manager.shutdown()
+        self._remove_origin_observer(ctx)
         self._operation_audit.drain(closing=True)
         ctx.log_info("DeviceHubPlugin: shutdown")
 
@@ -1189,16 +1291,31 @@ class DeviceHubPlugin(ProcessModulePlugin):
     # ------------------------------------------------------------------ #
 
     def _safe_call(self, fn: Any, *args: Any, **kwargs: Any) -> dict:
-        """Выполнить функцию, завернув ошибки в {"status": "error", "message": ...}."""
+        """Выполнить функцию, завернув ошибки в {"status": "error", "message": ...}.
+
+        Ответ без ``status`` получает ``status: "ok"`` ДО проверки ``_is_ok`` (F9): ``commands_ok`` растёт только у
+        успешного ответа, ``{"status": "error"}`` и ``{"success": False}`` считаются ошибкой (``commands_err``,
+        ``last_error`` — ``message`` или ``error`` ответа; нет ни того ни другого — не меняется).
+        """
         try:
             result = fn(*args, **kwargs)
-            with self._counters_lock:
-                self._reg.commands_ok += 1
             if isinstance(result, dict):
                 if "status" not in result:
-                    result["status"] = "ok"
-                return result
-            return {"status": "ok"}
+                    result = dict(result, status="ok")
+            else:
+                result = {"status": "ok"}
+            ok = _is_ok(result)
+            with self._counters_lock:
+                if ok:
+                    self._reg.commands_ok += 1
+                else:
+                    self._reg.commands_err += 1
+                    text = result.get("message")
+                    if not isinstance(text, str):
+                        text = result.get("error")
+                    if isinstance(text, str):
+                        self._reg.last_error = text
+            return result
         except Exception as exc:
             # no-health: ошибка не глотается — уходит вызывающему в dict-ответ команды
             # (учёт в commands_err/last_error; false-degrade от пользовательских ошибок не нужен)
@@ -1209,47 +1326,168 @@ class DeviceHubPlugin(ProcessModulePlugin):
             # (иначе все ошибки device-команд в консоли = «failed: None»).
             return {"status": "error", "message": str(exc), "error": str(exc)}
 
-    def _driver_call(self, data: dict, expected_kind: str, op: str) -> dict:
+    @property
+    def _journal_errors(self) -> int:
+        return self._operation_audit.errors
+
+    @staticmethod
+    def _take_origin() -> tuple[str, str, bool]:
+        """Забрать пару «вход, отправитель, повтор СТОП» команды потока; ПЕРВАЯ строка каждого ``cmd_*`` с наблюдением.
+
+        ``pop`` с очисткой: пара не доживает до следующей команды потока (выключенный наблюдатель, ранний выход).
+        Пары нет (прямой вызов, наблюдатель не стоит или выключен) — ``("system", "", False)``. Состояния экземпляра
+        не читает (работает у двойника без ``__init__``).
+        """
+        pair = getattr(_ORIGIN_LOCAL, "pair", None)
+        _ORIGIN_LOCAL.pair = None
+        return pair if pair is not None else _SYSTEM_PAIR
+
+    def _is_stop_class(self, kind: str | None, op: str) -> bool:
+        """Операция стоп-класса (``preempts``) вида ``kind``: её ответ не ждёт ``journals()``."""
+        return any(
+            spec.preempts and spec.name == op and source.kind == kind for source, spec in self._op_commands.values()
+        )
+
+    def _journaled(
+        self,
+        origin_pair: tuple[str, str, bool],
+        dev_id: Any,
+        op: str,
+        data: dict,
+        kind: str | None,
+        call: Callable[[Any, dict], Any],
+        *,
+        needs_link: bool,
+        stop_class: bool,
+    ) -> dict:
+        """Единая точка допуска команды прибора (4.1): проверки хаба -> ``refuse`` | ``admit`` -> вызов -> ``outcome``.
+
+        ``kind`` — ожидаемый вид (``None`` — ``device_read``/``device_write``: проверки хаба пропускаются, отказ
+        менеджера — ``admit`` + ``outcome failed``). ``call(driver, args)`` — сам вызов (драйвер — найденный здесь,
+        у ``kind is None`` — ``None``; ``args`` — данные команды без ``device_id`` и без ``job_id`` задания). Проверки
+        идут в прежнем порядке и с прежними текстами ответов; отказ пишет ``refuse`` с ``reason_code`` по таблице.
+        Pre: вызывающий не держит ``_workers_lock`` и ``_counters_lock``; замок вокруг ``call`` не берётся.
+        Любой сбой журнала ловится (``_journal_errors``): команда и СТОП исполняются.
+        """
+
+        def refuse(code, reply):
+            return self._operation_audit.sync(
+                origin_pair, dev_id, op, data, None, stop=stop_class, refusal=(code, reply)
+            )
+
+        driver = None
+        if kind is not None:
+            if type(dev_id) is not str or not dev_id:
+                return refuse("device.id_required", {"status": "error", "message": "device_id обязателен"})
+            try:
+                entry = self._manager.get(dev_id)
+            except DeviceHubError as exc:  # no-health: неизвестный device_id — ошибка уходит в ответ команды
+                reply = {"status": "error", "message": str(exc)}
+                return refuse("device.not_found", reply)
+            if entry.kind != kind:
+                reply = {
+                    "status": "error",
+                    "message": f"Устройство {dev_id!r} имеет kind={entry.kind!r}, ожидается {kind!r}",
+                }
+                return refuse("device.kind_mismatch", reply)
+            entry_kind = entry.kind
+            driver = self._manager.get_driver(dev_id)
+            if needs_link:
+                try:
+                    linked = driver is not None and driver.is_connected
+                except Exception:  # no-health: чтение связи бросило — решает manager.call (admit + failed, как раньше)
+                    linked = True
+                if not linked:
+                    msg = f"Устройство {dev_id!r} не подключено"
+                    # Счётчик команд как у прежнего пути через manager.call (F9: ответ error — commands_err)
+                    reply = self._safe_call(lambda: {"status": "error", "message": msg, "error": msg})
+                    return refuse("device.not_connected", reply)
+            elif driver is None:
+                if op in _EXCHANGE_LOG_OPS:
+                    reply = {"status": "error", "message": "журнала нет: драйвер не создан"}
+                    return refuse("device.driver_missing", reply)
+                # R2-S1d: прочие операции без связи (СТОП) — прежний текст затвора менеджера, с error=
+                msg = f"Устройство {dev_id!r} не подключено"
+                reply = {"status": "error", "message": msg, "error": msg}
+                return refuse("device.not_connected", reply)
+        else:
+            entry_kind = self._entry_kind(dev_id)
+
+        args = {k: v for k, v in data.items() if k not in ("device_id", "job_id", "correlation_id")}
+        return self._operation_audit.sync(
+            origin_pair, dev_id, op, data, lambda: self._safe_call(call, driver, args), stop=stop_class, kind=entry_kind
+        )
+
+    def _entry_kind(self, dev_id: Any) -> str:
+        """``entry.kind`` для ``data["kind"]`` допуска (``device_read``/``device_write``); нет прибора — пусто."""
+        try:
+            kind = self._manager.get(dev_id).kind
+        except Exception:  # no-health: прибора нет — менеджер сам ответит отказом, допуск запишет пустой вид
+            return ""
+        return kind if isinstance(kind, str) else ""
+
+    def _unconfirmed_ids(self, robots_only: bool) -> list[str] | None:
+        """Приборы реестра с ``driver.stop_unconfirmed``, по возрастанию id; чтения — в ``try``."""
+        found: list[str] = []
+        try:
+            entries = self._manager.snapshot_registry()
+        except Exception:  # no-health: неполный результат отражается в исходе общей команды
+            return None
+        for entry in entries:
+            try:
+                if robots_only and entry.kind != "robot":
+                    continue
+                driver = self._manager.get_driver(entry.id)
+                if driver is not None and driver.stop_unconfirmed:
+                    found.append(entry.id)
+            except Exception:  # no-health: свойство одного драйвера не лишает отчёта соседей
+                found.append(entry.id)
+        return sorted(found)
+
+    def _journaled_all(self, origin_pair, op, call, *, key, robots_only):
+        def aggregate(result):
+            unconfirmed = self._unconfirmed_ids(robots_only)
+            entries = result.get(key)
+            rows = entries if isinstance(entries, dict) else {}
+            data = {key: rows}
+            if unconfirmed:
+                data["unconfirmed"] = unconfirmed
+            incomplete = unconfirmed is None or bool(unconfirmed) or any(_entry_failed(row) for row in rows.values())
+            return data, incomplete
+
+        return self._operation_audit.sync(origin_pair, "", op, {}, call, stop=True, aggregate=aggregate)
+
+    def _driver_call(
+        self, data: dict, expected_kind: str, op: str, *, origin_pair: tuple[str, str, bool] | None = None
+    ) -> dict:
         """Как ``_kind_call``, но в обход ``manager.call``: операция без связи (журнал; СТОП оператора — R2-S1d)."""
         dev_id = data.get("device_id", "")
-        if not dev_id:
-            return {"status": "error", "message": "device_id обязателен"}
-        try:
-            entry = self._manager.get(dev_id)
-        except DeviceHubError as exc:  # no-health: неизвестный device_id — ошибка уходит в ответ команды
-            return {"status": "error", "message": str(exc)}
-        if entry.kind != expected_kind:
-            return {
-                "status": "error",
-                "message": f"Устройство {dev_id!r} имеет kind={entry.kind!r}, ожидается {expected_kind!r}",
-            }
-        driver = self._manager.get_driver(dev_id)
-        if driver is None:
-            if op in ("exchange_log_get", "exchange_log_set"):
-                return {"status": "error", "message": "журнала нет: драйвер не создан"}
-            # R2-S1d: прочие операции без связи (СТОП) — прежний текст затвора менеджера, с error= для CommandManager
-            msg = f"Устройство {dev_id!r} не подключено"
-            return {"status": "error", "message": msg, "error": msg}
-        args = {k: v for k, v in data.items() if k != "device_id"}
-        return self._safe_call(driver.call, op, args)
+        return self._journaled(
+            origin_pair or _SYSTEM_PAIR,
+            dev_id,
+            op,
+            data,
+            expected_kind,
+            lambda driver, args: driver.call(op, args),
+            needs_link=False,
+            stop_class=self._is_stop_class(expected_kind, op),
+        )
 
-    def _kind_call(self, data: dict, expected_kind: str, op: str) -> dict:
+    def _kind_call(
+        self, data: dict, expected_kind: str, op: str, *, origin_pair: tuple[str, str, bool] | None = None
+    ) -> dict:
         """Команда для конкретного kind: валидация kind + dispatch."""
         dev_id = data.get("device_id", "")
-        if not dev_id:
-            return {"status": "error", "message": "device_id обязателен"}
-        # Валидация kind
-        try:
-            entry = self._manager.get(dev_id)
-        except DeviceHubError as exc:  # no-health: неизвестный device_id — ошибка уходит в ответ команды
-            return {"status": "error", "message": str(exc)}
-        if entry.kind != expected_kind:
-            return {
-                "status": "error",
-                "message": f"Устройство {dev_id!r} имеет kind={entry.kind!r}, ожидается {expected_kind!r}",
-            }
-        args = {k: v for k, v in data.items() if k != "device_id"}
-        return self._safe_call(self._manager.call, dev_id, op, args)
+        return self._journaled(
+            origin_pair or _SYSTEM_PAIR,
+            dev_id,
+            op,
+            data,
+            expected_kind,
+            lambda driver, args: self._manager.call(dev_id, op, args),
+            needs_link=True,
+            stop_class=self._is_stop_class(expected_kind, op),
+        )
 
     def _robot_data(self, data: dict, op: str) -> dict:
         """Офлайн-данные робота v2: ``DeviceManager.robot_data`` (мимо ``call``, связь не нужна)."""
@@ -1517,7 +1755,14 @@ class DeviceHubPlugin(ProcessModulePlugin):
         Порядок отказов: нет исполнителя ``device_io`` -> «идёт остановка хаба» (после хука ``request_stop``) ->
         ``timeout_s``. Исключение — ответом ``status: "error"`` (``_safe_call``), не наружу.
         """
-        return self._safe_call(self._park_all, data)
+        origin_pair = self._take_origin()
+        return self._journaled_all(
+            origin_pair,
+            "robot_park_all",
+            lambda: self._safe_call(self._park_all, data),
+            key="robots",
+            robots_only=True,
+        )
 
     def _park_all(self, data: dict) -> dict:
         """Без исполнителя команда стояла бы до 33,5 с на потоке приёма (L-9): громкий отказ, роботы не тронуты."""
@@ -1536,7 +1781,14 @@ class DeviceHubPlugin(ProcessModulePlugin):
         чтения ``message["data"]``: без ``device_stop`` команда заняла бы поток приёма до 30 с. Исключение (и сторожа) —
         ответом ``status: "error"`` (``_safe_call``), не наружу.
         """
-        return self._safe_call(self._safe_stop_all, message)
+        origin_pair = self._take_origin()
+        return self._journaled_all(
+            origin_pair,
+            "device_safe_stop_all",
+            lambda: self._safe_call(self._safe_stop_all, message),
+            key="devices",
+            robots_only=False,
+        )
 
     def _safe_stop_all(self, message: dict) -> dict:
         """Сторож исполнителя ``device_stop``, затем ``DeviceManager.safe_stop_all`` с ``stopped`` / ``should_stop``."""
@@ -1559,19 +1811,35 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
     def cmd_device_read(self, data: dict) -> dict:
         """Чтение регистра: {device_id, name}."""
+        origin_pair = self._take_origin()
         dev_id = data.get("device_id", "")
         name = data.get("name", "")
-        return self._safe_call(self._manager.read_register, dev_id, name)
+        return self._journaled(
+            origin_pair,
+            dev_id,
+            "read_register",
+            data,
+            None,
+            lambda _driver, _args: self._manager.read_register(dev_id, name),
+            needs_link=False,
+            stop_class=False,
+        )
 
     def cmd_device_write(self, data: dict) -> dict:
         """Запись регистров: {device_id, values: {name: value}}."""
+        origin_pair = self._take_origin()
         dev_id = data.get("device_id", "")
         values = data.get("values", {})
-        return self._safe_call(self._manager.write_registers, dev_id, values)
-
-    # ------------------------------------------------------------------ #
-    # КОМАНДЫ — robot_* / vfd_* из описаний операций (install_op_commands)
-    # ------------------------------------------------------------------ #
+        return self._journaled(
+            origin_pair,
+            dev_id,
+            "write_registers",
+            data,
+            None,
+            lambda _driver, _args: self._manager.write_registers(dev_id, values),
+            needs_link=False,
+            stop_class=False,
+        )
 
     def _registered_for_line(self, source: OpSource, spec: OpSpec) -> bool:
         """Сверить фактическую регистрацию, включая возможный отказ исполнителя при старте."""
@@ -1640,29 +1908,48 @@ class DeviceHubPlugin(ProcessModulePlugin):
         ``passes_hold`` отвечает ``preempted``, прибор её не получает. Остаток: команда, прошедшая проверку прямо
         перед закрытием приёма, исполнится (ADR-PH-005).
         """
+        origin_pair = self._take_origin()
         if spec.result_key:
             envelope = data if "command" in data else {}
             data = envelope.get("data", data)
             if not isinstance(data, dict):
-                return {"status": "error", "stage": "refused", "reason_code": "operation.invalid"}
+                return self._operation_audit.refuse(
+                    "",
+                    spec.name,
+                    "",
+                    envelope,
+                    {"status": "error", "stage": "refused", "reason_code": "operation.invalid"},
+                )
             if envelope.get("origin") == "line" or spec.result_key in data or "run_token" in data:
                 return self._line_operation(data, envelope, source, spec)
         elif spec.args_model is not None:
+            raw = data
             try:
-                data = _operation_arguments(spec, data)
+                data = _operation_arguments(spec, {k: v for k, v in raw.items() if k != "job_id"})
             except ValidationError:
-                return {
+                reply = {
                     "status": "error",
                     "reason_code": "operation.invalid",
                     "message": "некорректные параметры операции",
                 }
+                return self._operation_audit.sync(
+                    origin_pair, raw.get("device_id"), spec.name, raw, None, refusal=("operation.invalid", reply)
+                )
+            for k in ("job_id", "correlation_id"):
+                if k in raw:
+                    data[k] = raw[k]
         if spec.immediate and not spec.preempts and not spec.passes_hold and self._intake_closed():
-            return {"success": False, "error": "preempted"}
+            reply = {"success": False, "error": "preempted"}
+            if source.route == "data":
+                return reply
+            return self._operation_audit.sync(
+                origin_pair, data.get("device_id"), spec.name, data, None, refusal=("preempted", reply)
+            )
         if source.route == "data":
             return self._robot_data(data, spec.name)
         if spec.needs_link is False:
-            return self._driver_call(data, source.kind, spec.name)
-        return self._kind_call(data, source.kind, spec.name)
+            return self._driver_call(data, source.kind, spec.name, origin_pair=origin_pair)
+        return self._kind_call(data, source.kind, spec.name, origin_pair=origin_pair)
 
     def _intake_closed(self) -> bool:
         """Приём закрыт паузой: хотя бы у одного исполнителя с меткой ``preempt_on_pause`` истинно ``held``."""
@@ -1715,19 +2002,19 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
     def cmd_hik_open(self, data: dict) -> dict:
         """Открыть камеру: {device_id}."""
-        return self._kind_call(data, "hikvision", "open")
+        return self._kind_call(data, "hikvision", "open", origin_pair=self._take_origin())
 
     def cmd_hik_close(self, data: dict) -> dict:
         """Закрыть камеру: {device_id}."""
-        return self._kind_call(data, "hikvision", "close")
+        return self._kind_call(data, "hikvision", "close", origin_pair=self._take_origin())
 
     def cmd_hik_get_params(self, data: dict) -> dict:
         """Получить параметры камеры: {device_id}."""
-        return self._kind_call(data, "hikvision", "get_params")
+        return self._kind_call(data, "hikvision", "get_params", origin_pair=self._take_origin())
 
     def cmd_hik_set_params(self, data: dict) -> dict:
         """Установить параметры камеры: {device_id, ...params}."""
-        return self._kind_call(data, "hikvision", "set_params")
+        return self._kind_call(data, "hikvision", "set_params", origin_pair=self._take_origin())
 
     def cmd_hik_release(self, data: dict) -> dict:
         """Освободить камеру: {device_id?}.
@@ -1736,9 +2023,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
         (арбитраж: capture-плагин просит освободить handle перед стартом).
         Если у hub нет открытого handle — просто ok.
         """
+        origin_pair = self._take_origin()
         dev_id = data.get("device_id", "")
         if dev_id:
-            return self._kind_call(data, "hikvision", "release")
+            return self._kind_call(data, "hikvision", "release", origin_pair=origin_pair)
         # Без device_id — release всех hikvision-устройств
         released = []
         for entry in self._manager.snapshot_registry():

@@ -54,11 +54,11 @@ class _Recording(DeviceHubPlugin):
     def __init__(self) -> None:  # без configure: тесты зовут только сгенерированные методы
         self.calls: list[tuple[Any, ...]] = []
 
-    def _kind_call(self, data: dict, expected_kind: str, op: str) -> dict:
+    def _kind_call(self, data: dict, expected_kind: str, op: str, **_kw: Any) -> dict:
         self.calls.append(("kind", expected_kind, op, data))
         return {"status": "ok"}
 
-    def _driver_call(self, data: dict, expected_kind: str, op: str) -> dict:
+    def _driver_call(self, data: dict, expected_kind: str, op: str, **_kw: Any) -> dict:
         self.calls.append(("driver", expected_kind, op, data))
         return {"status": "ok"}
 
@@ -175,7 +175,10 @@ def test_op_commands_descriptions_are_the_59() -> None:
 
 def test_command_options_data_command_has_executor_key_and_description() -> None:
     assert DeviceHubPlugin().command_options("robot_point_list") == {
-        "metadata": {"description": "Робот v2: список точек {device_id} -> points, rev"},
+        "metadata": {
+            "observe_tag": "device_command",
+            "description": "Робот v2: список точек {device_id} -> points, rev",
+        },
         "executor": "device_io",
         "key_from": "device_id",
     }
@@ -188,6 +191,8 @@ def test_command_options_driver_command_description_only_and_plain_commands_empt
             "description": "Робот v2: стоп {device_id, level: SOFT|HARD|HALT}",
             "args": ["level"],
             "operation": {"mode": "sync", "order_by": "device_id", "stop_class": True},
+            "observe_tag": "device_command",
+            "observe": "full",
         },
         "preempts": "device_io",
         "key_from": "device_id",
@@ -197,12 +202,14 @@ def test_command_options_driver_command_description_only_and_plain_commands_empt
             "description": "Стоп робота: {device_id, mode: 1|2|3}.",
             "args": ["mode?"],
             "operation": {"mode": "sync", "order_by": "device_id", "stop_class": True},
+            "observe_tag": "device_command",
+            "observe": "full",
         },
         "preempts": "device_io",
         "key_from": "device_id",
     }
     assert plugin.command_options("robot_get_telemetry") == {
-        "metadata": {"description": "Телеметрия робота."},
+        "metadata": {"description": "Телеметрия робота.", "observe_tag": "device_command", "observe": "full"},
         "executor": "device_io",
         "key_from": "device_id",
     }
@@ -281,7 +288,7 @@ def test_command_options_args_from_schema() -> None:
 
     install_op_commands(Sub, [_source("arg", OpSpec(name="x", args_schema=("a", "b?")))])
     assert Sub().command_options("arg_x") == {
-        "metadata": {"args": ["a", "b?"]},
+        "metadata": {"args": ["a", "b?"], "observe_tag": "device_command", "observe": "full"},
         "executor": "device_io",
         "key_from": "device_id",
     }
