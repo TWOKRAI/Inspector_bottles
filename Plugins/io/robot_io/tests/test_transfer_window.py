@@ -6,6 +6,7 @@ __all__ = []
 
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -56,6 +57,68 @@ def test_delivery_loses_authority_until_pause(loss):
     assert not t.valid(1.4)
     t.observe(_level(6, 1.5, "a", _TOKEN), _snapshot(writer, 1.5, "a", True), 1.5, False)
     assert not t.valid(1.5)
+
+
+@pytest.mark.parametrize("lost", ["owner", "execution"])
+@pytest.mark.parametrize("reply", ["fresh", "late", "missing", "revoked"])
+def test_retry_missing_admission_read_in_current_tick(monkeypatch, lost, reply):
+    """До конца допуска 115 мс. Только свежий ответ до истечения сохраняет приём."""
+    rig = _Rig(maxlen=1)
+    plugin = rig.plugin
+    plugin._owner_path = "owner"
+    plugin._route = {"subject": "robot_main", "execution": "execution", "transfer": "transfer"}
+    writer = EventWindow()
+    transfer = plugin._transfer
+    transfer.observe(_level(1, 0.9), _snapshot(writer, 0.9), 0.9, True)
+    transfer.observe(_level(2, 1.0, "a", _TOKEN), _snapshot(writer, 1.0, "a", True), 1.0, False)
+    assert transfer.valid(1.285)
+    now = 1.285
+    clock = SimpleNamespace(monotonic=lambda: now, time=lambda: now)
+    monkeypatch.setattr("Plugins.io.robot_io.plugin.time", clock)
+    calls, published = [], []
+
+    def read(path, default=None, *, refresh, timeout):
+        nonlocal now
+        assert refresh and 0 < timeout <= 0.06
+        calls.append(path)
+        if path == lost and calls.count(path) == 1:
+            now += timeout
+            return None
+        if path == lost and not published:
+            assert now + timeout <= 1.405 + 1e-6
+            if reply == "missing":
+                return None
+            if reply == "late":
+                now = 1.401
+            if reply == "revoked":
+                if path == "owner":
+                    return _level(3, 1.26, "a")
+                return _snapshot(writer, 1.26, "a", False)
+        now += 0.005
+        if path == "owner":
+            return _level(4, 1.39, "a", _TOKEN) if published else _level(3, 1.26, "a", _TOKEN)
+        return _snapshot(writer, 1.39 if published else 1.26, "a", True)
+
+    def write(path, value):
+        published.append(value[0])
+        if len(published) == 2:
+            rig.stop.set()
+
+    def wait(delay):
+        nonlocal now
+        now += delay
+
+    monkeypatch.setattr(plugin._transfer_wake, "wait", wait)
+    rig.services.state_proxy.get = read
+    rig.services.state_proxy.set = write
+    plugin._transfer_loop(rig.stop, rig.pause)
+    assert [header["accepting"] for header in published] == [
+        reply in ("fresh", "missing"),
+        reply == "fresh",
+        False,
+    ]
+    assert not any(header["active"] or header["events"] for header in published)
+    assert calls.count(lost) == 3 and len(calls) == 5
 
 
 def test_transfer_failure_closes_before_health_even_when_last_write_fails():

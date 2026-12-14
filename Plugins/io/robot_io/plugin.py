@@ -45,6 +45,9 @@ _FORWARDER_POLL_S = 0.02
 _BUSY_RETRY_PAUSE_S = 0.2
 # Таймаут IPC-запроса к hub, сек.
 _HUB_REQUEST_TIMEOUT = 1.0
+# Общий бюджет чтения владельца и исполнителя за один такт отправителя.
+_TRANSFER_PERIOD_S = 0.12
+_TRANSFER_READ_S = 0.06
 # Сколько подписей отменённых при останове заданий называется поимённо.
 _CANCELLED_NAMED = 5
 # Причина потери задания при паузе прогона: дословно в last_dropped_job и в тексте записи health.
@@ -466,6 +469,29 @@ class RobotIoPlugin(ProcessModulePlugin):
     # FORWARDER (worker) — IPC-мост в процесс devices
     # ------------------------------------------------------------------ #
 
+    def _read_transfer_levels(self, proxy, deadline, epoch):
+        """При потере одного ответа дочитать только этот путь до конца текущего такта."""
+        execution_path = self._route["execution"]
+        level = proxy.get(self._owner_path, None, refresh=True, timeout=_TRANSFER_READ_S)
+        execution = proxy.get(execution_path, None, refresh=True, timeout=_TRANSFER_READ_S)
+        if (level is None) == (execution is None):
+            return level, execution
+
+        # Ожидание следующего такта может пережить исходное разрешение. Повтор
+        # только для действующего допуска, без замка очереди на время IPC.
+        with self._deque_lock:
+            if self._closed or self._paused or epoch != self._pause_epoch or not self._transfer.valid(time.time()):
+                return level, execution
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return level, execution
+        path = self._owner_path if level is None else execution_path
+        retry = proxy.get(path, None, refresh=True, timeout=min(remaining, _TRANSFER_READ_S))
+        with self._deque_lock:
+            if not self._transfer.valid(time.time()):
+                return level, execution
+        return (retry, execution) if level is None else (level, retry)
+
     def _transfer_loop(self, stop_event, pause_event):
         """Пульс не зависит от очереди заданий и ожидания ответа устройства."""
         proxy = self._ctx.state_proxy
@@ -473,11 +499,10 @@ class RobotIoPlugin(ProcessModulePlugin):
         try:
             while not stop_event.is_set():
                 self._transfer_wake.clear()
-                next_tick = time.monotonic() + 0.12
+                next_tick = time.monotonic() + _TRANSFER_PERIOD_S
                 with self._deque_lock:
                     epoch, paused = self._pause_epoch, self._paused
-                level = proxy.get(self._owner_path, None, refresh=True, timeout=0.06)
-                execution = proxy.get(self._route["execution"], None, refresh=True, timeout=0.06)
+                level, execution = self._read_transfer_levels(proxy, next_tick, epoch)
                 with self._deque_lock:
                     closed = self._closed
                     if not closed:
