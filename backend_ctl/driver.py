@@ -33,6 +33,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
+from multiprocess_framework.modules.process_module.managers.observability_wiring import forward_tap_names
 from multiprocess_framework.modules.state_store_module.core.freshness import FRESH_KEY, read_value, split_fresh_path
 from multiprocess_framework.modules.state_store_module.core.subscription_manager import pattern_covers
 from multiprocess_framework.modules.telemetry_readmodel_module import (
@@ -513,7 +514,11 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         # недеструктивно — единственный публичный способ с F.1, legacy-дренаж events()
         # удалён). Предикат alive — часть контракта hub'а для будущих блокирующих
         # читателей поверх ``_cv``.
-        self._hub = EventHub(maxlen=event_queue_maxlen, alive=lambda: self._running or self._reader is not None)
+        self._hub = EventHub(
+            maxlen=event_queue_maxlen,
+            alive=lambda: self._running or self._reader is not None,
+            observation=self._observation_reason,
+        )
 
         # Питатель плоскости ``journal`` (опрос journal.read): создаётся первым
         # events_page("journal") на живой связи, после close() не создаётся.
@@ -589,14 +594,72 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
                 return str(text)
         return "ответ хоста без текста ошибки"
 
-    def _register_subscription(self, command: str, target: str, args: Dict[str, Any], res: Any) -> None:
-        """Записать намерение подписки, если команда НЕ провалилась явно.
+    def _observation_reason(self, plane: str) -> str:
+        """Пустая строка только при подтверждённой подписке на текущем соединении."""
+        if not self._running or self._conn_lost or not self._session:
+            return "disconnected"
+        if plane == "all":
+            return "partial_coverage"
+        return "" if self._subscriptions.observing(self._session, plane) else "unconfirmed"
 
-        Смещение в сторону over-record: лишний replay безвреден (просто повторный
-        subscribe), а вот потеря реальной подписки — это как раз баг, который чиним.
-        """
-        if not self._looks_failed(res):
-            self._subscriptions.add(command, target, args)
+    def _confirmed_planes(self, command, args, reply):
+        if not isinstance(reply, dict) or reply.get("success") is False:
+            return ()
+        result = _leaf_result(reply)
+        if (
+            result.get("success") is False
+            or result.get("error")
+            or args.get("subscriber") != self._subscriber
+            or result.get("subscriber", self._subscriber) != self._subscriber
+        ):
+            return ()
+        if command == "state.subscribe":
+            key = result.get("sub_id")
+            if result.get("status") == "ok" and isinstance(key, str) and key:
+                return ("state", "telemetry")
+            return ()
+        if result.get("success") is not True:
+            return ()
+        if command == "observability.tail.subscribe_all":
+            # reached сообщает только о постановке запроса дочерним процессам.
+            result = result.get("orchestrator")
+            if not isinstance(result, dict) or result.get("success") is not True:
+                return ()
+        if command.startswith("observability.tail."):
+            taps = result.get("taps")
+            if result.get("subscriber") != self._subscriber or not isinstance(taps, list) or not taps:
+                return ()
+            _, errors, logs = forward_tap_names(self._subscriber)
+            return tuple(plane for tap, plane in ((errors, "errors"), (logs, "logs")) if tap in taps)
+        if result.get("subscriber") != self._subscriber:
+            return ()
+        if command == "log.tail.subscribe" and result.get("tap") and result.get("managers"):
+            return ("logs",)
+        if command == "ui.tap.subscribe" and result.get("command") == "ui.event" and result.get("sources"):
+            return ("ui",)
+        return ()
+
+    def _subscribe_request(self, command, target, args, *, replay=False, _profile=None, **kwargs):
+        """Старый ответ не подтверждает новый сеанс или уже снятую подписку."""
+        session = self._session
+        request = self._watch.begin_subscription(_profile, command, target, args)
+        if request is None:
+            return dict(success=False, reason="watch_interrupted")
+        remember = False
+        planes = ()
+        try:
+            reply = self.send_command(target, command, args, **kwargs)
+            if session == self._session and not self._conn_lost:
+                remember = not replay and not self._looks_failed(reply) and not self._looks_failed(_leaf_result(reply))
+                if self._running:
+                    planes = self._confirmed_planes(command, args, reply)
+            return reply
+        finally:
+            self._subscriptions.finish(request, args, session, planes, remember=remember)
+
+    def _on_conn_lost(self):
+        self._subscriptions.invalidate()
+        super()._on_conn_lost()
 
     def export_subscriptions(self) -> List[Dict[str, Any]]:
         """Снимок durable-намерений (MCP-сервер передаёт их новому driver'у)."""
@@ -642,7 +705,7 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         """
         results: List[Dict[str, Any]] = []
         for it in self._subscriptions.export():
-            res = self.send_command(it["target"], it["command"], it["args"])
+            res = self._subscribe_request(it["command"], it["target"], it["args"], replay=True)
             if it["command"] == "state.subscribe":
                 self._reset_revision_base()  # идёт мимо state_subscribe: новое соединение — новая база ревизии
             results.append(
@@ -677,6 +740,8 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
                     self.log_untail(target, subscriber=subscriber, timeout=timeout)
                 elif command == "observability.tail.subscribe":
                     self.observability_untail(target, subscriber=subscriber, timeout=timeout)
+                elif command == "observability.tail.subscribe_all":
+                    self.observability_untail_all(subscriber=subscriber, pm_name=target, timeout=timeout)
                 elif command == "ui.tap.subscribe":
                     self.ui_untap(target, timeout=timeout)
                 elif command == "state.subscribe":
@@ -2483,9 +2548,7 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         сообщения с ``command == "log.record"`` (``data.record`` — сам LogRecord-dict).
         """
         args = {"subscriber": subscriber or self._subscriber, "level": level}
-        res = _leaf_result(self.send_command(process, "log.tail.subscribe", args, timeout=timeout))
-        self._register_subscription("log.tail.subscribe", process, args, res)
-        return res
+        return _leaf_result(self._subscribe_request("log.tail.subscribe", process, args, timeout=timeout))
 
     def log_untail(
         self,
@@ -2496,8 +2559,8 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
     ) -> Dict[str, Any]:
         """Снять подписку на tail логов процесса (по адресу подписчика)."""
         args = {"subscriber": subscriber or self._subscriber}
-        res = _leaf_result(self.send_command(process, "log.tail.unsubscribe", args, timeout=timeout))
         self._subscriptions.remove("log.tail.subscribe", process, args)
+        res = _leaf_result(self.send_command(process, "log.tail.unsubscribe", args, timeout=timeout))
         return res
 
     # ---- Observability-tail (Task 2.1: live ЛОГИ+ОШИБКИ+СТАТИСТИКА одним хвостом) ----
@@ -2547,9 +2610,7 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         args: Dict[str, Any] = {"subscriber": subscriber or self._subscriber}
         if level:
             args["level"] = str(level).upper()
-        res = _leaf_result(self.send_command(process, "observability.tail.subscribe", args, timeout=timeout))
-        self._register_subscription("observability.tail.subscribe", process, args, res)
-        return res
+        return _leaf_result(self._subscribe_request("observability.tail.subscribe", process, args, timeout=timeout))
 
     def observability_untail(
         self,
@@ -2567,8 +2628,8 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         снесло бы хвост GUI). Тот же ``subscriber`` снимает durable-намерение.
         """
         identity = {"subscriber": subscriber or self._subscriber}
-        res = _leaf_result(self.send_command(process, "observability.tail.unsubscribe", identity, timeout=timeout))
         self._subscriptions.remove("observability.tail.subscribe", process, identity)
+        res = _leaf_result(self.send_command(process, "observability.tail.unsubscribe", identity, timeout=timeout))
         return res
 
     def observability_tail_all(
@@ -2578,6 +2639,7 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         level: Optional[str] = None,
         pm_name: str = "ProcessManager",
         timeout: Optional[float] = None,
+        _profile=None,
     ) -> Dict[str, Any]:
         """Подписаться на хвост наблюдаемости ВСЕХ процессов ОДНИМ вызовом (Task 5.11).
 
@@ -2610,9 +2672,11 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         # там, где просили «как настроено».
         if level:
             args["level"] = str(level).upper()
-        res = _leaf_result(self.send_command(pm_name, "observability.tail.subscribe_all", args, timeout=timeout))
-        self._register_subscription("observability.tail.subscribe_all", pm_name, args, res)
-        return res
+        return _leaf_result(
+            self._subscribe_request(
+                "observability.tail.subscribe_all", pm_name, args, timeout=timeout, _profile=_profile
+            )
+        )
 
     def observability_untail_all(
         self,
@@ -2628,8 +2692,8 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         подписку (ровно тот «полу-durable» класс, который ловили в F2).
         """
         identity = {"subscriber": subscriber or self._subscriber}
-        res = _leaf_result(self.send_command(pm_name, "observability.tail.unsubscribe_all", identity, timeout=timeout))
         self._subscriptions.remove("observability.tail.subscribe_all", pm_name, identity)
+        res = _leaf_result(self.send_command(pm_name, "observability.tail.unsubscribe_all", identity, timeout=timeout))
         return res
 
     def observability_records(
@@ -2733,9 +2797,7 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         kind=button|tab|ping, text, path, ts). Смоук цепочки — :meth:`ui_tap_ping`.
         """
         args = {"subscriber": subscriber or self._subscriber}
-        res = _leaf_result(self.send_command(process, "ui.tap.subscribe", args, timeout=timeout))
-        self._register_subscription("ui.tap.subscribe", process, args, res)
-        return res
+        return _leaf_result(self._subscribe_request("ui.tap.subscribe", process, args, timeout=timeout))
 
     def ui_untap(
         self,
@@ -2744,8 +2806,8 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         timeout: Optional[float] = None,
     ) -> Dict[str, Any]:
         """Снять подписку на UI-события gui-процесса."""
-        res = _leaf_result(self.send_command(process, "ui.tap.unsubscribe", {}, timeout=timeout))
         self._subscriptions.remove("ui.tap.subscribe", process)
+        res = _leaf_result(self.send_command(process, "ui.tap.unsubscribe", {}, timeout=timeout))
         return res
 
     def ui_tap_ping(
@@ -2901,6 +2963,7 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
         subscriber: Optional[str] = None,
         exclude_sources: Optional[List[str]] = None,
         timeout: Optional[float] = None,
+        _profile=None,
     ) -> Dict[str, Any]:
         """Подписаться на изменения state-дерева по glob-паттерну.
 
@@ -2916,8 +2979,7 @@ class BackendDriver(_TransportMixin, _EventChannelMixin):
             "subscriber": subscriber or self._subscriber,
             "exclude_sources": exclude_sources or [],
         }
-        res = self.send_command("ProcessManager", "state.subscribe", args, timeout=timeout)
-        self._register_subscription("state.subscribe", "ProcessManager", args, res)
+        res = self._subscribe_request("state.subscribe", "ProcessManager", args, timeout=timeout, _profile=_profile)
         # Новая подписка — новая последовательность ревизий: база прошлой не годится (ложная дыра).
         # Сброс ПОСЛЕ ответа: пакеты прежнего потока, пришедшие до него, базу не успеют вернуть.
         self._reset_revision_base()

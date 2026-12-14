@@ -54,8 +54,16 @@ class WatchController:
         # читаются из чужих потоков (MCP-сессия, reader), а start/stop пишут.
         self._watch_lock = threading.Lock()
         self._watch_active = False
+        self._profile = None
         self._watch_patterns: tuple[str, ...] = ()  # реально включённые watch-паттерны (для unwatch)
         self._watch_tail_level = "WARNING"  # объявленный порог логов (для watch-манифеста, F2)
+
+    def begin_subscription(self, profile, command, target, args):
+        """Снятие профиля и начало очередного его запроса не могут обогнать друг друга."""
+        with self._watch_lock:
+            if profile is not None and (profile != (self._profile, self._d._session) or self._d._conn_lost):
+                return None
+            return self._d._subscriptions.begin(command, target, args)
 
     def start(
         self,
@@ -119,16 +127,26 @@ class WatchController:
 
         with self._watch_lock:
             self._watch_active = True
+            self._profile = token = object()
+            session = self._d._session
             self._watch_patterns = tuple(patterns)  # запомнить фактический набор для unwatch
             self._watch_tail_level = tail_level
 
         for pattern in patterns:
-            summary["state"][pattern] = self._d.state_subscribe(pattern, timeout=timeout)
+            summary["state"][pattern] = self._d.state_subscribe(pattern, timeout=timeout, _profile=(token, session))
+            with self._watch_lock:
+                if self._profile is not token or session != self._d._session or self._d._conn_lost:
+                    return dict(summary, success=False, reason="watch_interrupted")
 
         # ОДИН вызов вместо цикла по топологии. Себя драйвер не исключает: инвариант
         # «не подписывай себя на себя» живёт у процесса (Task 5.11.c), а не у каждого
         # потребителя — иначе третий забудет.
-        summary["observability"] = self._d.observability_tail_all(level=tail_level, timeout=timeout)
+        summary["observability"] = self._d.observability_tail_all(
+            level=tail_level, timeout=timeout, _profile=(token, session)
+        )
+        with self._watch_lock:
+            if self._profile is not token or session != self._d._session or self._d._conn_lost:
+                return dict(summary, success=False, reason="watch_interrupted")
 
         # Имена процессов — для читаемости сводки (кого накрыло намерение). Это
         # СПРАВКА, а не источник подписки: брокер накроет и тех, кто появится после.
@@ -159,6 +177,7 @@ class WatchController:
         with self._watch_lock:
             was_active = self._watch_active
             self._watch_active = False
+            self._profile = None
             # Снять ровно те паттерны, что включал start (не хардкод — кастомный набор
             # иначе утёк бы в реестре). Fallback на GUI-набор — только если контур был
             # потерян при реконнекте (was_active=False, паттерны не восстановлены).
@@ -167,12 +186,10 @@ class WatchController:
             )
             self._watch_patterns = ()
 
-        summary: Dict[str, Any] = {"observability": {}, "was_active": was_active}
-        summary["observability"] = self._d.observability_untail_all(timeout=timeout)
-
-        # Снять durable state.subscribe watch-паттернов через явную обёртку.
         for pattern in patterns:
             self._d.state_unsubscribe(pattern, timeout=timeout)
+        summary: Dict[str, Any] = {"observability": {}, "was_active": was_active}
+        summary["observability"] = self._d.observability_untail_all(timeout=timeout)
 
         # F2 (б): подчистить ЛЮБЫЕ висящие obs-tail-намерения (watch-owned), если контур
         # был потерян — иначе полу-durable watch воскреснет при реконнекте. Снимаем ОБЕ
@@ -193,6 +210,8 @@ class WatchController:
         """
         with self._watch_lock:
             self._watch_active = False
+            self._profile = None
+        self._d._subscriptions.invalidate()
 
     def default_tail_level(self) -> Optional[str]:
         """Объявленный tail_level активного watch (или None) — дефолт severity-фильтра (F5)."""

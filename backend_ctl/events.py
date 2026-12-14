@@ -264,9 +264,12 @@ class EventHub:
         *,
         alive: Optional[Callable[[], bool]] = None,
         clock: Callable[[], float] = time.monotonic,
+        observation: Optional[Callable[[str], str]] = None,
         max_bytes_per_ring: int = 16_777_216,
     ) -> None:
         self._cv = threading.Condition()
+        self._observation = observation
+        self._last_record_ts: dict[str, float] = {}
         # Потолок байт на КАЖДОЕ кольцо (arrival и каждая плоскость) поверх maxlen
         # (Task 1.3a gui-service): тысяча многомегабайтных push'ей при одном maxlen
         # держала бы гигабайты. Оценка записи — длина json.dumps сообщения (одна на
@@ -334,11 +337,13 @@ class EventHub:
         size = _estimate_bytes(msg)
         with self._cv:
             self._gseq += 1
+            self._last_record_ts[ALL_PLANE] = time.time()
             evictions: List[Tuple[str, int]] = []
             if self._push_locked(ALL_PLANE, self._arrival, (self._gseq, msg), size):
                 evictions.append((ALL_PLANE, self._gseq - len(self._arrival)))
 
             for plane, view in _classify(msg):
+                self._last_record_ts[plane] = self._last_record_ts[ALL_PLANE]
                 self._pseq[plane] += 1
                 ring = self._rings[plane]
                 if self._push_locked(plane, ring, (self._pseq[plane], view), size):
@@ -391,6 +396,7 @@ class EventHub:
         now = self._clock()
         size = _estimate_bytes(view)  # вне лока, как в emit()
         with self._cv:
+            self._last_record_ts[plane] = time.time()
             self._pseq[plane] += 1
             ring = self._rings[plane]
             evictions: List[Tuple[str, int]] = []
@@ -581,8 +587,13 @@ class EventHub:
             else:
                 next_seq = cursor_seq  # догнали хвост — курсор стабилен
             next_cursor = self._fmt_cursor(plane_key, next_seq)
+            last_record_ts = self._last_record_ts.get(plane_key)
 
+        reason = self._observation(plane_key) if self._observation else "unconfirmed"
         return {
+            "observing": not reason,
+            "observation_reason": reason or None,
+            "last_record_ts": last_record_ts,
             "success": True,
             "plane": plane_key,
             "items": items,
