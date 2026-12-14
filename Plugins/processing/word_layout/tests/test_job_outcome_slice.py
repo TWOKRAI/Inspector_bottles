@@ -161,8 +161,8 @@ def test_lost_reply_does_not_leave_orphans(route, monkeypatch):
     assert subs.subscription_count == 1
     original = proxy._send_sync
 
-    def drop_after_creation(msg):
-        result = original(msg)
+    def drop_after_creation(msg, **kwargs):
+        result = original(msg, **kwargs)
         if msg["command"] == "state.subscribe":
             assert result["status"] == "ok" and result["sub_id"]
             return None
@@ -172,10 +172,14 @@ def test_lost_reply_does_not_leave_orphans(route, monkeypatch):
     remaining = []
     for _attempt in range(3):
         key = proxy.subscribe(_REMOTE, lambda ds: None, sync=True)
-        proxy.unsubscribe(key)
-        _read(proxy, _REMOTE)  # fence on the same system queue
+        # state.get идёт напрямую и может обогнать асинхронную отписку.
+        # Как и читатель результатов, требуем подтверждение конкретного ID.
+        assert key != neighbor and not proxy.is_subscription_confirmed(key)
+        assert subs.subscription_count == 2
+        assert proxy.unsubscribe(key, timeout=0.4)
+        assert proxy.is_subscription_confirmed(neighbor)
         remaining.append(subs.subscription_count)
-    proxy.unsubscribe(neighbor)
+    assert proxy.unsubscribe(neighbor, timeout=0.4)
     assert _wait_until(lambda: subs.subscription_count == 0, 1), remaining
     assert remaining == [1, 1, 1]
 
