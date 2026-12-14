@@ -67,3 +67,24 @@ def test_run_refusal_delivered_as_is(qtbot) -> None:
 
     qtbot.waitUntil(lambda: len(results) == 1, timeout=2000)
     assert results[0] == response
+
+
+def test_process_command_async_routes_to_sender(qtbot):
+    from threading import get_ident
+    from types import SimpleNamespace
+
+    OK = {"success": True, "result": {"status": "ok"}}
+    calls, results = [], []
+    ui_thread = get_ident()
+    payload = {"device_id": "r1", "on": True}
+
+    def request_command(process_name, command, args):
+        calls.append((process_name, command, args, get_ident()))
+        return OK
+
+    proxy = ProcessManagerProxy(SimpleNamespace(request_command=request_command))
+    proxy.process_command_async("devices", "robot_servo", payload, lambda r: results.append((r, get_ident())))
+    qtbot.waitUntil(lambda: len(results) == 1, timeout=2000)
+    assert results == [(OK, ui_thread)]
+    assert len(calls) == 1 and calls[0][:3] == ("devices", "robot_servo", payload)
+    assert calls[0][2] is not payload and calls[0][3] != ui_thread

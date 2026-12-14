@@ -137,6 +137,13 @@ class ProcessManagerProxy:
         """Остановить процесс с результатом в ``on_result``."""
         self._dispatch_async("process.stop", {"process_name": process_name}, on_result)
 
+    def process_command_async(
+        self, process_name: str, command: str, args: dict[str, Any], on_result: ResultCallback
+    ) -> None:
+        """Передать адресную команду через существующий исполнитель вне потока GUI."""
+        payload = dict(args)
+        self._ensure_runner().submit(lambda: self._sender.request_command(process_name, command, payload), on_result)
+
     def run_start_async(self, on_result: ResultCallback) -> None:
         """ЗАПУСТИТЬ систему (``system.run.start``) с результатом в ``on_result``."""
         self._dispatch_async("system.run.start", {}, on_result)
