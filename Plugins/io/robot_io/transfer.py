@@ -1,4 +1,6 @@
-"""Окно отправителя. Изменения выполняются под замком очереди, без вызова IPC."""
+"""Purpose: Окно отправителя. Изменения выполняются под замком очереди, без вызова IPC."""
+
+__all__ = ["TransferWindow"]
 
 from multiprocess_framework.modules.state_store_module.core.event_window import EventWindow, WindowCursor
 from Services.device_hub.operation_gate import OperationGate, ordered_key_number

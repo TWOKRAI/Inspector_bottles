@@ -1,6 +1,8 @@
-"""Согласование запуска и публикация результатов одного исполнителя без ожидания его tick."""
+"""Purpose: Согласование запуска и публикация результатов одного исполнителя без ожидания его tick."""
 
 from __future__ import annotations
+
+__all__ = ["OperationPublisher"]
 
 import threading
 import time

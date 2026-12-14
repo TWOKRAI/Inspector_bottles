@@ -1,4 +1,4 @@
-"""Loss of layout and devices with PM state retained. Only simulator doubles are used."""
+"""Purpose: Loss of layout and devices with PM state retained. Only simulator doubles are used."""
 
 from __future__ import annotations
 

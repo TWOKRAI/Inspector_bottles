@@ -1,6 +1,8 @@
-"""Входы раскладки. Каждый путь привязан к своей роли и воплощению издателя."""
+"""Purpose: Входы раскладки. Каждый путь привязан к своей роли и воплощению издателя."""
 
 from __future__ import annotations
+
+__all__ = ["JobProgress", "Pending"]
 
 import time
 from collections import OrderedDict

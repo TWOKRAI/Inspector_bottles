@@ -1,4 +1,4 @@
-"""R2-A1d. Exercise both ends of a bounded queue and stale keyed work through the V2 driver."""
+"""Purpose: R2-A1d. Exercise both ends of a bounded queue and stale keyed work through the V2 driver."""
 
 from __future__ import annotations
 

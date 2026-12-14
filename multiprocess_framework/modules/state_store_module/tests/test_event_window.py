@@ -1,4 +1,4 @@
-"""Cross-process windows are snapshots, each subscriber has its own cursor."""
+"""Purpose: Cross-process windows are snapshots, each subscriber has its own cursor."""
 
 from __future__ import annotations
 

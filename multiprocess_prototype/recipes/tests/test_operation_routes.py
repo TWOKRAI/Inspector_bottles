@@ -1,4 +1,4 @@
-"""P5a. Reject a broken device binding while the blueprint is still valid."""
+"""Purpose: P5a. Reject a broken device binding while the blueprint is still valid."""
 
 from __future__ import annotations
 

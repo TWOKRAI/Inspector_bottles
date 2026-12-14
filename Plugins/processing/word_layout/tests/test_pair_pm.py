@@ -1,4 +1,4 @@
-"""Software-only restart through PM, real workers, router queues and retained StateStore."""
+"""Purpose: Software-only restart through PM, real workers, router queues and retained StateStore."""
 
 from __future__ import annotations
 

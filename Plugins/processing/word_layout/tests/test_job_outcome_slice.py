@@ -1,4 +1,4 @@
-"""P5a. Real request, state delivery and subscription teardown, with no camera or hardware."""
+"""Purpose: P5a. Real request, state delivery and subscription teardown, with no camera or hardware."""
 
 from __future__ import annotations
 

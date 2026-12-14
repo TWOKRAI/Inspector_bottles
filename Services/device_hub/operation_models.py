@@ -1,4 +1,6 @@
-"""Входы объявленных операций. Старые ручные задания без ключа остаются у драйвера."""
+"""Purpose: Входы объявленных операций. Старые ручные задания без ключа остаются у драйвера."""
+
+__all__ = ["DeviceArgs", "LineArgs", "ReturnJob", "EnqueueJob", "SetFrequency"]
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 

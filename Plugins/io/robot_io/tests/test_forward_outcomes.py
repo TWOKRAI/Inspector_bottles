@@ -1,4 +1,4 @@
-"""RIO1b and P5a on the real hub client. No device or backend."""
+"""Purpose: RIO1b and P5a on the real hub client. No device or backend."""
 
 from __future__ import annotations
 

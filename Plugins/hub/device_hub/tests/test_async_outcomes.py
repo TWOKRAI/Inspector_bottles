@@ -1,4 +1,4 @@
-"""DeviceKind extension and F8f runtime metadata through the production hub registrar."""
+"""Purpose: DeviceKind extension and F8f runtime metadata through the production hub registrar."""
 
 from __future__ import annotations
 

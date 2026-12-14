@@ -1,4 +1,4 @@
-"""Bounded snapshots for StateStore leaves. The producer owns synchronization."""
+"""Purpose: Bounded snapshots for StateStore leaves. The producer owns synchronization."""
 
 from __future__ import annotations
 

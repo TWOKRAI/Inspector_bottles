@@ -1,4 +1,4 @@
-"""Order the real V2 client's writes against STOP on an in-memory simulator."""
+"""Purpose: Order the real V2 client's writes against STOP on an in-memory simulator."""
 
 from __future__ import annotations
 
