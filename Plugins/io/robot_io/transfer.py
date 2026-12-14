@@ -21,7 +21,12 @@ class TransferWindow:
     def observe(self, level, execution, now, paused):
         """Отражать только свежее предложение закреплённого исполнителя текущему владельцу."""
         gate = self.gate
-        if level is None:
+        admitted = not paused and gate.accepting and self._executor_accepting
+        # Сначала проверить прежние сроки. Новый снимок не устраняет уже случившийся разрыв.
+        if admitted and not self.valid(now):
+            gate.close()
+            return
+        if level is None and not admitted:
             if now - gate.seen_at > 0.4:
                 gate.close()
             return
@@ -29,7 +34,9 @@ class TransferWindow:
             self._executor_accepting = False
             gate.observe(level, now, paused=True)
         if execution is None:
-            if not paused and now > self.echo_until:
+            if admitted and level is not None:
+                gate.observe(level, now, paused=False, proposal=gate.token)
+            elif not paused and now > self.echo_until:
                 gate.close()
             return
         try:
@@ -55,6 +62,10 @@ class TransferWindow:
                 if self._executor_accepting and not header["accepting"]:
                     gate.close()
                 self._executor_accepting = header["accepting"]
+                if level is None:
+                    if (header["arm"], header["run_token"]) != (gate.arm, gate.token):
+                        gate.close()
+                    return
                 token = header["run_token"] if header["arm"] == level[0]["arm"] else ""
                 gate.observe(level, now, paused=False, proposal=token)
         except (ValueError, KeyError, TypeError, IndexError):

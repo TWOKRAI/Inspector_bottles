@@ -214,3 +214,54 @@ def test_publisher_survives_slow_reply_and_reports_eviction_and_lost_owner():
         publisher.join(2)
         assert not publisher.is_alive()
     assert not published[-1]["accepting"] and published[-1]["active"] == []
+
+
+@pytest.mark.parametrize("old", ["owner", "execution"])
+@pytest.mark.parametrize("age,accepted", [(0.399, True), (0.4, True), (0.400001, False), (0.4637, False)])
+def test_send_checks_both_deadlines_between_polls(monkeypatch, old, age, accepted):
+    rig = _Rig(maxlen=1)
+    plugin = rig.plugin
+    plugin._route = {"subject": "robot_main", "execution": "execution", "transfer": "transfer"}
+    writer = EventWindow()
+    t = plugin._transfer
+    t.observe(_level(1, 0.9), _snapshot(writer, 0.9), 0.9, True)
+    owner_ts, echo_ts = (1.0, 1.1) if old == "owner" else (1.1, 1.0)
+    t.observe(_level(2, owner_ts, "a", _TOKEN), _snapshot(writer, echo_ts, "a", True), 1.1, False)
+    now = 1.0 + age
+    monkeypatch.setattr("Plugins.io.robot_io.plugin.time", SimpleNamespace(time=lambda: now))
+    job = dict(_KEY, device_id="robot_main")
+    assert plugin._observe_owner(job) is accepted
+    assert t.snapshot(now)[0]["accepting"] is accepted
+    # Первый успешный опрос после разрыва не имеет права открыть прежнее разрешение.
+    t.observe(_level(3, now, "a", _TOKEN), _snapshot(writer, now, "a", True), now, False)
+    assert plugin._observe_owner(job) is accepted
+
+
+@pytest.mark.parametrize("lost", ["owner", "execution"])
+def test_partial_reply_revocation_closes_before_retry(lost):
+    rig = _Rig(maxlen=1)
+    plugin = rig.plugin
+    plugin._owner_path = "owner"
+    plugin._route = {"subject": "robot_main", "execution": "execution", "transfer": "transfer"}
+    writer = EventWindow()
+    now = time.time()
+    t = plugin._transfer
+    t.observe(_level(1, now - 0.2), _snapshot(writer, now - 0.2), now - 0.2, True)
+    t.observe(_level(2, now - 0.1, "a", _TOKEN), _snapshot(writer, now - 0.1, "a", True), now, False)
+    assert t.valid(now)
+    calls = []
+
+    def read(path, *args, **kwargs):
+        calls.append(path)
+        if path == lost:
+            return None
+        return _level(3, now, "a") if path == "owner" else _snapshot(writer, now, "a", False)
+
+    level, execution = plugin._read_transfer_levels(
+        SimpleNamespace(get=read), time.monotonic() + 0.12, plugin._pause_epoch
+    )
+    t.observe(level, execution, time.time(), False)
+    assert not t.valid(time.time())
+    assert calls == ["owner", "execution"]
+    t.observe(_level(4, now, "a", _TOKEN), _snapshot(writer, now, "a", True), time.time(), False)
+    assert t.gate.blocked

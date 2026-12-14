@@ -480,7 +480,12 @@ class RobotIoPlugin(ProcessModulePlugin):
         # Ожидание следующего такта может пережить исходное разрешение. Повтор
         # только для действующего допуска, без замка очереди на время IPC.
         with self._deque_lock:
-            if self._closed or self._paused or epoch != self._pause_epoch or not self._transfer.valid(time.time()):
+            now = time.time()
+            if self._closed or self._paused or epoch != self._pause_epoch or not self._transfer.valid(now):
+                return level, execution
+            # Полученный отзыв обязателен и при потере второго ответа. Не ждать повтора при отзыве.
+            self._transfer.observe(level, execution, now, paused=False)
+            if not self._transfer.valid(now):
                 return level, execution
         remaining = deadline - time.monotonic()
         if remaining <= 0:
