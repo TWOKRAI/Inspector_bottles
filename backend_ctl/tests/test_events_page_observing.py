@@ -233,7 +233,7 @@ def test_rejected_state_source_does_not_confirm_wrong_session(monkeypatch):
     def send(target, command, args, **kwargs):
         return {
             "success": True,
-            "result": m.handle_state_subscribe(dict(command=command, session=d._session, sender=d._sender, data=args)),
+            "result": m.handle_state_subscribe(dict(command=command, sender=d._subscriber, data=args)),
         }
 
     monkeypatch.setattr(d, "send_command", send)

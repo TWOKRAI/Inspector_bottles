@@ -19,6 +19,13 @@ from Plugins.hub.device_hub.tests.conftest import make_ctx
 
 ROOT = "devices.state.robot_main"
 VALUE = ROOT + ".status.speed"
+ROBOT = {
+    "id": "robot_main",
+    "name": "Проверка свежести",
+    "kind": "robot",
+    "protocol": "delta_v2",
+    "transport": {"type": "tcp", "host": "127.0.0.1", "port": 15021, "unit_id": 2},
+}
 
 
 class _Wire:
@@ -73,12 +80,14 @@ def _tick(hub, wire, snapshot, connected=True):
 
     results = [snapshot]
     device = SimpleNamespace(
+        CONDITION_ACTIONS={},
         entry=SimpleNamespace(params={"poll_interval_s": 0.5}),
         is_connected=connected,
         reconnect_exhausted=False,
         stats={"tx_ok": 1},
         last_io=None,
         tick=tick,
+        disconnect=lambda: None,
     )
     hub._manager._drivers["robot_main"] = device
     hub._desired_connected["robot_main"] = True
@@ -95,8 +104,9 @@ def rig(tmp_path):
     ctx = make_ctx(state_proxy=wire, tmp_registry=tmp_path / "devices.yaml")
     hub = DeviceHubPlugin()
     hub.configure(ctx)
-    _tick(hub, wire, {"quality": "good", "speed": 0})
     try:
+        assert hub.cmd_device_upsert(ROBOT)["status"] == "ok"
+        _tick(hub, wire, {"quality": "good", "speed": 0})
         yield hub, wire
     finally:
         hub._manager._drivers.clear()
@@ -143,10 +153,10 @@ def test_device_root_leaf_zero_and_replaced_writer(rig):
     hub, wire = rig
     old = wire.get(ROOT)["value"]["_fresh"]
     assert wire.get(VALUE)["value"] == 0
-    with patch.object(hub._manager, "remove", return_value={"status": "ok"}):
-        assert hub.cmd_device_remove({"device_id": "robot_main"})["status"] == "ok"
+    assert hub.cmd_device_remove({"device_id": "robot_main"})["status"] == "ok"
     assert wire.get(VALUE)["class"] == "no_data"
     wire.now += 5
+    assert hub.cmd_device_upsert(ROBOT)["status"] == "ok"
     _tick(hub, wire, {"quality": "good", "other": 1})
     assert wire.get(ROOT)["value"]["_fresh"]["incarnation"] != old["incarnation"]
     assert wire.get(VALUE)["class"] == "no_data"

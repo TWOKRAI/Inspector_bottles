@@ -354,7 +354,9 @@ class TestSessionIsolation:
         assert _recv_line(a2)["result"] == {"ok": 2}
         a2.close()
 
-    def test_foreign_socket_cannot_hijack_session(self, iso_channel: SocketChannel) -> None:
+    def test_foreign_socket_cannot_hijack_session(
+        self, iso_channel: SocketChannel, inbound: List[Dict[str, Any]]
+    ) -> None:
         # Ревью #5: второй сокет, приславший ЧУЖОЙ sid, не угоняет поток первого.
         a = _connect_nth(iso_channel, 1)
         _register_session(iso_channel, a, "sid-a", 1)
@@ -366,6 +368,7 @@ class TestSessionIsolation:
         assert res["clients"] == 1
         assert _recv_line(a)["result"] == {"ok": 1}  # reply у владельца A
         _assert_no_data(b)  # НЕ у угонщика B
+        assert [msg["command"] for msg in inbound] == ["ping"]
         a.close()
         b.close()
 

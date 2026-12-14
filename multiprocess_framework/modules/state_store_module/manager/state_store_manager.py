@@ -413,10 +413,7 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
 
     @staticmethod
     def _subscriber_matches(msg: dict, subscriber: str) -> bool:
-        # The door name of a socket connection can differ from its sender.
-        session = msg.get("session")
-        if session:
-            return isinstance(session, str) and subscriber.endswith("." + session)
+        # У внешнего подключения мост уже подставил адрес сокета в sender.
         return ("sender" not in msg and "command" not in msg) or msg.get("sender") == subscriber
 
     def handle_state_subscribe(self, msg: dict) -> dict:

@@ -708,8 +708,8 @@ class SocketChannel(MessageChannel):
         # копились именно в ШТАТНОЙ конфигурации — то есть фикс существовал только
         # в режиме, который по умолчанию не включён.
         sid = msg.get("session")
-        if sid:
-            self._bind_session(str(sid), client)
+        if sid and not self._bind_session(str(sid), client):
+            return True
         if self._on_inbound is None:
             return True
         if inflight is None:
@@ -744,24 +744,20 @@ class SocketChannel(MessageChannel):
             if inflight is not None:
                 inflight.release()
 
-    def _bind_session(self, sid: str, client: socket.socket) -> None:
+    def _bind_session(self, sid: str, client: socket.socket) -> bool:
         """Привязать session→сокет (D.1). Идемпотентно для того же сокета (ревью #7:
         не переписываем маппинг на каждом сообщении). sid, уже занятый ДРУГИМ
         соединением, НЕ угоняем (ревью #5): реконнект берёт НОВЫЙ sid (uuid per-connect),
         поэтому чужой sid на нашем сокете = баг/спуфинг — логируем и игнорируем."""
-        rejected = False
         with self._clients_lock:
             existing = self._sessions.get(sid)
             if existing is client:
-                return  # уже привязан к этому же сокету — no-op (ревью #7)
+                return True
             if existing is None:
                 self._sessions[sid] = client
-            else:
-                rejected = True  # занят другим соединением (ревью #5)
-        if rejected:
-            self._log_warning(
-                f"[SocketChannel:{self._name}] session {sid} уже за другим соединением — привязка отклонена"
-            )
+                return True
+        self._log_warning(f"[SocketChannel:{self._name}] session {sid} уже за другим соединением — привязка отклонена")
+        return False
 
     def _unregister_clients(self, clients: List[socket.socket]) -> List[str]:
         """Первая половина drop: снять сокеты и их session-маппинг с учёта (под локом).
