@@ -8,12 +8,14 @@ IPC-сообщения от процессов: state.set, state.get, state.subs
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
 
 from ...base_manager import BaseManager, ObservableMixin
 
 from ..core.delta import STATE_ENVELOPE_MARKER
+from ..core.freshness import FRESH_KEY, classify, read_value
 from ..core.subscription_manager import SubscriptionManager
 from ..core.tree_store import TreeStore
 from ..interfaces import IRouter, IStateStoreManager
@@ -317,18 +319,34 @@ class StateStoreManager(BaseManager, ObservableMixin, IStateStoreManager):
             self._log_warning(f"state.delete ошибка: {exc}")
             return {"status": "error", "error": str(exc)}
 
+    def _read_with_age(self, path: str) -> dict[str, Any]:
+        """Один снимок на часах сервера. Клиенту неизвестно достоверное воплощение писателя."""
+        parts = path.split(".", 2) if isinstance(path, str) else []
+        if len(parts) < 2 or parts[0] != "processes" or not parts[1]:
+            return read_value(None, "", time.time(), None)
+        tree = self._store.get(".".join(parts[:2]), None)
+        now = time.time()
+        if len(parts) == 3:
+            return read_value(tree, parts[2], now, None)
+        kind = classify(tree, now, None)
+        if kind == "no_data":
+            return {"class": kind, "value": None, "age_s": None}
+        return {"class": kind, "value": tree, "age_s": now - tree[FRESH_KEY]["src_ts"]}
+
     def handle_state_get(self, msg: dict) -> dict:
         """Обработчик state.get: прочитать значение по пути.
 
-        msg.data: {path: str, request_id: str}
+        msg.data: {path: str, request_id: str, with_age?: bool}
 
         Returns:
-            dict с value и request_id, или ошибкой.
+            При with_age=True также class и age_s для единого снимка. Без флага прежний ответ.
         """
         data = self._extract_data(msg)
         path = data.get("path", "")
         request_id = data.get("request_id", "")
 
+        if data.get("with_age") is True:
+            return {"status": "ok", "request_id": request_id, **self._read_with_age(path)}
         try:
             value = self._store.get(path)
             return {
