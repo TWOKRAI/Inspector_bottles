@@ -34,8 +34,10 @@ from multiprocess_prototype.recipes.tests.test_save_noise_store import (
     build_chain,
     fixture_a_lf,
 )
+from multiprocess_prototype.recipes.tests.test_save_protected_owner_extra import _live_topology, _recipe_bytes
 
 _SLUG = "letter_robot_sim"
+_SLUG_WITHOUT_DEVICES = "bridge_synth"
 
 # Порядок процессов в фикстуре A (литерал).
 _A_ORDER = ["gui", "devices", "camera_0", "vision", "line", "recog", "layout", "draw", "maskview", "phone"]
@@ -148,28 +150,28 @@ def _file_order(raw: bytes) -> list[str]:
     return [p["process_name"] for p in _blueprint(raw)["processes"]]
 
 
-def _start(tmp_path: Path, src: bytes) -> tuple[Path, Any, str | None]:
+def _start(tmp_path: Path, src: bytes, *, slug: str = _SLUG) -> tuple[Path, Any, str | None]:
     """Положить файл, собрать настоящую цепочку и взять «rev чтения» (база Save)."""
-    path = _put(tmp_path, _SLUG, src)
-    store = build_chain(tmp_path, _SLUG)
-    rev = store.read_raw_with_rev(_SLUG)[1]
+    path = _put(tmp_path, slug, src)
+    store = build_chain(tmp_path, slug)
+    rev = store.read_raw_with_rev(slug)[1]
     assert rev is not None
     return path, store, rev
 
 
-def _save(store: Any, topology: dict, **kwargs: Any) -> Any:
+def _save(store: Any, topology: dict, *, slug: str = _SLUG, **kwargs: Any) -> Any:
     from multiprocess_prototype.recipes.save import save_editor_topology_to_recipe
 
     return _within(
-        60, save_editor_topology_to_recipe, store, _SLUG, topology, foundation=frozenset({"devices"}), **kwargs
+        60, save_editor_topology_to_recipe, store, slug, topology, foundation=frozenset({"devices"}), **kwargs
     )
 
 
-def _save_no_edit_unchanged(tmp_path: Path, src: bytes, topology: dict) -> None:
-    path, store, rev = _start(tmp_path, src)
+def _save_no_edit_unchanged(tmp_path: Path, src: bytes, topology: dict, *, slug: str = _SLUG) -> None:
+    path, store, rev = _start(tmp_path, src, slug=slug)
     mtime_before = path.stat().st_mtime_ns
 
-    _save(store, topology, expected_rev=rev)
+    _save(store, topology, slug=slug, expected_rev=rev)
 
     assert path.read_bytes() == src
     assert path.stat().st_mtime_ns == mtime_before
@@ -181,10 +183,13 @@ def _save_no_edit_unchanged(tmp_path: Path, src: bytes, topology: dict) -> None:
 
 
 def test_save_no_edit_file_without_devices_keeps_bytes_and_mtime(tmp_path: Path) -> None:
-    """A: в файле devices нет, в сессии фундаментный devices; Save без правок -> байты и mtime прежние."""
-    src = a_without_devices()
-    assert b"process_name: devices" not in src
-    _save_no_edit_unchanged(tmp_path, src, session_topology(src))
+    """A: в bridge_synth нет devices. Фундамент сессии не меняет байты или mtime файла."""
+    slug = _SLUG_WITHOUT_DEVICES
+    src = _recipe_bytes(slug)
+    live = _live_topology(slug)
+    assert _file_order(src) == ["synthetic_source", "gui"]
+    assert [p["process_name"] for p in live["processes"]] == ["devices", "synthetic_source", "gui"]
+    _save_no_edit_unchanged(tmp_path, src, live, slug=slug)
 
 
 def test_save_no_edit_author_devices_second_keeps_bytes_and_order(tmp_path: Path) -> None:
@@ -230,16 +235,18 @@ def test_save_no_edit_legacy_devices_without_protected_key_keeps_bytes(tmp_path:
 
 
 def test_save_added_process_is_only_diff_and_foundation_devices_not_written(tmp_path: Path) -> None:
-    """C: файла без devices + probe_proc в конец: дифф ровно одна строка `+`; процесса devices в файле нет."""
-    src = a_without_devices()
-    path, store, rev = _start(tmp_path, src)
+    """C: добавление probe_proc в bridge_synth даёт одну строку диффа."""
+    slug = _SLUG_WITHOUT_DEVICES
+    src = _recipe_bytes(slug)
+    path, store, rev = _start(tmp_path, src, slug=slug)
+    live = _live_topology(slug)
+    live["processes"].append(dict(_PROBE))
 
-    _save(store, session_topology(src, edit=_append_probe), expected_rev=rev)
+    _save(store, live, slug=slug, expected_rev=rev)
 
     after = path.read_bytes()
     assert _diff(src, after) == ["+    - process_name: probe_proc"]
-    assert "devices" not in _file_order(after)
-    assert _file_order(after) == [n for n in _A_ORDER if n != "devices"] + ["probe_proc"]
+    assert _file_order(after) == ["synthetic_source", "gui", "probe_proc"]
 
 
 def test_save_removed_process_diff_is_only_its_block_lines(tmp_path: Path) -> None:
@@ -353,3 +360,18 @@ def test_save_binding_to_unknown_display_without_rev_raises_validation_error(tmp
         _save(store, topology, expected_rev=None)
 
     assert path.read_bytes() == src
+
+
+def test_save_word_layout_without_device_hub_in_recipe_rejects_before_write(tmp_path: Path) -> None:
+    from multiprocess_prototype.recipes.save import RecipeValidationError
+
+    src = a_without_devices()
+    path, store, rev = _start(tmp_path, src)
+    mtime_before = path.stat().st_mtime_ns
+    topology = session_topology(src, edit=_append_probe)
+
+    with pytest.raises(RecipeValidationError, match="нужен один получатель device_hub"):
+        _save(store, topology, expected_rev=rev)
+
+    assert path.read_bytes() == src
+    assert path.stat().st_mtime_ns == mtime_before
