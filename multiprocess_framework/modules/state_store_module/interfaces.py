@@ -136,7 +136,9 @@ class IStateStore(ABC):
     def merge(self, path: str, data: dict, source: str = "", *, replace_children: bool = False) -> "list[Delta]":
         """Глубокий merge dict в поддерево.
 
-        Dict'ы мержатся рекурсивно, скаляры перезаписываются.
+        Pre: data содержит значения по именам дочерних узлов.
+        Post: по умолчанию словари объединяются рекурсивно. При replace_children переданные
+            узлы заменены целиком под одним замком, соседи не изменены.
 
         Args:
             path: путь к поддереву (может быть пустым — мерж в корень).
@@ -221,6 +223,9 @@ class IStateProxy(ABC):
     def merge(self, path: str, partial: dict, *, replace_children: bool = False) -> None:
         """Отправить state.merge в StateStoreManager через IPC.
 
+        Pre: непустой путь и словарь дочерних значений.
+        Post: отправлена одна команда. При replace_children каждый переданный узел заменяется полностью.
+
         Args:
             path: путь к поддереву.
             partial: dict с ключами и значениями для слияния.
@@ -252,8 +257,8 @@ class IStateProxy(ABC):
     ) -> str:
         """Подписаться на изменения по glob-паттерну.
 
-        Отправляет state.subscribe в StateStoreManager через IPC.
-        Регистрирует callback локально по sub_id.
+        Pre: задан паттерн и обработчик. Срок не превышает таймаут синхронного запроса.
+        Post: возвращён локальный sub_id. Подтверждение сервера проверяется отдельно по этому ID.
 
         Args:
             pattern: glob-паттерн пути, например 'cameras.*.config.*'.
@@ -266,12 +271,19 @@ class IStateProxy(ABC):
         ...
 
     def is_subscription_confirmed(self, sub_id: str) -> bool:
-        """Check the exact registration. Older implementations cannot confirm."""
+        """Проверить подтверждение конкретной регистрации.
+
+        Pre: sub_id получен при подписке.
+        Post: True только для подтверждённого ID. Старая реализация без подтверждения возвращает False.
+        """
         return False
 
     @abstractmethod
     def unsubscribe(self, sub_id: str, *, timeout: float | None = None) -> bool | None:
         """Отписаться по sub_id.
+
+        Pre: при заданном timeout он положителен и не превышает срок запроса.
+        Post: локальная регистрация снята. True означает подтверждение сервера для этого ID.
 
         Args:
             sub_id: идентификатор, полученный из subscribe().
