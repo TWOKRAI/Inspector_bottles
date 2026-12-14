@@ -22,6 +22,7 @@ import queue
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,7 @@ from Services.device_hub import DeviceHubError
 from pydantic import ValidationError
 from Services.device_hub.manager import DeviceManager
 from Services.device_hub.registry.store import RegistryStore
+from Services.device_hub.link_state import from_hub_conn
 from Services.device_hub.kinds import DEFAULT_KINDS, DeviceKind, command_sources
 from Services.device_hub.spi import STOP_UNCONFIRMED_CODE, OpSource, OpSpec, command_table
 from Services.robot_comm.store import RobotDataStore
@@ -310,6 +312,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # {id устройства: последнее опубликованное значение conn}; пишут несколько потоков одной записью по ключу
         self._operation_audit = OperationAudit(ctx)
         self._conn_snapshot: dict[str, str] = {}
+        self._conn_lock = threading.Lock()
+        self._tick_writers: dict[str, str] = {}
+        self._conn_deliveries: dict[str, deque] = {}
         # Возраст связи (ADR-PH-004): момент (``_clock``) последнего УСПЕШНОГО ``drv.tick`` и порог
         # ``params.conn_stale_s`` устройства; пишет tick-воркер, читает ``readiness`` (``.get``, без замков)
         self._tick_ok_at: dict[str, float] = {}
@@ -1012,7 +1017,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
                     # Остановить per-device воркер
                     self._stop_device_worker(dev_id)
             except Exception as exc:
-                self._set_conn(dev_id, "error")
+                self._set_conn(dev_id, "error", reason=str(exc))
                 self._publish_state(f"devices.state.{dev_id}.last_error", str(exc))
                 self._reg.last_error = str(exc)
                 if self._ctx:
@@ -1039,6 +1044,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
             for dev_id in list(self._device_workers):
                 if not self._desired_connected.get(dev_id, False):
                     wname = self._device_workers.pop(dev_id, None)
+                    with self._conn_lock:
+                        self._tick_writers.pop(dev_id, None)
                     if wname and self._ctx and self._ctx.worker_manager:
                         remove_fn = getattr(self._ctx.worker_manager, "remove_worker", None)
                         if remove_fn:
@@ -1064,6 +1071,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
                 def make_tick_fn(did: str, drv: Any) -> Any:
                     """Замыкание для per-device tick."""
+                    incarnation = uuid.uuid4().hex
+                    with self._conn_lock:
+                        self._tick_writers[did] = incarnation
 
                     def tick_loop(stop_evt: threading.Event, pause_evt: threading.Event) -> None:
                         params = getattr(drv.entry, "params", {})
@@ -1086,11 +1096,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
                             or _TICK_FAILS_LIMIT
                         )
                         # Новый воркер — новое начало отсчёта возраста (зависание первого такта тоже видно)
-                        self._tick_ok_at[did] = _clock()
+                        with self._conn_lock:
+                            if self._tick_writers.get(did) != incarnation:
+                                return
+                            self._tick_ok_at[did] = _clock()
                         fails = 0  # исключений ``drv.tick`` подряд
                         tick_n = 0
-                        incarnation = uuid.uuid4().hex
-                        while not stop_evt.is_set():
+                        while not stop_evt.is_set() and self._tick_writers.get(did) == incarnation:
                             if pause_evt.is_set():
                                 time.sleep(0.1)
                                 continue
@@ -1102,27 +1114,30 @@ class DeviceHubPlugin(ProcessModulePlugin):
                                 # удалённого устройства, а новый воркер получил бы чужой возраст
                                 if stop_evt.is_set():
                                     break
-                                if not stop_evt.is_set():
+                                with self._conn_lock:
+                                    if self._tick_writers.get(did) != incarnation:
+                                        break
                                     self._tick_ok_at[did] = _clock()
                                 fails = 0
                                 conn = _conn_of(drv, snapshot)
+                                image = None
                                 if snapshot is not None:
                                     # Метка и показания проходят одним state.merge. Пустой такт и ошибка
                                     # связи не продлевают срок последнего успешного измерения.
                                     image = {"status": snapshot, "stats": drv.stats}
                                     if conn == "connected" and snapshot.get("quality") == "good":
                                         image[FRESH_KEY] = stamp(tick_n, time.time(), incarnation, interval)
-                                    self._publish_state(
-                                        f"devices.state.{did}", image, replace_children=FRESH_KEY in image
-                                    )
+
                                 # conn каждый тик: иначе одноразовая дельта при connect
                                 # дедуплицируется StateStore, и поздние подписчики (список,
                                 # страница добавления) видят stale «disconnected». ts меняется
                                 # → дельта проходит. quality снапшота отражает живость чтений.
-                                self._set_conn(did, conn, ts=tick_n)
+                                self._set_conn(did, conn, ts=tick_n, _writer=incarnation, _image=image)
                                 # io_peek для панели «Вход/Выход» (если драйвер
                                 # накапливает wire-обмен — robot/generic_modbus).
                                 io = drv.last_io
+                                if self._tick_writers.get(did) != incarnation:
+                                    break
                                 if io and (io.get("input") or io.get("output")):
                                     self._publish_state(
                                         f"devices.state.{did}.io_peek",
@@ -1131,6 +1146,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
                             except Exception as exc:
                                 # Воркер, снятый во время такта (remove закрыл драйвер -> такт бросил), ничего не пишет
                                 if stop_evt.is_set():
+                                    break
+                                if self._tick_writers.get(did) != incarnation:
                                     break
                                 # Сначала факт связи: оборванная связь — сразу, живая — после ``_TICK_FAILS_LIMIT``
                                 # исключений подряд. Локальный ``snapshot`` сюда НЕ идёт (значение прошлого такта)
@@ -1141,9 +1158,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
                                     conn = "error"
                                 try:
                                     if conn != "connected":
-                                        self._set_conn(did, conn, ts=tick_n)
+                                        self._set_conn(did, conn, ts=tick_n, _writer=incarnation)
                                     elif fails >= fails_limit:
-                                        self._set_conn(did, "error", ts=tick_n)
+                                        self._set_conn(did, "error", ts=tick_n, reason=str(exc), _writer=incarnation)
                                 except Exception as pub_exc:  # сбой записи conn не должен убить поток воркера
                                     if self._ctx:
                                         self._ctx.log_warning(
@@ -1225,6 +1242,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         """
         with self._workers_lock:
             wname = self._device_workers.pop(dev_id, None)
+            with self._conn_lock:
+                self._tick_writers.pop(dev_id, None)
         if wname and self._ctx and self._ctx.worker_manager:
             remove_fn = getattr(self._ctx.worker_manager, "remove_worker", None)
             if remove_fn:
@@ -1253,8 +1272,60 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._conn_snapshot.get(dev_id) != "connected" or dev_id not in self._servo_drivers
         ):
             self._register_servo(dev_id)
-        self._conn_snapshot[dev_id] = conn
-        self._publish_state(f"devices.state.{dev_id}.conn", {"conn": conn, **extra})
+        self._deliver_conn(dev_id, conn, extra)
+
+    def _deliver_conn(self, dev_id: str, conn: str | None, extra: dict) -> None:
+        """Первый писатель доставляет переходы своего прибора по порядку, без замка вокруг IPC и журнала."""
+        with self._conn_lock:
+            writer = extra.pop("_writer", None)
+            if writer is not None and self._tick_writers.get(dev_id) != writer:
+                return
+            if conn in (None, "disconnecting"):
+                self._tick_writers.pop(dev_id, None)
+            previous = self._conn_snapshot.get(dev_id)
+            if conn is None:
+                self._conn_snapshot.pop(dev_id, None)
+            else:
+                self._conn_snapshot[dev_id] = conn
+            pending = self._conn_deliveries.get(dev_id)
+            if pending is not None:
+                pending.append((previous, conn, extra))
+                return
+            pending = self._conn_deliveries[dev_id] = deque()
+
+        failure = None
+        while True:
+            try:
+                if conn is None:
+                    self._publish_state(f"devices.state.{dev_id}", {})
+                else:
+                    reason = extra.pop("reason", "")
+                    if previous is not None and previous != conn:
+                        before, after = from_hub_conn(previous), from_hub_conn(conn)
+                        if before != after:
+                            if not reason:
+                                reason = {
+                                    "error": "плохое качество показаний или ошибка связи",
+                                    "failed": "исчерпаны попытки подключения",
+                                    "disconnected": "штатное отключение"
+                                    if previous == "disconnecting"
+                                    else "связь потеряна",
+                                }.get(conn, "")
+                            self._operation_audit.link(dev_id, before.value, after.value, reason)
+                    image = extra.pop("_image", None)
+                    if image is not None:
+                        self._publish_state(f"devices.state.{dev_id}", image, replace_children=FRESH_KEY in image)
+                    self._publish_state(f"devices.state.{dev_id}.conn", {"conn": conn, **extra})
+            except Exception as exc:
+                # После сбоя StateProxy следующая публикация должна дойти, ошибку получит первый писатель.
+                failure = exc
+            with self._conn_lock:
+                if not pending:
+                    del self._conn_deliveries[dev_id]
+                    break
+                previous, conn, extra = pending.popleft()
+        if failure is not None:
+            raise failure
 
     def _publish_state(self, path: str, data: Any, *, replace_children: bool = False) -> None:
         """Публикация в state-дерево (потокобезопасно).
@@ -1702,14 +1773,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
             # Запись снимка соединений — только ПОСЛЕ остановки воркера и ``manager.remove``: ещё не снятый tick-воркер
             # записал бы устаревший ``connected`` обратно. Остаточное (консервативно): ``connect`` снятого id в
             # очереди даёт ``{"conn": "error"}`` до следующего ``connecting``
-            self._conn_snapshot.pop(dev_id, None)
+            self._deliver_conn(dev_id, None, {})
             # ``_tick_ok_at`` снял ``_stop_device_worker``; порог — гигиена словаря (новый воркер его перечитает)
             self._conn_stale_s.pop(dev_id, None)
             # Драйвер серво удалённого устройства (2.15a2): снимается со снимком, после ``manager.remove``. Новый
             # драйвер того же id запишет ``_set_conn`` при подключении (другой объект)
             self._servo_drivers.pop(dev_id, None)
             self._servo_run_stop.pop(dev_id, None)
-            self._publish_state(f"devices.state.{dev_id}", {})
             self._publish_full_registry()
         self._update_counters()
         return result

@@ -242,9 +242,11 @@ def test_refuse_written_before_driver(
         _send(rig, command, data)
     rows = _records(journal)
 
-    assert _events(rows) == ["refuse"], rows
-    assert rows[0]["reason_code"] == code
-    assert rows[0]["op"] == command.split("_", 1)[1]
+    assert _events(rows) == ["link", "refuse"], rows
+    assert rows[0]["subject"] == "r2"
+    assert rows[0]["data"] == {"from": "up", "to": "down"}
+    assert rows[1]["reason_code"] == code
+    assert rows[1]["op"] == command.split("_", 1)[1]
     assert all(driver.args_seen == [] and driver.wire == [] for driver in rig.drivers.values()), rig.drivers
 
 

@@ -107,6 +107,25 @@ class OperationAudit:
             self._failed(entry, type(exc).__name__)
         return 0
 
+    def link(self, subject: str, previous: str, current: str, reason: str) -> None:
+        """Переход уже нормализован владельцем связи. Тик не вызывает синхронное хранилище."""
+        entry = _Entry(
+            dict(subject=subject, subject_kind="device", op="link", origin="system"),
+            time.monotonic(),
+            synchronous=True,
+        )
+        try:
+            journal = journal_of(self.ctx.services)
+            profile = journal.passport(self.journal_name)
+            if not profile:
+                return
+            if profile.get("delivery") != "queued":
+                self._failed(entry, "link.delivery")
+                return
+            self._write(journal, entry, "link", reason=reason[:_REASON_MAX], data={"from": previous, "to": current})
+        except Exception as exc:
+            self._failed(entry, type(exc).__name__)
+
     def _record(self, entry: _Entry, event: str, **extra) -> int:
         try:
             ctx = self.ctx
