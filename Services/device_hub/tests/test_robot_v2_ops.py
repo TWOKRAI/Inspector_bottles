@@ -894,7 +894,14 @@ def test_user_disconnect_during_sync_is_not_an_error(tmp_path: Path) -> None:
 def test_pause_reaches_confirmed_robot_while_not_ready(tmp_path: Path, monkeypatch, lost_echo: bool) -> None:
     """R2-S1e. Нет готовности, но подтверждённый сеанс v2 всё ещё допускает остановку."""
     with _hub(tmp_path) as hub:
-        hub.drv._ready = False
+        # Подтверждение прошивки сохраняется, но новая синхронизация настроек не завершена.
+        def failed_sync(*args, **kwargs):
+            raise RobotTimeout("sync_params")
+
+        hub.rig.core.regs[REG["TLM_CFG_EPOCH"]] = 0
+        with monkeypatch.context() as patch:
+            patch.setattr(hub.clients.last, "sync_params", failed_sync)
+            assert hub.drv.connect() is False
         assert not hub.drv.is_connected
         before = hub.rig.read("STOP_REQ")
         if lost_echo:
