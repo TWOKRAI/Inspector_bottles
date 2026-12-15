@@ -89,6 +89,8 @@ class ImportRec:
     names: tuple[str, ...]
     is_from: bool
     guarded: bool  # внутри try, чьи обработчики ловят ImportError/Exception
+    exports: tuple[tuple[str, str], ...] | None = None  # (имя источника, имя фасада), None — все без алиаса
+    bound: tuple[str, ...] | None = None  # имена в импортёре, если есть хотя бы один псевдоним
 
 
 @dataclass(frozen=True)
@@ -235,7 +237,10 @@ class FileFacts:
             "all": self.all,
             "classes": [[c.name, c.bases, c.line, c.methods, c.style] for c in self.classes],
             "functions": self.functions,
-            "imports": [[i.kind, i.line, i.level, i.module, i.names, i.is_from, i.guarded] for i in self.imports],
+            "imports": [
+                [i.kind, i.line, i.level, i.module, i.names, i.is_from, i.guarded, i.exports, i.bound]
+                for i in self.imports
+            ],
             "commands": self.commands,
             "threads": self.threads,
             "tier": self.tier,
@@ -289,7 +294,18 @@ class FileFacts:
             classes=tuple(ClassFact(n, tuple(b), ln, tuple(m), s) for n, b, ln, m, s in d["classes"]),
             functions=tuple(d["functions"]),
             imports=tuple(
-                ImportRec(k, ln, lv, mod, tuple(names), frm, grd) for k, ln, lv, mod, names, frm, grd in d["imports"]
+                ImportRec(
+                    k,
+                    ln,
+                    lv,
+                    mod,
+                    tuple(names),
+                    frm,
+                    grd,
+                    None if exports is None else tuple(map(tuple, exports)),
+                    None if bound is None else tuple(bound),
+                )
+                for k, ln, lv, mod, names, frm, grd, exports, bound in d["imports"]
             ),
             commands=tuple(d["commands"]),
             threads=tuple((n, ln) for n, ln in d["threads"]),
@@ -341,36 +357,83 @@ def collect_imports(tree: ast.Module) -> tuple[ImportRec, ...]:
     """
     found: list[ImportRec] = []
 
-    def handle(stmt: ast.AST, kind: str, guarded: bool) -> None:
+    def returned_names(body: list[ast.stmt]) -> set[str]:
+        pending: list[ast.AST] = list(body)
+        found_names = set()
+        while pending:
+            node = pending.pop()
+            if isinstance(node, ast.Return) and isinstance(node.value, ast.Name):
+                found_names.add(node.value.id)
+            elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                pending.extend(ast.iter_child_nodes(node))
+        return found_names
+
+    def visit_getattr(node: ast.FunctionDef, kind: str) -> None:
+        args = [*node.args.posonlyargs, *node.args.args]
+        pending = list(reversed(node.body))
+        while pending:
+            stmt = pending.pop()
+            match stmt:
+                case ast.If(
+                    test=ast.Compare(
+                        left=ast.Name(id=param), ops=[ast.Eq()], comparators=[ast.Constant(value=str() as public)]
+                    ),
+                    body=body,
+                    orelse=otherwise,
+                ) if args and param == args[0].arg:
+                    exports = dict.fromkeys(returned_names(body), public)
+                    for child in body:
+                        handle(child, kind, False, exports)
+                    pending.extend(reversed(otherwise))
+                case _:
+                    handle(stmt, kind, False, {})
+
+    def handle(stmt: ast.AST, kind: str, guarded: bool, exported: dict[str, str] | None) -> None:
         if isinstance(stmt, ast.Import):
             found.extend(ImportRec(kind, stmt.lineno, 0, a.name, (), False, guarded) for a in stmt.names)  # type: ignore[arg-type]
         elif isinstance(stmt, ast.ImportFrom):
             names = tuple(a.name for a in stmt.names)
-            found.append(ImportRec(kind, stmt.lineno, stmt.level, stmt.module, names, True, guarded))  # type: ignore[arg-type]
+            bound = tuple(a.asname or a.name for a in stmt.names)
+            exports = tuple(
+                (name, local if exported is None else exported[local])
+                for name, local in zip(names, bound, strict=True)
+                if exported is None or local in exported
+            )
+            hint = None if exports == tuple((name, name) for name in names) else exports
+            local_names = None if names == bound else bound
+            found.append(
+                ImportRec(kind, stmt.lineno, stmt.level, stmt.module, names, True, guarded, hint, local_names)  # type: ignore[arg-type]
+            )
         elif isinstance(stmt, ast.If):
             inner = "tc" if is_type_checking(stmt.test) else kind
             for sub in stmt.body:
-                handle(sub, inner, guarded)
+                handle(sub, inner, guarded, exported)
             for sub in stmt.orelse:
-                handle(sub, kind, guarded)
+                handle(sub, kind, guarded, exported)
         elif isinstance(stmt, (ast.Try, ast.TryStar)):
             protected = guarded or any(catches_import_error(h) for h in stmt.handlers)
             for sub in stmt.body:
-                handle(sub, kind, protected)
+                handle(sub, kind, protected, exported)
             for sub in [*stmt.handlers, *stmt.orelse, *stmt.finalbody]:
-                handle(sub, kind, guarded)
+                handle(sub, kind, guarded, exported)
         elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             # тело def выполняется позже: try вокруг него импорт не защищает;
             # под `if TYPE_CHECKING` функции в рантайме нет -> tc
-            visit(stmt, "tc" if kind == "tc" else "lazy", False)
+            inner = "tc" if kind == "tc" else "lazy"
+            if exported is None and isinstance(stmt, ast.FunctionDef) and stmt.name == "__getattr__":
+                visit_getattr(stmt, inner)
+            else:
+                visit(stmt, inner, False, {})
+        elif isinstance(stmt, ast.ClassDef):
+            visit(stmt, kind, guarded, {})
         else:
-            visit(stmt, kind, guarded)
+            visit(stmt, kind, guarded, exported)
 
-    def visit(node: ast.AST, kind: str, guarded: bool) -> None:
+    def visit(node: ast.AST, kind: str, guarded: bool, exported: dict[str, str] | None) -> None:
         for child in ast.iter_child_nodes(node):
-            handle(child, kind, guarded)
+            handle(child, kind, guarded, exported)
 
-    visit(tree, "hard", False)
+    visit(tree, "hard", False, None)
     return tuple(found)
 
 
@@ -930,12 +993,16 @@ class ImportIndex:
 
     Вложенные корни определяют имя от ближайшего корня. Пути вне выбранных корней
     могут импортировать модули абсолютным именем, но сами в индекс имён не входят.
+    Относительный импорт остаётся в корне импортёра. Объединение частей namespace
+    из разных корней не моделируем. Для абсолютного имени проверяем и родителей.
     """
 
     def __init__(self, paths: Iterable[str], import_roots: tuple[str, ...] = (".",)) -> None:
         self._module_of: dict[str, str] = {}  # путь -> имя модуля
         prefixes = sorted(("" if root == "." else root + "/" for root in import_roots), key=len, reverse=True)
-        candidates: dict[str, dict[str, str]] = {}
+        self._prefix_of: dict[str, str] = {}
+        self._candidates: dict[str, dict[str, str]] = {}
+        folders: dict[str, set[str]] = {}
         for path in paths:
             if not path.endswith(".py"):
                 continue
@@ -948,15 +1015,23 @@ class ImportIndex:
             if not name:
                 continue
             self._module_of[path] = name
-            by_root = candidates.setdefault(name, {})
+            self._prefix_of[path] = prefix
+            if len(prefixes) > 1:
+                parent = name if self._is_init(path) else name.rpartition(".")[0]
+                while parent:
+                    folders.setdefault(parent, set()).add(prefix)
+                    parent = parent.rpartition(".")[0]
+            by_root = self._candidates.setdefault(name, {})
             known = by_root.get(prefix)
             if known is None or not self._is_init(known):  # внутри корня пакет побеждает файл (F4)
                 by_root[prefix] = path
-        self._path_of = {
-            name: next(iter(matches.values())) for name, matches in candidates.items() if len(matches) == 1
-        }
         self.ambiguities = {
-            name: sorted(matches.values()) for name, matches in sorted(candidates.items()) if len(matches) > 1
+            name: sorted(matches.values()) for name, matches in sorted(self._candidates.items()) if len(matches) > 1
+        }
+        self._namespaces = {
+            name: roots
+            for name, roots in folders.items()
+            if any(root not in self._candidates.get(name, {}) for root in roots)
         }
         self.roots: frozenset[str] = frozenset(name.split(".")[0] for name in self._module_of.values())
 
@@ -973,23 +1048,61 @@ class ImportIndex:
         current = self.module_name(path)
         return resolve_relative(rec.level, rec.module, current, self._is_init(path)) if current else None
 
+    def namespace_limits(self, facts: dict[str, FileFacts]) -> list[str]:
+        """Для профиля с несколькими корнями отмечаем разделённые пакеты и импорт из каталога без фасада."""
+        if not self._namespaces:
+            return []
+        limits = {name for name, roots in self._namespaces.items() if len(roots) > 1}
+        for path, file in facts.items():
+            for rec in file.imports:
+                base = self.import_base(path, rec)
+                if rec.is_from and base and base in self._namespaces and base not in self._candidates:
+                    limits.add(base)
+        return sorted(limits)
+
+    def _absolute(self, name: str) -> Resolved:
+        """Единственный дочерний модуль ещё не означает однозначность пакета."""
+        matches = self._candidates.get(name)
+        if not matches:
+            return Resolved("unresolved")
+        if name in self.ambiguities:
+            return Resolved("ambiguous")
+        prefix, target = next(iter(matches.items()))
+        parent = name.rpartition(".")[0]
+        while parent:
+            if parent in self.ambiguities:
+                return Resolved("ambiguous")
+            package = self._candidates.get(parent)
+            if package and (prefix not in package or not self._is_init(package[prefix])):
+                return Resolved("unresolved")
+            parent = parent.rpartition(".")[0]
+        return Resolved("internal", ((target, ()),))
+
     def resolve(self, path: str, rec: ImportRec) -> Resolved:
         base = self.import_base(path, rec)
         if not rec.level and (not base or base.split(".")[0] not in self.roots):
             return Resolved("external")
-        if base in self.ambiguities:
-            return Resolved("ambiguous")
-        target = self._path_of.get(base) if base else None
-        if target is None:
+        if not base:
             return Resolved("unresolved")
+        if rec.level:
+            prefix = self._prefix_of[path]
+            target = self._candidates.get(base, {}).get(prefix)
+            if target is None:
+                return Resolved("unresolved")
+        else:
+            resolved = self._absolute(base)
+            if resolved.status != "internal":
+                return resolved
+            target = resolved.targets[0][0]
+            prefix = self._prefix_of[target]
         if not rec.is_from:
             return Resolved("internal", ((target, ()),))
         hits: dict[str, list[str]] = {}
         for name in rec.names:
             child = f"{base}.{name}"
-            if self._is_init(target) and child in self.ambiguities:
+            if not rec.level and self._is_init(target) and child in self.ambiguities:
                 continue
-            sub = self._path_of.get(child) if self._is_init(target) else None
+            sub = self._candidates.get(child, {}).get(prefix) if self._is_init(target) else None
             hits.setdefault(sub or target, []).append(name)  # `from pkg import sub` -> файл sub
         if not hits and rec.names:
             return Resolved("ambiguous")

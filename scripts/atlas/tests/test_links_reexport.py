@@ -110,6 +110,8 @@ def test_facade_two_distinct_targets_unresolved():
     assert _of(links, "pkg/a.py::X")["call_sites"] == []
     assert _of(links, "pkg/b.py::X")["call_sites"] == []
     assert _of(links, "pkg/a.py::X")["call_sites_unresolved"] == 1
+    assert [entry["where"] for entry in _of(links, "pkg/a.py::X")["used_by"]] == ["pkg/__init__.py:2"]
+    assert [entry["where"] for entry in _of(links, "pkg/b.py::X")["used_by"]] == ["pkg/__init__.py:4"]
 
 
 def test_facade_type_checking_and_lazy_same_target_resolved():
@@ -146,3 +148,68 @@ def test_reexport_cycle_stops():
     res = _of(_links(files), "decoy.py::X")
     assert res["call_sites"] == []
     assert res["call_sites_unresolved"] == 1
+    assert res["used_by"] == [] and res.get("reexports", []) == []
+
+
+def test_consumer_imports_through_renamed_facades_keep_their_own_sites():
+    files = {
+        "first/__init__.py": "from second import Public as Exported\n",
+        "second/__init__.py": "from .core import X as Public\n",
+        "second/core.py": "def X():\n    pass\n",
+        "other.py": "def X():\n    pass\n",
+        "use.py": (
+            "from first import Exported as Alias\n"
+            "from first import Exported\n"
+            "from second.core import X\n"
+            "def shadowed(Exported):\n"
+            "    Exported()\n"
+            "def run():\n"
+            "    Exported()\n"
+            "    Alias()\n"
+        ),
+    }
+    links = _links(files)
+    found = _of(links, "second/core.py::X")
+    assert [(entry["where"], entry.get("via")) for entry in found["used_by"]] == [
+        ("use.py:1", "first/__init__.py"),
+        ("use.py:2", "first/__init__.py"),
+        ("use.py:3", None),
+    ]
+    assert [entry["where"] for entry in found["reexports"]] == ["first/__init__.py:1", "second/__init__.py:1"]
+    assert [entry["where"] for entry in found["call_sites"]] == ["use.py:7"]
+    assert _of(links, "other.py::X")["used_by"] == []
+
+
+def test_dynamic_export_and_local_helper_import_do_not_forward_consumers():
+    files = {
+        "pkg/__init__.py": (
+            "def helper():\n"
+            "    from .core import X\n"
+            "    return X\n"
+            "def __getattr__(name):\n"
+            "    from .core import X as local\n"
+            "    return lookup(name)\n"
+        ),
+        "pkg/core.py": "def X():\n    pass\n",
+        "use.py": "from pkg import X\nfrom pkg import local\n",
+    }
+    found = _of(_links(files), "pkg/core.py::X")
+    assert [entry["where"] for entry in found["used_by"]] == ["pkg/__init__.py:2", "pkg/__init__.py:5"]
+    assert found.get("reexports", []) == []
+
+
+def test_getattr_facade_uses_the_exported_name_from_its_guard():
+    files = {
+        "pkg/__init__.py": (
+            "def __getattr__(name):\n"
+            "    if name == 'Public':\n"
+            "        from .core import X as local\n"
+            "        return local\n"
+            "    raise AttributeError(name)\n"
+        ),
+        "pkg/core.py": "def X():\n    pass\n",
+        "use.py": "from pkg import Public\nfrom pkg import local\nfrom pkg import X\n",
+    }
+    found = _of(_links(files), "pkg/core.py::X")
+    assert [entry["where"] for entry in found["used_by"]] == ["use.py:1"]
+    assert [entry["where"] for entry in found["reexports"]] == ["pkg/__init__.py:3"]

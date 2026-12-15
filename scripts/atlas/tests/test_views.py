@@ -148,9 +148,10 @@ def _f1_expected(shas: dict[str, str]) -> list[str]:
         "Модуль m — framework, ярус core",
         "Назначение: нет purpose в modules.yaml",
         "API (2): Alpha, Beta",
-        "Открытые задачи (2 планов, 5 задач):",
-        "  beta — 1: 1.1",
-        "  alpha — 4: 1.2, 1.3, 1.4, 1.10",
+        "Открытые задачи: нет",
+        f"Вне очереди (1): beta#1.1 [pending, Task: {_s7(shas['c3'])}]",
+        f"Связанные планы (2): alpha (1/5, исключено 2, Refs: {_s7(shas['c2'])}) · beta (0/1, Refs: {_s7(shas['c4'])})",
+        f"История (1): alpha#1.1 [done, Task: {_s7(shas['c2'])}]",
         "Коммиты (7 всего, последние 5):",
         f"  {_s7(shas['c8'])} 2026-10-08 m: f — очень длинная тема очень длинная тема очень длинная тема"
         " очень длинная тема очень …",
@@ -181,6 +182,93 @@ def test_card_shape_links_and_order(repo_factory: RepoFactory, atlas: Any, monke
         "  П4 записи файла в функции с атомарным вызовом (форма записи, не назначение файла): 0 из 0",
     ]
     assert _lines(atlas(repo, "card", "m", *_REFS)) == first
+
+
+def test_card_and_pack_classify_plan_work_on_the_selected_revision(
+    repo_factory: RepoFactory, atlas: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _new_repo(repo_factory, "plan-work")
+    repo.write("modules.yaml", _modules([("m", ["m/"], None, []), ("n", ["n/"], None, [])]))
+    plan = _plan(
+        "1.1: planned [PENDING]",
+        "1.2: shared commit [PENDING]",
+        "1.3: blocked [BLOCKED]",
+        "1.4: missing Files [PENDING]",
+        "1.5: later [DEFERRED]",
+        "1.6: unclear [MYSTERY]",
+        "1.7: in progress [IN PROGRESS]",
+        "1.8: by commit [PENDING]",
+    )
+    repo.write("plans/live/plan.md", plan)
+    repo.write("plans/wait/plan.md", _plan("2.1: waits [PENDING]"))
+    repo.write("plans/unlisted/plan.md", _plan("2.1: unlisted [PENDING]"))
+    repo.write("plans/closed/plan.md", _plan("2.1: mismatch [PENDING]"))
+    repo.write("plans/_archive/2026-Q4/old.md", _plan("2.1: old [PENDING]"))
+    repo.write(
+        "plans/queue/ORDER.md",
+        "\n".join(
+            [
+                "# Порядок",
+                "## 4. Контроль планов",
+                "### 4.1 Активные",
+                "| [live](../live/plan.md) | Ж | работа | дальше |",
+                "### 4.2 Ждут",
+                "| [wait](../wait/plan.md) | 1 | триггер |",
+                "### 4.3 Закрыты",
+                "| [closed](../closed/plan.md) | закрыт |",
+            ]
+        ),
+    )
+    for folder, tid, path in (
+        ("live", "1.1", "m/new.py"),
+        ("live", "1.2", "n/new.py"),
+        ("live", "1.3", "m/blocked.py"),
+        ("live", "1.7", "m/edit.py"),
+        ("wait", "2.1", "m/wait.py"),
+        ("unlisted", "2.1", "m/someday.py"),
+    ):
+        repo.write(f"plans/{folder}/tasks/{tid}.md", f"# Task {tid}\n\nFILES (complete list):\n1. `{path}`\n")
+    repo.write("plans/live/tasks/1.4.md", "# Task 1.4\n\nDESIGN: m/guess.py\n")
+    _commit(repo, monkeypatch, "2026-10-01", "init")
+    repo.write("m/shared.py", "x = 1\n")
+    repo.write("n/shared.py", "x = 1\n")
+    _commit(
+        repo,
+        monkeypatch,
+        "2026-10-02",
+        "shared",
+        "Task: live#1.2",
+        "Task: live#1.4",
+        "Refs: plans/closed/plan.md",
+        "Refs: plans/_archive/2026-Q4/old.md",
+    )
+    repo.write("m/single.py", "x = 1\n")
+    first = _commit(repo, monkeypatch, "2026-10-03", "single", "Task: live#1.8")
+
+    before = _lines(atlas(repo, "card", "m", *_REFS))
+    active = next(line for line in before if line.startswith("Открытые задачи"))
+    assert active == (
+        f"Открытые задачи (3): live#1.1 [pending, FILES: m/new.py] · live#1.7 [in_progress, FILES: m/edit.py]"
+        f" · live#1.8 [pending, Task: {first[:7]}]"
+    )
+    assert any(line.startswith("Заблокировано (1): live#1.3") for line in before)
+    assert any(line.startswith("Ожидание (1): wait#2.1") for line in before)
+    assert any(line.startswith("Вне очереди (1): unlisted#2.1") for line in before)
+    assert any(line.startswith("История (1): old#2.1") and "связь с планом" in line for line in before)
+    assert any(line.startswith("Расхождения статусов (1): closed#2.1") for line in before)
+    assert "Открытые задачи (1): live#1.2 [pending, FILES: n/new.py]" in _lines(atlas(repo, "card", "n", *_REFS))
+    for tid, path in (("1.1", "m/new.py"), ("1.2", "n/new.py"), ("1.8", "m/single.py")):
+        packed = _lines(atlas(repo, "pack", f"live#{tid}", *_REFS))
+        assert any(line.startswith(f"  {path} — ") for line in packed)
+        assert not any(line.startswith(("  m/shared.py — ", "  n/shared.py — ")) for line in packed)
+        assert "Прогресс плана: 0/6, исключено 2, ⚠ неизвестный статус: 1" in packed
+
+    repo.write("plans/live/plan.md", plan.replace("# Alpha\n", "# Alpha\n\n**Статус:** DONE\n"))
+    _commit(repo, monkeypatch, "2026-10-04", "close plan")
+    after = _lines(atlas(repo, "card", "m", *_REFS))
+    assert "Открытые задачи: нет" in after
+    assert any(line.startswith("Расхождения статусов") and "live#1.1" in line for line in after)
+    assert _lines(atlas(repo, "card", "m", "--ref", first, "--main-ref", first)) == before
 
 
 # ---------------------------------------------------------------- Ф2
@@ -257,13 +345,9 @@ def test_card_edges_caps_and_unknown_kinds(
             "Модуль big — scripts, ярус —",
             "Назначение: нет purpose в modules.yaml",
             "API (22): " + ", ".join(f"N{i:02d}" for i in range(1, 21)) + ", … ещё 2",
-            "Открытые задачи (6 планов, 12 задач):",
-            "  p1 — 7: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, … ещё 1",
-            "  p2 — 1: 1.1",
-            "  p3 — 1: 1.1",
-            "  p4 — 1: 1.1",
-            "  p5 — 1: 1.1",
-            "  … ещё 1 планов",
+            "Открытые задачи: нет",
+            "Связанные планы (6): "
+            + " · ".join(f"p{i} (0/{7 if i == 1 else 1}, Refs: {_s7(shas[f'f{i}'])})" for i in range(1, 7)),
             "Коммиты (7 всего, последние 5):",
             f"  {_s7(shas['f6'])} 2026-10-07 big f6",
             f"  {_s7(shas['f5'])} 2026-10-06 big f5",
@@ -354,12 +438,40 @@ def _alpha_head(task: str) -> str:
     return f"Задача alpha#{task} — статус pending, план plans/2026-10-01_alpha/plan.md"
 
 
+def test_pack_accepts_exact_paths_and_lists_ambiguous_plans(repo_factory: RepoFactory, atlas: Any) -> None:
+    repo = _new_repo(repo_factory, "pack_plan_addresses")
+    live = "plans/x.md"
+    archive = "plans/_archive/2026-10-01_x/plan.md"
+    repo.write("modules.yaml", _modules([("one", ["one/"], None, []), ("two", ["two/"], None, [])]))
+    repo.write(live, _plan("1.1: live [PENDING]", "1.2: only in live [PENDING]"))
+    repo.write(archive, _plan("1.1: archive [DONE]"))
+    repo.write("plans/x/tasks/T1.1.md", "# Task 1.1 — live\n\nPLAN: plans/x.md\n\n**Статус:** PENDING\n")
+    repo.write("plans/x/tasks/1.3.md", "# Task 1.3: live extra\n\n**Статус:** PENDING\n")
+    repo.commit("two independent plans")
+    repo.write("two/other.py", "x = 1\n")
+    repo.commit("ambiguous old trailer\n\nTask: x#1.1")
+    repo.write("one/owned.py", "x = 1\n")
+    repo.commit("exact task\n\nTask: plans/x.md#1.1")
+    for tid in ("1.1", "1.2"):
+        ambiguous = atlas(repo, "pack", f"x#{tid}", *_REFS)
+        assert ambiguous.code == 2
+        assert "ambiguous plan" in ambiguous.err
+        assert all(path in ambiguous.err for path in (live, archive))
+    for selector in (f"{live}#1.1", "plans/x#T1.1"):
+        lines = _lines(atlas(repo, "pack", selector, *_REFS))
+        assert lines[0].endswith(f"статус pending, план {live}")
+        assert lines[1] == "Модули: one (коммиты задачи)"
+    assert _lines(atlas(repo, "pack", f"{archive}#1.1", *_REFS))[0].endswith(f"статус done, план {archive}")
+    assert _lines(atlas(repo, "pack", "plans/x#1.3", *_REFS))[0].endswith(f"статус pending, план {live}")
+    assert "Задача plans/x#T1.1 — статус pending, план plans/x.md" in atlas(repo, "brief", "plans/x#T1.1", *_REFS).out
+
+
 def test_pack_modules_candidates_and_git_source(
     repo_factory: RepoFactory, atlas: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _f3_repo(repo_factory, monkeypatch)
     tail = "Хвосты прошлых задач плана (0 задач):"
-    m_files = ["Файлы-кандидаты в FILES (2):", "  m/a.py — 1.1, 1.2, 1.10", "  m/shared.py — 1.2, 1.3"]
+    m_files = ["Файлы-кандидаты в FILES (1):", "  m/a.py — 1.1, 1.2, 1.10"]
     assert _lines(atlas(repo, "pack", "alpha#1.2", *_REFS)) == [
         _alpha_head("1.2"), "Модули: m (коммиты задачи)", *m_files, tail,
     ]  # fmt: skip
@@ -753,3 +865,362 @@ def test_pack_duplicate_module_flags_collapse(
         "  n/b.py — 1.1",
         "Хвосты прошлых задач плана (0 задач):",
     ]
+
+
+_CONNECTION_PLAN = "plans/2026-10-01_demo/plan.md"
+_CONNECTION_SOURCE = "pkg/mod.py"
+_CONNECTION_SYMBOL = f"{_CONNECTION_SOURCE}::Manager.run"
+_CONNECTION_TEST = "pkg/tests/test_mod.py"
+
+
+@pytest.fixture
+def connection_history(repo_factory: RepoFactory, monkeypatch: pytest.MonkeyPatch) -> tuple[GitRepo, dict[str, str]]:
+    repo = _new_repo(repo_factory, "connection-history")
+    shas = {}
+    repo.write("modules.yaml", _modules([("pkg", ["pkg/"], None, [])]))
+    repo.write(_CONNECTION_PLAN, _plan("F1g: implement run [PENDING]", "F1h: follow-up [PENDING]"))
+    repo.write("plans/2026-10-02_rival/plan.md", _plan("F1g: separate work [PENDING]"))
+    repo.write("plans/2026-10-01_demo/tasks/F1g.md", "# F1g\n\nFILES (complete list):\n1. `pkg/mod.py`\n")
+    initial = "class Manager:\n    def run(self):\n        return 0\n\n    def inspect(self):\n        return 10\n"
+    repo.write(_CONNECTION_SOURCE, initial)
+    repo.write("pkg/other.py", initial)
+    repo.write(
+        "pkg/DECISIONS.md",
+        "# Decisions\n\n## ADR-PKG-001 — Run\n\nDecision.\n\n## ADR-PKG-002 — A\n\n## ADR-PKG-002 — B\n",
+    )
+    _commit(repo, monkeypatch, "2026-10-01", "initial")
+
+    repo.git("checkout", "-q", "-b", "implementation")
+    implementation = initial.replace("return 0", "return 1")
+    repo.write(_CONNECTION_SOURCE, implementation)
+    shas["implementation"] = _commit(
+        repo,
+        monkeypatch,
+        "2026-10-02",
+        "Implement F1g on a branch",
+        "Task: demo#F1g",
+        f"Refs: {_CONNECTION_PLAN}",
+        "Decision: ADR-PKG-001",
+        "Decision: ADR-PKG-002",
+        "Decision: ADR-PKG-003",
+        "Tested: pytest pkg/tests/test_mod.py",
+    )
+    repo.git("checkout", "-q", "main")
+    repo.write(_CONNECTION_TEST, "from pkg.mod import Manager\n\ndef test_run():\n    assert Manager().run() >= 1\n")
+    shas["test"] = _commit(repo, monkeypatch, "2026-10-03", "Add F1g test", "Task: demo#F1g")
+    shas["merge"] = _merge(repo, monkeypatch, "2026-10-04", "implementation", "Merge implementation\n\nTask: demo#F1g")
+
+    maintenance = implementation.replace("return 10", "return 11")
+    repo.write(_CONNECTION_SOURCE, maintenance)
+    shas["refs"] = _commit(repo, monkeypatch, "2026-10-05", "Inspect maintenance", f"Refs: {_CONNECTION_PLAN}")
+    repo.write(_CONNECTION_SOURCE, maintenance.replace("return 1\n", "return 2\n"))
+    shas["multi"] = _commit(repo, monkeypatch, "2026-10-06", "Shared change", "Task: demo#F1g", "Task: demo#F1h")
+    repo.write("pkg/other.py", initial.replace("return 0", "return 3"))
+    shas["rival"] = _commit(repo, monkeypatch, "2026-10-07", "Another Manager.run", "Task: rival#F1g")
+    return repo, shas
+
+
+def test_connections_task_includes_actual_branch_diff_and_evidence(
+    connection_history: tuple[GitRepo, dict[str, str]],
+) -> None:
+    from contextlib import closing
+
+    from scripts.atlas import views
+    from scripts.atlas.store import connect
+
+    repo, shas = connection_history
+    with closing(connect(repo.path / "data" / "atlas.sqlite")) as con:
+        answer = views.connections(con, repo.path, "main", "main", project="demo", task="demo#F1g")
+        assert views.connections(con, repo.path, "main", "main", project="demo", task="demo#F1g") == answer
+
+    assert answer["snapshot"]["sha"] == shas["rival"]
+    assert answer["snapshot"]["project"] == "demo"
+    [task] = answer["tasks"]
+    assert task["id"] == "demo#F1g"
+    assert [(test["sha"], test["path"]) for test in task["tests"]] == [(shas["test"], _CONNECTION_TEST)]
+    commits = {commit["sha"]: commit for commit in answer["commits"]}
+    assert commits.keys() == {shas["implementation"], shas["test"], shas["multi"]}
+    implementation = commits[shas["implementation"]]
+    assert implementation["paths"] == [_CONNECTION_SOURCE]
+    assert implementation["tasks"] == ["demo#F1g"]
+    assert any(
+        (symbol["path"], symbol["qualname"], symbol["line"]) == (_CONNECTION_SOURCE, "Manager.run", 2)
+        for symbol in implementation["symbols"]
+    )
+    decisions = {decision["id"]: decision for decision in implementation["decisions"]}
+    assert decisions["ADR-PKG-001"]["status"] == "resolved"
+    assert [(source["path"], source["line"]) for source in decisions["ADR-PKG-001"]["sources"]] == [
+        ("pkg/DECISIONS.md", 3)
+    ]
+    assert decisions["ADR-PKG-002"]["status"] == "ambiguous"
+    assert {source["line"] for source in decisions["ADR-PKG-002"]["sources"]} == {7, 9}
+    assert decisions["ADR-PKG-003"]["status"] == "not_found"
+    assert decisions["ADR-PKG-003"]["sources"] == []
+    assert implementation["tested"] == ["pytest pkg/tests/test_mod.py"]
+    assert implementation["tested_via"] == "author"
+    assert answer["checks"]["status"] == "no_data"
+    assert commits[shas["test"]]["paths"] == [_CONNECTION_TEST]
+    assert commits[shas["test"]]["tested"] == []
+    assert commits[shas["test"]]["tested_via"] is None
+    assert set(commits[shas["multi"]]["tasks"]) == {"demo#F1g", "demo#F1h"}
+
+
+def test_connections_symbol_requires_changed_definition_and_unambiguous_task(
+    connection_history: tuple[GitRepo, dict[str, str]],
+) -> None:
+    from contextlib import closing
+
+    from scripts.atlas import views
+    from scripts.atlas.store import connect
+
+    repo, shas = connection_history
+    with closing(connect(repo.path / "data" / "atlas.sqlite")) as con:
+        answer = views.connections(con, repo.path, "main", "main", project="demo", symbol=_CONNECTION_SYMBOL)
+        other = views.connections(con, repo.path, "main", "main", project="rival", symbol="pkg/other.py::Manager.run")
+        inspect = views.connections(
+            con, repo.path, "main", "main", project="demo", symbol="pkg/mod.py::Manager.inspect"
+        )
+
+    [task] = answer["tasks"]
+    assert task["id"] == "demo#F1g"
+    assert [(test["sha"], test["path"]) for test in task["tests"]] == [(shas["test"], _CONNECTION_TEST)]
+    commits = {commit["sha"]: commit for commit in answer["commits"]}
+    assert commits.keys() == {shas["implementation"], shas["refs"], shas["multi"]}
+    assert commits[shas["refs"]]["tasks"] == []
+    assert commits[shas["refs"]]["plans"] == ["demo"]
+    assert not any(symbol["qualname"] == "Manager.run" for symbol in commits[shas["refs"]]["symbols"])
+    assert other["snapshot"]["project"] == "rival"
+    assert [task["id"] for task in other["tasks"]] == ["rival#F1g"]
+    assert {commit["sha"] for commit in other["commits"]} == {shas["rival"]}
+    assert inspect["tasks"] == []
+
+
+def test_connections_follow_snapshot_after_task_removal_and_file_move(
+    connection_history: tuple[GitRepo, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import closing
+
+    from scripts.atlas import views
+    from scripts.atlas.store import connect
+    from scripts.atlas.tree import AtlasError
+
+    def historical_data(answer: dict) -> dict:
+        data = {key: value for key, value in answer.items() if key != "worktree"}
+        if record := data.get("record"):
+            status = {key: value for key, value in record["status"].items() if key != "stale"}
+            data["record"] = {**record, "status": status}
+        return data
+
+    repo, shas = connection_history
+    old_sha = shas["rival"]
+    with closing(connect(repo.path / "data" / "atlas.sqlite")) as con:
+        old_task = views.connections(con, repo.path, old_sha, "main", project="demo", task="demo#F1g")
+        old_symbol = views.connections(con, repo.path, old_sha, "main", project="demo", symbol=_CONNECTION_SYMBOL)
+        repo.write(_CONNECTION_PLAN, _plan("F1h: follow-up [PENDING]"))
+        repo.git("rm", "-q", "plans/2026-10-01_demo/tasks/F1g.md")
+        repo.git("mv", _CONNECTION_SOURCE, "pkg/moved.py")
+        new_sha = _commit(repo, monkeypatch, "2026-10-08", "Remove task and move file")
+
+        with pytest.raises(AtlasError):
+            views.connections(con, repo.path, new_sha, "main", project="demo", task="demo#F1g")
+        with pytest.raises(AtlasError):
+            views.connections(con, repo.path, new_sha, "main", project="demo", symbol=_CONNECTION_SYMBOL)
+        moved = views.connections(con, repo.path, new_sha, "main", project="demo", symbol="pkg/moved.py::Manager.run")
+        assert moved["snapshot"]["sha"] == new_sha
+        assert moved["record"]["path"] == "pkg/moved.py"
+        assert moved["tasks"] == []
+        restored_task = views.connections(con, repo.path, old_sha, "main", project="demo", task="demo#F1g")
+        restored_symbol = views.connections(con, repo.path, old_sha, "main", project="demo", symbol=_CONNECTION_SYMBOL)
+        assert historical_data(restored_task) == historical_data(old_task)
+        assert historical_data(restored_symbol) == historical_data(old_symbol)
+
+
+def test_connections_mcp_selects_code_by_id_address_and_revision(repo: GitRepo) -> None:
+    from contextlib import closing
+
+    from scripts.atlas import views
+    from scripts.atlas.store import connect
+    from scripts.atlas.tree import AtlasError
+
+    repo.write("router.py", "class RouterManager:\n    pass\n")
+    sha = repo.commit("router")
+    graph = dict(tool="Graphify", project="demo", sha=sha, label="EXTRACTED", qualname="RouterManager", line=1)
+    docs = [dict(graph, id=f"doc{i}", kind="document", path=f"{i}.md") for i in range(3)]
+    code = dict(graph, id="router", kind="code", path="router.py")
+    run = dict(project="demo", id="42", command="pytest", environment="ci", result="passed")
+    with closing(connect(repo.path / "data" / "atlas.sqlite")) as con:
+
+        def query(**options) -> dict:
+            return views.connections(con, repo.path, "HEAD", "main", project="demo", symbol="RouterManager", **options)
+
+        plain = query()
+        assert plain["mcp"]["status"] == "not_requested"
+        assert plain["record"]["checks"]["tests"] == []
+        assert plain["module"] is None
+        found = query(mcp=[*docs, code], node_id="router")
+        assert found["mcp"]["status"] == "matched"
+        assert found["mcp"]["items"][-1] == {**code, "status": "matched"}
+        assert found["record"] == plain["record"]
+        assert query(mcp=docs)["mcp"]["status"] == "no_match"
+        assert query(mcp=[code], node_id="missing")["mcp"]["status"] == "no_match"
+        bad = query(
+            mcp=[
+                dict(code, sha="0" * 40),
+                dict(code, project="other"),
+                dict(code, path="foreign.py"),
+                dict(code, label="INFERRED"),
+                dict(code, label="AMBIGUOUS"),
+                dict(code, sha=None),
+                {"tool": "Graphify", "unavailable": True},
+            ],
+            runs=(run, dict(run, sha="0" * 40), dict(run, sha=sha, project="other")),
+        )
+        assert [x["status"] for x in bad["mcp"]["items"]] == [
+            "stale",
+            "conflict",
+            "conflict",
+            "hypothesis",
+            "ambiguous",
+            "unverified",
+            "unavailable",
+        ]
+        for key in ("record", "tasks", "commits", "gaps"):
+            assert bad[key] == plain[key]
+        assert bad["checks"]["status"] == "no_data"
+        assert [r["status"] for r in bad["checks"]["runs"]] == ["incomplete", "stale", "conflict"]
+        assert query(runs=(dict(run, sha=sha),))["checks"]["status"] == "current"
+        with pytest.raises(AtlasError, match="ref not found"):
+            views.connections(con, repo.path, "invalid-ref", "main", project="demo", symbol="RouterManager")
+
+
+def test_connections_history_breaks_and_diff_context(repo: GitRepo) -> None:
+    from contextlib import closing
+
+    from scripts.atlas import views
+    from scripts.atlas.store import connect
+
+    repo.git("config", "diff.interHunkContext", "1000")
+    repo.write(_CONNECTION_PLAN, _plan("F1g: begin [PENDING]", "F1h: change [PENDING]"))
+    repo.write("plans/queue/decisions.md", "# Queue\n")
+    repo.write("plans/2026-10-01_demo/tasks/4.5c.md", "# Task 4.5c\n")
+    code = "class M:\n    def run(self):\n        x = 1\n        return 2\n"
+    initial = "v = 0\n" + code + "w = 0\n"
+    repo.write("m.py", initial)
+    origin = repo.commit("start\n\nTask: demo#F1g")
+    repo.write("m.py", initial.replace("= 0", "= 1"))
+    changed = repo.commit("other \x02 changes\n\nTask: demo#F1h\nRefs: plans/queue/decisions.md")
+    repo.write("m.py", code.replace("        x = 1\n", ""))
+    deletion = repo.commit("remove line\n\nTask: demo#F1g")
+    with closing(connect(repo.path / "data" / "atlas.sqlite")) as con:
+
+        def query(name: str) -> dict:
+            return views.connections(con, repo.path, "HEAD", "main", project="demo", symbol="m.py::" + name)
+
+        answer = query("M.run")
+        assert [t["id"] for t in answer["tasks"]] == ["demo#F1g"]
+        commits = {c["sha"]: c for c in answer["commits"]}
+        assert commits[changed]["plans"] == []
+        assert commits[changed]["ref_trailers"] == ["plans/queue/decisions.md"]
+        related = views.connections(con, repo.path, "HEAD", "main", project="demo", task="demo#F1h")
+        [context] = views.connection_context(related)["commits"]
+        assert context["unresolved"] == ["plan:queue"]
+        assert context["ref_trailers"] == ["plans/queue/decisions.md"]
+        assert context["task_trailers"] == ["demo#F1h"]
+        assert commits[changed]["symbols"] == []
+        [removed] = commits[deletion]["symbols"]
+        assert (removed["side"], removed["sha"], removed["ranges"]) == ("before", changed, [[4, 4]])
+        brief = views.connections(con, repo.path, "HEAD", "main", project="demo", task="demo#4.5c")
+        assert brief["tasks"] == [] and "no_status_row" in brief["gaps"]
+        assert brief["brief_only"].endswith("/tasks/4.5c.md")
+        repo.write("m.py", "M = 1\n")
+        repo.commit("replace class")
+        assert query("M")["tasks"] == []
+        repo.write("m.py", code)
+        repo.commit("reuse the address without a Task")
+        reused = query("M.run")
+        assert reused["tasks"] == []
+        previous = next(c for c in reused["commits"] if c["sha"] == origin)
+        assert not previous["symbols"][0]["matches_target"]
+
+
+def test_connections_tracks_both_parents_of_a_file_merge(repo: GitRepo) -> None:
+    from contextlib import closing
+
+    from scripts.atlas import views
+    from scripts.atlas.store import connect
+
+    repo.write(_CONNECTION_PLAN, _plan("F1g: begin [PENDING]", "F1h: other [PENDING]"))
+    base = "class M:\n    def other(self):\n        x = 1\n        y = 2\n        return x + y\n"
+    repo.write("m.py", base)
+    repo.commit("start")
+    repo.git("checkout", "-q", "-b", "other")
+    repo.write("m.py", base.replace("x + y", "x * y"))
+    repo.commit("other change\n\nTask: demo#F1h")
+    repo.git("checkout", "-q", "main")
+    repo.write("m.py", base.replace("    def other", "    def run(self):\n        return 1\n\n    def other"))
+    origin = repo.commit("add run\n\nTask: demo#F1g")
+    repo.git("merge", "-q", "--no-ff", "-m", "merge other", "other")
+    with closing(connect(repo.path / "data" / "atlas.sqlite")) as con:
+        answer = views.connections(con, repo.path, "HEAD", "main", project="demo", symbol="m.py::M.run")
+        context = views.connection_context(answer)
+    assert [t["id"] for t in context["tasks"]] == ["demo#F1g"]
+    assert [c["sha"] for c in context["commits"]] == [origin]
+    assert context["omitted_commits"] == 1
+
+
+def test_connections_distinguishes_same_named_roots_at_same_sha(repo_factory: RepoFactory) -> None:
+    from contextlib import closing
+
+    from scripts.atlas import views
+    from scripts.atlas.store import connect
+
+    first = _new_repo(repo_factory, "a/lib")
+    second = _new_repo(repo_factory, "b/lib")
+    first.write("worker.py", "def run():\n    return 1\n")
+    old_sha = first.commit("initial worker")
+    first.write("worker.py", "def run():\n    return 2\n")
+    sha = first.commit("update worker")
+    second.git("fetch", "-q", str(first.path), "main")
+    second.git("checkout", "-q", "-B", "main", "FETCH_HEAD")
+    assert first.head == second.head == sha
+    assert first.path.name == second.path.name == "lib"
+
+    for repo, other in ((first, second), (second, first)):
+        project = repo.path.resolve().as_posix()
+        matched = {
+            "tool": "Graphify",
+            "id": "run",
+            "kind": "code",
+            "label": "EXTRACTED",
+            "project": project,
+            "sha": sha,
+            "path": "worker.py",
+            "qualname": "run",
+            "line": 1,
+        }
+        foreign = dict(matched, project=other.path.resolve().as_posix())
+        stale = dict(matched, sha=old_sha)
+        unavailable = {"tool": "Graphify", "unavailable": True}
+        with closing(connect(repo.path / "data" / "atlas.sqlite")) as con:
+
+            def query(mcp: list[dict] | None = None) -> dict:
+                return views.connections(
+                    con, repo.path, "HEAD", "main", project=project, symbol="worker.py::run", mcp=mcp
+                )
+
+            plain = query()
+            assert plain["snapshot"]["project"] == project
+            assert plain["snapshot"]["sha"] == sha
+            assert plain["record"]["id"] == "worker.py::run"
+            assert plain["mcp"] == {"status": "not_requested", "items": []}
+            observed = query([foreign, stale, unavailable, matched])
+            missing = query([unavailable])
+            empty = query([])
+
+        assert observed["mcp"]["status"] == "matched"
+        assert [item["status"] for item in observed["mcp"]["items"]] == ["conflict", "stale", "unavailable", "matched"]
+        assert missing["mcp"] == {"status": "no_match", "items": [{**unavailable, "status": "unavailable"}]}
+        assert empty["mcp"] == {"status": "no_match", "items": []}
+        baseline = {key: value for key, value in plain.items() if key != "mcp"}
+        for answer in (observed, missing, empty):
+            assert {key: value for key, value in answer.items() if key != "mcp"} == baseline

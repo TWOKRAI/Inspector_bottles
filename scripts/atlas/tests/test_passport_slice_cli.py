@@ -51,7 +51,7 @@ _ADDR = re.compile(r"^\s+\S+ — (\S+:\d+) \((?:import|name-call|same-file|test-
 def _addresses(text: str, section: str) -> list[str]:
     """Адреса записей раздела `  <section>: N` в порядке печати (строки с отступом 4 до следующего заголовка)."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if re.fullmatch(rf"  {section}: \d+", line))
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"  {section}: "))
     out: list[str] = []
     for line in lines[start + 1 :]:
         if not line.startswith("    "):

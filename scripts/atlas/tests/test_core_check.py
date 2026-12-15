@@ -23,6 +23,43 @@ def _lines(out: str) -> list[str]:
     return out.splitlines()
 
 
+def test_requirements_gate_on_demand_tracks_debt_removal_and_new_unknown(repo, atlas, set_adapters):
+    set_adapters()
+    doc = "docs/spec.md"
+    brief = "plans/2026-10-01_demo/tasks/1.1.md"
+    repo.write(".gitignore", "data/\n")
+    repo.write("plans/2026-10-01_demo/plan.md", "# Demo\n\n## Порядок выполнения\n\n- Task 1.1: send [PENDING]\n")
+    repo.write(doc, "Req: SEND-1 — Deliver a message\n")
+    body = "# 1.1\nReq: DEBT-1\nReq: SEND-1\n"
+    repo.write(brief, body)
+    base = repo.commit("initial")
+    args = ("check", "--base", base, "--requirements", doc)
+    repo.write(brief, "\n" + body)
+    repo.commit("existing debt moves down a line")
+    result = atlas(repo, *args)
+    assert result.code == 0 and "DEBT-1" not in result.out, result
+    repo.write(brief, body + "Req: UNKNOWN-1\n")
+    repo.commit("add dangling reference")
+    result = atlas(repo, *args)
+    assert result.code == 1 and "UNKNOWN-1" in result.out and "DEBT-1" not in result.out, result
+    assert atlas(repo, "check", "--base", base).code == 0
+    repo.write(brief, body)
+    repo.write(doc, "# Deleted criterion\n")
+    repo.commit("remove declaration")
+    result = atlas(repo, *args)
+    assert result.code == 1 and "REQ_UNKNOWN" in result.out and "SEND-1" in result.out, result
+    repo.git("rm", "-q", doc)
+    repo.commit("remove whole document")
+    result = atlas(repo, *args)
+    assert result.code == 1 and "REQ_DOC_MISSING" in result.out, result
+    repo.write(doc, "Req: SEND-1 — Deliver a message\n")
+    repo.write(brief, "# 1.1\nReq: DEBT-1\n")
+    repo.commit("remove last link")
+    result = atlas(repo, *args)
+    assert result.code == 1 and "REQ_LINK_REMOVED" in result.out and "REQ_UNLINKED" in result.out, result
+    assert atlas(repo, "check", "--base", base, "--requirements", "typo.md").code == 2
+
+
 def test_check_blocks_only_on_a_new_blocking_finding(repo_factory, atlas, set_adapters):
     from scripts.atlas.tests.conftest import MarkerAdapter
 

@@ -168,7 +168,7 @@ def test_marker_in_the_middle_of_a_line_is_not_a_section() -> None:
 
 def test_plans_adapter_version_tracks_result_form_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     version = plans_adapter.PlansAdapter().version
-    assert version >> 48 == 2
+    assert version >> 48 == 3  # общий контракт с test_commits_adapter_version_is_bumped
     assert version % 2**48 != 0  # хеш посчитан: оба файла читаются
     copy = tmp_path / "result_form.py"
     copy.write_bytes(plans_adapter.RESULT_FORM_PY.read_bytes())
@@ -177,7 +177,7 @@ def test_plans_adapter_version_tracks_result_form_bytes(tmp_path: Path, monkeypa
     copy.write_bytes(copy.read_bytes() + b"# x\n")
     changed = plans_adapter.PlansAdapter().version
     assert changed != version
-    assert changed >> 48 == 2
+    assert changed >> 48 == version >> 48
     # plans_progress входит в тот же ключ: байты одного result_form.py версию не фиксируют
     progress = tmp_path / "plans_progress.py"
     progress.write_bytes(plans_adapter.PLANS_PROGRESS.read_bytes() + b"# y\n")

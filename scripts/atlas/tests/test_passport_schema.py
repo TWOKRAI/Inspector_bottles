@@ -123,6 +123,8 @@ def _schema(kind: str) -> dict[str, dict[str, tuple[type, ...]]]:
         },
         "links": {
             "used_by": (list,),
+            "used_by_counts": (dict,),
+            "reexports": (list,),
             "uses": (NONE,),
             "subclasses": (list,),
             "call_sites": (list,),

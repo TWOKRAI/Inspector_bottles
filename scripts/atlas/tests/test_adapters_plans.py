@@ -10,12 +10,15 @@ Stability: lite
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from scripts.atlas.tests.conftest import GitRepo, run_with_deadline
 
@@ -161,55 +164,119 @@ def _plan_nodes(doc: dict[str, Any]) -> list[tuple[str, str, str | None]]:
     return [(n["kind"], n["id"], n["path"]) for n in doc["nodes"] if n["kind"] in ("plan", "task")]
 
 
-def test_slug_collision_is_a_finding_and_duplicate_task_id_still_exits_2(
-    repo: GitRepo, repo_factory: Any, atlas: Any
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("plans/2026-10-01_x/plan.md", "plans/x.md"),
+        ("plans/x/plan.md", "plans/x.md"),
+        ("plans/x.md", "plans/_archive/2026-05-01_x/plan.md"),
+    ],
+)
+def test_independent_plans_keep_paths_and_history_without_guessing(
+    repo: GitRepo, atlas: Any, left: str, right: str
 ) -> None:
-    # обе живые: остаётся план с меньшим путём ("plans/2-..." < "plans/x.md")
-    repo.write("plans/2026-10-01_x/plan.md", _BETA)
-    repo.write("plans/x.md", _BETA)
+    repo.write(left, _BETA)
+    repo.write(right, _BETA)
     repo.commit("two plans, one slug")
+    repo.write("ambiguous.txt", "ambiguous\n")
+    ambiguous = repo.commit("old task address\n\nTask: x#1.1")
+    repo.write("exact.txt", "exact\n")
+    exact = repo.commit(f"exact addresses\n\nRefs: {left}\nTask: {right}#1.1")
+    repo.write("typo.txt", "typo\n")
+    typo = repo.commit("typo in exact task\n\nTask: plans/2000-01-01_x.md#1.1")
     doc = _explicit(repo, atlas)
-    assert [(f["code"], f["severity"], f["node"], f["detail"], f["source"]) for f in doc["findings"]] == [
-        ("PLAN_SLUG_COLLISION", "blocking", "plan:x", "plans/x.md", "plans/x.md")
-    ]
-    assert _plan_nodes(doc) == [
-        ("plan", "x", "plans/2026-10-01_x/plan.md"),
-        ("task", "x#1.1", "plans/2026-10-01_x/plan.md"),
-    ]
+    assert set(_plan_nodes(doc)) == {
+        (kind, path + suffix, path) for path in (left, right) for kind, suffix in (("plan", ""), ("task", "#1.1"))
+    }
+    triplets = {(edge["kind"], edge["src"], edge["dst"]) for edge in doc["edges"]}
+    assert {edge for edge in triplets if edge[0] == "in_plan"} == {
+        ("in_plan", f"task:{path}#1.1", f"plan:{path}") for path in (left, right)
+    }
+    assert ("refs", f"commit:{exact}", f"plan:{left}") in triplets
+    assert ("implements", f"commit:{exact}", f"task:{right}#1.1") in triplets
+    assert not any(kind == "implements" and src == f"commit:{ambiguous}" for kind, src, _ in triplets)
+    assert not any(
+        kind == "implements" and src == f"commit:{typo}" and dst in {f"task:{left}#1.1", f"task:{right}#1.1"}
+        for kind, src, dst in triplets
+    )
+    for code in ("PLAN_SLUG_COLLISION", "REF_AMBIGUOUS"):
+        finding = next(f for f in doc["findings"] if f["code"] == code)
+        assert all(path in finding["message"] for path in (left, right))
 
-    # живой раньше архивного, как бы ни сортировались пути
-    live_first = repo_factory.create("live_first")
-    live_first.write("plans/2026-10-01_y/plan.md", _BETA)
-    live_first.write("plans/_archive/2026-05-01_y/plan.md", _BETA)
-    live_first.commit("live and archived, one slug")
-    doc = _explicit(live_first, atlas)
-    assert [(f["code"], f["node"], f["detail"], f["source"]) for f in doc["findings"]] == [
-        ("PLAN_SLUG_COLLISION", "plan:y", "plans/_archive/2026-05-01_y/plan.md", "plans/_archive/2026-05-01_y/plan.md")
-    ]
-    assert _plan_nodes(doc) == [
-        ("plan", "y", "plans/2026-10-01_y/plan.md"),
-        ("task", "y#1.1", "plans/2026-10-01_y/plan.md"),
-    ]
 
-    # здесь путь архивного ("plans/_archive/...") меньше пути живого ("plans/z.md"): живой всё равно остаётся
-    archive_smaller = repo_factory.create("archive_smaller")
-    archive_smaller.write("plans/z.md", _BETA)
-    archive_smaller.write("plans/_archive/2026-05-01_z/plan.md", _BETA)
-    archive_smaller.commit("live z sorts after archived z")
-    doc = _explicit(archive_smaller, atlas)
-    assert [(f["code"], f["node"], f["detail"], f["source"]) for f in doc["findings"]] == [
-        ("PLAN_SLUG_COLLISION", "plan:z", "plans/_archive/2026-05-01_z/plan.md", "plans/_archive/2026-05-01_z/plan.md")
-    ]
-    assert _plan_nodes(doc) == [("plan", "z", "plans/z.md"), ("task", "z#1.1", "plans/z.md")]
+def test_flat_plan_recovers_main_rows_and_catalog_tasks(repo: GitRepo, atlas: Any, monkeypatch: Any) -> None:
+    from scripts.atlas.adapters import plans
 
-    dup = repo_factory.create("dup")
-    dup.write(
+    repo.write("plans/x.md", _BETA.replace("[PENDING]", "[DONE]"))
+    repo.write("plans/x/tasks/1.1.md", "# Task 1.1: brief\n\nPLAN: plans/x.md\n\n**Статус:** PENDING\n")
+    repo.write("plans/x/tasks/1.2.md", "# Task 1.2: additional\n\n**Статус:** PENDING\n")
+    repo.write("plans/x/tasks/T1.1.md", "# Task 1.1 — old address\n\n**Статус:** PENDING\n")
+    repo.write("plans/html-only/index.html", "<h1>A diagram</h1>")
+    repo.write("plans/uncertain.md", _BETA)
+    repo.write("plans/uncertain/phase.md", _BETA + "\nSee [predecessor](../uncertain.md).\n")
+    sha = repo.commit("flat plan and companions\n\nRefs: plans/x/tasks/1.2.md\nTask: x#T1.1")
+
+    def check(doc: dict[str, Any]) -> None:
+        assert {k: v["path"] for k, v in _by_key(doc, "plan").items()} == {
+            "x": "plans/x.md",
+            "plans/uncertain": "plans/uncertain",
+            "plans/uncertain.md": "plans/uncertain.md",
+        }
+        tasks = _by_key(doc, "task")
+        assert {k: (v["status"], v["path"]) for k, v in tasks.items() if k.startswith("x#")} == {
+            "x#1.1": ("done", "plans/x.md"),
+            "x#1.2": ("pending", "plans/x/tasks/1.2.md"),
+        }
+        triplets = {(e["kind"], e["src"], e["dst"]) for e in doc["edges"]}
+        assert ("source_of", "plan_source:plans/x", "plan:x") in triplets
+        assert ("refs", f"commit:{sha}", "plan:x") in triplets
+        assert ("implements", f"commit:{sha}", "task:x#1.1") in triplets
+
+    first = _explicit(repo, atlas)
+    check(first)
+    original_run = plans._run
+    monkeypatch.setattr(plans, "_run", lambda root: list(reversed(original_run(root))))
+    plans._load.cache_clear()
+    from scripts.atlas.schema import BuildContext
+    from scripts.atlas.tree import Tree
+
+    reversed_output = plans.PlansAdapter().collect(BuildContext(Tree(repo.path, sha), None, "main"))
+    assert sorted((n.kind, n.id, n.path) for n in reversed_output.nodes) == sorted(
+        (n["kind"], n["id"], n["path"]) for n in first["nodes"] if n["kind"].startswith(("plan", "task"))
+    )
+    plans._load.cache_clear()
+
+
+def test_refs_keep_archived_owner_and_do_not_redirect_removed_path(repo: GitRepo, atlas: Any) -> None:
+    old = "plans/2026-01-01_x.md"
+    archive = "plans/_archive/2026-Q4/2026-10-01_x/plan.md"
+    archived_brief = archive.removesuffix("plan.md") + "tasks/1.1.md"
+    repo.write(old, _BETA)
+    historical = repo.commit(f"old source\n\nRefs: {old}")
+    repo.git("rm", "-q", old)
+    active = "plans/2026-12-01_x.md"
+    repo.write(active, _BETA)
+    repo.commit("different plan using the same short name")
+    doc = _explicit(repo, atlas)
+    edges = [e for e in doc["edges"] if e["kind"] == "refs" and e["src"] == f"commit:{historical}"]
+    assert [e["dst"] for e in edges] == [f"plan:{old}"]
+
+    repo.write(archive, _BETA)
+    repo.write(archived_brief, "# Archived task\n")
+    exact = repo.commit(f"archived source\n\nRefs: {archived_brief}")
+    doc = _explicit(repo, atlas)
+    edges = [e for e in doc["edges"] if e["kind"] == "refs" and e["src"] == f"commit:{exact}"]
+    assert [e["dst"] for e in edges] == [f"plan:{archive}"]
+
+
+def test_duplicate_task_id_in_one_plan_still_exits_2(repo: GitRepo, atlas: Any) -> None:
+    repo.write(
         "plans/dup.md",
         "# Dup\n\n## Порядок выполнения\n\n- Task 1.1: a [PENDING]\n- Task 1.1: b [PENDING]\n",
     )
-    dup.commit("duplicate task id")
-    assert _live(dup.path).returncode == 0  # сам plans_progress дубль принимает
-    res = atlas(dup, "build", "--ref", dup.head, "--main-ref", "main")
+    repo.commit("duplicate task id")
+    assert _live(repo.path).returncode == 0  # сам plans_progress дубль принимает
+    res = atlas(repo, "build", "--ref", repo.head, "--main-ref", "main")
     assert res.code == 2
     assert res.err == "atlas: duplicate task id in one plan\n"
 
@@ -326,3 +393,107 @@ def test_adapter_versions_follow_plans_progress_content(tmp_path: Path, monkeypa
     gone = snapshot()  # нет файла -> без исключения
     assert isinstance(gone[0], int) and isinstance(gone[1], int) and isinstance(gone[2], str)
     assert ModulesAdapter().version == 1
+
+
+def test_requirements_follow_selected_git_documents_and_task_briefs(repo: GitRepo) -> None:
+    from scripts.atlas.adapters.plans import requirements_for
+    from scripts.atlas.tree import Tree
+
+    document = "spec/requirements.md"
+    brief = "plans/2026-10-01_alpha/tasks/1.1.md"
+    criterion = "Сообщение доставлено один раз"
+    repo.write("plans/2026-10-01_alpha/plan.md", _ALPHA)
+    repo.write(
+        document,
+        f"# Критерии\nReq: APP-1 — {criterion}\n"
+        "~~~~md\n```\nReq: fake — inside\n~~~\nReq: FAKE — inside\n~~~~~\n"
+        "Req: APP_2 — Порядок сохранён\n",
+    )
+    repo.write("spec/other.md", "Req: APP-1 — другой критерий\n")
+    repo.write(
+        brief,
+        "# Task 1.1 — Доставка\n````md\n~~~\nReq: FAKE\n```\nReq: fake\n````\nReq: APP-1\nReq: APP_2\n",
+    )
+    revision = repo.commit("criteria and task references")
+    repo.write(document, "Req: DIRTY — не входит в ревизию\n")
+    repo.write(brief, "Req: DIRTY\n")
+
+    tree = Tree(repo.path, revision)
+    definitions, links, findings = requirements_for(tree, (document, document))
+    assert findings == []
+    assert definitions == [
+        {
+            "id": "APP-1",
+            "path": document,
+            "line": 2,
+            "text": criterion,
+            "digest": hashlib.sha256(criterion.encode("utf-8")).hexdigest(),
+        },
+        {
+            "id": "APP_2",
+            "path": document,
+            "line": 9,
+            "text": "Порядок сохранён",
+            "digest": hashlib.sha256("Порядок сохранён".encode("utf-8")).hexdigest(),
+        },
+    ]
+    assert links == [
+        {"id": "APP-1", "task": "alpha#1.1", "path": brief, "line": 8},
+        {"id": "APP_2", "task": "alpha#1.1", "path": brief, "line": 9},
+    ]
+    assert requirements_for(tree, ()) == ([], [], [])
+
+
+def test_requirement_findings_keep_their_keys_when_lines_move(repo: GitRepo) -> None:
+    from scripts.atlas.adapters.plans import requirements_for
+    from scripts.atlas.tree import Tree
+
+    plan = "plans/2026-10-01_alpha/plan.md"
+    brief = "plans/2026-10-01_alpha/tasks/1.1.md"
+    doc = "spec/a.md"
+    duplicate = "spec/b.md"
+    missing = "spec/missing.md"
+    body = "Req: APP-1 — Текст\nReq: ORPHAN — Без задачи\nReq: AРР-2 — Кириллица в ID\nReq: APP-3 - Дефис\n"
+    references = "# Task 1.1 — Доставка\nReq: APP-1\nReq: UNKNOWN\nReq: app-1\nReq: APP-1 — Не ссылка\n"
+    repo.write(plan, _ALPHA)
+    repo.write("plans/alpha.md", _BETA)
+    repo.write(doc, body)
+    repo.write(duplicate, "Req: APP-1 — Второй текст\n")
+    repo.write(brief, references)
+    before = repo.commit("requirement errors")
+    repo.write(doc, "\n" + body)
+    repo.write(brief, "\n" + references)
+    after = repo.commit("line offsets change")
+
+    documents = (duplicate, missing, doc)
+    definitions, links, old = requirements_for(Tree(repo.path, before), documents)
+    _, _, new = requirements_for(Tree(repo.path, after), documents[::-1])
+    assert [(d["id"], d["path"]) for d in definitions] == [("APP-1", doc), ("ORPHAN", doc), ("APP-1", duplicate)]
+    task = f"{plan}#1.1"
+    assert [(link["task"], link["id"]) for link in links] == [(task, "APP-1"), (task, "UNKNOWN")]
+    old_keys = [(f.code, f.severity, f.node, f.detail, f.source) for f in old]
+    assert old_keys == [(f.code, f.severity, f.node, f.detail, f.source) for f in new]
+    assert old_keys == [
+        ("REQ_MALFORMED", "blocking", f"doc:{doc}", "Req: AРР-2 — Кириллица в ID", doc),
+        ("REQ_MALFORMED", "blocking", f"doc:{doc}", "Req: APP-3 - Дефис", doc),
+        ("REQ_DUPLICATE", "blocking", "requirement:APP-1", "2", duplicate),
+        ("REQ_DOC_MISSING", "blocking", f"doc:{missing}", "", missing),
+        ("REQ_UNKNOWN", "blocking", f"task:{task}", "UNKNOWN", brief),
+        ("REQ_MALFORMED", "blocking", f"task:{task}", "Req: app-1", brief),
+        ("REQ_MALFORMED", "blocking", f"task:{task}", "Req: APP-1 — Не ссылка", brief),
+        ("REQ_UNLINKED", "warning", "requirement:ORPHAN", "", doc),
+    ]
+    assert "Строка 3" in next(f.message for f in old if f.code == "REQ_UNKNOWN")
+    assert "Строка 4" in next(f.message for f in new if f.code == "REQ_UNKNOWN")
+
+
+def test_requirement_criterion_with_invalid_utf8_has_no_digest(repo: GitRepo) -> None:
+    from scripts.atlas.adapters.plans import requirements_for
+    from scripts.atlas.tree import Tree
+
+    path = "criteria.md"
+    (repo.path / path).write_bytes("Req: BROKEN — text ".encode("utf-8") + b"\xff\n")
+    definitions, links, findings = requirements_for(Tree(repo.path, repo.commit("bad encoding")), (path,))
+    assert definitions == []
+    assert links == []
+    assert [(f.code, f.severity, f.source) for f in findings] == [("REQ_MALFORMED", "blocking", path)]

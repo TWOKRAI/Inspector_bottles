@@ -564,7 +564,11 @@ def test_g_links_keys_are_old_plus_by_name_for_all_kinds(repo: GitRepo) -> None:
     """Г: ключи `links` у метода, класса, функции = прежние семь + `call_sites_by_name`; ничего лишнего."""
     _commit(repo, _CLASS_FUNC)
     for ident in (STEP_METHOD, "pkg/step.py::Step", "pkg/step.py::helper"):
-        assert set(_build(repo, ident)["links"]) == OLD_LINKS_KEYS | {"call_sites_by_name"}, ident
+        assert set(_build(repo, ident)["links"]) == OLD_LINKS_KEYS | {
+            "call_sites_by_name",
+            "used_by_counts",
+            "reexports",
+        }, ident
 
 
 def test_g_other_sections_keys_unchanged(repo: GitRepo) -> None:

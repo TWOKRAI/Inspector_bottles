@@ -24,7 +24,16 @@ from scripts.atlas.rules import RulesAdapter
 from scripts.atlas.schema import Adapter, AdapterOutput, BuildContext
 from scripts.atlas.tree import AtlasError, Tree, resolve, run_git
 
-__all__ = ["ADAPTERS", "CORE_VERSION", "SCHEMA_VERSION", "build", "code_fingerprint", "fingerprint", "to_json"]
+__all__ = [
+    "ADAPTERS",
+    "CORE_VERSION",
+    "SCHEMA_VERSION",
+    "build",
+    "code_fingerprint",
+    "fingerprint",
+    "registry_key",
+    "to_json",
+]
 
 ADAPTERS: tuple[Adapter, ...] = (
     ModulesAdapter(),
@@ -56,10 +65,24 @@ def code_fingerprint() -> str:
     return h.hexdigest()
 
 
+def registry_key(root: str | Path, main_ref: str, sha: str) -> str:
+    """The commit adapter reads the tip, even if the spelling of main_ref is unchanged."""
+    tip = ""
+    if any(isinstance(adapter, CommitsAdapter) for adapter in ADAPTERS):
+        try:
+            tip = resolve(root, main_ref)
+        except AtlasError:
+            raise AtlasError("atlas: main ref not found") from None
+        # rev-list sha --not tip stays empty whenever tip contains sha.
+        if tip != sha and run_git(root, "merge-base", "--is-ancestor", sha, tip).returncode == 0:
+            tip = sha
+    return hashlib.sha256(f"{fingerprint()}:{code_fingerprint()}:{tip}".encode()).hexdigest()
+
+
 def build(con: sqlite3.Connection, root: str | Path, ref: str, main_ref: str, base: Tree | None = None) -> int:
     """Собрать реестр на ревизии `ref`; ключ уже в базе -> вернуть его id, адаптеры не зовутся."""
     sha = resolve(root, ref)
-    key = fingerprint()
+    key = registry_key(root, main_ref, sha)
     # Ключ — SHA дерева base, не коммита: адаптеры читают base по содержимому. Адаптер, которому важен сам
     # коммит base (git log base..HEAD), получил бы сборку другого коммита с тем же деревом.
     base_tree = ""
@@ -78,6 +101,8 @@ def build(con: sqlite3.Connection, root: str | Path, ref: str, main_ref: str, ba
         merged.nodes += out.nodes
         merged.edges += out.edges
         merged.findings += out.findings
+    if key != registry_key(root, main_ref, sha):
+        raise AtlasError("atlas: registry inputs changed during build")
     return store.write_build(con, sha, main_ref, key, merged, base_tree)
 
 

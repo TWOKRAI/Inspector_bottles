@@ -37,6 +37,8 @@ SECTION_KEYS = {
     "interface": {"layer", "all", "signature", "members"},
     "links": {
         "used_by",
+        "used_by_counts",
+        "reexports",
         "uses",
         "subclasses",
         "call_sites",

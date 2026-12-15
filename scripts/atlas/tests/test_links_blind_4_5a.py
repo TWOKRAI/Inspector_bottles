@@ -640,16 +640,17 @@ def test_e_control_empty_signature_resolves_both_calls():
 # ================================================================ F. не меняется (регрессия, зелёные на текущем дереве)
 
 
-def test_f_used_by_stays_at_init_import_record():
-    """F: `used_by` определения в core — запись импорта в `pkg/__init__.py`; импортёр фасада `use.py` не добавляется."""
+def test_f_used_by_names_facade_consumer_and_reexport_separately():
+    """Atlas 6.1: запись в фасаде относится к реэкспорту, импорт потребителя остаётся в used_by."""
     files = {
         "pkg/__init__.py": "from .core import X  # @reexport\n",
         "pkg/core.py": "def X():\n    pass\n",
         "use.py": "from pkg import X\n\n\ndef run():\n    X()\n",
     }
     res = _of(_links(files), "pkg/core.py::X")
-    assert res["used_by"] == [
-        {"where": _at(files, "pkg/__init__.py", "reexport"), "how": "import", "scope": "prod", "enclosing": "<module>"}
+    assert [entry["where"] for entry in res["used_by"]] == ["use.py:1"]
+    assert [(entry["where"], entry["how"]) for entry in res["reexports"]] == [
+        (_at(files, "pkg/__init__.py", "reexport"), "reexport"),
     ]
 
 

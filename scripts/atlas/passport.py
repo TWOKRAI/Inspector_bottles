@@ -7,7 +7,7 @@ Purpose: по ревизии git (`ref`) и идентификатору сим�
     (`build_links`), слой (`modules_for` + `modules.resolve`). Не меняет репозиторий (кроме stat-кэша `.git/index`,
     который обновляет `git diff` из `status.stale`) и не меняет рабочее дерево; рабочее дерево читает только
     `status.stale`; пишет только кэш фактов `data/atlas.sqlite` через `scan()`.
-Public API: build_passport, build_map, resolve_ident, render_text, passports_for.
+Public API: build_passport, build_map, inspect_target, resolve_ident, render_text, passports_for.
 Stability: lite
 
 Pre: `root` — корень git-репозитория (каталог с `.git`), `ref` — ревизия git (как у `ref` Task 4.1: `HEAD`, ветка,
@@ -74,7 +74,10 @@ Post: паспорт детерминирован: та же ревизия -> �
 
   ключ                    тип                     null / пусто
   used_by                 list[dict]              `[]` — импортов нет. Запись `{where, how: "import", scope,
-                                                  enclosing: "<module>"}`
+                                                  enclosing: "<module>"}`. Через фасад добавляются `via`
+                                                  (путь первого фасада) и `import_kind` (`hard`, `lazy`, `tc`).
+  used_by_counts          dict                    `{files, sites}` — число файлов и мест импорта.
+  reexports               list[dict]              Отдельные места реэкспорта с `how: "reexport"`.
   uses                    null                    всегда `null` (источника в 4.1 нет)
   subclasses              list[dict]              `[]` — наследников нет. Запись `{where, how: "import" |
                                                   "same-file", scope, enclosing, rank}`
@@ -265,20 +268,22 @@ Post: паспорт детерминирован: та же ревизия -> �
 from __future__ import annotations
 
 import ast
+import sqlite3
+from contextlib import closing, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from scripts.atlas import store
 from scripts.atlas.adapters.modules import modules_for
 from scripts.atlas.links import TOO_GENERIC, Links, _scope, build_links
-from scripts.atlas.modules import norm_path
+from scripts.atlas.modules import OTHER, norm_path
 from scripts.atlas.modules import resolve as module_of
 from scripts.atlas.reference import _methods, _sig, _tag
 from scripts.atlas.scan import IO_PATTERNS, SCANNER, THREAD_PATTERNS, DefFact, FileFacts, ImportIndex, scan
 from scripts.atlas.tree import AtlasError, Tree, git_z, resolve
 
 
-__all__ = ["build_map", "build_passport", "passports_for", "render_text", "resolve_ident"]
+__all__ = ["build_map", "build_passport", "inspect_target", "passports_for", "render_text", "resolve_ident"]
 
 SECTIONS = ("purpose", "interface", "links", "runtime", "checks", "status")  # порядок ключей и заголовков
 SHOW_ALL_SECTIONS = ("used_by", "call_sites", "subclasses", "structural", "tests")  # допустимые значения `show_all`
@@ -286,15 +291,16 @@ MAP_SHOW_ALL = ("members", "used_by", "tests", "threads", "io")  # то же у 
 # имена среза текста символа (`_alloc`): `members` класса (Task 4.5c; флага `--all` нет, только `--full`:
 # `_FULL_ONLY`) + `SHOW_ALL_SECTIONS` + адреса по имени метода (Task 4.5b; флага `--all` своего нет: его снимает
 # `--all call_sites`, `_ALL_FLAG`)
-_SYMBOL_CUT = ("members", *SHOW_ALL_SECTIONS, "call_sites_by_name")
-_ALL_FLAG = {"call_sites_by_name": "call_sites"}  # список среза -> значение `--all`, что его снимает
+_SYMBOL_CUT = ("members", *SHOW_ALL_SECTIONS, "call_sites_by_name", "reexports")
+_ALL_FLAG = {"call_sites_by_name": "call_sites", "reexports": "used_by"}
 
 _SIDE_DIRS = ("docs/", "plans/", ".claude/")  # продукт внутри них — после основного продукта (`_order`, группа 1)
 _MEMBERS_MIN = 3  # `members` класса в тексте: меньше 3 строк не режется; остаток — `ещё N; --full`
 _FULL_ONLY = {"members": _MEMBERS_MIN}  # списки без своего `--all`: снимает только `--full`; значение — минимум строк
 _FORMS = ("import", "name-call", "same-file", "test-body")  # порядок форм — порядок упоминания в `links.py`
 _UNSEEN = "не видно: динамика, аннотации, упоминания"
-_UNSEEN_SYMBOL = _UNSEEN + ", импорт через фасад __init__"  # паспорт символа и привязки; карта юнита/файла — `_UNSEEN`
+_UNSEEN_SYMBOL = _UNSEEN + ", import * и неразрешённые реэкспорты"
+_UNSEEN_BINDING = _UNSEEN + ", импорт через фасад __init__"
 _NOT_SEARCHED = "не искали"
 _EMPTY = "—"
 _NO_SPECS = "форма command_specs() не объявлена"
@@ -448,6 +454,7 @@ class _Ctx:
     facts: dict[str, FileFacts]
     links: Links
     import_index: ImportIndex
+    _namespace_limits: list[str] = field(default_factory=list)
     _rows: list[dict] | None = None
     _ranks: dict[tuple[str, str], int] = field(default_factory=dict)
     _asts: dict[str, ast.Module | None] = field(default_factory=dict)  # разбор файла один раз на `_Ctx` (4.6a)
@@ -461,6 +468,7 @@ class _Ctx:
         *,
         with_links: bool = True,
         import_roots: tuple[str, ...] = (".",),
+        cache: sqlite3.Connection | None = None,
     ) -> _Ctx:
         """`with_links=False` — без `build_links` (пустой `Links`): `map` связей символов не читает (~0,5-1 с)."""
         root = Path(root)
@@ -473,20 +481,31 @@ class _Ctx:
             if prefix != "." and not any(path.startswith(prefix + "/") for path in tracked):
                 raise AtlasError("atlas: --import-root: каталог отсутствует в выбранной ревизии")
         paths = sorted(p for p in tracked if p.endswith(".py") and not _excluded(p, exclude))
-        con = store.connect(root / "data" / "atlas.sqlite")  # кэш фактов `scan_cache`: тёплый вызов не разбирает
-        try:
+        cache_scope = (
+            nullcontext(cache) if cache is not None else closing(store.connect(root / "data" / "atlas.sqlite"))
+        )
+        with cache_scope as con:
             facts = scan(tree, paths, cache=con).facts
-        finally:
-            con.close()
         index = ImportIndex(facts, import_roots)
-        return cls(root, sha, tree, facts, build_links(facts, index=index) if with_links else Links(), index)
+        links = build_links(facts, index=index) if with_links else Links()
+        return cls(root, sha, tree, facts, links, index, _namespace_limits=index.namespace_limits(facts))
 
     def describe_imports(self, record: dict) -> dict:
         if self.import_index.ambiguities:
             record["status"]["import_ambiguities"] = {
                 name: paths.copy() for name, paths in self.import_index.ambiguities.items()
             }
+        if self._namespace_limits:
+            record["status"]["import_namespace_limits"] = self._namespace_limits.copy()
         return record
+
+    def inspection(self, record: dict | None, candidates: list[dict]) -> dict:
+        module = record["interface"]["layer"] if record is not None else None
+        return {
+            "record": self.describe_imports(record) if record is not None else None,
+            "module": module if module != OTHER else None,
+            "candidates": candidates,
+        }
 
     def rows(self) -> list[dict]:
         if self._rows is None:
@@ -572,8 +591,12 @@ class _Ctx:
             if bound is None:
                 raise AtlasError(f"atlas: symbol not found: {ident}")
             return self._binding_passport(ident, path, bound)
+        return self._definition_passport(path, d)
+
+    def _definition_passport(self, path: str, d: DefFact, *, ambiguous: bool = False) -> dict:
+        ident = f"{path}::{d.qualname}"
         facts = self.facts[path]
-        got = self.links.of(ident) or {}
+        got = {} if ambiguous else self.links.of(ident) or {}
         node = self._node(path, d)
         text = d.doc or ""
         p = {
@@ -585,7 +608,7 @@ class _Ctx:
             "sha": self.sha,
             "scanner": SCANNER,
             "purpose": {"text": text, **self._called_from(got), "declared_at": None},
-            "interface": self._interface(path, d, node, facts),
+            "interface": self._interface(path, d, node, facts, ambiguous=ambiguous),
             "links": self._links(d, got),
             "runtime": self._runtime(path, d, facts),
             "checks": {"findings": None, "tests": self.ranked(got.get("tests", []))},  # v1: node реестра ≠ id
@@ -597,6 +620,12 @@ class _Ctx:
                 "frozen": self._frozen(path, facts, self.rows()),
             },
         }
+        if ambiguous:
+            # Индекс связывает факты по пути и имени, без строки определения.
+            p["purpose"]["called_from"] = None
+            for section in ("links", "checks", "runtime"):
+                p[section] = dict.fromkeys(p[section])
+            p["status"].update(definition_ambiguous=True, dynamic=None)
         p["status"]["stale"] = self._stale(p)
         return p
 
@@ -668,7 +697,9 @@ class _Ctx:
         text = (caller.doc if caller is not None else None) or ""
         return {"called_from": [{"qualname": enclosing, "text": text}], "called_from_more": len(best) - 1}
 
-    def _interface(self, path: str, d: DefFact, node: ast.AST | None, facts: FileFacts) -> dict:
+    def _interface(
+        self, path: str, d: DefFact, node: ast.AST | None, facts: FileFacts, *, ambiguous: bool = False
+    ) -> dict:
         rows = self.rows()
         signature, members = "", None
         if d.kind != "class":
@@ -682,14 +713,19 @@ class _Ctx:
                 # Task 4.6b: публичных методов нет — члены класса его поля (порядок `_body_bindings` — порядок
                 # операторов); имя метода или вложенного класса (`DefFact`) полем не считается
                 if not members:
+                    declarations = {
+                        item.qualname
+                        for item in facts.defs
+                        if not ambiguous or node.lineno < item.line <= (node.end_lineno or node.lineno)
+                    }
                     members = [
                         {"name": name, "signature": sig, "where": f"{path}:{line}"}
                         for name, (line, sig) in _body_bindings(node.body).items()
-                        if self.find(path, f"{d.qualname}.{name}") is None
+                        if f"{d.qualname}.{name}" not in declarations
                     ]
         return {
             "layer": module_of(path, rows),
-            "all": self._all_chain(path, d.qualname, facts, rows),
+            "all": None if ambiguous else self._all_chain(path, d.qualname, facts, rows),
             "signature": signature,
             "members": members,
         }
@@ -794,8 +830,11 @@ class _Ctx:
         if d.kind == "class":
             raw = got.get("structural")
             structural = {"required": [], "twins": [], "note": TOO_GENERIC} if raw is None else {**raw, "note": None}
+        used = got.get("used_by", [])
         return {
-            "used_by": got.get("used_by", []),  # rank у импорта всегда 0 (DESIGN 3): ключа нет
+            "used_by": used,  # rank у импорта всегда 0 (DESIGN 3): ключа нет
+            "used_by_counts": _used_by_counts(used),
+            "reexports": got.get("reexports", []),
             "uses": None,
             "subclasses": self.ranked(got.get("subclasses", [])),
             "call_sites": self.ranked(got.get("call_sites", [])),
@@ -859,8 +898,14 @@ class _Ctx:
 
     def map(self, target: str) -> dict:
         """Паспорт цели `build_map` (правила — в его докстринге). Raises: `AtlasError("not found")`."""
-        if target.replace("\\", "/").endswith("/"):  # каталог (`u/`) — не цель, `normpath` слэш бы снял (пин 4.2b-2)
+        record = self._map_target(target)
+        if record is None:
             raise AtlasError("not found")
+        return record
+
+    def _map_target(self, target: str) -> dict | None:
+        if target.replace("\\", "/").endswith("/"):  # каталог (`u/`) — не цель, `normpath` слэш бы снял (пин 4.2b-2)
+            return None
         t = norm_path(target, self.root)
         rows = self.rows()
         row = next((r for r in rows if r["id"] == t), None)
@@ -868,7 +913,7 @@ class _Ctx:
             return self._map_unit(row, rows)
         if t.endswith(".py") and t in self.facts:  # `facts` — уже без `exclude`
             return self._map_file(t, rows)
-        raise AtlasError("not found")
+        return None
 
     def _imports_into(self, targets: set[str], skip) -> list[tuple[str, int, tuple[str, ...]]]:
         """Операторы импорта prod-файлов с хотя бы одной целью в `targets`: `(путь, строка, цели из targets)`.
@@ -1115,7 +1160,17 @@ def _link_row(entry: dict) -> str:
     name = entry.get("name", entry.get("enclosing", ""))
     if entry.get("where") is None:
         return f"{name} — строка не указана"
-    return f"{name} — {entry['where']} ({entry['how']})"
+    parts = [entry["how"]]
+    kind_label = {"tc": "TYPE_CHECKING", "lazy": "внутри функции"}.get(entry.get("import_kind", ""))
+    if kind_label:
+        parts.append(kind_label)
+    if via := entry.get("via"):
+        parts.append(f"через {via}")
+    return f"{name} — {entry['where']} ({', '.join(parts)})"
+
+
+def _used_by_counts(used: list[dict]) -> dict[str, int]:
+    return {"files": len({_split(entry["where"])[0] for entry in used}), "sites": len(used)}
 
 
 def _member_row(m: dict) -> str:
@@ -1181,6 +1236,7 @@ def _alloc(
 def _render(passport: dict, budget: int, show_all: frozenset[str], full: bool) -> str:
     p = passport
     pur, itf, lnk, rt, chk, st = (p[s] for s in SECTIONS)
+    ambiguous = st.get("definition_ambiguous", False)
     fixed: list[tuple[str, object]] = []  # ("line", text) | ("list", (имя, отступ, записи, строка-функция))
 
     def add(text: str) -> None:
@@ -1195,15 +1251,17 @@ def _render(passport: dict, budget: int, show_all: frozenset[str], full: bool) -
     add(f"== {p['id']} ==")
     add(f"{p['path']}:{p['line']}; sha {p['sha']}; scanner {p['scanner']}")
     add(f"purpose: {pur['text'] or _EMPTY}")
-    if pur["called_from"]:
-        caller = pur["called_from"][0]
-        row = f"  зовут из: {caller['qualname']}" + (f" — {caller['text']}" if caller["text"] else "")
-        add(row + (f"; ещё {pur['called_from_more']}" if pur["called_from_more"] else ""))
-    else:
-        add(f"  зовут из: {_EMPTY}")
-    add(f"  declared_at: {_value(pur['declared_at'])}")
+    if not ambiguous:
+        if pur["called_from"]:
+            caller = pur["called_from"][0]
+            row = f"  зовут из: {caller['qualname']}" + (f" — {caller['text']}" if caller["text"] else "")
+            add(row + (f"; ещё {pur['called_from_more']}" if pur["called_from_more"] else ""))
+        else:
+            add(f"  зовут из: {_EMPTY}")
+        add(f"  declared_at: {_value(pur['declared_at'])}")
     add(f"interface: layer {itf['layer']}; signature {itf['signature'] or _EMPTY}")
-    add(f"  all: {', '.join(itf['all']) if itf['all'] else _value(itf['all'])}")
+    if not ambiguous:
+        add(f"  all: {', '.join(itf['all']) if itf['all'] else _value(itf['all'])}")
     members = itf["members"]
     if members and _is_binding_sig(members[0]["signature"]):  # Task 4.6b: у класса без публичных методов — поля
         add(f"  members: публичных методов нет; полей {len(members)}:")
@@ -1211,19 +1269,31 @@ def _render(passport: dict, budget: int, show_all: frozenset[str], full: bool) -
     elif members:
         add("  members:")
         add_list("members", "    ", members, _member_row, keep_order=True)  # порядок исходника, срез — `ещё N; --full`
-    else:
+    elif not ambiguous or members is not None:
         add(f"  members: {_value(members)}")
+    show = show_all | {name for name, flag in _ALL_FLAG.items() if flag in show_all}
+    if ambiguous:
+        add(
+            "status: индекс не различает одноимённые определения по строке. "
+            "Связи, проверки и данные выполнения относятся к общему имени."
+        )
+        return _emit(fixed, budget, show, full, _SYMBOL_CUT, _FULL_ONLY)
+
     entries = [*lnk["used_by"], *lnk["call_sites"], *lnk["subclasses"]]
     forms = [f for f in _FORMS if any(e["how"] == f for e in entries)]
     head = f"links: найдено {len(entries)}" + (f" (формы: {', '.join(forms)})" if forms else "")
     add(f"{head}; {_UNSEEN_SYMBOL}")
     prod = sum(1 for e in entries if e["scope"] == "prod")
     add(f"  из продукта {prod}, из тестов {len(entries) - prod}")
-    for name in ("used_by", "call_sites", "subclasses"):
-        if lnk[name]:
-            add(f"  {name}: {len(lnk[name])}")
-            add_list(name, "    ", lnk[name], _link_row)
-        else:
+    for name in ("used_by", "reexports", "call_sites", "subclasses"):
+        if rows := lnk.get(name):
+            if name == "used_by":
+                counts = lnk.get("used_by_counts") or _used_by_counts(rows)
+                add(f"  used_by: файлов {counts['files']}, мест {counts['sites']}")
+            else:
+                add(f"  {name}: {len(rows)}")
+            add_list(name, "    ", rows, _link_row)
+        elif name != "reexports":
             add(f"  {name}: {_value(lnk[name])}")
     add(f"  call_sites_unresolved: {_value(lnk['call_sites_unresolved'])}")
     by_name = lnk.get("call_sites_by_name")  # Task 4.5b: только у метода; N = 0 — строки нет
@@ -1291,7 +1361,6 @@ def _render(passport: dict, budget: int, show_all: frozenset[str], full: bool) -
     else:
         add(f"  frozen: {_value(st['frozen'])}")
 
-    show = show_all | {"call_sites_by_name"} if "call_sites" in show_all else show_all  # `--all call_sites` — оба
     return _emit(fixed, budget, show, full, _SYMBOL_CUT, _FULL_ONLY)
 
 
@@ -1316,7 +1385,7 @@ def _render_binding(passport: dict, budget: int, show_all: frozenset[str], full:
     add(f"  members: {_NOT_SEARCHED}")
     used = lnk["used_by"]
     forms = [f for f in _FORMS if any(e["how"] == f for e in used)]
-    add(f"links: найдено {len(used)}" + (f" (формы: {', '.join(forms)})" if forms else "") + f"; {_UNSEEN_SYMBOL}")
+    add(f"links: найдено {len(used)}" + (f" (формы: {', '.join(forms)})" if forms else "") + f"; {_UNSEEN_BINDING}")
     prod = sum(1 for e in used if e["scope"] == "prod")
     add(f"  из продукта {prod}, из тестов {len(used) - prod}")
     if used:
@@ -1570,6 +1639,67 @@ def build_map(
     return ctx.describe_imports(ctx.map(target))
 
 
+def inspect_target(
+    con: sqlite3.Connection,
+    root: str | Path,
+    ref: str,
+    target: str,
+    *,
+    line: int | None = None,
+    import_roots: tuple[str, ...] = (".",),
+) -> dict:
+    """Вернуть паспорт карты или символа, его модуль и варианты разрешения адреса.
+
+    Без `::` сначала ищется модуль или Python-файл, затем полное имя символа или его последний компонент.
+    `path::qualname` ищет точное имя в файле. `line` выбирает строку определения в ревизии.
+    При неоднозначности `candidates` содержит все адреса, даже если строка разрешила выбор.
+    У двух определений с одним `path::qualname` индекс не различает связи по строкам.
+    Отсутствие цели или указанной строки даёт AtlasError. Соединение с кэшем остаётся у вызывающего.
+    """
+    ctx = _Ctx.open(Path(root), ref, (), with_links=False, import_roots=import_roots, cache=con)
+    if "::" not in target and line is None:
+        record = ctx._map_target(target)
+        if record is not None:
+            return ctx.inspection(record, [])
+
+    path, separator, qualname = target.partition("::")
+    path = norm_path(path, ctx.root)
+    matches: list[tuple[str, DefFact | _Binding]]
+    if separator:
+        matches = [(path, d) for d in ctx.defs(path) if d.qualname == qualname]
+        if not matches and (bound := ctx.binding(path, qualname)) is not None:
+            matches.append((path, bound))
+    else:
+        matches = [
+            (file, d)
+            for file, facts in ctx.facts.items()
+            for d in facts.defs
+            if d.qualname == path or d.qualname.rsplit(".", 1)[-1] == path
+        ]
+    matches.sort(key=lambda hit: (hit[0], hit[1].qualname, hit[1].line))
+    candidates = []
+    if len(matches) > 1:
+        candidates = [{"path": file, "qualname": d.qualname, "line": d.line} for file, d in matches]
+
+    selected = matches if line is None else [(file, d) for file, d in matches if d.line == line]
+    if not selected:
+        raise AtlasError(f"atlas: target not found: {target}")
+    if len(selected) > 1:
+        return ctx.inspection(None, candidates)
+
+    path, definition = selected[0]
+    ambiguous = any(
+        file == path and d.qualname == definition.qualname and d.line != definition.line for file, d in matches
+    )
+    if not ambiguous:
+        ctx.links = build_links(ctx.facts, index=ctx.import_index)
+    if isinstance(definition, _Binding):
+        record = ctx._binding_passport(f"{path}::{definition.qualname}", path, definition)
+    else:
+        record = ctx._definition_passport(path, definition, ambiguous=ambiguous)
+    return ctx.inspection(record, candidates)
+
+
 def resolve_ident(root: Path, ref: str, ident: str, *, exclude: tuple[str, ...] = ()) -> list[str]:
     """Полные `путь::qualname` по `ident`.
 
@@ -1609,14 +1739,22 @@ def render_text(passport: dict, *, budget: int = 40, show_all: frozenset[str] = 
         raise ValueError(f"show_all: неизвестные разделы {sorted(unknown)}")
     kind = passport.get("kind")
     render = _render_map if is_map else _render_binding if kind == "binding" else _render
+    notes = []
     ambiguities = passport["status"].get("import_ambiguities", {})
-    if not ambiguities:
-        return render(passport, budget, frozenset(show_all), full)
-    shown = list(ambiguities.items()) if full else list(ambiguities.items())[:3]
-    details = "; ".join(f"{name}: {', '.join(paths)}" for name, paths in shown)
-    rest = len(ambiguities) - len(shown)
-    summary = f"  неоднозначные модули: {details}" + (f"; ещё {rest}; --full" if rest else "")
-    return render(passport, budget - 1, frozenset(show_all), full) + "\n" + summary
+    if ambiguities:
+        shown = list(ambiguities.items()) if full else list(ambiguities.items())[:3]
+        details = "; ".join(f"{name}: {', '.join(paths)}" for name, paths in shown)
+        rest = len(ambiguities) - len(shown)
+        notes.append(f"  неоднозначные модули: {details}" + (f"; ещё {rest}; --full" if rest else ""))
+    namespaces = passport["status"].get("import_namespace_limits", [])
+    if namespaces:
+        names = namespaces if full else namespaces[:3]
+        rest = len(namespaces) - len(names)
+        notes.append(
+            f"  namespace: не проверены импорты без __init__.py и переходы между корнями для {', '.join(names)}"
+            + (f"; ещё {rest}; --full" if rest else "")
+        )
+    return "\n".join([render(passport, budget - len(notes), frozenset(show_all), full), *notes])
 
 
 def passports_for(

@@ -149,7 +149,8 @@ def _part(block: list[str], title: str) -> list[str]:
 
 def test_pack_on_origin_main_pin(pinned: GitRepo, atlas: Any) -> None:
     lines = _ok(atlas(pinned, "pack", "atlas#1.5a", *_PINNED))
-    assert "Модули: scripts (коммиты задачи)" in lines
+    assert "Модули: scripts (коммиты задачи и FILES)" in lines
+    assert "Прогресс плана: 12/28, исключено 3" in lines
     assert "Файлы-кандидаты в FILES (36):" in lines
     assert "  atlas#1.5a (pending):" not in lines
     blocks = _blocks(lines)

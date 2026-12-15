@@ -30,6 +30,7 @@ from typing import Any
 
 import pytest
 
+from scripts.atlas.scan import SCANNER
 from scripts.atlas.tests.conftest import GitRepo, RepoFactory, run_with_deadline
 from scripts.atlas.tests.test_passport_status import _build, _commit, _lines, _render
 
@@ -39,7 +40,6 @@ NONE = type(None)
 _CODE_ROOT = Path(__file__).resolve().parents[3]
 BASE_SHA = "1e085652f6a7a5b3825f87157769be6de47ad928"
 BASELINE_SCANNER = "1-d8b9d44d5b0d"
-SCANNER = "1-eada4af6281c"
 CLONE_DEADLINE_S = 900.0
 BASELINE_DIR = _CODE_ROOT / "plans" / "2026-11-06_atlas-passport" / "reports" / "4.6-baseline"
 
@@ -960,26 +960,52 @@ def test_real_bare_mv_usb_device_not_found(real: dict[str, dict]) -> None:
 
 
 @pytest.mark.parametrize(("file", "ident"), _BASELINE, ids=[b[0] for b in _BASELINE])
-def test_baseline_text_unchanged(real: dict[str, dict], file: str, ident: str) -> None:
-    """Текст паспорта на клоне 1e085652f равен историческому эталону с текущим отпечатком сканера."""
+def test_baseline_text_with_facade_links(real: dict[str, dict], file: str, ident: str) -> None:
+    """Исторический эталон с явной поправкой на новые разделы связей."""
     from scripts.atlas.passport import render_text
 
     expected = (
         (BASELINE_DIR / file)
         .read_text(encoding="utf-8")
         .replace(f"; scanner {BASELINE_SCANNER}", f"; scanner {SCANNER}", 1)
+        .replace("импорт через фасад __init__", "import * и неразрешённые реэкспорты", 1)
     )
+    if ident == "ProcessModule":
+        facade = "multiprocess_framework/modules/process_module/__init__.py"
+        importer = "multiprocess_framework/modules/process_manager_module/process/process_manager_process.py:29"
+        expected = (
+            expected.replace("links: найдено 158", "links: найдено 169", 1)
+            .replace("из продукта 9, из тестов 149", "из продукта 8, из тестов 161", 1)
+            .replace(
+                f"  used_by: 48\n    <module> — {facade}:42 (import)\n    показано 1 из 48; все: --all used_by\n",
+                "  used_by: файлов 57, мест 59\n"
+                f"    <module> — {importer} (import, через {facade})\n"
+                "    показано 1 из 59; все: --all used_by\n"
+                "  reexports: 3\n"
+                f"    <module> — multiprocess_framework/__init__.py:90 (reexport, через {facade})\n"
+                "    показано 1 из 3; все: --all used_by\n",
+                1,
+            )
+        )
     rec = real[ident]
     assert "error" not in rec, rec
     assert render_text(rec).rstrip("\n") == expected.rstrip("\n")
 
 
-def test_baseline_process_module_json_unchanged(real: dict[str, dict]) -> None:
-    """JSON-паспорт равен историческому эталону с текущим отпечатком сканера."""
-    expected = (
-        (BASELINE_DIR / "ProcessModule.json")
-        .read_text(encoding="utf-8")
-        .replace(f'"scanner": "{BASELINE_SCANNER}"', f'"scanner": "{SCANNER}"', 1)
-    )
-    got = json.dumps([real["ProcessModule"]], ensure_ascii=False, indent=2)
-    assert got.rstrip("\n") == expected.rstrip("\n")
+def test_baseline_process_module_json_with_facade_links(real: dict[str, dict]) -> None:
+    """Другие разделы и прямые импорты сохраняют исторические данные."""
+    [expected] = json.loads((BASELINE_DIR / "ProcessModule.json").read_text(encoding="utf-8"))
+    expected["scanner"] = SCANNER
+    got = real["ProcessModule"]
+    links = got["links"].copy()
+    reexports = {entry["where"] for entry in links.pop("reexports")}
+    assert reexports == {
+        "multiprocess_framework/__init__.py:90",
+        "multiprocess_framework/modules/process_module/__init__.py:42",
+        "multiprocess_framework/modules/process_module/core/__init__.py:5",
+    }
+    assert links.pop("used_by_counts") == {"files": 57, "sites": 59}
+    assert len([entry for entry in links["used_by"] if "via" in entry]) == 13
+    links["used_by"] = [entry for entry in links["used_by"] if "via" not in entry]
+    expected["links"]["used_by"] = [entry for entry in expected["links"]["used_by"] if entry["where"] not in reexports]
+    assert {**got, "links": links} == expected

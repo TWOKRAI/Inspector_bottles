@@ -29,7 +29,9 @@ from typing import Any
 
 import pytest
 
+from scripts.atlas.adapters.commits import commit_details, decision_sources, read_objects
 from scripts.atlas.tests.conftest import GitRepo, RepoFactory, run_with_deadline
+from scripts.atlas.tree import Tree
 
 __all__: list[str] = []
 
@@ -988,6 +990,95 @@ def test_trailers_of_non_merge_ancestors_only(repo_factory: RepoFactory, atlas: 
     assert _edges(doc, "refs", f"commit:{m}") == []
 
 
+def test_commit_details_reads_requested_objects_and_preserves_trailers(repo_factory: RepoFactory) -> None:
+    repo = _new_repo(repo_factory, "commit_details")
+    repo.write("file.txt", "initial\n")
+    initial = repo.commit("docs: start\n\nRefs: plans/queue/decisions.md")
+    blob = repo.git("rev-parse", f"{initial}:file.txt")
+    repo.git("checkout", "-q", "-b", "side")
+    repo.write("file.txt", "changed\n")
+    side = repo.commit(
+        "feat: реализовать задачу\n\n"
+        "Decision: ADR-CMD-123\n\n"
+        "- Body details with control byte \x02\n\n"
+        "Why: первая часть\n"
+        " продолжение\n"
+        "Task: example#F1g\n"
+        "Task: example#F1h\n"
+        "Refs: plans/a/plan.md, plans/queue/decisions.md\n"
+        "Tested: pytest, 7 passed\n"
+        "Tested: local checks\n"
+        "Decision: ADR-CMD-009\n"
+        "Decision: ADR-CMD-009\n"
+        "Decision: ADR-CMD-010 with an invalid suffix"
+    )
+    repo.git("checkout", "-q", "main")
+    repo.git("merge", "-q", "--no-ff", "-m", "merge: side\n\nDecision: ADR-CMD-009", "side")
+
+    changed = repo.git("rev-parse", f"{side}:file.txt")
+    assert read_objects(repo.path, [changed, side, "0" * 40, blob.upper(), blob[:8]], "blob") == {
+        changed: b"changed\n",
+        blob.upper(): b"initial\n",
+    }
+
+    assert commit_details(repo.path, [repo.head, side[:8], side, "0" * 40, blob, initial, side]) == {
+        side: {
+            "subject": "feat: реализовать задачу",
+            "why": ["первая часть продолжение"],
+            "tested": ["pytest, 7 passed", "local checks"],
+            "decisions": ["ADR-CMD-009"],
+            "task_trailers": ["example#F1g", "example#F1h"],
+            "ref_trailers": ["plans/a/plan.md, plans/queue/decisions.md"],
+        },
+        initial: {
+            "subject": "docs: start",
+            "why": [],
+            "tested": [],
+            "decisions": [],
+            "task_trailers": [],
+            "ref_trailers": ["plans/queue/decisions.md"],
+        },
+    }
+
+
+def test_decision_sources_returns_only_headings_in_selected_revision(repo_factory: RepoFactory) -> None:
+    repo = _new_repo(repo_factory, "decision_sources")
+    target = "ADR-CMD-009"
+    repo.write(
+        "a/DECISIONS.md",
+        "\n".join(
+            [
+                f"Mentions {target} in prose.",
+                f"## {target}0: a different ID",
+                "````markdown",
+                f"## {target}: example",
+                "```",
+                f"## {target}: still an example",
+                "````",
+                "<!--",
+                f"## {target}: commented out",
+                "-->",
+                f"## {target}: actual decision",
+                f"### {target} (duplicate): another candidate",
+            ]
+        ),
+    )
+    repo.write("b/DECISIONS.md", f"## {target}: independent candidate\n")
+    repo.write("b/README.md", f"## {target}: not a decision file\n")
+    pinned = repo.commit("docs: record decisions")
+    repo.write("a/DECISIONS.md", f"## {target}: uncommitted content\n")
+    missing = "ADR-CMD-010"
+
+    assert decision_sources(Tree(repo.path, pinned), [target, missing, target]) == {
+        target: [
+            {"path": "a/DECISIONS.md", "line": 11},
+            {"path": "a/DECISIONS.md", "line": 12},
+            {"path": "b/DECISIONS.md", "line": 1},
+        ],
+        missing: [],
+    }
+
+
 def test_fast_forward_onto_merge_main_into_branch_keeps_side_trailers(repo_factory: RepoFactory, atlas: Any) -> None:
     repo = _new_repo(repo_factory, "ff_merge_main")
     repo.write(_PLAN_ALPHA, _plan("1.1: a [PENDING]", "1.2: b [PENDING]", "1.3: c [PENDING]"))
@@ -1120,8 +1211,8 @@ def test_commits_adapter_version_is_bumped() -> None:
     from scripts.atlas.adapters.commits import CommitsAdapter
     from scripts.atlas.adapters.plans import PlansAdapter
 
-    assert CommitsAdapter().version >> 48 == 4
-    assert PlansAdapter().version >> 48 == 2
+    assert CommitsAdapter().version >> 48 == 5
+    assert PlansAdapter().version >> 48 == 3
 
 
 def test_commit_nodes_for_trailer_commits_on_temp_repo(repo_factory: RepoFactory, atlas: Any) -> None:

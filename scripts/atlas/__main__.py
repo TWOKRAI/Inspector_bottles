@@ -1,5 +1,6 @@
-"""CLI atlas: `build`, `check`, `card`, `pack`, `log`, `ref`, `map`, `index`, `lint-result`, `lint-brief`, `brief`,
-`metrics`, `--json` (Tasks 1.2, 1.6, 1.6b, 1.9a, 1.9b, 1.9c, 1.9f, 4.2a, 4.2b-2).
+"""CLI atlas: `build`, `check`, `card`, `pack`, `log`, `ref`, `map`, `trace`, `requirement`, `impact`, `index`,
+`lint-result`, `lint-brief`, `brief`, `metrics`, `--json` (Tasks 1.2, 1.6, 1.6b, 1.9a, 1.9b, 1.9c, 1.9f, 4.2a,
+4.2b-2, 6.1c, 6.3, 6.4).
 
 Запуск: `python -m scripts.atlas`.
 
@@ -26,6 +27,12 @@ Purpose: разбор argv, проводка видов card/pack/log (views.py)
     (Task 4.2b-2): паспорт юнита или файла (`passport.build_map`); цель одна; `--format` по умолчанию `passport`,
     `--budget` 60; `--all` — из `passport.MAP_SHOW_ALL`. Код 2: нет цели, цель не найдена (stderr `atlas map: not
     found`), `--format` не `passport`/`json`, `--all` не из списка. `ref --all members` остаётся кодом 2.
+    `trace TARGET [TARGET ...]` (Task 6.1c) выдаёт связи одного снимка Git в JSON. Неоднозначные имена дают
+    варианты в `candidates`. Код 2 означает ошибку запроса, ревизии или курсора.
+    `requirement` (Task 6.3) выдаёт цепочку по ID требования или адресу символа в JSON. `--requirements` задаёт
+    документы из снимка Git для `requirement` и включает проверку ссылок в `check`. `--runs` читает локальный файл.
+    `impact --base REF --ref REF` (Task 6.4) показывает влияние изменения и основания для выбора проверок.
+    `pack TASK --format brief|json` (Task 6.5) выбирает поля брифа. `--section` оставляет один раздел.
 Public API: main.
 Stability: lite
 """
@@ -51,6 +58,8 @@ __all__ = ["main"]
 
 
 def _parser() -> argparse.ArgumentParser:
+    from scripts.atlas.workspace import configure
+
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--main-ref", default=argparse.SUPPRESS, help="ref main-правил (по умолчанию main, иначе origin/main)"
@@ -58,15 +67,76 @@ def _parser() -> argparse.ArgumentParser:
     with_ref = argparse.ArgumentParser(add_help=False)
     with_ref.add_argument("--ref", default=argparse.SUPPRESS, help="ревизия сборки (по умолчанию HEAD)")
     # SUPPRESS и никаких set_defaults: общий Action с default=None затирал бы флаг, данный до подкоманды
-    top = argparse.ArgumentParser(prog="atlas", parents=[common, with_ref])
+    top = argparse.ArgumentParser(
+        prog="atlas",
+        parents=[common, with_ref],
+        description="Рабочая копия: context SYMBOL [--task PLAN#ID], focus, read, workspace, doctor. "
+        "История Git: card, ref, map, trace, impact. См. docs/atlas/WORKSPACE.md",
+    )
     top.add_argument("--json", action="store_true", help="напечатать реестр --ref (по умолчанию HEAD) как JSON")
     sub = top.add_subparsers(dest="command")
+    configure(sub.add_parser("workspace", help="модули, планы, документация и тесты рабочей копии"))
+    doctor = sub.add_parser("doctor", help="проверить снимок, ветку, целостность HTML, JSON и индекс focus")
+    doctor.add_argument("--root", type=Path)
+    doctor.add_argument("--repair", action="store_true", help="восстановить снимок и повреждённый индекс focus")
+    doctor.add_argument("--format", choices=("brief", "json"), default="brief")
+    read = sub.add_parser("read", help="короткая выдержка по адресу или имени в рабочей копии")
+    read.add_argument("target", help="path:line, path:start-end, адрес@версия, path.py:Class.method или path с --find")
+    read.add_argument("--find", help="точная подстрока в выбранном файле")
+    read.add_argument("--root", type=Path)
+    read.add_argument("--expect", help="версия из предыдущего ответа read")
+    read.add_argument("--around", type=int, help="строк по обе стороны адреса (0..40, по умолчанию 4)")
+    read.add_argument("--budget", type=int, default=2000, help="верхняя граница ответа в байтах UTF-8")
+    read.add_argument("--format", choices=("brief", "json"), default="brief")
+    focus = argparse.ArgumentParser(add_help=False)
+    focus.add_argument("symbol", help="имя Python или Class.method")
+    focus.add_argument("--file", help="уточнить путь определения")
+    focus.add_argument("--hint", help="дополнительный термин для выбора документа и теста")
+    focus.add_argument("--engine", choices=("auto", "git", "fts"), default="auto", help="поиск кандидатов для focus")
+    focus.add_argument("--root", type=Path)
+    focus.add_argument("--budget", type=int, default=None, help="лимит выдачи UTF-8 в байтах")
+    focus.add_argument("--format", choices=("brief", "json"), default="brief")
+    short = sub.add_parser("focus", parents=[focus], help="быстро найти определение Python, реализации, планы и тесты")
+    short.add_argument("--no-refresh", action="store_true", help="поиск без пересборки планов")
+    context = sub.add_parser(
+        "context",
+        parents=[focus],
+        help="начать правку с символа, контракта, проверок и плана",
+        description="Контекст рабочей копии. Пример: context _prefix_test --hint prefix --format json",
+    )
+    context.add_argument("--task", help="добавить бриф рабочей копии, например atlas#6.16")
     sub.add_parser("build", parents=[common, with_ref], help="собрать реестр")
-    sub.add_parser("check", parents=[common], help="гейт против merge-base").add_argument("--base", default=None)
+    check_parser = sub.add_parser("check", parents=[common], help="гейт против merge-base")
+    check_parser.add_argument("--base", default=None)
+    check_parser.add_argument(
+        "--requirements", action="append", metavar="DOC", help="документ требований (повторяемый)"
+    )
+    requirement_parser = sub.add_parser(
+        "requirement", parents=[common, with_ref], help="проследить требование и результаты проверок (JSON)"
+    )
+    requirement_parser.add_argument("--project", required=True, metavar="NAME", help="имя проекта")
+    requirement_parser.add_argument(
+        "--requirements", action="append", required=True, metavar="DOC", help="документ требований (повторяемый)"
+    )
+    requirement_target = requirement_parser.add_mutually_exclusive_group(required=True)
+    requirement_target.add_argument("--id", dest="req_id", metavar="ID", help="идентификатор требования")
+    requirement_target.add_argument("--symbol", metavar="path.py::name", help="адрес символа реализации")
+    requirement_parser.add_argument("--runs", metavar="FILE", help="локальный JSON-файл с результатами проверок")
+    requirement_parser.add_argument(
+        "--root", metavar="DIR", help="путь для поиска корня репозитория (по умолчанию cwd)"
+    )
     sub.add_parser("card", parents=[common, with_ref], help="карточка модуля").add_argument("module")
-    pack = sub.add_parser("pack", parents=[common, with_ref], help="бриф задачи <slug>#<id>")
+    pack = sub.add_parser("pack", parents=[common, with_ref], help="бриф задачи <slug|путь плана>#<id>")
     pack.add_argument("task")
     pack.add_argument("--module", action="append", default=[], help="модуль задачи (повторяемый)")
+    pack.add_argument("--format", choices=("brief", "json"), help="источники и критерии одной задачи")
+    pack.add_argument("--worktree", action="store_true", help="взять локальные планы и сравнить изменения с HEAD")
+    pack.add_argument("--base", help="сравнить FILES с изменениями от заданной ревизии")
+    pack.add_argument(
+        "--section",
+        choices=("task", "acceptance", "contract", "tests", "literals", "reds", "out-of-scope", "files"),
+        help="показать только один раздел с источником",
+    )
     ref = sub.add_parser(
         "ref", parents=[common, with_ref], help="справочник интерфейсов и кода модуля, паспорт символа"
     )
@@ -92,6 +162,62 @@ def _parser() -> argparse.ArgumentParser:
     mp.add_argument("--root", default=None, help="корень репозитория берётся от этого пути (по умолчанию cwd)")
     mp.add_argument("--exclude", action="append", default=[], help="префикс пути, который паспорт не читает")
     mp.add_argument("--import-root", action="append", help="корень импорта Python в ревизии Git (повторяемый)")
+    trace_parser = sub.add_parser(
+        "trace",
+        parents=[with_ref],
+        help="проследить статические связи в одном снимке Git (JSON или brief)",
+        description="Показывает связи, места использования и адреса объявлений в одном снимке Git.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Примеры:\n"
+            "  atlas trace src/app.py --kind import --direction out --format brief\n"
+            "  atlas trace src/app.py::run --kind call --direction in --depth 2\n"
+            "  atlas trace src/app.py src/model.py --within\n"
+            "  atlas trace recipe.yaml::out:process.plugin.port --kind wire\n"
+            "\nДля следующего шага передайте адрес из edges[].source или edges[].target.\n"
+            "Для следующей страницы повторите запрос с --cursor из page.next_cursor.\n"
+            "При смене снимка или запроса начните с первой страницы.\n"
+            "Если имя неоднозначно, выберите точный адрес из candidates[].id.\n"
+            "Неверная цель, ревизия, глубина, лимит или курсор дают код 2 и сообщение в stderr.\n"
+            "Рабочие отличия в stale. Динамические вызовы и доставка не доказаны. См. docs/atlas/TRACE.md."
+        ),
+    )
+    trace_parser.add_argument(
+        "targets",
+        nargs="+",
+        metavar="TARGET",
+        help="путь .py, путь.py::имя, имя объявления, ID модуля, путь .yaml или путь.yaml::out:процесс.плагин.порт",
+    )
+    trace_parser.add_argument(
+        "--direction",
+        choices=("in", "out", "both"),
+        default="both",
+        help="in — к источникам, out — к целям, both — в обе стороны (по умолчанию both)",
+    )
+    trace_parser.add_argument("--depth", type=int, default=1, help="число шагов от 1 до 5 (по умолчанию 1)")
+    trace_parser.add_argument("--limit", type=int, default=10, help="связей на страницу от 1 до 100 (по умолчанию 10)")
+    trace_parser.add_argument("--cursor", help="курсор следующей страницы того же запроса на том же снимке")
+    trace_parser.add_argument(
+        "--within", action="store_true", help="показать связи только между указанными целями (не менее двух)"
+    )
+    trace_parser.add_argument(
+        "--kind", choices=("import", "call", "reexport", "wire"), action="append", help="вид связи (повторяемый)"
+    )
+    trace_parser.add_argument(
+        "--format",
+        choices=("json", "brief"),
+        default="json",
+        help="JSON (по умолчанию) или brief с пронумерованными адресами для агента",
+    )
+    trace_parser.add_argument("--root", help="путь для поиска корня репозитория (по умолчанию cwd)")
+    trace_parser.add_argument("--import-root", action="append", help="корень импорта Python в снимке Git (повторяемый)")
+    impact_parser = sub.add_parser("impact", help="оценить влияние изменения между двумя снимками Git")
+    impact_parser.add_argument("--base", required=True, metavar="REF", help="исходная ревизия")
+    impact_parser.add_argument("--ref", default=argparse.SUPPRESS, metavar="REF", help="новая ревизия (обязательна)")
+    impact_parser.add_argument("--root", metavar="DIR", help="путь для поиска корня репозитория (по умолчанию cwd)")
+    impact_parser.add_argument("--import-root", action="append", metavar="PATH", help="корень импорта (повторяемый)")
+    impact_parser.add_argument("--exclude-tests", action="store_true", help="исключить тесты из графа")
+    impact_parser.add_argument("--format", choices=("brief", "json"), default="json", help="формат вывода")
     index = sub.add_parser("index", parents=[common, with_ref], help="индекс проекта (docs/atlas/INDEX.md)")
     index.add_argument("--write", action="store_true", help="записать docs/atlas/INDEX.md")
     index.add_argument("--check", action="store_true", help="сверить docs/atlas/INDEX.md с индексом (код 1 — отстал)")
@@ -179,6 +305,74 @@ def _map_passport(root: Path, ref: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def _trace(root: Path, ref: str, args: argparse.Namespace) -> int:
+    from scripts.atlas.trace import render_brief, trace
+
+    record = trace(
+        root,
+        ref,
+        args.targets,
+        direction=args.direction,
+        depth=args.depth,
+        limit=args.limit,
+        cursor=args.cursor,
+        within=args.within,
+        kinds=tuple(args.kind or ()),
+        import_roots=tuple(args.import_root or (".",)),
+    )
+    print(
+        render_brief(record)
+        if args.format == "brief"
+        else json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+    )
+    return 0
+
+
+def _impact_usage_error(args: argparse.Namespace) -> str | None:
+    if not getattr(args, "ref", None):
+        return "atlas impact: укажите --ref REF"
+    if hasattr(args, "main_ref"):
+        return "atlas impact: параметр --main-ref не поддерживается"
+    return None
+
+
+def _impact(root: Path, ref: str, args: argparse.Namespace) -> int:
+    from scripts.atlas.impact import impact, render_brief
+
+    record = impact(
+        root,
+        args.base,
+        ref,
+        import_roots=tuple(args.import_root or (".",)),
+        exclude_tests=args.exclude_tests,
+    )
+    print(render_brief(record) if args.format == "brief" else json.dumps(record, ensure_ascii=False))
+    return 0
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"invalid JSON constant {value}")
+
+
+def _run_object(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate key in run JSON")
+    return result
+
+
+def _requirement_runs(file: str) -> tuple[dict, ...]:
+    try:
+        runs = json.loads(
+            Path(file).read_text(encoding="utf-8"), parse_constant=_reject_json_constant, object_pairs_hook=_run_object
+        )
+    except (OSError, ValueError, RecursionError) as exc:
+        raise AtlasError(f"atlas requirement: --runs {file!r}: {exc}") from exc
+    if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
+        raise AtlasError(f"atlas requirement: --runs {file!r}: ожидался JSON-массив объектов")
+    return tuple(runs)
+
+
 def _error_block(record: dict, budget: int) -> str:
     """Блок текста ошибочного id: `== id ==`, ошибка, кандидаты. Блок не длиннее `budget` строк, но не короче трёх:
     кандидаты, что не влезли, заменяет `ещё N; уточните путь::имя` (кандидатов `max(budget - 3, 0)`). Влезли все
@@ -245,25 +439,77 @@ def main(argv: list[str] | None = None) -> int:
     ):
         parser.print_usage(sys.stderr)
         print(
-            "atlas: нужна ровно одна форма: build, check, card, pack, log, ref, map, index, lint-result, lint-brief, "
-            "brief, metrics или --json",
+            "atlas: нужна ровно одна форма: build, check, card, pack, log, ref, map, trace, requirement, impact, "
+            "workspace, read, focus, index, lint-result, lint-brief, brief, metrics или --json",
             file=sys.stderr,
         )
         return 2
+    if args.command == "workspace":
+        from scripts.atlas.workspace import run
+
+        if hasattr(args, "ref") or hasattr(args, "main_ref"):
+            print("atlas workspace: --ref and --main-ref are not valid for the worktree", file=sys.stderr)
+            return 2
+        return run(args)
     if args.command == "metrics" and not (args.specs or args.base):
         parser.print_usage(sys.stderr)
         print("atlas metrics: нужен хотя бы один <spec> или --base <spec>", file=sys.stderr)
         return 2
     if args.command == "lint-result":  # до корня репозитория: работает и вне git-репо
         return _lint_result(args.file)
-    usage_check = {"ref": _ref_usage_error, "map": _map_usage_error}.get(args.command)
+    usage_check = {"ref": _ref_usage_error, "map": _map_usage_error, "impact": _impact_usage_error}.get(args.command)
     if usage_check is not None and (usage_error := usage_check(args)) is not None:  # до git: ввод не зависит от репо
         parser.print_usage(sys.stderr)
         print(usage_error, file=sys.stderr)
         return 2
     try:
-        start = Path(args.root) if args.command in ("ref", "map") and args.root is not None else Path.cwd()
+        root_arg = getattr(args, "root", None)
+        start = Path(root_arg) if root_arg is not None else Path.cwd()
         root = Path(git(start, "rev-parse", "--show-toplevel"))
+        if args.command == "doctor":
+            from scripts.atlas.workspace import doctor
+            from scripts.atlas.reading import verify_root
+
+            verify_root(root.resolve(), args.root)
+            if hasattr(args, "ref") or hasattr(args, "main_ref"):
+                raise AtlasError("atlas doctor: worktree only")
+            return doctor(root.resolve(), args)
+        if args.command in ("focus", "context"):
+            if args.budget is None:
+                args.budget = 12000 if args.command == "context" else 3200
+            from scripts.atlas.focus import render
+
+            if hasattr(args, "ref") or hasattr(args, "main_ref"):
+                raise AtlasError("atlas focus: worktree only, omit --ref and --main-ref")
+            from scripts.atlas.reading import verify_root
+            from scripts.atlas.workspace import ensure_workspace
+
+            verify_root(root.resolve(), args.root)
+            if not getattr(args, "no_refresh", False):
+                args.workspace_data, _, _, _ = ensure_workspace(root.resolve())
+            print(render(root, args))
+            return 0
+        if args.command == "read":
+            from scripts.atlas.reading import render
+
+            if hasattr(args, "ref") or hasattr(args, "main_ref"):
+                raise AtlasError("atlas read: worktree only, omit --ref and --main-ref")
+            print(render(root, args))
+            return 0
+        if args.command == "trace":
+            return _trace(root, ref, args)
+        if args.command == "impact":
+            return _impact(root, ref, args)
+        if args.command == "pack" and (args.format or args.worktree or args.base is not None or args.section):
+            from scripts.atlas.task_context import render_brief, section_view, task_context
+
+            if args.module or hasattr(args, "main_ref") or (args.worktree and hasattr(args, "ref")):
+                raise AtlasError("atlas pack: omit --module and --main-ref, use --worktree or --ref separately")
+            data = task_context(root, args.task, ref, worktree=args.worktree, base=args.base)
+            if args.section:
+                data = section_view(data, args.section)
+            print(json.dumps(data, ensure_ascii=False) if args.format == "json" else render_brief(data))
+            return 0
         main_ref = getattr(args, "main_ref", None) or _default_main_ref(root)
         if args.command == "lint-brief":  # реестр не читает и не строит: соединения нет
             code, lines = lint_brief.run(root, args.file, replay=not args.no_replay, fresh=not args.no_fresh)
@@ -286,12 +532,30 @@ def main(argv: list[str] | None = None) -> int:
             return _ref_passport(root, ref, args)
         if args.command == "map":  # то же: ревизия, без соединения
             return _map_passport(root, ref, args)
+        runs = _requirement_runs(args.runs) if args.command == "requirement" and args.runs is not None else ()
         con = store.connect(root / "data" / "atlas.sqlite")
         try:
             if args.command == "check":
-                code, lines = check(con, root, main_ref, args.base)
+                options = {"documents": tuple(args.requirements)} if args.requirements else {}
+                code, lines = check(con, root, main_ref, args.base, **options)
                 print("\n".join(lines))
                 return code
+            if args.command == "requirement":
+                from scripts.atlas.requirements import requirement
+
+                record = requirement(
+                    con,
+                    root,
+                    ref,
+                    main_ref,
+                    project=args.project,
+                    documents=tuple(args.requirements),
+                    req_id=args.req_id,
+                    symbol=args.symbol,
+                    runs=runs,
+                )
+                print(json.dumps(record, ensure_ascii=False))
+                return 0
             if args.command in ("card", "pack"):
                 lines = (
                     views.card(con, root, ref, main_ref, args.module)
@@ -331,8 +595,12 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return 2
     except Exception as exc:  # noqa: BLE001 - любой сбой окружения -> 2, код 1 только у находки check
+        if args.command in ("focus", "doctor", "context"):
+            print(f"atlas {args.command}: cannot verify worktree ({type(exc).__name__}): {exc}", file=sys.stderr)
+            return 2
         print(f"atlas: internal error: {type(exc).__name__}: {exc}", file=sys.stderr)
-        traceback.print_exc()
+        if args.command not in ("requirement", "impact"):
+            traceback.print_exc()
         return 2
 
 

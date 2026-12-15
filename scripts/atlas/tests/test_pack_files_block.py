@@ -3,7 +3,7 @@
 Purpose: два дефекта `pack`, найденные на живых планах:
     Д1 — `pack dataset-sidecar-truth#1.1a` давал 0 файлов-кандидатов: строка `- Task {id}:` плана путей не
         называет, а блок `FILES (complete list …)` файла `tasks/<id>.md` не читался. Теперь он — часть источника
-        «из текста задачи»: после коммитов задачи, вместе с однозначными путями строки плана
+        «из текста задачи». В 6.0b FILES дополняет коммиты. Без коммитов берутся также однозначные пути строки плана
         (`views._text_files`; его же зовёт `brief`); пути берутся точно, как написаны (файла может не быть —
         «новый»), строки «Только читать» и продолжения пунктов не в счёт.
     Д2 (не принят, контракт 1.6c «неоднозначный путь -> все»): голое `controller.py` в строке плана без блока FILES
@@ -180,9 +180,18 @@ def test_files_block_extends_unambiguous_text_paths_but_commits_win(
         "  m/tools/helper.py — из текста задачи",
         "  n/X.py — из текста задачи",
     ]
-    # у 1.7 есть коммит и блок FILES: коммиты важнее
+    # 6.0b: оба источника модуля видны. У совпавшего пути сохраняется подтверждённая задача.
     by_commits = lines_of(atlas(repo, "pack", "gamma#1.7", *REFS))
-    assert by_commits[1:4] == ["Модули: m (коммиты задачи)", "Файлы-кандидаты в FILES (1):", "  m/a.py — 1.7"]
+    assert by_commits[1:4] == ["Модули: m (коммиты задачи и FILES)", "Файлы-кандидаты в FILES (1):", "  m/a.py — 1.7"]
+    put(repo, "plans/2026-11-01_gamma/tasks/1.7.md", _FILES_17 + "  2. n/controller.py\n")
+    commit(repo, monkeypatch, "2026-11-03", "extend FILES")
+    extended = lines_of(atlas(repo, "pack", "gamma#1.7", *REFS))
+    assert extended[1:5] == [
+        "Модули: m, n (коммиты задачи и FILES)",
+        "Файлы-кандидаты в FILES (2):",
+        "  m/a.py — 1.7",
+        "  n/controller.py — из текста задачи",
+    ]
 
 
 def test_task_without_task_file_or_with_foreign_files_keeps_old_behaviour(

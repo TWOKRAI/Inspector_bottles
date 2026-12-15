@@ -61,9 +61,9 @@ _ROW = re.compile(r"^\s+(\S+) — (\S+):(\d+) \((import|name-call|same-file|test
 
 
 def _rows(text: str, name: str) -> list[str]:
-    """Адреса `путь:строка` записей раздела `  <name>: N` текста паспорта в порядке печати."""
+    """Адреса `путь:строка` выбранного раздела текста в порядке печати."""
     lines = [line.rstrip() for line in text.splitlines()]
-    start = next(i for i, line in enumerate(lines) if re.fullmatch(rf"  {name}: \d+", line))
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"  {name}: "))
     out: list[str] = []
     for line in lines[start + 1 :]:
         if not line.startswith("    "):

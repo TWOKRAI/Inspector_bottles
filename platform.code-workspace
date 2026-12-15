@@ -137,6 +137,30 @@
         "problemMatcher": []
       },
       {
+        "label": "Developer Tools · проверить переносимость Atlas 6.6",
+        "type": "process",
+        "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",
+        "args": [
+          "-B",
+          "-X",
+          "utf8",
+          "-m",
+          "pytest",
+          "-p",
+          "no:cacheprovider",
+          "-q",
+          "-s",
+          "--tb=short",
+          "scripts/atlas/tests/test_project_profiles.py",
+          "scripts/atlas/tests/test_views.py::test_connections_distinguishes_same_named_roots_at_same_sha"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:Inspector}",
+          "env": { "ATLAS_PILOT_MATRIX": "1" }
+        },
+        "problemMatcher": []
+      },
+      {
         "label": "Developer Tools · установить пилот 0.0.2",
         "type": "process",
         "command": "${workspaceFolder:Inspector}/.venv/Scripts/python.exe",

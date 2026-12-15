@@ -23,7 +23,7 @@ from scripts.atlas.adapters.code import _read
 from scripts.atlas.adapters.modules import modules_for
 from scripts.atlas.adapters.parse import LAYERS
 from scripts.atlas import store
-from scripts.atlas.build import build, code_fingerprint, fingerprint
+from scripts.atlas.build import build, code_fingerprint, registry_key
 from scripts.atlas.codemap import DUNDERS, USAGE_UNKNOWN, code_of, dotted, is_test
 from scripts.atlas.modules import resolve as module_of
 from scripts.atlas.rules import Scan, all_of
@@ -289,7 +289,7 @@ def ref(
     key = (
         sha,
         main_ref,
-        fingerprint(),
+        registry_key(root, main_ref, sha),
         code_fingerprint(),
         "ref",
         f"{module}\0{'' if symbol is None else '=' + symbol}",
@@ -375,7 +375,8 @@ def ref(
         lines += [code[symbol][0], *_code_node(code[symbol][1])]
     lines += _usage_lines(module, use, shown)
     if USAGE_UNKNOWN not in lines:  # «не определено» — сбой разбора, не результат: не кэшируем
-        store.put_view(con, *key, lines)
+        if key[2] == registry_key(root, main_ref, sha):
+            store.put_view(con, *key, lines)
     return lines
 
 
@@ -416,7 +417,7 @@ def index(con: sqlite3.Connection, root: Path, ref: str, main_ref: str) -> list[
     tree = Tree(root, sha)
     modules = modules_for(tree)
     classes = _public_classes(tree, modules)
-    bid = build(con, root, ref, main_ref)
+    bid = build(con, root, sha, main_ref)
     found: dict[str, list[str]] = {}
     paths: dict[str, str] = {}
     for node_id, path in con.execute("SELECT id, path FROM nodes WHERE build_id = ? AND kind = 'interface'", (bid,)):

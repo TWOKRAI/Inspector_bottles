@@ -323,6 +323,54 @@ def test_init_level_one_is_package():
     assert idx.resolve("zz/q.py", _rec("m", ("x",), level=1)) == Resolved("unresolved", ())
 
 
+def test_relative_import_stays_in_its_regular_package():
+    from scripts.atlas.scan import ImportIndex, Resolved
+
+    idx = ImportIndex(
+        ["src/pkg/__init__.py", "src/pkg/mod.py", "src/pkg/local.py", "extra/pkg/__init__.py", "extra/pkg/consumer.py"],
+        ("src", "extra"),
+    )
+    relative = _rec("mod", ("Widget",), level=1)
+    assert idx.resolve("extra/pkg/consumer.py", relative) == Resolved("unresolved")
+    assert idx.resolve("src/pkg/local.py", relative) == Resolved("internal", (("src/pkg/mod.py", ("Widget",)),))
+
+
+def test_same_named_children_resolve_relative_to_each_package():
+    from scripts.atlas.scan import ImportIndex, Resolved
+
+    paths = [f"{root}/pkg/{name}.py" for root in ("src", "extra") for name in ("__init__", "mod", "consumer")]
+    idx = ImportIndex(paths, ("src", "extra"))
+    for root in ("src", "extra"):
+        importer = f"{root}/pkg/consumer.py"
+        target = f"{root}/pkg/mod.py"
+        resolved = idx.resolve(importer, _rec("mod", ("Widget",), level=1))
+        assert resolved == Resolved("internal", ((target, ("Widget",)),))
+        assert idx.resolve(importer, _rec(None, ("mod",), level=1)) == Resolved("internal", ((target, ("mod",)),))
+
+
+def test_absolute_import_is_ambiguous_with_two_regular_parents():
+    from scripts.atlas.scan import ImportIndex, Resolved
+
+    paths = ["src/pkg/__init__.py", "extra/pkg/__init__.py", "src/pkg/mod.py", "consumer.py"]
+    idx = ImportIndex(paths, ("src", "extra"))
+    assert idx.resolve("consumer.py", _rec("pkg.mod", ("Widget",))) == Resolved("ambiguous")
+    assert idx.ambiguities["pkg"] == ["extra/pkg/__init__.py", "src/pkg/__init__.py"]
+
+
+def test_namespace_relative_import_does_not_cross_import_roots():
+    from scripts.atlas.scan import ImportIndex, Resolved
+
+    idx = ImportIndex(["src/pkg/mod.py", "extra/pkg/consumer.py"], ("src", "extra"))
+    assert idx.resolve("extra/pkg/consumer.py", _rec("mod", ("Widget",), level=1)) == Resolved("unresolved")
+
+
+def test_module_shadows_namespace_directory_for_absolute_import():
+    from scripts.atlas.scan import ImportIndex, Resolved
+
+    idx = ImportIndex(["src/pkg.py", "src/pkg/mod.py"], ("src",))
+    assert idx.resolve("consumer.py", _rec("pkg.mod", (), is_from=False)) == Resolved("unresolved")
+
+
 def test_commands_and_threads_literals():
     from scripts.atlas.scan import scan_text
 

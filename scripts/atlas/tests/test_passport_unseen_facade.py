@@ -28,8 +28,9 @@ __all__: list[str] = []
 
 # старый литерал (карта юнита и файла): конец строки `links:` БЕЗ хвоста про фасад
 OLD_TAIL = "не видно: динамика, аннотации, упоминания"
-# новый литерал (паспорт символа и привязки)
-NEW_TAIL = "не видно: динамика, аннотации, упоминания, импорт через фасад __init__"
+# Символы поддерживают статические реэкспорты, у привязок прежний контракт.
+SYMBOL_TAIL = "не видно: динамика, аннотации, упоминания, import * и неразрешённые реэкспорты"
+BINDING_TAIL = "не видно: динамика, аннотации, упоминания, импорт через фасад __init__"
 
 _BINDING = "u/consts.py::LIMIT"
 _EXTRA_FILES = {
@@ -68,8 +69,7 @@ def test_ref_class_links_ends_with_facade_tail(repo: GitRepo, atlas: Any) -> Non
     for extra in ((), ("--full",)):
         [line] = _ref_links(repo, atlas, "u/a.py::A", *extra)
         assert line.startswith("links: найдено "), line
-        assert line.endswith(NEW_TAIL), (extra, line)
-        assert re.search(r"; не видно: динамика, аннотации, упоминания, импорт через фасад __init__$", line), line
+        assert line.endswith(SYMBOL_TAIL), (extra, line)
 
 
 def test_map_unit_and_file_links_keep_old_tail(repo: GitRepo, atlas: Any) -> None:
@@ -101,4 +101,4 @@ def test_binding_links_ends_with_facade_tail(repo: GitRepo, atlas: Any) -> None:
     _seed(repo, _EXTRA_FILES)
     [line] = _ref_links(repo, atlas, _BINDING)
     assert line.startswith("links: найдено "), line
-    assert line.endswith(NEW_TAIL), line
+    assert line.endswith(BINDING_TAIL), line

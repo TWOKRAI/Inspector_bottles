@@ -16,11 +16,17 @@ Stability: lite
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from scripts.atlas import store
+from scripts.atlas.passport import inspect_target, render_text
 from scripts.atlas.tests.conftest import GitRepo
 from scripts.atlas.tests.test_passport_map import _full_text, _lines, _seed
+from scripts.atlas.tree import AtlasError
 
 __all__: list[str] = []
 
@@ -58,6 +64,45 @@ def test_import_root_for_symbol_and_map_uses_git_paths(repo: GitRepo, atlas: Any
     assert atlas(repo, *ref).out == before.out
 
 
+def test_ref_separates_facades_consumers_and_calls_on_cold_and_warm_cache(repo: GitRepo, atlas: Any) -> None:
+    from scripts.atlas.passport import render_text
+
+    repo.write("pkg/__init__.py", "from .inner import Public as Item\n")
+    repo.write("pkg/inner/__init__.py", "from .core import Item as Public\n")
+    repo.write("pkg/inner/core.py", "class Item: pass\n")
+    repo.write("actual.py", "from pkg import Item\nfrom pkg import Item as Alias\n\ndef build():\n    Item()\n")
+    repo.write("typed.py", "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pkg import Item\n")
+    repo.commit("facade fixture")
+    ref = ("ref", "pkg/inner/core.py::Item")
+
+    cold = atlas(repo, *ref, "--format", "json")
+    assert cold.code == 0, cold.err
+    [symbol] = json.loads(cold.out)
+    links = symbol["links"]
+    assert links["used_by_counts"] == {"files": 2, "sites": 3}
+    assert [(entry["where"], entry["import_kind"], entry["via"]) for entry in links["used_by"]] == [
+        ("actual.py:1", "hard", "pkg/__init__.py"),
+        ("actual.py:2", "hard", "pkg/__init__.py"),
+        ("typed.py:3", "tc", "pkg/__init__.py"),
+    ]
+    assert [entry["where"] for entry in links["reexports"]] == ["pkg/__init__.py:1", "pkg/inner/__init__.py:1"]
+    assert [entry["where"] for entry in links["call_sites"]] == ["actual.py:5"]
+    warm = atlas(repo, *ref, "--format", "json")
+    assert warm.code == 0 and warm.out == cold.out
+
+    result = atlas(repo, *ref, "--format", "passport", "--full")
+    assert result.code == 0, result.err
+    imports, _, rest = result.out.partition("  reexports: 2\n")
+    facades, _, calls = rest.partition("  call_sites: 1\n")
+    assert "used_by: файлов 2, мест 3" in imports
+    assert "typed.py:3 (import, TYPE_CHECKING, через pkg/__init__.py)" in imports
+    assert "pkg/__init__.py:1" not in imports
+    assert all(path in facades for path in ("pkg/__init__.py:1", "pkg/inner/__init__.py:1"))
+    assert "actual.py:5 (name-call)" in calls
+    legacy = {**symbol, "links": {k: v for k, v in links.items() if k not in {"reexports", "used_by_counts"}}}
+    assert "used_by: файлов 2, мест 3" in render_text(legacy, full=True)
+
+
 def test_import_root_collision_is_reported_without_claiming_an_import(repo: GitRepo, atlas: Any) -> None:
     for path in ("src/demo.py", "extra/demo.py"):
         repo.write(path, "class Widget: pass\n")
@@ -76,6 +121,213 @@ def test_import_root_collision_is_reported_without_claiming_an_import(repo: GitR
     assert "demo" in as_text.out and "extra/demo.py" in as_text.out
     assert atlas(repo, "map", "src/demo.py", "--import-root", "absent").code == 2
     assert atlas(repo, "ref", "src/demo.py::Widget", "--import-root", "src").code == 2
+
+
+@pytest.mark.parametrize("command", ("ref", "map"))
+def test_regular_package_imports_on_warm_cache(repo: GitRepo, atlas: Any, command: str) -> None:
+    target = "src/pkg/mod.py"
+    repo.write("src/pkg/__init__.py", "")
+    repo.write("extra/pkg/__init__.py", "")
+    repo.write(target, "class Widget: pass\n")
+    repo.write("src/pkg/local.py", "\nfrom .mod import Widget\nWidget()\n")
+    repo.write("extra/pkg/consumer.py", "from .mod import Widget\nWidget()\n")
+    repo.write("absolute.py", "from pkg.mod import Widget\nWidget()\n")
+    repo.commit("regular packages in two roots")
+
+    ident = f"{target}::Widget" if command == "ref" else target
+    args = (command, ident, "--format", "json")
+    roots = ("--import-root", "src", "--import-root", "extra")
+    multi = atlas(repo, *args, *roots)
+    assert multi.code == 0, multi.err
+    [record] = json.loads(multi.out)
+    assert record["path"] == target
+    assert [entry["where"] for entry in record["links"]["used_by"]] == ["src/pkg/local.py:2"]
+    assert record["status"]["import_ambiguities"]["pkg"] == ["extra/pkg/__init__.py", "src/pkg/__init__.py"]
+    if command == "ref":
+        assert [entry["where"] for entry in record["links"]["call_sites"]] == ["src/pkg/local.py:3"]
+    else:
+        assert [entry["count"] for entry in record["links"]["used_by"]] == [1]
+
+    as_text = atlas(repo, command, ident, "--format", "passport", *roots)
+    assert as_text.code == 0, as_text.err
+    assert "неоднозначные модули: pkg: extra/pkg/__init__.py, src/pkg/__init__.py" in as_text.out
+
+    reversed_roots = atlas(repo, *args, "--import-root", "extra", "--import-root", "src")
+    assert reversed_roots.code == 0, reversed_roots.err
+    assert reversed_roots.out == multi.out
+
+    single = atlas(repo, *args, "--import-root", "src")
+    assert single.code == 0, single.err
+    [record] = json.loads(single.out)
+    assert "import_ambiguities" not in record["status"]
+    if command == "ref":
+        assert [entry["where"] for entry in record["links"]["used_by"]] == ["absolute.py:1", "src/pkg/local.py:2"]
+    else:
+        assert [(entry["where"], entry["count"]) for entry in record["links"]["used_by"]] == [("absolute.py:1", 2)]
+
+    restored = atlas(repo, *args, *roots)
+    assert restored.code == 0, restored.err
+    assert restored.out == multi.out
+
+
+@pytest.mark.parametrize("command", ("ref", "map"))
+def test_namespace_relative_import_reports_multi_root_limit(repo: GitRepo, atlas: Any, command: str) -> None:
+    target = "src/pkg/mod.py"
+    repo.write(target, "class Widget: pass\n")
+    repo.write("extra/pkg/consumer.py", "from .mod import Widget\n")
+    repo.commit("namespace package portions in two roots")
+
+    ident = f"{target}::Widget" if command == "ref" else target
+    roots = ("--import-root", "src", "--import-root", "extra")
+    result = atlas(repo, command, ident, "--format", "json", *roots)
+    assert result.code == 0, result.err
+    [record] = json.loads(result.out)
+    assert record["links"]["used_by"] == []
+    assert record["status"]["import_namespace_limits"] == ["pkg"]
+
+    as_text = atlas(repo, command, ident, "--format", "passport", *roots)
+    assert as_text.code == 0, as_text.err
+    assert any("namespace" in line and "pkg" in line for line in as_text.out.splitlines())
+
+
+@pytest.mark.parametrize("statement", ("from . import mod", "from pkg import mod"))
+def test_namespace_without_facade_explains_unresolved_import(repo: GitRepo, atlas: Any, statement: str) -> None:
+    repo.write("src/pkg/mod.py", "class Widget: pass\n")
+    repo.write("src/pkg/consumer.py", statement + "\n")
+    repo.write("extra/other.py", "")
+    repo.commit("namespace package in just one of two roots")
+    result = atlas(repo, "map", "src/pkg/mod.py", "--import-root", "src", "--import-root", "extra")
+    assert result.code == 0, result.err
+    assert any("namespace" in line and "__init__.py" in line and "pkg" in line for line in result.out.splitlines())
+
+
+def test_router_snapshot_separates_local_method_and_line_shift(repo: GitRepo, atlas: Any) -> None:
+    """6.1b: переходы по снимку сохраняют адрес даже после локальной вставки перед методом."""
+    from scripts.atlas.tests.test_passport_map import _registry, _row
+
+    path = "router/core/manager.py"
+    cls = f"{path}::RouterManager"
+    repo.write("modules.yaml", _registry(_row("router_module", "router/")))
+    repo.write(path, "class RouterManager:\n    def receive(self): pass\n")
+    sha = repo.commit("router snapshot")
+    repo.write(
+        path, "class RouterManager:\n    @property\n    def last_input(self): pass\n    def receive(self): pass\n"
+    )
+
+    args = ("--ref", sha, "--format", "json")
+    for target in ("router_module", path):
+        mapped = atlas(repo, "map", target, *args)
+        assert mapped.code == 0, mapped.err
+        [record] = json.loads(mapped.out)
+        assert (record["id"], record["sha"], record["status"]["stale"]) == (target, sha, [path])
+
+    result = atlas(repo, "ref", cls, f"{cls}.receive", f"{cls}.last_input", *args)
+    assert result.code == 2, result.err
+    symbol, method, local = json.loads(result.out)
+    for obj, ident, line in ((symbol, cls, 1), (method, f"{cls}.receive", 2)):
+        assert (obj["id"], obj["path"], obj["line"], obj["sha"]) == (ident, path, line, sha)
+        assert obj["status"]["stale"] == [path]
+    assert local == {"id": f"{cls}.last_input", "error": "not found"}
+
+
+def test_inspect_target_reuses_caller_cache_and_passports(repo: GitRepo, atlas: Any) -> None:
+    from scripts.atlas.tests.test_passport_map import _registry, _row
+
+    path = "src/router/manager.py"
+    repo.write("modules.yaml", _registry(_row("router_module", "src/router/")))
+    repo.write(path, "class RouterManager:\n    def receive(self): pass\n")
+    repo.write("src/commands.py", "from router.manager import RouterManager\n")
+    sha = repo.commit("router module and consumer")
+
+    targets = (
+        ("map", "router_module", "router_module"),
+        ("map", path, path),
+        ("ref", "RouterManager", f"{path}::RouterManager"),
+        ("ref", "receive", f"{path}::RouterManager.receive"),
+        ("ref", f"{path}::RouterManager.receive", f"{path}::RouterManager.receive"),
+    )
+    with closing(store.connect(":memory:")) as con:
+        results = {
+            target: inspect_target(con, repo.path, sha, target, import_roots=("src",)) for _, target, _ in targets
+        }
+        assert con.execute("SELECT COUNT(*) FROM scan_cache").fetchone()[0] == 2
+        assert not (repo.path / "data" / "atlas.sqlite").exists()
+    for command, target, cli_target in targets:
+        cli = atlas(repo, command, cli_target, "--ref", sha, "--format", "json", "--import-root", "src")
+        assert cli.code == 0, cli.err
+        [record] = json.loads(cli.out)
+        assert results[target] == {"record": record, "module": "router_module", "candidates": []}
+
+
+def test_inspect_target_disambiguates_definitions_without_attributing_shared_links(repo: GitRepo) -> None:
+    path = "router.py"
+    repo.write(
+        path,
+        "class Manager:\n    def first(self): pass\n\nclass Manager:\n    def second(self): pass\n",
+    )
+    repo.write("caller.py", "from router import Manager\n\ndef take(): return Manager()\n")
+    repo.write("other.py", "class Manager: pass\n")
+    sha = repo.commit("duplicate definitions without a module map")
+    same_file = [{"path": path, "qualname": "Manager", "line": line} for line in (1, 4)]
+    with closing(store.connect(":memory:")) as con:
+        assert inspect_target(con, repo.path, sha, "Manager") == {
+            "record": None,
+            "module": None,
+            "candidates": [{"path": "other.py", "qualname": "Manager", "line": 1}, *same_file],
+        }
+        assert inspect_target(con, repo.path, sha, "Manager", line=1)["record"] is None
+        ident = f"{path}::Manager"
+        assert inspect_target(con, repo.path, sha, ident)["candidates"] == same_file
+        selected = inspect_target(con, repo.path, sha, ident, line=4)
+        assert selected["module"] is None
+        assert selected["candidates"] == same_file
+        record = selected["record"]
+        assert record["line"] == 4
+        assert record["interface"]["members"] == [{"name": "second", "signature": "()", "where": "router.py:5"}]
+        assert record["status"]["definition_ambiguous"] is True
+        assert record["purpose"]["called_from"] is None
+        assert all(value is None for value in record["links"].values())
+        assert all(value is None for value in record["checks"].values())
+        rendered = render_text(record)
+        assert f"{path}:4; sha {sha}" in rendered
+        assert "индекс не различает одноимённые определения по строке" in rendered
+        assert "second()" in rendered
+        assert not any(
+            evidence in rendered
+            for evidence in ("first()", "caller.py", "найдено 0", "зовут из:", "runtime:", "checks:")
+        )
+        assert inspect_target(con, repo.path, sha, path)["module"] is None
+        with pytest.raises(AtlasError, match="target not found"):
+            inspect_target(con, repo.path, sha, ident, line=2)
+        with pytest.raises(AtlasError, match="target not found"):
+            inspect_target(con, repo.path, sha, "Missing")
+
+
+def test_inspect_target_reads_fields_from_selected_class_body(repo: GitRepo) -> None:
+    path = "router.py"
+    repo.write(
+        path,
+        "class Manager:\n"
+        "    first_only = 1\n"
+        "    def _label(self): pass\n"
+        "\n"
+        "class Manager:\n"
+        "    _label: str = 'second'\n",
+    )
+    sha = repo.commit("duplicate parents with separate fields")
+    with closing(store.connect(":memory:")) as con:
+        ident = f"{path}::Manager"
+        first = inspect_target(con, repo.path, sha, ident, line=1)["record"]
+        second = inspect_target(con, repo.path, sha, ident, line=5)["record"]
+
+    assert first["interface"]["members"] == [{"name": "first_only", "signature": "= 1", "where": "router.py:2"}]
+    assert second["interface"]["members"] == [
+        {"name": "_label", "signature": ": str = 'second'", "where": "router.py:6"}
+    ]
+    rendered = render_text(second)
+    assert "router.py:5" in rendered
+    assert "_label: str = 'second'" in rendered
+    assert "first_only" not in rendered
 
 
 def test_map_target_resolution_and_exit_codes(repo: GitRepo, atlas: Any, tmp_path: Path) -> None:

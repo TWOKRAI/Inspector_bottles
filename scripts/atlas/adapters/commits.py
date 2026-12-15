@@ -7,7 +7,7 @@ Purpose: узлы commit — коммиты сборки (first-parent, комм
     в том числе коммитов без узла; коммиты-слияния трейлеров не дают. Служебные имена plans/ (константа
     _SERVICE_NAMES, зеркало plans_progress.is_service_name) не считаются планами в дереве коммита.
     Модули по путям (touches) и done_by из строк DONE планов — только для узлов сборки (не для добавленных трейлерных).
-Public API: CommitsAdapter.
+Public API: CommitsAdapter, commit_details, decision_sources, read_objects.
 Stability: lite
 """
 
@@ -15,20 +15,27 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from pathlib import Path, PurePosixPath
 
 from scripts.atlas.adapters.modules import modules_for
-from scripts.atlas.adapters.plans import adapter_version, plans_for
+from scripts.atlas.adapters.plans import adapter_version, plan_slug, plans_for
 from scripts.atlas.modules import resolve as resolve_module
 from scripts.atlas.schema import AdapterOutput, BuildContext, Edge, Finding, Node
-from scripts.atlas.tree import AtlasError, git, resolve, run_git
+from scripts.atlas.tree import AtlasError, Tree, git, resolve, run_git
 
-__all__ = ["CommitsAdapter"]
+__all__ = ["CommitsAdapter", "commit_details", "decision_sources", "read_objects"]
 
 _REFS = re.compile(r"^Refs:[ \t]*(\S.*?)[ \t\r]*$", re.M)
 _TASK = re.compile(r"^Task:[ \t]*(\S.*?)[ \t\r]*$", re.M)
 _DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}_")
+_QUARTER_PREFIX = re.compile(r"^\d{4}-Q[1-4]/")
 _TOKEN = re.compile(r"(?:^|(?<=[\s,;(]))plans/[^\s,;)]+")
 _SHA = re.compile(r"^[0-9a-f]{40}$")
+_FULL_OBJECT_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", re.IGNORECASE | re.ASCII)
+_TRAILER = re.compile(r"([A-Z][A-Za-z-]*):[ \t]*(.*)")
+_DECISION_ID = re.compile(r"ADR-[A-Z][A-Z0-9]*-[0-9]+")
+_DECISION_HEADING = re.compile(r"^ {0,3}#{2,3}[ \t]+(" + _DECISION_ID.pattern + r")(?=$|[ \t:])")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _SERVICE_NAMES = frozenset({"queue", "_archive", "QUEUE.md", "README.md"})
 _RESULT = re.compile(r"\.result-.+\.md$")
 _FAIL = "atlas: git {} failed: {}"
@@ -45,12 +52,11 @@ def _stdout(root: object, args: tuple[str, ...], stdin: str) -> bytes:
     return proc.stdout
 
 
-def _plan_slug(value: str) -> str:
-    """`plans/[_archive/]<сегмент>[/…].md` -> сегмент без `.md` и без даты; иначе пустая строка."""
-    if not (value.startswith("plans/") and value.endswith(".md")):
-        return ""
+def _source_name(value: str) -> str:
     rest = value[len("plans/") :].removeprefix("_archive/")
-    return _DATE_PREFIX.sub("", rest.split("/", 1)[0].removesuffix(".md"))
+    if value.startswith("plans/_archive/"):
+        rest = _QUARTER_PREFIX.sub("", rest)
+    return rest.split("/", 1)[0].removesuffix(".md")
 
 
 def _resolve_hashes(root: object, hashes: list[str]) -> dict[str, str]:
@@ -88,14 +94,105 @@ def _plans_in_tree(root: object, sha: str) -> set[str]:
 def _meta(root: object, shas: list[str]) -> dict[str, tuple[int, str]]:
     """SHA -> (время %ct, полное сообщение %B) через один `git log --no-walk=unsorted --stdin`."""
     raw = _stdout(
-        root, ("log", "--no-walk=unsorted", "--stdin", "--format=%H%x00%ct%x00%B%x02"), "\n".join(shas) + "\n"
+        root, ("log", "--no-walk=unsorted", "--stdin", "-z", "--format=%H%x00%ct%x00%B"), "\n".join(shas) + "\n"
     )
     meta: dict[str, tuple[int, str]] = {}
-    for record in raw.decode("utf-8", "replace").split("\x02"):
-        if record.strip():
-            sha, ts, message = record.lstrip("\n").split("\x00", 2)
-            meta[sha] = (int(ts), message)
+    fields = iter(raw.decode("utf-8", "replace").removesuffix("\0").split("\0"))
+    for sha, ts, message in zip(fields, fields, fields, strict=True):
+        meta[sha] = (int(ts), message)
     return meta
+
+
+def _commit_message_details(message: str) -> dict:
+    lines = message.strip().splitlines()
+    first_blank = next((i for i, line in enumerate(lines) if not line.strip()), len(lines))
+    trailers: dict[str, list[str]] = defaultdict(list)
+    if first_blank < len(lines):
+        last_blank = max(i for i, line in enumerate(lines) if not line.strip())
+        key = ""
+        for line in lines[last_blank + 1 :]:
+            if match := _TRAILER.fullmatch(line):
+                key, value = match.groups()
+                trailers[key].append(value.strip())
+            elif key and line.startswith((" ", "\t")):
+                trailers[key][-1] += " " + line.strip()
+            else:
+                trailers.clear()
+                break
+    return {
+        "subject": " ".join(line.strip() for line in lines[:first_blank]),
+        "why": [value for value in trailers["Why"] if value],
+        "tested": [value for value in trailers["Tested"] if value],
+        "decisions": list(dict.fromkeys(value for value in trailers["Decision"] if _DECISION_ID.fullmatch(value))),
+        "task_trailers": _TASK.findall(message),
+        "ref_trailers": _REFS.findall(message),
+    }
+
+
+def read_objects(root: Path, oids: list[str], kind: str) -> dict[str, bytes]:
+    """Read the specified type of Git objects by full ID in one batch, omitting missing objects."""
+    requested = [oid for oid in dict.fromkeys(oids) if _FULL_OBJECT_ID.fullmatch(oid)]
+    if not requested:
+        return {}
+    raw = _stdout(root, ("--no-replace-objects", "cat-file", "--batch"), "\n".join(requested) + "\n")
+    expected_kind = kind.encode("ascii")
+    result: dict[str, bytes] = {}
+    position = 0
+    try:
+        for requested_oid in requested:
+            end = raw.index(b"\n", position)
+            header = raw[position:end]
+            position = end + 1
+            if header.endswith((b" missing", b" ambiguous")):
+                continue
+            oid, object_kind, size = header.split(b" ")
+            end = position + int(size)
+            if raw[end : end + 1] != b"\n":
+                raise ValueError
+            if oid == requested_oid.lower().encode("ascii") and object_kind == expected_kind:
+                result[requested_oid] = raw[position:end]
+            position = end + 1
+    except ValueError:
+        raise AtlasError("atlas: malformed git cat-file response") from None
+    return result
+
+
+def commit_details(root: Path, shas: list[str]) -> dict[str, dict]:
+    """Read requested ordinary commits in one Git batch, omitting unknown SHA, other objects and merges."""
+    result: dict[str, dict] = {}
+    for sha, content in read_objects(root, shas, "commit").items():
+        headers, _, message = content.partition(b"\n\n")
+        if sum(line.startswith(b"parent ") for line in headers.split(b"\n")) <= 1:
+            result[sha] = _commit_message_details(message.decode("utf-8", "replace"))
+    return result
+
+
+def decision_sources(tree: Tree, ids: list[str]) -> dict[str, list[dict]]:
+    """Find every matching ADR heading in DECISIONS.md blobs of the supplied revision."""
+    result: dict[str, list[dict]] = {adr_id: [] for adr_id in ids}
+    if not result:
+        return result
+    paths = sorted(path for path in tree.oids() if PurePosixPath(path).name == "DECISIONS.md" and "\n" not in path)
+    for path, blob in tree.read_many(paths).items():
+        if blob is None:
+            continue
+        fence = ""
+        comment = False
+        for number, line in enumerate(blob.decode("utf-8-sig", "replace").split("\n"), 1):
+            line = line.rstrip("\r")
+            if comment or (not fence and line.lstrip().startswith("<!--")):
+                comment = "-->" not in line
+                continue
+            if marker := _FENCE.match(line):
+                delimiter, tail = marker.groups()
+                if not fence:
+                    fence = delimiter
+                elif delimiter.startswith(fence) and not tail.strip():
+                    fence = ""
+                continue
+            if not fence and (heading := _DECISION_HEADING.match(line)) and heading[1] in result:
+                result[heading[1]].append({"path": path, "line": number})
+    return result
 
 
 def _paths(root: object, shas: list[str]) -> dict[str, list[str]]:
@@ -122,47 +219,59 @@ _PLACE = {
 }
 
 
-def _ref_findings(
+def _ref_paths(
     root: object,
     build: str,
-    shas: list[str],
     tokens: dict[str, list[str]],
-    values: dict[str, list[str]],
+) -> tuple[set[str], set[tuple[str, str]]]:
+    distinct = sorted({t for ts in tokens.values() for t in ts})
+    pairs = [(s, t) for s, refs in tokens.items() for t in refs]
+    answers = _batch_check(root, [f"{build}:{t}" for t in distinct] + [f"{s}:{t}" for s, t in pairs])
+    in_build = {t for t, a in zip(distinct, answers) if not a.endswith(" missing")}
+    in_commit = {pair for pair, a in zip(pairs, answers[len(distinct) :]) if not a.endswith(" missing")}
+    return in_build, in_commit
+
+
+def _ref_findings(
+    root: object,
+    tokens: dict[str, list[str]],
+    values: dict[str, list[tuple[str, str]]],
     slugs: set[str],
     tasks: set[str],
+    in_build: set[str],
+    in_commit: set[tuple[str, str]],
 ) -> list[Finding]:
-    """REF_TO_MISSING (blocking) / REF_MOVED (info) по путям Refs и значениям Task; один вызов cat-file."""
-    distinct = sorted({t for ts in tokens.values() for t in ts})
-    pairs = [(s, t) for s in shas for t in tokens[s]]
-    answers = _batch_check(root, [f"{build}:{t}" for t in distinct] + [f"{s}:{t}" for s, t in pairs])
-    in_build = {t: not a.endswith(" missing") for t, a in zip(distinct, answers)}
-    in_commit = {pair: not a.endswith(" missing") for pair, a in zip(pairs, answers[len(distinct) :])}
+    """REF_TO_MISSING (blocking) / REF_MOVED (info) по путям Refs и значениям Task."""
 
     def make(sha: str, kind: str, state: str, detail: str, subject: str) -> Finding:
         code, level = ("REF_MOVED", "info") if state == "moved" else ("REF_TO_MISSING", "blocking")
         return Finding(code, level, f"commit:{sha}", detail, _PLACE[(kind, state)].format(x=subject), sha)
 
     found: list[Finding] = []
-    for s in shas:
-        for t in tokens[s]:
-            if not in_build[t]:
-                found.append(make(s, "Refs", "moved" if in_commit[(s, t)] else "missing", t, t))
+    for s, refs in tokens.items():
+        for t in refs:
+            if t not in in_build:
+                found.append(make(s, "Refs", "moved" if (s, t) in in_commit else "missing", t, t))
         local: set[str] | None = None
-        for value in values[s]:
-            slug, _, _ = value.partition("#")
+        for value, resolved in values[s]:
+            slug, _, tid = resolved.partition("#")
             if slug in slugs:
-                if value not in tasks:
-                    msg = f"Task: в плане {slug} нет задачи {value.partition('#')[2]}"
+                if resolved not in tasks:
+                    msg = f"Task: в плане {slug} нет задачи {tid}"
                     found.append(Finding("REF_TO_MISSING", "blocking", f"commit:{s}", value, msg, s))
                 continue
-            local = _plans_in_tree(root, s) if local is None else local
-            found.append(make(s, "Task", "moved" if slug in local else "missing", value, slug))
+            if slug.startswith("plans/"):
+                present = not _batch_check(root, [f"{s}:{slug}"])[0].endswith(" missing")
+            else:
+                local = _plans_in_tree(root, s) if local is None else local
+                present = slug in local
+            found.append(make(s, "Task", "moved" if present else "missing", value, slug))
     return found
 
 
 class CommitsAdapter:
     name = "commits"
-    _BASE = 4
+    _BASE = 5
 
     @property
     def version(self) -> int:
@@ -182,11 +291,37 @@ class CommitsAdapter:
         out = AdapterOutput()
 
         plans, _ = plans_for(ctx.tree)
-        tasks = {f"{slug}#{t['id']}": (plan["path"], t) for slug, plan in plans for t in plan["tasks"]}
+        tasks = {f"{pid}#{t['id']}": (t.get("source", plan["path"]), t) for pid, plan in plans for t in plan["tasks"]}
+        by_slug: dict[str, list[str]] = defaultdict(list)
+        by_path: dict[str, str] = {}
+        path_of = {}
+        task_aliases = {}
+        for pid, plan in plans:
+            path = plan["path"]
+            path_of[pid] = path
+            by_slug[plan_slug(path)].append(pid)
+            by_path[path] = pid
+            if path.endswith("/plan.md"):
+                by_path[path.removesuffix("/plan.md")] = pid
+            if companion := plan.get("companion"):
+                by_path[companion] = pid
+            for alias, (tid, _) in plan["task_aliases"].items():
+                task_aliases[f"{pid}#{alias}"] = f"{pid}#{tid}"
+
+        def candidate(key: str, short: str, sha: str, value: str) -> str | None:
+            if key in by_path:
+                return by_path[key]
+            candidates = by_slug.get(short, [])
+            if len(candidates) > 1:
+                message = f"Ссылка {value} неоднозначна: {', '.join(candidates)}"
+                out.findings.append(Finding("REF_AMBIGUOUS", "warning", f"commit:{sha}", value, message, sha))
+                return None
+            return candidates[0] if candidates else key
+
         done = {tid: (path, (t.get("ref") or "").strip()) for tid, (path, t) in tasks.items() if t["status"] == "done"}
-        resolved = _resolve_hashes(root, sorted({ref for _, ref in done.values() if ref}))
-        order.update(dict.fromkeys(s for s in resolved.values() if _SHA.match(s)))
-        ancestors = set(_lines(root, "rev-list", sha)) if any(_SHA.match(s) for s in resolved.values()) else set()
+        hashes = _resolve_hashes(root, sorted({ref for _, ref in done.values() if ref}))
+        order.update(dict.fromkeys(s for s in hashes.values() if _SHA.match(s)))
+        ancestors = set(_lines(root, "rev-list", sha)) if any(_SHA.match(s) for s in hashes.values()) else set()
 
         shas = list(order)
         authors = _lines(root, "rev-list", "--no-merges", sha)  # трейлеры: все предки без слияний
@@ -194,23 +329,54 @@ class CommitsAdapter:
         trailered = [s for s in authors if s not in order and (_REFS.search(meta[s][1]) or _TASK.search(meta[s][1]))]
         out.nodes = [Node("commit", s, None, None, meta[s][0]) for s in [*shas, *trailered]]
 
-        implements: dict[str, list[str]] = defaultdict(list)  # task id -> SHA коммитов, как есть в сообщениях
+        implements: dict[str, list[str]] = defaultdict(list)  # ID задачи реестра -> SHA коммитов
         tokens: dict[str, list[str]] = {}  # SHA -> токены `plans/…` из Refs, без повторов
-        values: dict[str, list[str]] = {}  # SHA -> значения Task с `#` и непустыми частями, без повторов
+        values: dict[str, list[tuple[str, str]]] = {}  # SHA -> исходный и разрешённый адреса Task
         for s in authors:
-            message = meta[s][1]
-            found = (t.rstrip(".") for v in _REFS.findall(message) for t in _TOKEN.findall(v))
+            found = (t.rstrip(".") for v in _REFS.findall(meta[s][1]) for t in _TOKEN.findall(v))
             tokens[s] = list(dict.fromkeys(found))
-            for slug in filter(None, dict.fromkeys(_plan_slug(t) for t in tokens[s])):
-                out.edges.append(Edge("refs", f"commit:{s}", f"plan:{slug}", "trailer:Refs"))
+        in_build, in_commit = _ref_paths(root, sha, tokens)
+        for s in authors:
+            refs = set()
+            for token in tokens[s]:
+                if not token.endswith(".md"):
+                    continue
+                if token in by_path:
+                    refs.add(by_path[token])
+                    continue
+                owner = next((by_path[str(p)] for p in PurePosixPath(token).parents if str(p) in by_path), None)
+                if owner:
+                    refs.add(owner)
+                    continue
+                name = _source_name(token)
+                short = _DATE_PREFIX.sub("", name)
+                pid = candidate(short, short, s, token)
+                if pid is None:
+                    continue
+                current = path_of.get(pid)
+                if current and name != _source_name(current):
+                    # Старые недатированные планы получали дату при архивировании.
+                    if name != short or not current.startswith("plans/_archive/"):
+                        refs.add(token)
+                        continue
+                refs.add(pid)
+            out.edges.extend(Edge("refs", f"commit:{s}", f"plan:{pid}", "trailer:Refs") for pid in sorted(refs))
             values[s] = []
-            for value in dict.fromkeys(_TASK.findall(message)):
+            for value in dict.fromkeys(_TASK.findall(meta[s][1])):
                 slug_part, sep, id_part = value.partition("#")
                 if sep and slug_part and id_part:
-                    out.edges.append(Edge("implements", f"commit:{s}", f"task:{value}", "trailer:Task"))
-                    implements[value].append(s)
-                    values[s].append(value)
-        out.findings.extend(_ref_findings(root, sha, authors, tokens, values, {slug for slug, _ in plans}, set(tasks)))
+                    short = "" if slug_part.startswith("plans/") else slug_part
+                    if (pid := candidate(slug_part, short, s, value)) is None:
+                        continue
+                    target = f"{pid}#{id_part}"
+                    resolved = task_aliases.get(target, target)
+                    if s not in implements[resolved]:
+                        out.edges.append(Edge("implements", f"commit:{s}", f"task:{resolved}", "trailer:Task"))
+                        implements[resolved].append(s)
+                    values[s].append((value, resolved))
+        out.findings.extend(
+            _ref_findings(root, tokens, values, {pid for pid, _ in plans}, set(tasks), in_build, in_commit)
+        )
 
         modules = modules_for(ctx.tree)
         paths = _paths(root, shas)
@@ -230,7 +396,7 @@ class CommitsAdapter:
                         )
                     )
                 continue
-            found = resolved[ref]
+            found = hashes[ref]
             target = found if _SHA.match(found) else None
             if target is not None:
                 out.edges.append(Edge("done_by", f"task:{tid}", f"commit:{target}", "plan-line"))

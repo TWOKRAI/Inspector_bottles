@@ -210,7 +210,8 @@ def test_pack_without_commits_takes_modules_from_the_task_text(
         "Находки по модулям (1):",
         "  info INTERFACE_WITHOUT_TEST interface:m:IM -",
         "Другие планы по модулям:",
-        "  m: beta — 1: 1.1",
+        "  m · Открытые задачи: нет",
+        f"  m · Связанные планы (1): beta (0/1, Refs: {repo.head[:7]})",
     ]
 
 
@@ -224,7 +225,11 @@ def test_pack_text_tokens_id_ambiguous_path_and_continuation(
     assert "m" in modules.split(" (")[0] and "n" in modules.split(" (")[0]
     assert "Файлы-кандидаты в FILES (0):" in ids  # токены-идентификаторы дают модули, но не файлы
     others = ids.index("Другие планы по модулям:")
-    assert ids[others + 1 : others + 3] == ["  m: beta — 1: 1.1", "  n: —"]
+    assert ids[others + 1 : others + 4] == [
+        "  m · Открытые задачи: нет",
+        f"  m · Связанные планы (1): beta (0/1, Refs: {repo.head[:7]})",
+        "  n: —",
+    ]
 
     ambiguous = lines_of(atlas(repo, "pack", "alpha#1.5", *REFS))
     start = ambiguous.index("Файлы-кандидаты в FILES (2):")
@@ -283,7 +288,7 @@ def test_pack_on_the_pin_for_a_task_without_commits(pinned: GitRepo, atlas: Any)
         "  warning P2_DOCSTRING module:config_module ConfigManager.shutdown",
     ]
     others = lines.index("Другие планы по модулям:")
-    assert lines[others + 1].startswith("  config_module: ")
+    assert lines[others + 1].startswith("  config_module · Открытые задачи")
     assert not any(line.startswith("Модули: router_module") for line in lines)
 
 
