@@ -1,0 +1,83 @@
+--- a/Plugins/hub/device_hub/operation_publisher.py
++++ b/Plugins/hub/device_hub/operation_publisher.py
+@@ -193,7 +193,14 @@
+                 start = time.perf_counter()
+                 next_tick = start + self.PERIOD - ((start - self._phase) % self.PERIOD)
+                 self.publish_once()
+-                self._wake.wait(max(0.0, next_tick - time.perf_counter()))
++                with self._lock:
++                    delay = max(0.0, next_tick - time.perf_counter())
++                    if self._gate.accepting:
++                        # Оставить время на свежее чтение до срока действующего допуска.
++                        # При близком сроке половина READ_TIMEOUT даёт издателю время обновить уровень.
++                        remaining = self._until - time.monotonic()
++                        delay = min(delay, max(self.READ_TIMEOUT / 2, remaining - self.READ_TIMEOUT))
++                self._wake.wait(delay)
+         except Exception as exc:
+             failure = exc
+         finally:
+--- a/Plugins/processing/word_layout/outcomes.py
++++ b/Plugins/processing/word_layout/outcomes.py
+@@ -270,6 +270,7 @@
+         if m is None and self._committed == (change_id, self.arm):
+             return {
+                 "phase": "committed",
++                "arm": self.arm,
+                 "drained": False,
+                 "paused": False,
+                 "ready": self.ready(now),
+--- a/Plugins/processing/word_layout/plugin.py
++++ b/Plugins/processing/word_layout/plugin.py
+@@ -114,7 +114,7 @@
+         Port(name="frame", dtype="image/bgr", shape="(H, W, 3)", optional=True, description="Кадр (pass-through)"),
+     ]
+ 
+-    commands: dict[str, str] = {"reset_word": "cmd_reset"}
++    commands: dict[str, str] = {"reset_word": "cmd_reset", "operation_recovery": "cmd_recovery"}
+     register_class = WordLayoutRegisters
+ 
+     @classmethod
+@@ -152,6 +152,7 @@
+         self._assembler: WordAssembler | None = None
+         self._requested_sig = None
+         self._needs_clearance = False
++        self._cold_recovery = ""
+         self._recovery_id = ""
+         self._recovery_version = None
+         self._blocked_trigger = False
+@@ -520,6 +521,35 @@
+         self._assembler = None
+         self._ensure_assembler(self._own_word, self._word_src)
+         self._sync_progress()
++
++    def cmd_recovery(self, data: dict) -> dict:
++        """Привязать штатную сверку площадки к прерванной смене PM."""
++        with self._lock:
++            p = self._progress
++            change_id = data.get("change_id")
++            step = data.get("step")
++            if (
++                self._closed
++                or not p.paused
++                or p.migration
++                or p.subject != data.get("subject")
++                or not isinstance(change_id, str)
++                or not change_id
++                or step not in ("prepare", "status")
++            ):
++                return {"status": "error"}
++            if step == "prepare" and self._cold_recovery != change_id:
++                self._invalidate_clearance()
++                self._cold_recovery = change_id
++                p.last_recovery_id = ""
++                p.block("operation.interrupted")
++                self._sync_progress()
++                self._wake.set()
++            if self._cold_recovery != change_id:
++                return {"status": "error"}
++            ready = p.can_start(time.time()) and not any(p.source_changed(role) for role in p.cursors)
++            receipt = p.last_recovery_id if ready else ""
++            return {"status": "ok", "owner": p.owner, "recovery_id": receipt}
+ 
+     def cmd_reset(self, _data: dict) -> dict:
+         with self._lock:

@@ -26,7 +26,7 @@ class _Tickets(_Line):
 
 def _stand(path):
     line = _Tickets()
-    line.pm = DeviceChanges(line.pm._pm, manifest_path=path, timeout=5)
+    line.pm = DeviceChanges(line.pm._pm, manifest_path=path, timeout=5, admit_hot=line.admit_hot)
     return line
 
 
@@ -208,6 +208,7 @@ def _ticket_owner(path, gate, boundary):
         assert pm.operation(_message(state)) == {"status": "ok"}
         pause("reserved")
         ctx = SimpleNamespace(
+            config={},
             process_name="hub",
             run_requested=True,
             router_manager=SimpleNamespace(request=request, send_async=lambda msg: pm.operation(msg)),

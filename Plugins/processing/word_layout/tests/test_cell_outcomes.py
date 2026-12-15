@@ -213,7 +213,7 @@ def test_reader_memory_error_holds_open_job_without_next_frame(operation):
     state.subscribe = lambda path, *args, **kwargs: path
     state.is_subscription_confirmed = lambda key: True
     state.unsubscribe = lambda *args, **kwargs: True
-    state.get = exhausted
+    state.get_many = exhausted
     layout._ctx.health.report_error = lambda exc, **fields: failures.append(fields)
     layout._result_loop(threading.Event(), threading.Event())
     assert layout._reg.cells == "!" and layout._reg.in_flight == 0
@@ -292,24 +292,158 @@ def test_tick_applies_available_execution_before_expiry(monkeypatch, offset):
     p.pending[key].deadline = start + offset
     reads = []
 
-    def read(role, *args, **kwargs):
-        reads.append(role)
-        if role == "execution":
-            clock.now += 0.02
-            assert "robot_job" not in _feed(layout, _disc("М", 2))
-            layout.migration_status("probe")
-            assert key in p.pending and not p.blocked
-        return layout._test_sources[role].snapshot(time.time(), **header, accepting=True, active=[])
+    def read(paths, *, timeout):
+        reads.append((tuple(paths), timeout))
+        clock.now += 0.02
+        assert "robot_job" not in _feed(layout, _disc("М", 2))
+        layout.migration_status("probe")
+        assert key in p.pending and not p.blocked
+        return {
+            role: layout._test_sources[role].snapshot(time.time(), **header, accepting=True, active=[])
+            for role in paths
+        }
 
-    monkeypatch.setattr(state, "get", read, raising=False)
+    monkeypatch.setattr(state, "get_many", read, raising=False)
     monkeypatch.setattr(state, "set", lambda *args: stop.set(), raising=False)
     layout._read_results(stop, dict(execution="execution", transfer="transfer"), "owner")
-    assert reads == ["execution", "transfer"]
+    assert reads == [(("execution", "transfer"), 0.08)]
     assert state.last()["cells"] == "#" and not state.last()["recovery_required"]
 
 
+@pytest.mark.parametrize("expired", ["execution", "transfer"])
+def test_fresh_pair_after_expiry_proves_done_but_cannot_reopen_admission(monkeypatch, expired):
+    layout, _, state = _make("МИ")
+    first, second = [_feed(layout, _disc(ch, i))["robot_job"]["job_id"] for i, ch in enumerate("МИ", 1)]
+    p = layout._progress
+    header = dict(owner=p.owner, arm=p.arm, run_token=p.token)
+    layout._test_sources["execution"].append(
+        dict(header, subject=p.subject, op="enqueue_job", job_id=first, stage="done", cmd_seq=17)
+    )
+    now = time.time()
+    p.headers[expired]["ts"] = now - 0.401
+    monkeypatch.setattr(plugin, "time", SimpleNamespace(time=lambda: now, monotonic=time.monotonic))
+    for _ in range(2):
+        layout._receive_windows(
+            {
+                role: window.snapshot(now, **header, accepting=True, active=[])
+                for role, window in layout._test_sources.items()
+            }
+        )
+        level = p.level(now, layout._assembler)[0]
+        assert not level["enabled"] and not level["ready_for_jobs"]
+    layout._publish_state()
+    assert state.last()["cells"] == "#!"
+    assert p.fault == "window.stale" and p.fault_job == second and not p.pending
+
+
+def test_missing_snapshot_advances_next_cycle_without_retry_or_extending_lease(monkeypatch):
+    layout, state, _ = _reserve("enqueue_job")
+    p = layout._progress
+    clock = SimpleNamespace(now=time.time())
+    offset = clock.now - time.monotonic()
+    deadline = clock.now + 0.2
+    p.headers["transfer"]["ts"] = deadline - 0.4
+    monkeypatch.setattr(plugin, "time", SimpleNamespace(time=lambda: clock.now, monotonic=lambda: clock.now - offset))
+    stop = threading.Event()
+    reads, levels = [], []
+
+    def read(paths, *, timeout):
+        reads.append(clock.now)
+        if len(reads) == 1:
+            clock.now += timeout
+            return {}
+        clock.now += 0.05
+        return {
+            role: window.snapshot(clock.now, owner=p.owner, arm=p.arm, run_token=p.token, accepting=True, active=[])
+            for role, window in layout._test_sources.items()
+        }
+
+    def publish_level(path, value):
+        levels.append(value[0]["ready_for_jobs"])
+        if len(levels) == 2:
+            stop.set()
+
+    monkeypatch.setattr(layout._wake, "wait", lambda delay: setattr(clock, "now", clock.now + delay))
+    monkeypatch.setattr(state, "get_many", read, raising=False)
+    monkeypatch.setattr(state, "set", publish_level, raising=False)
+    layout._read_results(stop, dict(execution="execution", transfer="transfer"), "owner")
+    assert levels == [True, True] and len(reads) == 2
+    assert reads[1] - reads[0] == pytest.approx(0.08, abs=1e-6)
+    assert reads[1] < deadline - 0.05
+
+
+def test_slow_timeout_consumes_minimum_poll_interval(monkeypatch):
+    """После первого снимка старшему окну 173 мс, как в трассе bin07."""
+    layout, state, _ = _reserve("enqueue_job")
+    p = layout._progress
+    clock = SimpleNamespace(now=time.time())
+    offset = clock.now - time.monotonic()
+    monkeypatch.setattr(plugin, "time", SimpleNamespace(time=lambda: clock.now, monotonic=lambda: clock.now - offset))
+    stop = threading.Event()
+    levels = []
+    start = clock.now
+
+    def read(paths, *, timeout):
+        if len(levels) == 1:
+            clock.now += timeout + 0.004
+            return {}
+        if levels:
+            clock.now += 0.053
+        return {
+            role: window.snapshot(
+                clock.now - (0.173 if not levels and role == "transfer" else 0),
+                owner=p.owner,
+                arm=p.arm,
+                run_token=p.token,
+                accepting=True,
+                active=[],
+            )
+            for role, window in layout._test_sources.items()
+        }
+
+    def publish(path, value):
+        levels.append(value[0]["ready_for_jobs"])
+        if len(levels) == 3:
+            stop.set()
+
+    def wait(delay):
+        if not stop.is_set():
+            clock.now += delay + 0.006
+
+    monkeypatch.setattr(layout._wake, "wait", wait)
+    monkeypatch.setattr(state, "get_many", read, raising=False)
+    monkeypatch.setattr(state, "set", publish, raising=False)
+    layout._read_results(stop, dict(execution="execution", transfer="transfer"), "owner")
+    assert levels == [True, True, True]
+    assert clock.now < start + 0.227
+
+
+@pytest.mark.parametrize("changed", ["execution", "transfer"])
+def test_epoch_change_after_read_prevents_owner_publication_and_forwarding(monkeypatch, changed):
+    layout, state, key = _reserve("enqueue_job")
+    p = layout._progress
+    stop = threading.Event()
+    levels = []
+
+    def replace_source():
+        assert p.can_forward(time.time(), {key})
+        p.note_publication(changed, [{"epoch": "replacement"}])
+        assert not p.can_forward(time.time(), {key}) and not p.ready(time.time())
+
+    def publish_level(path, value):
+        levels.append(value[0])
+        stop.set()
+
+    monkeypatch.setattr(layout, "_observe_release", replace_source)
+    monkeypatch.setattr(state, "get_many", lambda paths, **kwargs: {}, raising=False)
+    monkeypatch.setattr(state, "set", publish_level, raising=False)
+    layout._read_results(stop, dict(execution="execution", transfer="transfer"), "owner")
+    assert not levels[0]["enabled"] and not levels[0]["ready_for_jobs"]
+    assert p.blocked and state.last()["cells"] == "!"
+
+
 @pytest.mark.parametrize("operation", ["enqueue_job", "return_job"])
-@pytest.mark.parametrize("missing", ["execution", "transfer"])
+@pytest.mark.parametrize("missing", ["execution", "transfer", "both"])
 def test_silent_publisher_holds_unresolved_job_after_two_ticks(monkeypatch, operation, missing):
     layout, state, key = _reserve(operation)
     p = layout._progress
@@ -322,14 +456,16 @@ def test_silent_publisher_holds_unresolved_job_after_two_ticks(monkeypatch, oper
     monkeypatch.setattr(plugin, "time", SimpleNamespace(time=lambda: clock.now, monotonic=time.monotonic))
     stop = threading.Event()
 
-    def read(role, *args, **kwargs):
-        if role == missing:
-            return None
-        return layout._test_sources[role].snapshot(
-            clock.now, owner=p.owner, arm=p.arm, run_token=p.token, accepting=True, active=[]
-        )
+    def read(paths, *, timeout):
+        return {
+            role: layout._test_sources[role].snapshot(
+                clock.now, owner=p.owner, arm=p.arm, run_token=p.token, accepting=True, active=[]
+            )
+            for role in paths
+            if missing not in (role, "both")
+        }
 
-    monkeypatch.setattr(state, "get", read, raising=False)
+    monkeypatch.setattr(state, "get_many", read, raising=False)
     monkeypatch.setattr(state, "set", lambda *args: stop.set(), raising=False)
     paths = dict(execution="execution", transfer="transfer")
     layout._read_results(stop, paths, "owner")

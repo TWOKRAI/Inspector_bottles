@@ -142,7 +142,6 @@ def _resolve_operation_routes(raw, effective, device_kinds) -> list[tuple[dict, 
     if not producers:
         return []
     hubs = [(proc, pl) for proc, pl in plugins if pl.get("plugin_name") == "device_hub"]
-    # При горячей активации используется сам рецепт, без дополнений из фундамента.
     if len(hubs) != 1:
         reject("нужен один получатель device_hub")
     hub_process, hub = hubs[0]

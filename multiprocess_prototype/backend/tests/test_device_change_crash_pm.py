@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import multiprocessing
 import sys
+import threading
 import time
 from uuid import uuid4
 
@@ -164,6 +165,125 @@ def test_pm_death_requires_reconciliation_before_cold_start(tmp_path, monkeypatc
         assert paused._request(pm, "device_list", {"sync_status": True})["device_sync"]["boot"] != disk["boot"]
     issued = (tmp_path / "issued.txt").read_text(encoding="utf-8").splitlines()
     assert len(issued) == (1 if phase == "drain" else 3)
+
+
+def test_cold_hold_reconciles_then_requires_separate_start(tmp_path, monkeypatch):
+    key = uuid4().hex
+    _interrupt(tmp_path, "drain", key)
+    checkpoint = ManifestStore(tmp_path / "app.yaml")
+    before = checkpoint.read_checkpoint("device_change")
+    issued = (tmp_path / "issued.txt").read_bytes()
+    paused._simulation(tmp_path, monkeypatch, journal=True)
+    config = {"run_gate": False, "run_autostart": True}
+    with line._line(tmp_path, monkeypatch, journal=True, pm_config=config) as (pm, store):
+        assert _wait_until(lambda: pm._run_snapshot()[0].value == "ready", 12), pm._run_detail_snapshot()
+        assert _wait_until(lambda: line._agreed(store, False), 4), line._windows(store)
+        assert pm._cmd_system_run_start()["error"] == "device_change_pending"
+
+        def reconcile(data=None, **kwargs):
+            replies = []
+            delivered = threading.Event()
+
+            def receive(reply):
+                replies.append(reply)
+                delivered.set()
+
+            pm.command_manager.handle_command(
+                {"command": "device_change.reconcile", "data": {**(data or {}), **kwargs}}, reply=receive
+            )
+            assert delivered.wait(5)
+            return replies[0]
+
+        prepared = reconcile(step="prepare", change_id=key)
+        assert prepared["success"] and prepared["phase"] == "hold", prepared
+        keys = before["reservations"]["rv2"]
+        assert prepared["outcomes"] == {"rv2": dict.fromkeys(keys, "unknown")}
+        confirmation = dict(
+            step="confirm",
+            change_id=key,
+            hub=prepared["hub"],
+            outcomes={"rv2": dict.fromkeys(keys, "cleared")},
+            routes=prepared["routes"],
+        )
+        assert not reconcile(confirmation)["success"]
+        assert _wait_until(lambda: store.get(line._LAYOUT + ".recovery_id"), 8), (
+            store.get(line._LAYOUT),
+            line._windows(store),
+            pm._run_detail_snapshot(),
+        )
+        layout = store.get(line._LAYOUT)
+        reset = {name: layout[name] for name in ("generation", "request_id", "recovery_id")}
+        reset.update(owner=prepared["routes"]["rv2"]["owner"], cleared=True)
+        reply = pm.router_manager.request(
+            dict(type="command", command="reset_word", sender=pm.name, targets=["sorting"], data=reset), timeout=3
+        )
+        assert reply["result"]["status"] == "pending", reply
+        assert _wait_until(lambda: store.get(line._LAYOUT + ".last_recovery_id") == reset["recovery_id"], 6)
+        confirmation["routes"]["rv2"]["recovery_id"] = reset["recovery_id"]
+        assert not reconcile(confirmation)["success"]
+        assert (tmp_path / "issued.txt").read_bytes() == issued
+        park = paused._request(pm, "robot_park_all", {"timeout_s": 2})
+        assert park["status"] == "ok", park
+        servo = paused._request(pm, "robot_servo", {"device_id": "rv2", "on": True})
+        assert servo["status"] == "ok", servo
+        assert _wait_until(lambda: pm._run_snapshot()[0].value == "ready", 6), pm._run_detail_snapshot()
+        assert not reconcile(dict(confirmation, outcomes={}))["success"]
+        assert not reconcile(dict(confirmation, hub=dict(prepared["hub"], revision="old")))["success"]
+        save = pm._device_changes._checkpoint.save
+
+        def lose_generation(record):
+            save(record)
+            if record["phase"] == "reconciled":
+                pm._instance_restarts["station"] = pm._instance_restarts.get("station", 0) + 1
+
+        with monkeypatch.context() as patch:
+            patch.setattr(pm._device_changes._checkpoint, "save", lose_generation)
+            assert not reconcile(confirmation)["success"]
+        assert checkpoint.read_checkpoint("device_change")["phase"] == "hold"
+        assert not pm._run_event.is_set()
+        result = reconcile(confirmation)
+        assert result["success"] and result["phase"] == "reconciled", result
+        assert reconcile(confirmation) == result
+        saved = checkpoint.read_checkpoint("device_change")
+        assert saved["reservations"] == before["reservations"]
+        assert saved["resolution"]["outcomes"] == confirmation["outcomes"]
+        assert pm._device_changes._checkpoint.recover() == saved
+        assert not pm._run_event.is_set()
+        token = line._start(pm, store)
+        stale = dict(
+            device_id="rv2",
+            job_id=keys[0],
+            run_token=token,
+            char="М",
+            slot=0,
+            x_mm=300.0,
+            y_mm=-250.0,
+            place_x=450.0,
+            place_y=-300.0,
+            e_capture=0,
+        )
+        reply = pm.router_manager.request(
+            dict(
+                type="command",
+                command="robot_enqueue_job",
+                origin="line",
+                sender="sorting",
+                reply_to=pm.name,
+                targets=["station"],
+                data=stale,
+            ),
+            timeout=3,
+        )
+        assert reply.get("result", {}).get("reason_code") == "operation.key_invalid", reply
+        assert (tmp_path / "issued.txt").read_bytes() == issued
+        line._feed_disc(pm, "М", 2)
+        assert _wait_until(lambda: (tmp_path / "issued.txt").read_bytes() != issued, 4)
+        assert _wait_until(lambda: store.get(line._LAYOUT + ".slots_filled") == 1, 5)
+
+    with line._line(tmp_path, monkeypatch, journal=True, pm_config=config) as (pm, _):
+        assert _wait_until(lambda: pm._run_snapshot()[0].value == "ready", 12), pm._run_detail_snapshot()
+        assert pm._device_changes.get(change_id=key)["phase"] == "reconciled"
+        assert pm._run_gate and not pm._run_event.is_set()
 
 
 def _assert_release_operations(state, tmp_path, issue, revision):

@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from multiprocessing.connection import wait
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from ...channel_routing_module import ChannelRoutingManager
@@ -1421,6 +1422,28 @@ class RouterManager(ChannelRoutingManager):
     # RECEIVE
     # ================================================================
 
+    @property
+    def last_receive_had_input(self) -> bool:
+        """Были ли пакеты во внешнем receive текущего потока, включая ответы request."""
+        return getattr(self._recv_local, "had_input", False)
+
+    def wait_for_input(self, timeout: float, *, channel_types: list[str]) -> bool | None:
+        """Дождаться данных без чтения. None означает, что требуется обычный опрос."""
+        selected = self._selected_channels(True, channel_types)
+        if not selected:
+            return None
+        with self._stash_lock:
+            if any(self._inbound_stash.get(name) for name, _ in selected):
+                return True
+        readers = [channel.input_connection if isinstance(channel, QueueChannel) else None for _, channel in selected]
+        if any(reader is None for reader in readers):
+            return None
+        try:
+            return bool(wait(list(dict.fromkeys(readers)), timeout=timeout))
+        except (OSError, ValueError):
+            # Канал мог закрыться между снимком реестра и ожиданием.
+            return None
+
     def receive(
         self,
         timeout: float = 0.0,
@@ -1464,6 +1487,9 @@ class RouterManager(ChannelRoutingManager):
                 input_channels_only=input_channels_only,
                 channel_types=channel_types,
             )
+            if depth == 0:
+                # Вложенный receive и опрос data другим потоком не меняют этот признак.
+                local.had_input = bool(raw)
             result = []
 
             for msg_dict in raw:

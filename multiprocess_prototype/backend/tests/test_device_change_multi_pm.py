@@ -383,3 +383,8 @@ def test_missing_new_tick_worker_blocks_joint_release(tmp_path, monkeypatch):
         assert _wait_until(lambda: pm._run_snapshot()[0].value != "running" and line._agreed(store, False), 5)
         assert not _windows(store, True)[0]["ready_for_jobs"]
         assert pm._cmd_system_run_start()["error"] == "device_change_pending"
+        hub = pm.live_process_config("station")["config"]["plugins"][0]["config"]
+        assert hub["recipe_revision"] == result["device_sync"]["revision"]
+        assert hub["recipe_devices"] == target["devices"]
+        state = pm._device_changes.get(change_id=result["device_sync"]["change_id"])
+        assert state["restart_fingerprint"] and not state.get("release_authorized")

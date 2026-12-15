@@ -94,6 +94,11 @@ proxy.merge("cameras.0.config", {"resolution": "1080p", "codec": "h264"})
 fps = proxy.get("cameras.0.fps")
 subtree = proxy.get_subtree("cameras.0")
 
+# Одна серверная ревизия, без чтения и обновления кэша подписок.
+values = proxy.get_many(["cameras.0.fps", "cameras.1.fps"], timeout=0.08)
+# Ключи — точные пути. Отсутствующие пропускаются, явный None сохраняется.
+# При потере ответа результат пуст. Пустой список путей не вызывает IPC.
+
 # Подписка на изменения
 def on_config_changed(deltas):
     for delta in deltas:

@@ -6,13 +6,99 @@ from copy import deepcopy
 from hashlib import sha256
 from uuid import uuid4
 
-from multiprocess_framework.modules.app_module import ManifestStore
+import yaml
 
-__all__ = ["ChangeCheckpoint", "snapshot", "operation_update", "unresolved"]
+from multiprocess_framework.modules.app_module import ManifestStore
+from multiprocess_framework.modules.process_module.generic.plugin_orchestrator import PluginOrchestrator
+from Services.device_hub.operation_gate import ordered_key_number
+
+__all__ = [
+    "ChangeCheckpoint",
+    "RECOVERABLE_PHASES",
+    "snapshot",
+    "operation_update",
+    "recovery_keys",
+    "restart_fingerprint",
+    "validate_resolution",
+    "unresolved",
+]
+
+RECOVERABLE_PHASES = frozenset({"preparing", "drain", "boundary", "install", "commit", "release", "applied", "hold"})
+
+
+def restart_fingerprint(plugin: dict) -> str:
+    """Отпечаток класса и конфига хаба в форме запуска."""
+    config = PluginOrchestrator._extract_plugin_config(plugin)
+    config.pop("recipe_revision", None)
+    settings = {"plugin_class": plugin.get("plugin_class"), "config": config}
+    try:
+        encoded = yaml.safe_dump(settings, sort_keys=True).encode("utf-8")
+    except yaml.YAMLError as exc:
+        raise ValueError("Настройки хаба не удалось представить в YAML") from exc
+    return sha256(encoded).hexdigest()
 
 
 def unresolved(state: dict) -> bool:
-    return any(row["outcome"] == "unknown" for row in state.get("operations", ()))
+    return state.get("phase") != "reconciled" and any(
+        row["outcome"] == "unknown" for row in state.get("operations", ())
+    )
+
+
+def recovery_keys(state: dict) -> dict[str, dict[str, str]]:
+    """Исходы на диске вместе с ключами, зарезервированными до смены."""
+    routes = state["hub_routes"]
+    if not isinstance(routes, dict) or not routes or len(routes) != len(set(routes.values())):
+        raise ValueError("Нет однозначной группы сверки")
+    keys: dict[str, dict[str, str]] = {}
+    for subject, reservations in state.get("reservations", {}).items():
+        owner = state["owners"][subject]
+        if subject not in routes or any(ordered_key_number(key, owner) is None for key in reservations):
+            raise ValueError("Не подтверждена принадлежность резервов")
+        keys[subject] = dict.fromkeys(reservations, "unknown")
+    for row in state.get("operations", ()):
+        if (
+            row["subject"] not in routes
+            or row["op"] not in {"enqueue_job", "return_job"}
+            or row["result_key"] != "job_id"
+            or ordered_key_number(row["key"], row["owner"]) is None
+        ):
+            raise ValueError("Нет защиты от повтора для ключа задания")
+        keys.setdefault(row["subject"], {})[row["key"]] = row["outcome"]
+    return {subject: outcomes for subject, outcomes in keys.items() if outcomes}
+
+
+def validate_resolution(state: dict, resolution: dict) -> None:
+    """Сверка сохраняет исходные факты и явное решение по каждому ключу."""
+    hub = resolution["hub"]
+    if (
+        not isinstance(hub, dict)
+        or set(hub) != {"boot", "revision"}
+        or not all(type(value) is str and value for value in hub.values())
+        or hub["boot"] == state["boot"]
+    ):
+        raise ValueError("Требуется ревизия нового поколения хаба")
+    keys = recovery_keys(state)
+    receipts, outcomes = resolution["routes"], resolution["outcomes"]
+    if not isinstance(receipts, dict) or set(receipts) != set(state["hub_routes"]):
+        raise ValueError("Требуется подтверждение каждого маршрута")
+    if not isinstance(outcomes, dict) or set(outcomes) != set(keys):
+        raise ValueError("Требуется сверка каждого задания")
+    old_owners = state.get("owners", {})
+    for subject, receipt in receipts.items():
+        if (
+            not isinstance(receipt, dict)
+            or not all(type(receipt.get(field)) is str and receipt[field] for field in ("owner", "recovery_id"))
+            or receipt["owner"] == old_owners.get(subject)
+        ):
+            raise ValueError("Сверка относится к прежнему владельцу")
+    for subject, known in keys.items():
+        confirmed = outcomes[subject]
+        if not isinstance(confirmed, dict) or confirmed.keys() != known.keys():
+            raise ValueError("Требуется сверка каждого задания")
+        for key, outcome in known.items():
+            allowed = ("done", "cancelled", "refused", "cleared") if outcome == "unknown" else (outcome,)
+            if confirmed[key] not in allowed:
+                raise ValueError(f"{subject}: противоречивый исход задания {key}")
 
 
 def _validate_operation(state, row):
@@ -73,12 +159,22 @@ def operation_update(state: dict, request: dict) -> list:
 
 
 def snapshot(state: dict) -> dict:
-    """Не сохранять настройки, адреса подключения и срок с монотонных часов другого процесса."""
-    return deepcopy({key: value for key, value in state.items() if key not in {"devices", "deadline"}})
+    """Снимок решения без настроек устройств и локальных свидетельств допуска."""
+    ephemeral = {"devices", "deadline", "run_since", "topology_generations"}
+    return deepcopy({key: value for key, value in state.items() if key not in ephemeral})
 
 
 def _terminal(record: dict) -> bool:
     """Согласованы ли решение, режим работы и фактические границы операции."""
+    if record["phase"] == "reconciled":
+        if (
+            "execution" in record
+            or "release_authorized" in record
+            or record.get("interrupted_phase") not in RECOVERABLE_PHASES
+        ):
+            return False
+        validate_resolution(record, record["resolution"])
+        return True
     running = record.get("running")
     # Даже известный итог привода не доказывает, что владелец успел сверить площадку.
     if type(running) is not bool or "execution" in record or record.get("operations"):
@@ -135,9 +231,12 @@ class ChangeCheckpoint:
                 or len({(r["subject"], r["key"]) for r in rows}) != len(rows)
             ):
                 raise ValueError("Повреждён список обязательств")
+            if rows and (
+                record["running"] is not True
+                or (phase != "reconciled" and record.get("release_authorized") is not True)
+            ):
+                raise ValueError("Нет разрешения выдачи")
             for row in rows:
-                if record["release_authorized"] is not True or record["running"] is not True:
-                    raise ValueError("Нет разрешения выдачи")
                 _validate_operation(record, row)
             if _terminal(record):
                 # Терминальный ответ остаётся доступен через get. Активную ревизию нового

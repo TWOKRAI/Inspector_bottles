@@ -638,52 +638,31 @@ class RobotIoPlugin(ProcessModulePlugin):
     # FORWARDER (worker) — IPC-мост в процесс devices
     # ------------------------------------------------------------------ #
 
-    def _read_transfer_levels(self, proxy, deadline, epoch):
-        """При потере одного ответа дочитать только этот путь до конца текущего такта."""
-        execution_path = self._route["execution"]
-        level = proxy.get(self._owner_path, None, refresh=True, timeout=_TRANSFER_READ_S)
-        execution = proxy.get(execution_path, None, refresh=True, timeout=_TRANSFER_READ_S)
-        if (level is None) == (execution is None):
-            return level, execution
-
-        # Ожидание следующего такта может пережить исходное разрешение. Повтор
-        # только для действующего допуска, без замка очереди на время IPC.
-        with self._deque_lock:
-            now = time.time()
-            if self._closed or self._paused or epoch != self._pause_epoch or not self._transfer.valid(now):
-                return level, execution
-            # Полученный отзыв обязателен и при потере второго ответа. Не ждать повтора при отзыве.
-            self._transfer.observe(level, execution, now, paused=False)
-            if not self._transfer.valid(now):
-                return level, execution
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return level, execution
-        path = self._owner_path if level is None else execution_path
-        retry = proxy.get(path, None, refresh=True, timeout=min(remaining, _TRANSFER_READ_S))
-        with self._deque_lock:
-            if not self._transfer.valid(time.time()):
-                return level, execution
-        return (retry, execution) if level is None else (level, retry)
-
     def _transfer_loop(self, stop_event, pause_event):
         """Пульс не зависит от очереди заданий и ожидания ответа устройства."""
         proxy = self._ctx.state_proxy
         failure = None
         try:
+            paths = (self._owner_path, self._route["execution"])
             while not stop_event.is_set():
                 self._transfer_wake.clear()
-                next_tick = time.monotonic() + _TRANSFER_PERIOD_S
+                started = time.monotonic()
+                next_tick = started + _TRANSFER_PERIOD_S
                 with self._deque_lock:
                     epoch, paused = self._pause_epoch, self._paused
-                level, execution = self._read_transfer_levels(proxy, next_tick, epoch)
+                levels = proxy.get_many(paths, timeout=_TRANSFER_READ_S)
+                level, execution = (levels.get(path) for path in paths)
                 rejected = None
                 with self._deque_lock:
                     closed = self._closed
                     if not closed:
                         if epoch != self._pause_epoch or paused != self._paused:
                             continue
-                        self._transfer.observe(level, execution, time.time(), paused)
+                        # Отсутствие ответа не продлевает срок. Явный null — повреждённое окно.
+                        if any(value is None for value in levels.values()):
+                            self._gate.close()
+                        else:
+                            self._transfer.observe(level, execution, time.time(), paused)
                         if level and execution and self._return_intent and self._transfer.valid(time.time()):
                             rejected = self._consume_return(level[0], execution[0], time.time())
                     now = time.time()
@@ -708,11 +687,13 @@ class RobotIoPlugin(ProcessModulePlugin):
                             snapshot[0]["recovery_binding"] = level[0]["recovery_binding"]
                         if isinstance(request, dict) and request.get("transfer_epoch") == self._transfer.window.epoch:
                             snapshot[0]["clearance_probe"] = request.get("probe")
-                    if level is not None and execution is not None and self._transfer.valid(now):
+                    if self._transfer.valid(now):
+                        # При неполном снимке планируем следующий цикл по прежнему сроку.
                         # Часы источников нужны только для длительности до ближайшего срока.
                         # При застывшей публикации исключаем непрерывный опрос.
-                        delay = self._transfer.remaining(now) - _TRANSFER_RESERVE_S
-                        next_tick = min(next_tick, time.monotonic() + max(_FORWARDER_POLL_S, delay))
+                        earliest = started + _FORWARDER_POLL_S
+                        due = time.monotonic() + self._transfer.remaining(now) - _TRANSFER_RESERVE_S
+                        next_tick = min(next_tick, max(earliest, due))
                 if snapshot and not closed:
                     proxy.set(self._route["transfer"], snapshot)
                 self._report_batch(rejected)

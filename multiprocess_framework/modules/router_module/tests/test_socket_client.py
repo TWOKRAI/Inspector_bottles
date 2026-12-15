@@ -149,20 +149,25 @@ def test_request_roundtrip_under_one_second() -> None:
 
 def test_drop_during_request_errors_within_timeout() -> None:
     """I4: разрыв соединения ВО ВРЕМЯ request() → _lost_exc за ≤ timeout, не зависание."""
-    host = _make_command_host({"slow": lambda msg: {"ok": True}})
+    dropped = threading.Event()
+
+    def drop_before_reply(msg):
+        # Команда уже принята. Разрываем сокет до ответа, оставляя роутер
+        # живым для завершения внутреннего запроса SocketBridgeAdapter.
+        host._sock_ch.close()
+        dropped.set()
+        return {"ok": True}
+
+    host = _make_command_host({"slow": drop_before_reply})
+    client = SocketClient(host.host, host.port, sender="gui", default_timeout=5.0)
     try:
-        client = SocketClient(host.host, host.port, sender="gui", default_timeout=5.0)
         client.connect()
-
-        def _drop_soon() -> None:
-            time.sleep(0.2)
-            host.close()  # обрывает соединение со стороны хоста
-
-        threading.Thread(target=_drop_soon, daemon=True, name="drop-host").start()
-
+        request = {"type": "command", "command": "slow", "sender": "gui"}
         with pytest.raises(SocketConnectionLost):
-            _call_with_deadline(lambda: client.request({"command": "slow"}, timeout=3.0), timeout=5.0)
+            _call_with_deadline(lambda: client.request(request, timeout=3.0), timeout=5.0)
+        assert dropped.wait(2)
     finally:
+        client.close()
         host.close()
 
 

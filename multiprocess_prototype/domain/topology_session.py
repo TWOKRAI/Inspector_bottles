@@ -82,9 +82,18 @@ class TopologySession:
     main thread (EventBus публикует синхронно там же).
     """
 
-    __slots__ = ("_dirty", "_diverged", "_layout_unsaved", "_callbacks", "_base", "_foundation_names")
+    __slots__ = (
+        "_dirty",
+        "_diverged",
+        "_layout_unsaved",
+        "_callbacks",
+        "_base",
+        "_foundation_names",
+        "resolve_recipe_topology",
+    )
 
-    def __init__(self) -> None:
+    def __init__(self, resolve_recipe_topology: Callable[[dict], dict] | None = None) -> None:
+        self.resolve_recipe_topology = resolve_recipe_topology
         self._dirty: bool = False
         self._diverged: bool = False
         self._layout_unsaved: bool = False

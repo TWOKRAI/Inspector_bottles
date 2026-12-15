@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from copy import deepcopy
 from uuid import uuid4
 
@@ -11,8 +12,17 @@ from multiprocess_framework.modules.message_module import build_command_message
 from multiprocess_framework.modules.recipe import recipe_values_equal
 from Services.device_hub.registry.entry import DeviceEntry
 
-from .device_change_evidence import confirmed, generations, verify_hub
-from .device_change_recovery import ChangeCheckpoint, operation_update, snapshot, unresolved
+from .device_change_evidence import HotTopology, confirmed, generations, hub_plugin_entry, verify_hub
+from .device_change_recovery import (
+    RECOVERABLE_PHASES,
+    ChangeCheckpoint,
+    operation_update,
+    recovery_keys,
+    restart_fingerprint,
+    snapshot,
+    unresolved,
+    validate_resolution,
+)
 
 __all__ = ["DeviceChanges"]
 
@@ -33,14 +43,32 @@ def _reject(reason: str, **details) -> dict:
     return {"success": False, "error": "device_change", "message": reason, **details}
 
 
+def _hot_applied(state: dict) -> bool:
+    return state.get("phase") == "applied" and state.get("running") is True
+
+
+def _needs_hot_boot_verification(state: dict) -> bool:
+    return _hot_applied(state) or (state.get("running") is True and "restart_fingerprint" in state)
+
+
 class DeviceChanges:
     """Один владелец решения. IPC выполняет поток жизненного цикла, чтение решения не ждёт IPC."""
 
-    def __init__(self, pm, *, timeout=10.0, request_timeout=0.6, manifest_path=None, resolve_topology=None):
+    def __init__(
+        self,
+        pm,
+        *,
+        timeout=10.0,
+        request_timeout=0.6,
+        manifest_path=None,
+        resolve_topology=None,
+        admit_hot: Callable[[dict, str], HotTopology] | None = None,
+    ):
         self._pm = pm
         self._timeout = timeout
         self._request_timeout = request_timeout
         self._resolve_topology = resolve_topology
+        self._admit_hot = admit_hot
         self._lock = threading.Lock()
         self._writes = threading.Lock()
         self._publishing = threading.Lock()
@@ -51,12 +79,165 @@ class DeviceChanges:
         self._checkpoint = ChangeCheckpoint(manifest_path) if manifest_path is not None else None
         self._current: dict = self._checkpoint.recover() if self._checkpoint else {}
         self._revision = ""
-        if self._current:
+        if self._current and not _needs_hot_boot_verification(self._current):
             self._publish(self._current)
 
     def prevents_start(self):
         with self._lock:
             return self._active or self._current.get("phase") == "hold" or unresolved(self._current)
+
+    def requires_manual_start(self):
+        state = self._current
+        return self.prevents_start() or state.get("phase") == "reconciled" or _hot_applied(state)
+
+    def restore_hot_configuration(self, processes: dict) -> dict:
+        """Сверить установленную ревизию с конфигурацией холодного запуска."""
+        state = self._current
+        if not _needs_hot_boot_verification(state):
+            return processes
+        try:
+            config = deepcopy(processes[state["target"]])
+            hub = hub_plugin_entry(config)
+            if restart_fingerprint(hub) != state.get("restart_fingerprint"):
+                raise RuntimeError("настройки или маршруты отличаются от подтверждённой ревизии")
+            hub.pop("recipe_revision", None)
+            hub.setdefault("config", {})["recipe_revision"] = state["revision"]
+        except (KeyError, AttributeError, RuntimeError, TypeError, ValueError) as exc:
+            self._current = dict(
+                state,
+                phase="hold",
+                interrupted_phase=state.get("interrupted_phase", state["phase"]),
+                restart_config_unverified=True,
+                reason=f"Восстановите конфигурацию подтверждённой горячей смены: {exc}",
+            )
+            self._publish(self._current)
+            return processes
+        self._revision = state["revision"]
+        self._publish(state)
+        return {**processes, state["target"]: config}
+
+    def reconcile(self, data=None, **kwargs):
+        """Снять холодное удержание после сверки каждого маршрута и исхода."""
+        if data is not None and not isinstance(data, dict):
+            return _reject("Нужны параметры сверки")
+        request = {**kwargs, **(data or {})}
+        step, change_id = request.get("step"), request.get("change_id")
+        resolution = {field: request.get(field) for field in ("hub", "routes", "outcomes")}
+        with self._lock:
+            state = self._current
+            if change_id == state.get("change_id") and state.get("restart_config_unverified"):
+                return _reject(state["reason"])
+            if step == "confirm" and change_id == state.get("change_id") and state.get("phase") == "reconciled":
+                if state["resolution"] == resolution:
+                    return dict(success=True, phase="reconciled", change_id=change_id)
+                return _reject("Сверка уже сохранена с другими подтверждениями")
+            if (
+                self._active
+                or not self._checkpoint
+                or not change_id
+                or state.get("change_id") != change_id
+                or state.get("phase") != "hold"
+                or state.get("owner") == self._checkpoint.owner
+                or state.get("interrupted_phase") not in RECOVERABLE_PHASES
+                or step not in ("prepare", "confirm")
+            ):
+                return _reject("Нет доступной холодной сверки для этой смены")
+            self._active = True
+        try:
+            self._require_recovery_pause()
+            keys = recovery_keys(state)
+            hub = self._recovery_hub(state)
+            addresses = [state["target"], *state["hub_routes"].values()]
+            instances = generations(self._pm, addresses)
+            proof = self._recovery_routes(state, step)
+            if step == "prepare":
+                return dict(success=True, phase="hold", change_id=change_id, hub=hub, outcomes=keys, routes=proof)
+
+            validate_resolution(state, resolution)
+            if resolution["hub"] != hub:
+                raise RuntimeError("Ревизия или поколение хаба изменились после подготовки сверки")
+            if proof != resolution["routes"]:
+                raise RuntimeError("Маршруты не подтвердили актуальную сверку площадки")
+            ready, reasons = self._pm._evaluate_or_fail(admission=True)
+            if not ready:
+                return _reject("Условия пуска ещё не подтверждены", reasons=reasons)
+            self._check_recovery_window(state, hub, proof, instances)
+            updated = dict(
+                state,
+                phase="reconciled",
+                resolution=resolution,
+                reason="Сверка подтверждена. Пуск выполняется отдельной командой.",
+            )
+            updated.pop("execution", None)
+            updated.pop("release_authorized", None)
+            with self._writes:
+                self._checkpoint.save(updated)
+            try:
+                self._check_recovery_window(state, hub, proof, instances)
+            except Exception:
+                with self._writes:
+                    self._checkpoint.save(state)
+                raise
+            with self._lock:
+                self._current = updated
+                self._revision = hub["revision"]
+            self._publish(updated)
+            return dict(success=True, phase="reconciled", change_id=change_id)
+        except (KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
+            return _reject(f"Холодная сверка не подтверждена: {exc}")
+        finally:
+            with self._lock:
+                self._active = False
+
+    def _require_recovery_pause(self):
+        pm = self._pm
+        if (
+            not pm._run_gate
+            or pm._run_event.is_set()
+            or pm._pm_stopping()
+            or pm._system_stop_snapshot() is not None
+            or pm._run_snapshot()[0].value not in ("ready", "not_ready")
+        ):
+            raise RuntimeError("Сверка доступна после подтверждённой остановки и квитирования")
+
+    def _check_recovery_window(self, state, hub, proof, instances):
+        if (
+            self._recovery_routes(state, "confirm") != proof
+            or self._recovery_hub(state) != hub
+            or generations(self._pm, instances) != instances
+        ):
+            raise RuntimeError("Изменился состав или поколение участников сверки")
+        self._require_recovery_pause()
+
+    def _recovery_hub(self, state):
+        hub = self._status(state["target"])
+        if (
+            hub.get("phase") not in ("idle", "applied")
+            or hub.get("running") is not False
+            or not hub.get("boot")
+            or hub["boot"] == state["boot"]
+            or not hub.get("revision")
+            or hub.get("routes") != state["hub_routes"]
+            or sorted(hub["subjects"]) not in (state["subjects"], state["next_subjects"])
+            or hub.get("awaiting_tick") != []
+        ):
+            raise RuntimeError("Хаб не подтвердил остановку, состав и новое поколение")
+        return {key: hub[key] for key in ("boot", "revision")}
+
+    def _recovery_routes(self, state, step):
+        proof = {}
+        for subject, address in state["hub_routes"].items():
+            reply = self._request(
+                address,
+                "operation_recovery",
+                change_id=state["change_id"],
+                subject=subject,
+                step="prepare" if step == "prepare" else "status",
+            )
+            if reply.get("status") != "ok":
+                raise RuntimeError(f"{address}: сверка маршрута {subject} недоступна")
+            proof[subject] = {field: reply[field] for field in ("owner", "recovery_id")}
+        return proof
 
     def get(self, data=None, **kwargs):
         """Единственный read-only запрос от хаба. Ответ относится к одной операции."""
@@ -247,10 +428,10 @@ class DeviceChanges:
             raise ValueError("Нужен список устройств")
         if len({DeviceEntry.from_dict(DeviceEntry.recipe_settings(d)).id for d in devices}) != len(devices):
             raise ValueError("Повтор id устройства")
-        topology = self._resolve_topology(bp) if self._resolve_topology and not running else bp.get("blueprint", bp)
+        topology = self._resolve_topology(bp) if self._resolve_topology else bp.get("blueprint", bp)
         return dict(target=_target(topology), devices=devices, origin=f"recipe:{bp.get('name') or 'active'}")
 
-    def _preflight(self, plan, expected_revision, running):
+    def _preflight(self, plan, expected_revision, running, topology: HotTopology | None = None):
         if running:
             self._require_running()
         target = plan["target"]
@@ -265,6 +446,13 @@ class DeviceChanges:
             raise RuntimeError("Нет подтверждения исходной ревизии")
         if initial.get("running") is not running:
             raise RuntimeError("Состояние работы не допускает смену")
+        if topology is not None:
+            if not initial.get("boot"):
+                raise RuntimeError("Хаб не подтвердил поколение процесса")
+            if initial.get("routes") != topology.routes:
+                raise RuntimeError("Маршруты работающего хаба отличаются от собранной топологии")
+            if topology.previous_revision is not None and topology.previous_revision != previous:
+                raise RuntimeError("Ревизия работающего хаба отличается от конфигурации запуска")
         interval = initial.get("supervisor_interval_s")
         if interval is not None and self._timeout <= 2 * (interval + self._request_timeout):
             raise RuntimeError("Увеличьте device_change.timeout_s с учётом периода супервизора и срока запроса")
@@ -287,7 +475,6 @@ class DeviceChanges:
             raise RuntimeError(preview.get("message") or "Нет подтверждения параметров исполнителя")
         plan["affected"] = affected
         if running:
-            self._require_running()
             routes = {key: address for key, address in initial["routes"].items() if key in affected}
             if not affected or len(routes) != len(set(routes.values())):
                 raise RuntimeError("Нет однозначного маршрута для смены")
@@ -296,9 +483,26 @@ class DeviceChanges:
 
     def _begin(self, request, change_id):
         """Проверить живую конфигурацию и сохранить исходное состояние до первого эффекта."""
-        plan = self._validate(request["blueprint"], change_id, running=request["running"])
-        self._preflight(plan, request["expected"], request["running"])
-        if request["running"] and plan["routes"] and getattr(self._pm, "executor_manager", None):
+        running = request["running"]
+        blueprint = request["blueprint"]
+        plan = self._validate(blueprint, change_id, running=running)
+        topology = None
+        if running:
+            run_since = self._require_running()
+            if self._admit_hot is None:
+                raise RuntimeError("Не настроена проверка топологии для горячей смены")
+            topology = self._admit_hot(blueprint, plan["target"])
+            if not recipe_values_equal(topology.devices, plan["devices"]):
+                raise RuntimeError("Настройки собранного хаба отличаются от списка устройств рецепта")
+            plan["origin"] = topology.origin
+            deployed = generations(self._pm, topology.processes)
+        self._preflight(plan, request["expected"], running, topology)
+        if running:
+            self._require_running(run_since)
+            if generations(self._pm, topology.processes) != deployed:
+                raise RuntimeError("Изменилось поколение процесса после проверки графа")
+            plan.update(run_since=run_since, topology_generations=deployed)
+        if running and plan["routes"] and getattr(self._pm, "executor_manager", None):
             self._register_receipts()
         with self._lock:
             prior = self._current
@@ -431,10 +635,10 @@ class DeviceChanges:
 
     def _check(self, state, running=True, *, timeout_reason="Истёк срок решения"):
         if running:
-            self._require_running()
+            self._require_running(state.get("run_since"))
         if time.monotonic() >= state["deadline"]:
             raise TimeoutError(timeout_reason)
-        participants = state.get("generations", {})
+        participants = state.get("topology_generations", state.get("generations", {}))
         if generations(self._pm, participants) != participants:
             raise RuntimeError("Сменилось поколение участника")
 
@@ -452,7 +656,14 @@ class DeviceChanges:
                 self._require_running()
             return self._record("commit", decision="commit")
         if transition == ("commit", "applied") and observed["revision"] == state["revision"]:
-            if observed.get("awaiting_tick") != []:
+            awaiting_tick = observed.get("awaiting_tick")
+            if not isinstance(awaiting_tick, list):
+                raise RuntimeError("Хаб не подтвердил состояние тиков нового поколения")
+            if running and "restart_fingerprint" not in state:
+                # Хаб уже установил ревизию. Первый тик остаётся условием открытия выдачи.
+                hub = self._save_restart_config(state)
+                state = self._record("commit", restart_fingerprint=restart_fingerprint(hub))
+            if awaiting_tick:
                 return state
             if running:
                 self._rearm(state)
@@ -466,11 +677,7 @@ class DeviceChanges:
         """Следующее поколение хаба получает подтверждённую ревизию и состав."""
         name = state["target"]
         config = self._pm.live_process_config(name)
-        plugins = (config or {}).get("config", {}).get("plugins", ())
-        hubs = [plugin for plugin in plugins if plugin.get("plugin_name") == "device_hub"]
-        if len(hubs) != 1:
-            raise RuntimeError("Конфигурация перезапуска хаба не подтверждена")
-        hub = hubs[0]
+        hub = hub_plugin_entry(config)
         settings = dict(
             recipe_devices=deepcopy(state["devices"]), recipe_origin=state["origin"], recipe_revision=state["revision"]
         )
@@ -478,6 +685,7 @@ class DeviceChanges:
             hub.pop(key, None)
         hub.setdefault("config", {}).update(settings)
         self._pm._process_configs[name] = config
+        return hub
 
     def _hold(self, reason, running):
         # Немедленно отозвать разрешение. STOP не должен ждать диска или публикации.
@@ -490,9 +698,13 @@ class DeviceChanges:
                 reason += f". Не подтверждён STOP: {exc}"
         return self._outcome(self._record("hold", reason=reason, execution="unknown"))
 
-    def _require_running(self):
-        if not getattr(self._pm, "_run_gate", True) or self._pm._run_snapshot()[0].value != "running":
+    def _require_running(self, expected_since=None):
+        state, since = self._pm._run_snapshot()
+        if not getattr(self._pm, "_run_gate", True) or state.value != "running":
             raise RuntimeError("Остановка во время смены")
+        if expected_since is not None and since != expected_since:
+            raise RuntimeError("Изменилось поколение пуска во время смены")
+        return since
 
     def _until(self, state, address, command, step, *, flag="", **args):
         """Только локальные идемпотентные переходы и чтение. Никаких команд движения."""
@@ -512,10 +724,14 @@ class DeviceChanges:
             snapshot = self._until(state, address, "layout_migration", "begin")
             if snapshot.get("subject") != subject or snapshot.get("change_id") != state["change_id"]:
                 raise RuntimeError(f"{address}: подмена маршрута")
+            arm = snapshot.get("arm")
+            if not isinstance(arm, str) or not arm:
+                raise RuntimeError(f"{address}: нет исходного поколения маршрута")
             state = self._record(
                 "drain",
                 reservations={**state.get("reservations", {}), subject: snapshot["pending"]},
                 owners={**state.get("owners", {}), subject: snapshot["owner"]},
+                previous_arms={**state.get("previous_arms", {}), subject: arm},
             )
             self._until(state, address, "io_migration", "begin", snapshot=snapshot)
         for address in state["routes"].values():
@@ -542,8 +758,8 @@ class DeviceChanges:
             )
             status = self._until(state, address, "layout_migration", "status", flag="committed")
             arm = status.get("arm")
-            if not isinstance(arm, str) or not arm:
-                raise RuntimeError("Нет подтверждения поколения маршрута")
+            if not isinstance(arm, str) or not arm or arm == state["previous_arms"][subject]:
+                raise RuntimeError(f"{address}: нет подтверждения нового поколения маршрута")
             arms[subject] = arm
         if state["routes"]:
             self._check(state)
@@ -558,8 +774,10 @@ class DeviceChanges:
             self._check(state)
             # Одно решение для всех. Участники сами читают его у PM на своём такте.
             state = self._record("release", release_authorized=True, arms=arms)
-            for address in state["routes"].values():
-                self._until(state, address, "layout_migration", "status", flag="released")
+            for subject, address in state["routes"].items():
+                status = self._until(state, address, "layout_migration", "status", flag="released")
+                if status.get("arm") != arms[subject]:
+                    raise RuntimeError(f"{address}: открытие относится к другому поколению маршрута")
 
     @staticmethod
     def _outcome(state):

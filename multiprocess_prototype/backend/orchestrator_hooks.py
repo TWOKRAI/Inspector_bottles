@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from multiprocess_framework.modules.app_module.orchestrator import GenericProcessManagerApp
+    from multiprocess_prototype.backend.device_change_evidence import HotTopology
 
 #: Ключ секции журнала в ``observability`` (L1 ``system.yaml`` и рецепт).
 DOCUMENTS_KEY = "documents"
@@ -88,6 +89,48 @@ def recipe_topology_for_switch(orchestrator: "GenericProcessManagerApp", recipe:
     return compose_recipe_topology(recipe, base or (), orchestrator.get_config("presentation_overlay"))
 
 
+def _applied_structure(orchestrator: "GenericProcessManagerApp") -> dict | None:
+    return getattr(orchestrator, "_applied_topology_structure", orchestrator.get_config("applied_topology_structure"))
+
+
+def admit_hot_topology(orchestrator: "GenericProcessManagerApp", recipe: dict, hub: str) -> HotTopology:
+    """Сверить собранный рецепт с запущенными процессами и применёнными связями."""
+    from multiprocess_framework.modules.process_module.generic.plugin_orchestrator import PluginOrchestrator
+    from multiprocess_framework.modules.recipe import recipe_values_equal
+    from multiprocess_prototype.backend.assembly.assembler import topology_structure
+    from multiprocess_prototype.backend.device_change_evidence import HotTopology, hub_plugin_entry
+
+    planner = getattr(orchestrator, "_full_replace_planner", None)
+    if planner is None or orchestrator._replace_in_progress:
+        raise RuntimeError("Нет подтверждённой сборки для горячей смены")
+    if orchestrator._active_wires:
+        raise RuntimeError("Для горячей смены требуется подтверждение связей, созданных во время работы")
+
+    names = tuple(sorted(set(orchestrator.shared_resources.get_process_names()) - {orchestrator.name}))
+    deployed = {name: orchestrator.live_process_config(name) for name in names}
+    if set(deployed) != set(orchestrator._process_configs) or any(cfg is None for cfg in deployed.values()):
+        raise RuntimeError("Нет подтверждённой конфигурации всех процессов")
+    config = planner.check_device_change(recipe, deployed, hub)
+    structure = _applied_structure(orchestrator)
+    if structure is None:
+        raise RuntimeError("Нет подтверждения применённых связей графа")
+    if not recipe_values_equal(topology_structure(recipe_topology_for_switch(orchestrator, recipe)), structure):
+        raise RuntimeError("Изменение связей или настроек графа требует остановки")
+
+    desired = PluginOrchestrator._extract_plugin_config(hub_plugin_entry(config))
+    previous = PluginOrchestrator._extract_plugin_config(hub_plugin_entry(deployed[hub]))
+    origin = desired.get("recipe_origin")
+    if "recipe_revision" in desired or not isinstance(origin, str) or not origin.startswith("recipe:"):
+        raise RuntimeError("Собранный рецепт не подтверждает происхождение настроек хаба")
+    return HotTopology(
+        processes=names,
+        devices=desired["recipe_devices"],
+        origin=origin,
+        routes={route["subject"]: route["sender"] for route in desired.get("operation_routes", ())},
+        previous_revision=previous.get("recipe_revision"),
+    )
+
+
 def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
     """Сконфигурировать TopologyManager: планировщик + сборка proc_dicts (runtime-хук).
 
@@ -114,7 +157,7 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
     from multiprocess_prototype.backend.assembly import BlueprintAssembler, FullReplacePlanner
     from multiprocess_prototype.backend.assembly.normalize import normalize_blueprint
     from multiprocess_prototype.backend.config.schemas import SystemConfig
-    from multiprocess_prototype.backend.launch import PROJECT_ROOT
+    from multiprocess_prototype.backend.launch import PROJECT_ROOT, resolve_log_dir_root
     from multiprocess_prototype.recipes.devices_sync import (
         extract_recipe_devices,
         validate_operation_routes,
@@ -143,7 +186,7 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
     # Слой L1 — сырая секция system.yaml (exclude_unset: слой обязан уметь
     # молчать, иначе рецепт нечем переопределять — см. launch.py, Task 5.12).
     obs_section = sys_config.observability.model_dump(exclude_unset=True)
-    log_dir = sys_config.system.log_dir or "logs"
+    log_dir = resolve_log_dir_root(sys_config.system.log_dir)
 
     # PC 3.1 (hot-swap gap fix): прокинуть глобальный telemetry.publish в assembler —
     # тем же способом, что boot (launch.py PC 1.3). Без этого процессы, ПЕРЕСОБРАННЫЕ
@@ -297,12 +340,35 @@ def apply_topology_with_display_reload(
     """
 
     def apply_with_policy(bp):
-        return _apply_with_policy(orchestrator, bp, super_apply)
+        result = _apply_with_policy(orchestrator, bp, super_apply)
+        if getattr(orchestrator, "_full_replace_planner", None) is not None:
+            _remember_applied_structure(orchestrator, bp or {}, result)
+        return result
 
     changes = getattr(orchestrator, "_device_changes", None)
     if changes is not None:
         return changes.apply(blueprint, apply_with_policy)
     return apply_with_policy(blueprint)
+
+
+def _remember_applied_structure(orchestrator, blueprint: dict, result: dict) -> None:
+    from multiprocess_prototype.backend.assembly.assembler import topology_structure
+    from multiprocess_prototype.backend.launch import unwrap_recipe
+
+    definitions = unwrap_recipe(blueprint).get("display_definitions")
+    if not result.get("success") or result.get("debounced"):
+        if definitions is not None and not result.get("rolled_back"):
+            orchestrator._applied_topology_structure = None
+        return
+    topology = recipe_topology_for_switch(orchestrator, blueprint)
+    if definitions is None:
+        # DisplayRegistry.reload пропускается без поля. Сохранить последний применённый набор.
+        definitions = (_applied_structure(orchestrator) or {}).get("display_definitions")
+    topology["display_definitions"] = definitions
+    confirmed = (
+        definitions is not None and not result.get("cleanup_failures") and all((result.get("ready") or {}).values())
+    )
+    orchestrator._applied_topology_structure = topology_structure(topology) if confirmed else None
 
 
 def _apply_with_policy(orchestrator, blueprint, super_apply):

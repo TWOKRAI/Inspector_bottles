@@ -20,6 +20,22 @@
 > `.claude/enabled.yaml` (или запись `backend-ctl` в `.mcp.json`:
 > `uv run --no-sync python -m backend_ctl.mcp_server_sdk`). Бэкенд поднимается отдельно (`BACKEND_CTL=1`).
 
+## Один вопрос Atlas об обработчике
+
+Для наблюдения выбрать согласованный стенд с `BACKEND_CTL_MCP_MODE=read-only`.
+Если нужен только Git, не открывать соединение. Для вопроса «объявлена ли
+команда в процессе P?» первым вызвать `capabilities(format="concise",
+process=P, commands_only=true)` при наличии параметра в схеме сервера.
+На старом сервере использовать `format="concise", process=P`. Затем вызвать
+`introspect_handlers(process=P)`. В обоих ответах смотреть `commands`.
+Ключ события в `router_handlers` не подтверждает команду.
+
+Фильтр уменьшает выдачу агенту. Драйвер по-прежнему собирает общий свод.
+Если карточка неполна, процесс не совпал или произошло переподключение,
+прервать сопоставление. После переподключения повторить оба шага с проверкой
+нового запуска. Для сопоставления с Git нужен [источник сведений о запуске](../plans/2026-12-13_developer-tools/reports/2.3.md).
+Не сохранять регистры и полные ответы. Наличие имени не доказывает исполнение.
+
 ## Когда использовать (routing)
 
 | Задача | Инструмент |
@@ -211,8 +227,8 @@ drv.send_command("camera", "worker.start", {"worker_name": "grabber"})
 
 ```python
 h = drv.introspect_handlers("preprocessor")
-# если "register_update" ОТСУТСТВУЕТ в router-handlers → у плагина нет worker-side
-# приёмника: GUI/driver шлёт, но никто не читает. Диагноз без GUI.
+# Проверить success и process, при необходимости распаковать result.
+# Команду register_update искать в commands. В router_handlers перечислены события.
 ```
 
 ## Тесты против живого бэкенда (headless)

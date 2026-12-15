@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -9,6 +11,7 @@ import pytest
 
 from multiprocess_prototype.backend import device_change
 from multiprocess_prototype.backend.device_change import DeviceChanges
+from multiprocess_prototype.backend.device_change_evidence import HotTopology
 
 __all__ = []
 
@@ -18,6 +21,7 @@ class _Hub:
 
     subject = "belt"
     kind = "vfd"
+    sender = ""
 
     def __init__(self, phases, inject):
         self.phases = iter(phases)
@@ -26,14 +30,22 @@ class _Hub:
         self.steps = []
         self.key = uuid4().hex
         self.run = SimpleNamespace(value="running")
+        self.started = 0
+        configs = {"hub": {"config": {"plugins": [{"plugin_name": "device_hub"}]}}}
         pm = SimpleNamespace(
             name="pm",
             router_manager=self,
-            _run_snapshot=lambda: (self.run, 0),
+            _run_snapshot=lambda: (self.run, self.started),
             _log_warning=lambda msg: None,
             _cmd_system_run_stop=lambda: setattr(self.run, "value", "stopping"),
+            _process_configs=configs,
+            live_process_config=lambda name: deepcopy(configs.get(name)),
         )
-        self.pm = DeviceChanges(pm, timeout=1)
+        self.pm = DeviceChanges(pm, timeout=1, admit_hot=self.admit_hot)
+
+    def admit_hot(self, recipe, hub):
+        routes = {self.subject: self.sender} if self.sender else {}
+        return HotTopology((hub, *routes.values()), recipe["devices"], "recipe:stand", routes)
 
     def request(self, message, **kwargs):
         if message["command"] == "hub_migration":
@@ -77,6 +89,62 @@ def _assert_held(hub, result, *, decided):
     assert (state.get("decision") == "commit") is decided, state
     assert hub.migrate() == result
     assert hub.sent == [hub.key]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [dict(revision="B"), dict(routes={"belt": "foreign"}), dict(boot="")],
+)
+def test_hot_admission_rejects_different_hub_before_sending_change(fields):
+    hub = _Hub(["idle"], lambda reply: reply["device_sync"].update(fields))
+    result = hub.migrate()
+    assert not result["success"], result
+    assert hub.steps == ["idle"] and not hub.sent
+    assert not hub.pm.prevents_start()
+
+
+def test_hot_admission_checks_revision_saved_for_hub_restart():
+    hub = _Hub(["idle"], lambda _: None)
+    original = hub.admit_hot
+
+    def admit(recipe, target):
+        return replace(original(recipe, target), previous_revision="B")
+
+    hub.pm._admit_hot = admit
+    result = hub.migrate()
+    assert not result["success"] and "конфигурации запуска" in result["message"], result
+    assert not hub.sent and not hub.pm.prevents_start()
+
+
+def test_changed_run_generation_revokes_active_decision():
+    def restart(reply):
+        if reply["device_sync"]["phase"] == "ready":
+            hub.started += 1
+
+    hub = _Hub(["idle", "paused", "ready"], restart)
+    result = hub.migrate()
+    assert "поколение пуска" in result["message"], result
+    _assert_held(hub, result, decided=False)
+
+
+def test_restart_of_unaffected_process_revokes_active_decision():
+    def restart(reply):
+        if reply["device_sync"]["phase"] == "ready":
+            processes["observer"].pid += 1
+
+    hub = _Hub(["idle", "paused", "ready"], restart)
+    processes = {
+        "hub": SimpleNamespace(pid=100, is_alive=lambda: True),
+        "observer": SimpleNamespace(pid=101, is_alive=lambda: True),
+    }
+    pm = hub.pm._pm
+    pm._process_registry = SimpleNamespace(get_process_by_name=processes.get)
+    pm._instance_started_at = {}
+    pm._instance_restarts = {}
+    hub.pm._admit_hot = lambda recipe, target: replace(hub.admit_hot(recipe, target), processes=tuple(processes))
+    result = hub.migrate()
+    assert "поколение участника" in result["message"], result
+    _assert_held(hub, result, decided=False)
 
 
 def test_complete_evidence_allows_switch_with_repeated_observations():
@@ -140,6 +208,7 @@ class _Line(_Hub):
 
     subject = "rv2"
     kind = "robot"
+    sender = "line"
 
     def __init__(self, *, stop_at=None, foreign_snapshot=False, terminal=None):
         super().__init__(["idle", "paused", "ready", "applied"], self._route)
@@ -150,7 +219,7 @@ class _Line(_Hub):
         self.local = {}
 
     def _route(self, reply):
-        reply["device_sync"]["routes"] = {self.subject: "line"}
+        reply["device_sync"]["routes"] = {self.subject: self.sender}
 
     def request(self, message, **kwargs):
         command = message["command"]
@@ -225,6 +294,27 @@ def test_final_status_requires_consistent_confirmation(terminal):
     line = _Line(terminal=terminal)
     _assert_held(line, line.migrate(), decided=True)
     assert line.calls.count(("layout_migration", "commit")) == 1
+
+
+@pytest.mark.parametrize(("released", "arm"), [(False, "old"), (True, "foreign"), (True, None)])
+def test_migration_requires_the_same_new_arm_through_release(monkeypatch, released, arm):
+    line = _Line()
+    status = line._status
+
+    def wrong_arm():
+        value = status()
+        if value.get("committed") is True and value.get("released") is released:
+            if arm is None:
+                value.pop("arm")
+            else:
+                value["arm"] = arm
+        return value
+
+    monkeypatch.setattr(line, "_status", wrong_arm)
+    _assert_held(line, line.migrate(), decided=True)
+    saved = line.pm.get(change_id=line.key)
+    assert saved.get("release_authorized", False) is released
+    assert line.run.value == "stopping"
 
 
 @pytest.mark.parametrize("command", ["io_migration", "layout_migration"])

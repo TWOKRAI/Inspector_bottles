@@ -59,10 +59,10 @@ def test_delivery_loses_authority_until_pause(loss):
     assert not t.valid(1.5)
 
 
-@pytest.mark.parametrize("lost", ["owner", "execution"])
+@pytest.mark.parametrize("lost", ["owner", "execution", "both"])
 @pytest.mark.parametrize("reply", ["fresh", "late", "missing", "revoked"])
-def test_retry_missing_admission_read_in_current_tick(monkeypatch, lost, reply):
-    """До конца допуска 115 мс. Только свежий ответ до истечения сохраняет приём."""
+def test_next_snapshot_must_arrive_before_expiry(monkeypatch, lost, reply):
+    """До конца допуска 115 мс. Каждый такт публикует результат ровно одного чтения."""
     rig = _Rig(maxlen=1)
     plugin = rig.plugin
     plugin._owner_path = "owner"
@@ -77,31 +77,27 @@ def test_retry_missing_admission_read_in_current_tick(monkeypatch, lost, reply):
     monkeypatch.setattr("Plugins.io.robot_io.plugin.time", clock)
     calls, published = [], []
 
-    def read(path, default=None, *, refresh, timeout):
+    def read(paths, *, timeout):
         nonlocal now
-        assert refresh and 0 < timeout <= 0.06
-        calls.append(path)
-        if path == lost and calls.count(path) == 1:
+        assert 0 < timeout <= 0.06
+        calls.append(tuple(paths))
+        if not published or (len(published) == 1 and reply == "missing"):
             now += timeout
-            return None
-        if path == lost and not published:
-            assert now + timeout <= 1.405 + 1e-6
-            if reply == "missing":
-                return None
-            if reply == "late":
-                now = 1.401
-            if reply == "revoked":
-                if path == "owner":
-                    return _level(3, 1.26, "a")
-                return _snapshot(writer, 1.26, "a", False)
-        now += 0.005
-        if path == "owner":
-            return _level(4, 1.39, "a", _TOKEN) if published else _level(3, 1.26, "a", _TOKEN)
-        return _snapshot(writer, 1.39 if published else 1.26, "a", True)
+            if lost == "both":
+                return {}
+            if lost == "owner":
+                return {"execution": _snapshot(writer, now, "a", True)}
+            return {"owner": _level(2 + len(calls), now, "a", _TOKEN)}
+        now = 1.401 if reply == "late" and len(published) == 1 else now + 0.005
+        revoke = reply == "revoked" and len(published) == 1
+        return {
+            "owner": _level(2 + len(calls), now, "a", "" if revoke and lost == "owner" else _TOKEN),
+            "execution": _snapshot(writer, now, "a", not (revoke and lost != "owner")),
+        }
 
     def write(path, value):
         published.append(value[0])
-        if len(published) == 2:
+        if len(published) == 3:
             rig.stop.set()
 
     def wait(delay):
@@ -109,16 +105,17 @@ def test_retry_missing_admission_read_in_current_tick(monkeypatch, lost, reply):
         now += delay
 
     monkeypatch.setattr(plugin._transfer_wake, "wait", wait)
-    rig.services.state_proxy.get = read
+    rig.services.state_proxy.get_many = read
     rig.services.state_proxy.set = write
     plugin._transfer_loop(rig.stop, rig.pause)
     assert [header["accepting"] for header in published] == [
-        reply in ("fresh", "missing"),
+        True,
+        reply == "fresh",
         reply == "fresh",
         False,
     ]
     assert not any(header["active"] or header["events"] for header in published)
-    assert calls.count(lost) == 3 and len(calls) == 5
+    assert calls == [("owner", "execution")] * 3
 
 
 def test_transfer_failure_closes_before_health_even_when_last_write_fails():
@@ -138,7 +135,7 @@ def test_transfer_failure_closes_before_health_even_when_last_write_fails():
     def fail_write(*args):
         raise RuntimeError("write")
 
-    rig.services.state_proxy.get = fail_read
+    rig.services.state_proxy.get_many = fail_read
     rig.services.state_proxy.set = fail_write
     rig.ctx.health.report_error = report
     plugin._transfer_loop(rig.stop, rig.pause)
@@ -155,14 +152,11 @@ def test_publisher_survives_slow_reply_and_reports_eviction_and_lost_owner():
     frozen = threading.Event()
     entered, release = threading.Event(), threading.Event()
 
-    def read(path, default=None, *, refresh, timeout):
-        assert refresh and 0 < timeout <= 0.1
-        if path == plugin._owner_path:
-            if not frozen.is_set():
-                levels.append(_level(len(levels) + 1, time.time(), arm, _TOKEN if arm else ""))
-            return levels[-1]
-        assert path == "execution"
-        return _snapshot(writer, time.time(), arm, bool(arm))
+    def read(paths, *, timeout):
+        assert 0 < timeout <= 0.1 and tuple(paths) == (plugin._owner_path, "execution")
+        if not frozen.is_set():
+            levels.append(_level(len(levels) + 1, time.time(), arm, _TOKEN if arm else ""))
+        return {plugin._owner_path: levels[-1], "execution": _snapshot(writer, time.time(), arm, bool(arm))}
 
     def request(command, args, timeout):
         calls.append(args["job_id"])
@@ -175,7 +169,7 @@ def test_publisher_survives_slow_reply_and_reports_eviction_and_lost_owner():
 
     calls = []
     rig.hub.request = request
-    rig.services.state_proxy.get = read
+    rig.services.state_proxy.get_many = read
     rig.services.state_proxy.set = lambda path, snapshot: published.append(snapshot[0])
     plugin.pause(rig.ctx)
     publisher = threading.Thread(target=plugin._transfer_loop, args=(rig.stop, rig.pause))
@@ -238,7 +232,8 @@ def test_send_checks_both_deadlines_between_polls(monkeypatch, old, age, accepte
 
 
 @pytest.mark.parametrize("lost", ["owner", "execution"])
-def test_partial_reply_revocation_closes_before_retry(lost):
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_partial_snapshot_applies_revocation_immediately(lost, corrupt):
     rig = _Rig(maxlen=1)
     plugin = rig.plugin
     plugin._owner_path = "owner"
@@ -249,22 +244,30 @@ def test_partial_reply_revocation_closes_before_retry(lost):
     t.observe(_level(1, now - 0.2), _snapshot(writer, now - 0.2), now - 0.2, True)
     t.observe(_level(2, now - 0.1, "a", _TOKEN), _snapshot(writer, now - 0.1, "a", True), now, False)
     assert t.valid(now)
-    calls = []
+    calls, published = [], []
 
-    def read(path, *args, **kwargs):
-        calls.append(path)
-        if path == lost:
-            return None
-        return _level(3, now, "a") if path == "owner" else _snapshot(writer, now, "a", False)
+    def read(paths, *, timeout):
+        calls.append(tuple(paths))
+        if len(calls) == 1:
+            if corrupt:
+                return {lost: None}
+            return (
+                {"owner": _level(3, now, "a")}
+                if lost == "execution"
+                else {"execution": _snapshot(writer, now, "a", False)}
+            )
+        return {"owner": _level(4, now, "a", _TOKEN), "execution": _snapshot(writer, now, "a", True)}
 
-    level, execution = plugin._read_transfer_levels(
-        SimpleNamespace(get=read), time.monotonic() + 0.12, plugin._pause_epoch
-    )
-    t.observe(level, execution, time.time(), False)
-    assert not t.valid(time.time())
-    assert calls == ["owner", "execution"]
-    t.observe(_level(4, now, "a", _TOKEN), _snapshot(writer, now, "a", True), time.time(), False)
-    assert t.gate.blocked
+    def write(path, value):
+        published.append(value[0]["accepting"])
+        if len(published) == 2:
+            rig.stop.set()
+
+    rig.services.state_proxy.get_many = read
+    rig.services.state_proxy.set = write
+    plugin._transfer_loop(rig.stop, rig.pause)
+    assert calls == [("owner", "execution")] * 2
+    assert published == [False, False, False]
 
 
 @pytest.mark.parametrize("lost", ["owner", "execution"])
@@ -282,34 +285,35 @@ def test_reserve_time_for_one_missing_reply_before_next_poll(monkeypatch, lost):
     times, published = [], []
     monkeypatch.setattr("Plugins.io.robot_io.plugin.time", SimpleNamespace(time=lambda: now, monotonic=lambda: now))
 
-    def read(path, default=None, *, refresh, timeout):
+    def read(paths, *, timeout):
         nonlocal now
         times.append(now)
         if not published:
             now += 0.005
-            ts = 1.0 if path == lost else 1.16
-        elif path == lost and len(times) <= 4:
+            return {
+                "owner": _level(2, 1.0, "a", _TOKEN) if lost == "owner" else _level(3, 1.16, "a", _TOKEN),
+                "execution": _snapshot(writer, 1.0 if lost == "execution" else 1.16, "a", True),
+            }
+        if len(times) == 2:
             now += timeout
-            return None
-        else:
-            now += 0.019 if path == lost else 0.014
-            ts = 1.21
-        if path == "owner":
-            return _level(2 if ts == 1.0 else 3 if ts == 1.16 else 4, ts, "a", _TOKEN)
-        return _snapshot(writer, ts, "a", True)
+            return {}
+        now += 0.019
+        return {"owner": _level(4, 1.21, "a", _TOKEN), "execution": _snapshot(writer, 1.21, "a", True)}
 
     def publish(path, value):
         published.append(value[0]["accepting"])
-        if len(published) == 2:
+        if len(published) == 3:
             rig.stop.set()
 
     def wait(delay):
         nonlocal now
         now += delay
 
-    rig.services.state_proxy.get = read
+    rig.services.state_proxy.get_many = read
     rig.services.state_proxy.set = publish
     monkeypatch.setattr(plugin._transfer_wake, "wait", wait)
     plugin._transfer_loop(rig.stop, rig.pause)
-    assert published == [True, True, False], times
-    assert len(times) == 5 and 1.21 <= times[2] <= 1.25
+    assert published == [True, True, True, False], times
+    assert len(times) == 3 and 1.21 <= times[1] <= 1.25
+    # Потерянный ответ занял 60 мс. Пауза 20 мс поверх него не добавляется.
+    assert times[2] - times[1] == pytest.approx(0.06)

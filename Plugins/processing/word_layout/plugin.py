@@ -36,6 +36,9 @@ from .outcomes import JOB_CODES, JobProgress
 
 # Период публикации прогресса в state, сек.
 _PUBLISH_PERIOD_S = 1.0
+_RESULT_READ_S = 0.08
+_MIN_RESULT_POLL_S = 0.02
+_RESULT_RESERVE_S = 2 * _RESULT_READ_S
 
 
 def _permits_release(plan, key, revision, subject, owner, address) -> bool:
@@ -114,7 +117,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
         Port(name="frame", dtype="image/bgr", shape="(H, W, 3)", optional=True, description="Кадр (pass-through)"),
     ]
 
-    commands: dict[str, str] = {"reset_word": "cmd_reset"}
+    commands: dict[str, str] = {"reset_word": "cmd_reset", "operation_recovery": "cmd_recovery"}
     register_class = WordLayoutRegisters
 
     @classmethod
@@ -152,6 +155,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._assembler: WordAssembler | None = None
         self._requested_sig = None
         self._needs_clearance = False
+        self._cold_recovery = ""
         self._recovery_id = ""
         self._recovery_version = None
         self._blocked_trigger = False
@@ -218,7 +222,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
         active = True
 
         def notify(role, deltas):
-            # Дельты могут схлопнуться до следующего get. Смену издателя забывать нельзя.
+            # Дельты могут схлопнуться до следующего снимка. Смену издателя забывать нельзя.
             with self._lock:
                 if not active or self._closed or stop_event.is_set():
                     return
@@ -255,22 +259,18 @@ class WordLayoutPlugin(ProcessModulePlugin):
 
     def _read_results(self, stop_event, paths, owner_path) -> None:
         proxy = self._state_proxy
+        requested = tuple(paths.values())
         while not stop_event.is_set() and not self._closed:
             self._wake.clear()
             with self._lock:
                 self._reading_results = True
-                next_tick = time.monotonic() + 0.2
+                started = time.monotonic()
+                next_tick = started + 0.2
             try:
-                for role, path in paths.items():
-                    if self._closed or stop_event.is_set():
-                        return
-                    value = proxy.get(path, None, refresh=True, timeout=0.08)
-                    with self._lock:
-                        if self._closed or stop_event.is_set():
-                            return
-                        changed = self._progress.source_changed(role)
-                    if value is not None or changed:
-                        self.receive_outcomes(role, value)
+                snapshot = proxy.get_many(requested, timeout=_RESULT_READ_S)
+                if stop_event.is_set():
+                    return
+                self._receive_windows({role: snapshot[path] for role, path in paths.items() if path in snapshot})
             finally:
                 with self._lock:
                     self._reading_results = False
@@ -283,7 +283,14 @@ class WordLayoutPlugin(ProcessModulePlugin):
                 if self._closed or stop_event.is_set():
                     return
                 pending = len(self._progress.pending)
-                level = self._progress.level(time.time(), self._assembler)
+                now = time.time()
+                level = self._progress.level(now, self._assembler)
+                if (remaining := self._progress.feedback_remaining(now)) > 0:
+                    # Даже полный ответ может повторять прежнюю ревизию. Оставить
+                    # время на потерю ответа и ещё один цикл до исходного срока.
+                    earliest = started + _MIN_RESULT_POLL_S
+                    due = time.monotonic() + remaining - _RESULT_RESERVE_S
+                    next_tick = min(next_tick, max(earliest, due))
                 if pending != len(self._progress.pending):
                     self._sync_progress()
             proxy.set(owner_path, level)
@@ -428,6 +435,11 @@ class WordLayoutPlugin(ProcessModulePlugin):
         return self._advance_migration(change_id, "committed")
 
     def receive_outcomes(self, role: str, value: list | None) -> None:
+        self._receive_windows({role: value})
+        self._publish_state()
+
+    def _receive_windows(self, windows: dict[str, list | None]) -> None:
+        """Применить снимок целиком до решения о возврате, без IPC под замком."""
         with self._lock:
             if self._closed:
                 return
@@ -438,7 +450,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
             # Сначала заметить ввод оператора, затем применить факт по старому ключу.
             self._refresh_request()
             occupied = self._assembler.filled_count if self._assembler else 0
-            self._progress.receive(role, value, self._assembler, time.time())
+            progress.receive_snapshot(windows, self._assembler, time.time())
             self._advance_return()
             checkpoint = self._return_intent and self._return_intent.pop("checkpoint", None)
             if self._reg.pending_word and self._assembler and self._assembler.filled_count > occupied:
@@ -459,7 +471,6 @@ class WordLayoutPlugin(ProcessModulePlugin):
                     intent = self._return_intent
                     if intent and intent["intent_id"] == batch["intent_id"] and not self._closed:
                         self._progress.return_batch = batch
-        self._publish_state()
 
     def _invalidate_clearance(self):
         if self._progress.clearance:
@@ -476,7 +487,6 @@ class WordLayoutPlugin(ProcessModulePlugin):
             or p.migration
             or not (p.fault or self._needs_clearance)
             or not p.idle_sources(time.time())
-            or any(p.source_changed(role) for role in p.cursors)
         ):
             self._invalidate_clearance()
             return
@@ -520,6 +530,35 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._assembler = None
         self._ensure_assembler(self._own_word, self._word_src)
         self._sync_progress()
+
+    def cmd_recovery(self, data: dict) -> dict:
+        """Привязать штатную сверку площадки к прерванной смене PM."""
+        with self._lock:
+            p = self._progress
+            change_id = data.get("change_id")
+            step = data.get("step")
+            if (
+                self._closed
+                or not p.paused
+                or p.migration
+                or p.subject != data.get("subject")
+                or not isinstance(change_id, str)
+                or not change_id
+                or step not in ("prepare", "status")
+            ):
+                return {"status": "error"}
+            if step == "prepare" and self._cold_recovery != change_id:
+                self._invalidate_clearance()
+                self._cold_recovery = change_id
+                p.last_recovery_id = ""
+                p.block("operation.interrupted")
+                self._sync_progress()
+                self._wake.set()
+            if self._cold_recovery != change_id:
+                return {"status": "error"}
+            ready = p.can_start(time.time())
+            receipt = p.last_recovery_id if ready else ""
+            return {"status": "ok", "owner": p.owner, "recovery_id": receipt}
 
     def cmd_reset(self, _data: dict) -> dict:
         with self._lock:

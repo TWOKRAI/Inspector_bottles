@@ -7,6 +7,9 @@
 import time
 from typing import Dict
 
+_IDLE_POLL_S = 0.01
+_FIRST_IDLE_POLL_S = 0.001
+
 
 class SystemThreads:
     """
@@ -55,6 +58,9 @@ class SystemThreads:
             stop_event: Событие остановки
             pause_event: Событие паузы
         """
+        idle_delay = _IDLE_POLL_S
+        woke_ready = False
+        channels = ["system", "state", "observability"]
         while not stop_event.is_set():
             if pause_event.is_set():
                 time.sleep(0.1)
@@ -77,16 +83,36 @@ class SystemThreads:
                 # а ``QueueChannel.POLL_DRAIN_CEILING``: один опрос отдаёт не больше
                 # потолка, остаток добирают следующие такты, system-канал опрашивается
                 # первым и не голодает. Обоснование и замер — в докстринге потолка.
-                if self.process.router_manager:
-                    messages = self.process.router_manager.receive(
+                messages = []
+                router = self.process.router_manager
+                if router:
+                    messages = router.receive(
                         timeout=0.0,
-                        channel_types=["system", "state", "observability"],
+                        # Диспетчер уже обработал конверт. Локальному обработчику достаточно dict.
+                        return_messages=False,
+                        channel_types=channels,
                     )
                     for message in messages:
                         self._handle_message(message)
 
-                # Небольшая пауза чтобы не загружать CPU
-                time.sleep(0.01)
+                # Ответы request уже доставлены внутри receive. Пустой результат
+                # возможен во время обмена, а также между двумя записями feeder.
+                if messages or getattr(router, "last_receive_had_input", False) is True:
+                    idle_delay = _FIRST_IDLE_POLL_S
+                    woke_ready = False
+                    time.sleep(0)
+                else:
+                    # EOF и конкурирующее чтение могут дать готовность без пакета.
+                    # После такого пробуждения не зацикливаться на том же канале.
+                    wait_for_input = getattr(router, "wait_for_input", None)
+                    if not woke_ready and callable(wait_for_input):
+                        ready = wait_for_input(_IDLE_POLL_S, channel_types=channels)
+                        if type(ready) is bool:
+                            woke_ready = ready
+                            continue
+                    woke_ready = False
+                    time.sleep(idle_delay)
+                    idle_delay = min(_IDLE_POLL_S, 2 * idle_delay)
 
             except Exception as e:
                 self.process._log_error(f"Message processing error: {e}")

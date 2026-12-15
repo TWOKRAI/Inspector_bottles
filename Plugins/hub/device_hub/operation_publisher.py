@@ -193,7 +193,14 @@ class OperationPublisher:
                 start = time.perf_counter()
                 next_tick = start + self.PERIOD - ((start - self._phase) % self.PERIOD)
                 self.publish_once()
-                self._wake.wait(max(0.0, next_tick - time.perf_counter()))
+                with self._lock:
+                    delay = max(0.0, next_tick - time.perf_counter())
+                    if self._gate.accepting:
+                        # Оставить время на свежее чтение до срока действующего допуска.
+                        # При близком сроке половина READ_TIMEOUT даёт издателю время обновить уровень.
+                        remaining = self._until - time.monotonic()
+                        delay = min(delay, max(self.READ_TIMEOUT / 2, remaining - self.READ_TIMEOUT))
+                self._wake.wait(delay)
         except Exception as exc:
             failure = exc
         finally:

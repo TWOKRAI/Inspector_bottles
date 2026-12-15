@@ -105,7 +105,7 @@ def wire(qtbot):
 
     pumps: list = []
 
-    def _make(recipe: dict) -> SimpleNamespace:
+    def _make(recipe: dict, *, with_state: bool = False) -> SimpleNamespace:
         class _Recipes:
             def get_active(self) -> str:
                 return "plate"
@@ -116,12 +116,20 @@ def wire(qtbot):
         subscribers: list = []
         bus = SimpleNamespace(subscribe=lambda _event, callback: subscribers.append(callback))
         bridge = DataReceiverBridge()
+        bindings = None
+        if with_state:
+            from multiprocess_framework.modules.frontend_module.state import TelemetryViewModel
+            from multiprocess_prototype.frontend.state.bindings import GuiStateBindings
+
+            model = TelemetryViewModel()
+            bindings = GuiStateBindings(bridge, read_model=model)
+            bridge.add_state_listener(model.on_state_delta)
         panel = ImagePanelWidget()
         qtbot.addWidget(panel)
         intake = FrameIntake(MagicMock(), MagicMock(), MagicMock(), MagicMock(), MagicMock(), MagicMock())
         process = SimpleNamespace(_bridge=bridge, _frame_intake=intake, _log_info=MagicMock(), _log_warning=MagicMock())
         app_module._setup_bridge_callbacks(
-            process, panel, MagicMock(name="window"), recipe_manager=_Recipes(), event_bus=bus
+            process, panel, MagicMock(name="window"), recipe_manager=_Recipes(), event_bus=bus, bindings=bindings
         )
         pumps.append(process._frame_pump)
 
@@ -170,7 +178,10 @@ def test_plate_text_default_template() -> None:
     fields = {"title": "Камера 1", "number": 0, "address": None}
 
     assert plate_text("", fields) == "Камера 1 · № 0 · —"
-    assert plate_status("lost", 3.9) == "нет связи, 3 с"
+    assert plate_status("lost", 3.9) == "нет связи, без кадров 3 с"
+    assert plate_status("lost", 3.9, lost_for_s=0) == "нет связи, 0 с"
+    assert plate_status("lost", 3.9, lost_for_s=True) == "нет связи, без кадров 3 с"
+    assert plate_status("idle", 3.9) == "нет кадров, 3 с · камера ответила на пробу"
     assert plate_status(None, 3.9) == "нет кадров, 3 с"
 
 
@@ -433,6 +444,32 @@ def test_scan_found_sender_survives_rebuild(wire) -> None:
     _spin(_QUIET_S)
 
     assert _label(w.panel, "main").text().startswith("main · № — · —\nнет кадров, ")
+
+
+def test_plate_uses_only_the_selected_source_and_reports_confirmed_loss(wire) -> None:
+    recipe = {
+        "displays": [_display("d", "Камера", plate_source="cam.sensor", **_SILENT)],
+        "blueprint": {"displays": [{"node_id": "preview.out.frame", "display_id": "d"}]},
+    }
+    w = wire(recipe, with_state=True)
+    path = "processes.cam.state.plugins.sensor.link"
+
+    def publish(key, value, *, deleted=False):
+        w.bridge.dispatch({"data_type": "state_delta", "path": key, "value": value, "deleted": deleted})
+        w.pump._on_silence("preview", 12.0)
+        return _label(w.panel, "d").text().splitlines()[-1]
+
+    assert publish(path.replace("cam.", "other."), {"state": "lost"}) == "нет кадров, 12 с"
+    assert publish(path, {"state": "lost", "lost_for_s": 2}) == "нет связи, 2 с"
+    assert publish(path + ".state", "silent") == "нет кадров, 12 с"
+    assert publish(path + ".state", "idle").startswith("нет кадров, 12 с")
+    assert publish(path + ".state", "up") == "нет кадров, 12 с"
+    assert publish(path, {"state": "lost"}) == "нет связи, без кадров 12 с"
+    assert publish(path, None, deleted=True) == "нет кадров, 12 с"
+    publish(path, {"state": "lost"})
+    recipe["displays"][0]["plate_source"] = "new.sensor"
+    w.fire()
+    assert publish(path + ".state", "lost") == "нет кадров, 12 с"
 
 
 def test_app_wiring_silent_sender_draws_plate_on_its_display(wire) -> None:

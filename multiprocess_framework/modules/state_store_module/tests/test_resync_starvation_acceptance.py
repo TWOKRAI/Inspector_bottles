@@ -102,7 +102,9 @@ def _make_process_router(proc_name: str) -> tuple[RouterManager, _FakeQueueRegis
 
 
 def _start_receive_loop(router: RouterManager, stop_event: threading.Event) -> threading.Thread:
-    """Настоящий приёмный цикл — буквальная копия SystemThreads._message_processing_loop.
+    """Исходный цикл SystemThreads с фиксированной паузой 10 мс.
+
+    Этот режим также воспроизводит базовый профиль стенда probe_operation_ipc.
 
     Упрощение против оригинала: не логирует через process._log_error (в стенде
     process — голый SimpleNamespace, метода нет), просто глотает исключение и

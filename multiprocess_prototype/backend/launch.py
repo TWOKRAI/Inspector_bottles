@@ -709,6 +709,7 @@ class SystemBuilder:
         from multiprocess_prototype.backend.state.manager_setup import build_throttle_rules
 
         from .assembly import BlueprintAssembler, BlueprintInvalid
+        from .assembly.assembler import topology_structure
         from .assembly.normalize import normalize_blueprint
 
         sys_config = self._sys_config
@@ -876,6 +877,7 @@ class SystemBuilder:
                 # на той стороне и рецепт перестаёт что-либо переопределять (S-24).
                 "sys_config": sys_config_for_orchestrator(sys_config),
                 "base_topologies": list(self._base_topologies),
+                "applied_topology_structure": topology_structure(bp_dict),
                 "device_change": sys_config.device_change.model_dump(),
                 # Тот же патч презентации, что лёг на boot-топологию (или None).
                 # Горячая замена собирает топологию с нуля из рецепта, а рецепт

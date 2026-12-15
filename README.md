@@ -31,6 +31,8 @@ multiprocess_framework → Services → Plugins → multiprocess_prototype
 
 ## Архитектура (кратко)
 
+[Архитектура Inspector Vision от текущей линии до 1.0 и 2.0](docs/design/inspector-architecture.md) · [HTML со схемами](docs/design/inspector-architecture.html)
+
 - **Оркестрация:** `SystemLauncher` → `ProcessManagerProcess` → дочерние процессы (`ProcessModule`).
 - **IPC:** `Message` / `MessageAdapter` → `RouterManager` → `shared_resources_module` (pickle-safe).
 - **Внутри процесса:** `CommandManager`, `worker_module`, `LoggerManager` / `ErrorManager` / `StatsManager`, `RouterManager`.

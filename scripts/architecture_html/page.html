@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#112f45;--green:#006757;--rule:#d8e3e7;--nav:286px}
+body{margin:0;color:#253f50;background:#fff;font:16px/1.6 "Segoe UI",Arial,sans-serif}
+aside{position:fixed;inset:0 auto 0 0;width:var(--nav);display:flex;flex-direction:column;overflow:auto;background:#102e41;color:#fff;padding:36px 20px 24px}
+aside a{color:inherit;text-decoration:none}
+.brand{font-size:19px;letter-spacing:.04em;font-weight:700;padding:0 12px;display:flex;align-items:center;gap:12px}
+.brand b{color:#65dfbd;border:2px solid currentColor;width:23px;height:23px;display:grid;place-items:center;transform:rotate(45deg);border-radius:5px}
+.brand b:after{content:"";width:9px;height:9px;background:currentColor;border-radius:2px}
+nav{display:grid;gap:5px;padding:38px 0}
+nav a{display:flex;gap:12px;align-items:baseline;color:#dce7ed;border-radius:6px;padding:11px 12px;font-size:14px;line-height:1.45}
+nav small{font:12px Consolas,monospace;color:#85c9be}
+nav a:hover,nav a.active{background:#21485b;color:#fff}
+aside footer{display:flex;margin-top:auto;gap:20px;padding:18px 12px 0;border-top:1px solid #335263;font-size:14px;color:#a6e7d6}
+button{color:inherit;background:none;border:0;padding:0;cursor:pointer;font:inherit}
+main{max-width:1180px;margin-left:var(--nav);padding:50px clamp(28px,5vw,84px) 90px}
+h1,h2,h3{color:var(--ink);line-height:1.18;letter-spacing:-.025em;text-wrap:balance}
+h1{font-size:clamp(34px,3.8vw,56px);margin:0 0 22px}
+h2{font-size:31px;border-top:1px solid var(--rule);padding-top:36px;margin:58px 0 22px;scroll-margin-top:15px}
+h3{font-size:22px;margin:34px 0 12px}
+p,li{max-width:88ch}
+li{margin:10px 0;padding-left:4px}
+main a{color:var(--green);text-underline-offset:3px;text-decoration-thickness:1px}
+main a:hover,aside footer a:hover,aside footer button:hover{text-decoration:underline}
+strong{color:var(--ink)}
+blockquote{margin:26px 0;border-left:4px solid #00816a;padding:20px 24px;background:#edf8f5;font-size:18px}
+blockquote p{margin:0}
+.scroll{overflow:auto;margin:22px 0 28px;border:1px solid var(--rule);border-radius:8px}
+table{width:100%;border-collapse:collapse;line-height:1.5;font-size:15px;min-width:630px}
+th,td{text-align:left;padding:13px 15px;vertical-align:top}
+th{background:#e8f0f4;color:#173c55;font-weight:650}
+td{border-top:1px solid var(--rule)}
+tr:nth-child(even) td{background:#f7fafb}
+td:first-child{color:var(--ink);font-weight:600;min-width:130px}
+td:not(:first-child){min-width:155px}
+code{font:90% Consolas,monospace;background:#eff3f6;color:#124968;padding:.1em .25em;border-radius:4px;overflow-wrap:anywhere}
+pre{overflow:auto;background:#102e41;padding:22px;border-radius:9px}
+pre code{background:none;color:#d5f7f0;white-space:pre}
+figure{margin:24px 0;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+figcaption{padding:14px 20px;font-size:15px;background:#f3f8fa;color:#264859;font-weight:600}
+.diagram{display:grid;justify-items:center;width:100%;cursor:zoom-in;position:relative;padding:14px}
+.diagram img{width:100%;height:auto;max-height:690px;object-fit:contain}
+.diagram span{position:absolute;bottom:10px;right:13px;font-size:13px;color:var(--green);background:#fff;border:1px solid var(--rule);padding:4px 10px;border-radius:6px}
+dialog{border:none;border-radius:12px;width:min(96vw,1280px);max-width:96vw;height:94vh;max-height:94vh;padding:0;color:var(--ink)}
+dialog::backdrop{background:#0b2437c9}
+dialog header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 20px;background:#e8f0f4}
+dialog header button{font-weight:bold;font-size:20px;padding:0 8px}
+dialog section{overflow:auto;height:calc(100% - 60px)}
+dialog img{display:block;width:100%;min-width:670px;max-width:950px;margin:auto}
+@media(max-width:940px){
+ aside{position:static;width:auto;padding:16px}
+ nav{padding:16px 0;grid-template-columns:1fr 1fr;gap:2px}
+ nav a{padding:8px;font-size:13px;gap:6px}
+ aside footer{padding-top:10px}
+ main{margin:0;padding:32px 18px}
+ h2{font-size:26px}
+ .diagram{padding:0 0 40px}
+ blockquote{font-size:16px}
+}
+@media print{
+ aside,dialog,.diagram span{display:none!important}
+ main{margin:0;padding:0;max-width:none}
+ body,table{font-size:10pt}
+ h2{break-before:page;border:0;margin:0;padding:0}
+ h3,figcaption,thead{break-after:avoid}
+ .scroll,figure{overflow:visible;border:0}
+ table{min-width:0}
+ th,td{min-width:0!important;padding:5pt;overflow-wrap:anywhere}
+ tr,figure{break-inside:avoid}
+ .diagram img{max-height:155mm}
+ pre code{white-space:pre-wrap;color:var(--ink)}
+ pre{background:#fff}
+}
+</style>
+</head>
+<body id="top">
+<aside>
+  <a class="brand" href="#top"><b></b>INSPECTOR VISION</a>
+  <nav aria-label="Разделы">{{nav}}</nav>
+  <footer><a href="inspector-architecture.md">Markdown</a><button id="print">Печать / PDF</button></footer>
+</aside>
+<main>{{body}}</main>
+<dialog aria-labelledby="caption">
+<header><strong id="caption"></strong><button aria-label="Закрыть">×</button></header>
+<section><img alt=""></section>
+</dialog>
+<script>
+const modal = document.querySelector('dialog')
+document.getElementById('print').onclick = () => window.print()
+document.querySelectorAll('.diagram').forEach(button => {
+  button.onclick = () => {
+    const img = button.querySelector('img')
+    modal.querySelector('img').src = img.src
+    modal.querySelector('strong').textContent = img.alt
+    modal.showModal()
+    modal.querySelector('section').scrollTo(0,0)
+  }
+})
+modal.querySelector('button').onclick = () => modal.close()
+const links = [...document.querySelectorAll('nav a')]
+const sections = [...document.querySelectorAll('h2')]
+function highlight() {
+  const idx = sections.findLastIndex(h => h.getBoundingClientRect().top <= 90)
+  links.forEach((a,i) => a.classList.toggle('active', i === idx))
+}
+addEventListener('scroll', highlight, {passive:true})
+highlight()
+</script>
+</body>
+</html>

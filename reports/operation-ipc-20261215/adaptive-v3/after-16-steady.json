@@ -1,0 +1,150 @@
+{
+  "profile": "after",
+  "routes": 16,
+  "scenario": "steady",
+  "receiver": "system",
+  "sources": {
+    "multiprocess_framework/modules/state_store_module/interfaces.py": "d204e51e61807c7264aeebee9878b77e4c643a4939e7bfd3295241b040a97831",
+    "multiprocess_framework/modules/state_store_module/proxy/state_proxy.py": "4936d77f9f911b4defe11a9932d28b0ade751b2106c26fc56f945ca2059e5c3a",
+    "Plugins/hub/device_hub/operation_publisher.py": "b4f59d1e3cc6c21e18d0c3850254720e14bda9be579e807ae856b04e751669b8",
+    "Plugins/io/robot_io/plugin.py": "ec9dfce024130be18fe4a1484ad8e6a8bcc6e18a0a7c80758a94d77041baad84",
+    "Plugins/processing/word_layout/outcomes.py": "a4085a727a1d24143fe80b36a320e696b2dbf4e4e0714ee96c10ac913b89c979",
+    "Plugins/processing/word_layout/plugin.py": "f82eba0e5307c9869236412918790d2050ffe4dc3561ec406dbd4311633bf25c"
+  },
+  "receiver_sources": {
+    "multiprocess_framework/modules/router_module/core/router_manager.py": "0cda762ed2947886e1475e38564bd64d331ffae921d0e5a98cfee1942b1911a0",
+    "multiprocess_framework/modules/process_module/threads/system_threads.py": "2142f9a22179824068977702d24848a08b3d87e8a816af73d2cf13895bc1f6dc",
+    "multiprocess_framework/modules/router_module/channels/queue_channel.py": "f45830343a366a4d3c961dddcdd4ee6752613825ad1a8121bce017838b0a4888"
+  },
+  "python": "3.12.12",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "idle_confirmed": true,
+  "all_admitted": true,
+  "admitted_at_start": 16,
+  "admitted_at_end": 16,
+  "cpu_s": {
+    "clients": 6.781,
+    "state_store": 6.938
+  },
+  "seconds": 20.001,
+  "consumers": {
+    "layout": {
+      "ipc_requests": {
+        "state.get_subtree": 2560
+      },
+      "completed_cycles": 2560,
+      "requests_per_cycle": {
+        "1": 2560
+      },
+      "read_rtt_ms": {
+        "p50": 9.433,
+        "p95": 23.883,
+        "p99": 31.47,
+        "max": 37.081
+      },
+      "cycle_ms": {
+        "p50": 9.622,
+        "p95": 24.15,
+        "p99": 31.691,
+        "max": 37.396
+      },
+      "read_source_age_ms": {
+        "p50": 92.004,
+        "p95": 167.169,
+        "p99": 183.933,
+        "max": 214.082
+      },
+      "publication_gap_ms": {
+        "p50": 124.317,
+        "p95": 144.628,
+        "p99": 161.391,
+        "max": 214.519
+      },
+      "publications": 2560,
+      "timeouts": 0,
+      "missing_values": 0,
+      "revocations": 0
+    },
+    "sender": {
+      "ipc_requests": {
+        "state.get_subtree": 2662
+      },
+      "completed_cycles": 2662,
+      "requests_per_cycle": {
+        "1": 2662
+      },
+      "read_rtt_ms": {
+        "p50": 2.986,
+        "p95": 14.509,
+        "p99": 27.79,
+        "max": 35.37
+      },
+      "cycle_ms": {
+        "p50": 3.211,
+        "p95": 14.785,
+        "p99": 28.077,
+        "max": 35.763
+      },
+      "read_source_age_ms": {
+        "p50": 67.702,
+        "p95": 157.231,
+        "p99": 174.458,
+        "max": 222.494
+      },
+      "publication_gap_ms": {
+        "p50": 124.616,
+        "p95": 142.708,
+        "p99": 152.225,
+        "max": 164.796
+      },
+      "publications": 2662,
+      "timeouts": 0,
+      "missing_values": 0,
+      "revocations": 0
+    },
+    "hub": {
+      "ipc_requests": {
+        "state.get": 1999
+      },
+      "completed_cycles": 1999,
+      "requests_per_cycle": {
+        "1": 1999
+      },
+      "read_rtt_ms": {
+        "p50": 2.431,
+        "p95": 11.343,
+        "p99": 18.794,
+        "max": 28.186
+      },
+      "cycle_ms": {
+        "p50": 2.627,
+        "p95": 11.644,
+        "p99": 19.223,
+        "max": 28.292
+      },
+      "read_source_age_ms": {
+        "p50": 64.042,
+        "p95": 130.21,
+        "p99": 143.181,
+        "max": 172.836
+      },
+      "publication_gap_ms": {
+        "p50": 157.731,
+        "p95": 175.398,
+        "p99": 182.08,
+        "max": 195.35
+      },
+      "publications": 1999,
+      "timeouts": 0,
+      "missing_values": 0,
+      "revocations": 0
+    }
+  },
+  "background": {
+    "ipc_requests": {
+      "state.get_subtree": 10
+    },
+    "requested_paths": 320
+  },
+  "problems": []
+}

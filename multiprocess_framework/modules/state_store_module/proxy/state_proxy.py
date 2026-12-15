@@ -17,6 +17,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from typing import Any, Callable
 
 from ...base_manager import BaseManager, ObservableMixin
@@ -385,22 +386,37 @@ class StateProxy(BaseManager, ObservableMixin, IStateProxy):
         Returns:
             dict с содержимым поддерева, или пустой dict при ошибке/нет router.
         """
+        return self._request_subtree({"path": path})
+
+    def get_many(self, paths: Iterable[str], *, timeout: float | None = None) -> dict[str, Any]:
+        """Прочитать точные пути одной ревизии без чтения или изменения кэша подписок.
+
+        Ключи результата — полные пути. Отсутствующие пропускаются, явный None сохраняется.
+        При потере ответа возвращается пустой словарь, без повторных запросов.
+        """
+        if isinstance(paths, str):
+            raise TypeError("expected an iterable of paths, not a string")
+        requested = list(dict.fromkeys(paths))
+        if not requested:
+            return {}  # Сервер трактует paths=[] как запрос всего дерева.
+        for path in requested:
+            if not isinstance(path, str) or any(part in ("", "*", "**") for part in path.split(".")):
+                raise ValueError(f"expected an exact state path, got {path!r}")
+        snapshot = self._request_subtree({"paths": requested}, timeout=timeout)
+        return dict(pair for path in requested for pair in iter_matches(snapshot, path))
+
+    def _request_subtree(self, selector: dict, *, timeout: float | None = None) -> dict:
         if self._router is None:
             return {}
-
-        request_id = str(uuid.uuid4())
         msg = {
             "type": "command",
             "sender": self._process_name,
             "targets": [self._server_target],
             "command": "state.get_subtree",
-            "data": {
-                "path": path,
-                "request_id": request_id,
-            },
+            "data": {**selector, "request_id": str(uuid.uuid4())},
         }
-        response = self._send_sync(msg)
-        if response is not None and response.get("status") == "ok":
+        response = self._send_sync(msg) if timeout is None else self._send_sync(msg, timeout=timeout)
+        if isinstance(response, dict) and response.get("status") == "ok":
             value = response.get("value", {})
             return value if isinstance(value, dict) else {}
         return {}

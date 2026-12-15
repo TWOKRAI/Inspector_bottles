@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#101a26">
+<title>Inspector 1.0 · От команды до подтверждения · 13 декабря 2026</title>
+<style>
+:root{color-scheme:only dark;--page:#101a26;--back:#080f17;--ink:#f2f7fc;--body:#d1deea;--sub:#adc0d1;--line:#364a60;--green:#73e5bd;--mint:#123c36;--amber:#ffd18d;--sand:#413120;--red:#ffa9a1;--rose:#49272d;--blue:#a3ceff;--pale:#1b334d;--fog:#19293b;--mono:Consolas,monospace;background:var(--back)}
+::selection{background:var(--green);color:var(--back)}
+*{box-sizing:border-box}
+body{margin:0;color:var(--body);background:var(--back);font:16px/1.44 'Segoe UI',Arial,sans-serif;font-variant-numeric:tabular-nums}
+main,nav{max-width:920px;margin:auto}
+nav,header,footer,.line,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav{padding:18px 4px;flex-wrap:wrap;font-size:14px}
+nav a{color:var(--ink);font-weight:600;text-decoration:none;padding:5px 7px}
+a:hover{text-decoration:underline}
+button{color:var(--ink);font:inherit;font-weight:600;cursor:pointer;background:var(--page);border:1px solid var(--line);border-radius:8px;padding:8px 13px}
+button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+button:hover{border-color:var(--green)}
+button[aria-pressed=true]{color:var(--back);background:var(--green);border-color:var(--green)}
+section{padding:38px 52px 32px;background:var(--page);margin:0 auto 22px;display:flex;flex-direction:column;gap:22px;box-shadow:0 6px 16px #0004}
+header,footer{font-weight:600;color:var(--sub);font-size:13px}
+header{border-bottom:1px solid var(--line);padding-bottom:13px}
+footer{border-top:1px solid var(--line);padding-top:12px;margin-top:auto}
+footer span:last-child{white-space:nowrap}
+.brand{color:var(--ink);display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.04em}
+.logo{width:24px;height:24px;border:6px solid var(--green);border-radius:50%;box-shadow:inset 0 0 0 3px var(--page);background:var(--ink)}
+h1,h2,h3,p,figure,ol,ul{margin:0}
+h1,h2,h3,b,strong{color:var(--ink)}
+h1,h2{font-size:clamp(31px,4.2vw,45px);line-height:1.09;letter-spacing:-.035em;font-weight:700;text-wrap:balance}
+h3{font-size:1.16em;line-height:1.26;letter-spacing:-.014em}
+h3+p,h3+figure,p+p{margin-top:7px}
+.lead{font-size:1.12em;margin-top:12px;max-width:45em}
+.eyebrow,.tag,.small,.hint,figcaption,footer,header{font-size:.86em}
+.eyebrow{letter-spacing:.09em;text-transform:uppercase;font-weight:700;color:var(--green);margin-bottom:8px}
+.small,.hint,figcaption{color:var(--sub)}
+code,.mono{font:0.94em/1.3 var(--mono);letter-spacing:-.02em;overflow-wrap:anywhere}
+.tag{display:inline-block;font-weight:650;padding:3px 9px;border-radius:5px}
+.ok{background:var(--mint);color:var(--green)}
+.bad{background:var(--rose);color:var(--red)}
+.next{background:var(--sand);color:var(--amber)}
+.main{background:var(--pale);color:var(--blue)}
+.panel,.note{background:var(--fog);border-radius:12px;padding:19px 22px}
+.note{border-radius:0;border-left:4px solid var(--green);background:var(--mint)}
+.note.warn{background:var(--sand);border-color:var(--amber)}
+.note.info{background:var(--pale);border-color:var(--blue)}
+.dark{background:#152c3b;color:var(--body)}
+.dark b,.dark h3,.dark strong{color:var(--ink)}
+.dark .hint,.dark figcaption{color:#c3d6df}
+.dark .eyebrow{color:#8ce5c5}
+.stack{display:grid;gap:13px}
+.row{display:grid;grid-template-columns:145px 1fr;gap:18px;align-items:baseline;padding:12px 0;border-top:1px solid var(--line)}
+.row:last-child{padding-bottom:0}
+.row p{margin:0}
+.row code{font-size:.9em}
+.slotrow{display:grid;grid-template-columns:88px 1fr minmax(138px,1fr);gap:18px;align-items:center}
+.slots,.steps,.path,.outcomes{display:flex;gap:8px;align-items:center}
+.slots i,.mini i{font-style:normal;text-align:center;font-weight:700}
+.slots i{flex:1;padding:13px 3px;border-radius:8px;font-size:1.45em}
+.slots i:not([class]),.mini i:not([class]){background:#223346;color:#c5d8e6;outline:1px dashed #92a9bf;outline-offset:-2px}
+.steps{flex-wrap:wrap}
+.steps button{font-size:.91em;flex-grow:1}
+.controls{margin-top:5px;flex-wrap:wrap}
+.mini{display:flex;gap:4px}
+.mini i{width:31px;height:31px;line-height:31px;border-radius:5px}
+.printseq{display:none}
+.path{gap:7px;align-items:stretch}
+.node{flex:1;display:grid;align-content:center;justify-items:center;gap:4px;font-weight:650;text-align:center;padding:13px 6px;border-radius:8px;min-width:0;background:var(--fog);color:var(--ink);line-height:1.28}
+.node span{font-size:.87em;font-weight:400}
+.node code{font-weight:400}
+.node.green{background:var(--mint);color:var(--green)}
+.node.orange{color:var(--amber);background:var(--sand);outline:1px dashed #e4ab60;outline-offset:-1px}
+.node.red{background:var(--rose);color:var(--red)}
+.node.blue{background:var(--pale);color:var(--blue)}
+.node.solid{background:#2c445b;color:var(--ink)}
+.arrow{align-self:center;display:flex;align-items:center;width:22px;height:18px;color:#9fb6c9;flex:none}
+.arrow::before{content:"";height:2px;flex:1;background:currentColor}
+.arrow::after{content:"";border:5px solid transparent;border-left:7px solid currentColor;border-right:none}
+.arrow.future{color:var(--amber)}
+.arrow.future::before{height:0;border-top:2px dashed currentColor;background:none}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:14px}.links.first .arrdown:first-child{margin-left:94%}.links.first .arrdown:last-child{margin-left:69%}.arrdown{width:0;height:19px;border-left:2px solid #9fb6c9;margin:0 auto;position:relative}
+.arrdown::after{content:"";position:absolute;bottom:0;left:-6px;border:5px solid transparent;border-top:6px solid #9fb6c9;border-bottom:none}
+figure figcaption{margin-top:10px}
+.cols,.trio{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.trio{grid-template-columns:repeat(3,1fr);gap:14px}
+.trio>div{border-top:2px solid var(--line);padding-top:10px}
+.trio b{display:block;margin-bottom:5px}
+.trio p{font-size:.93em}
+.slim{margin-bottom:10px}
+.trace{display:grid;grid-template-columns:88px 22px 1fr;gap:0 12px}
+.trace>div{padding-bottom:13px}
+.trace>div:nth-last-child(-n+3){padding-bottom:0}
+.trace .time{font-size:.92em;font-weight:600;text-align:right}
+.trace .rail{position:relative;display:flex;justify-content:center}
+.rail::before{content:"";position:absolute;top:7px;bottom:-9px;border-left:2px solid #9bb9bd}
+.rail.last::before{display:none}
+.rail::after{content:"";width:12px;height:12px;position:relative;margin-top:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px #152c3b}
+.rail.wait::after{background:#152c3b;border:2px solid #c1d6e0;width:8px;height:8px}
+.trace p{margin-top:2px}
+.fork{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.fork .node{padding:13px}
+.fork .node span{max-width:25em}
+.checks{width:100%;border-collapse:collapse;font-size:.95em}
+th,td{text-align:left;vertical-align:top;padding:11px 10px 11px 0;border-bottom:1px solid var(--line)}
+th{font-size:.92em;font-weight:600;color:var(--sub)}
+td:first-child{color:var(--ink);font-weight:600;width:21%}td:nth-child(2){width:35%}
+td:last-child{padding-right:0}
+ol{list-style:none;padding:0;counter-reset:idx}
+li{counter-increment:idx;position:relative;padding-left:42px}
+li+li{margin-top:12px}
+li::before{content:counter(idx,decimal-leading-zero);position:absolute;left:0;top:.15em;font:600 1em var(--mono);color:var(--green)}
+li b{display:block}
+li p{margin-top:2px}
+@media screen and (max-width:720px){
+nav{padding:9px 10px;justify-content:flex-start;gap:5px}
+section{padding:24px 20px;gap:19px}
+.row{grid-template-columns:1fr;gap:6px}
+.slotrow{grid-template-columns:64px 1fr;gap:8px}
+.slotrow>div:last-child{grid-column:2}
+.slots{max-width:260px}
+.cols,.trio{grid-template-columns:1fr;gap:12px}
+.trace{grid-template-columns:16px 1fr;column-gap:9px}
+.trace .time{text-align:left;grid-column:2;padding:0;font-size:.82em;color:var(--green)}
+.trace .rail{grid-row:span 2;grid-column:1}
+.trace .rail:nth-child(2){grid-row:1/3}
+.trace .rail:nth-child(5){grid-row:3/5}
+.trace .rail:nth-child(8){grid-row:5/7}
+.trace .rail:nth-child(11){grid-row:7/9}
+.path{flex-direction:column;align-items:stretch;gap:3px}
+.path .arrow{transform:rotate(90deg);height:22px}
+.path .node{padding:12px 6px}
+.headerdate{max-width:100px;text-align:right}
+.panel,.note{padding:15px}
+.fork{grid-template-columns:1fr;gap:8px}.links{display:block}.links.first .arrdown:first-child{margin:auto}.links .arrdown:last-child{display:none}
+.line{flex-wrap:wrap}
+th,td{font-size:.94em;overflow-wrap:anywhere}
+}
+@page{size:A4;margin:0}
+@media print{
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{background:var(--page);font-size:15px}
+nav,.screen{display:none!important}
+.printseq{display:flex;justify-content:space-between}
+.printseq>div{display:grid;gap:5px}
+section{width:210mm;height:297mm;break-after:page;margin:0;padding:11mm 13mm 10mm;box-shadow:none;gap:19px}
+section:last-child{break-after:auto;gap:14px}
+h1,h2{font-size:38px}
+section>*{flex-shrink:0}
+}
+</style>
+</head>
+<body>
+<nav aria-label="Разделы отчёта">
+<a href="#today">За день</a><a href="#stop">STOP</a><a href="#trace">Журнал</a><a href="#tests">Проверки</a><a href="#next">Дальше</a>
+<button id="print" type="button">Печать / PDF</button>
+</nav>
+<main>
+
+<section id="today" aria-labelledby="t1">
+<header><span class="brand"><i class="logo" aria-hidden="true"></i>INSPECTOR 1.0</span><span class="headerdate">13 декабря 2026</span></header>
+<div><div class="eyebrow">Итоги дня   /   R2-A1d + P5a</div><h1 id="t1">Когда задание выполнено?</h1><p class="lead">Раньше раскладка могла объявить слово готовым, как только назначила места для всех букв. Теперь в тестовой ветке каждая ячейка ждёт подтверждения от драйвера.</p></div>
+<figure class="panel stack" aria-label="Слово МИР до и после изменения учёта исполнения">
+<div class="line"><h3>Три задания в очереди</h3><span class="tag main">Программный стенд</span></div>
+<div class="slotrow"><b>Было</b><div class="slots" aria-label="Все три места преждевременно засчитаны"><i class="bad">М</i><i class="bad">И</i><i class="bad">Р</i></div><div><b>3 из 3 · DONE</b><br><span class="small">По факту назначения</span></div></div>
+<div class="slotrow"><b>Стало</b><div class="slots" id="word" aria-hidden="true"><i>М</i><i>И</i><i>Р</i></div><div aria-live="polite"><b id="score">0 из 3 · Ожидание</b><br><span class="small" id="state">Все места в резерве</span></div></div>
+<div class="screen stack">
+<div class="small">Сколько букв подтвердил драйвер</div>
+<div class="steps" role="group" aria-label="Число подтверждений драйвера">
+<button type="button" data-n="0" aria-pressed="true">Ни одной</button><button type="button" data-n="1" aria-pressed="false">М</button><button type="button" data-n="2" aria-pressed="false">М и И</button><button type="button" data-n="3" aria-pressed="false">Все три</button>
+</div></div>
+<div class="printseq"><div><div class="mini"><i>М</i><i>И</i><i>Р</i></div><b class="small">0 из 3</b></div><div><div class="mini"><i class="ok">М</i><i>И</i><i>Р</i></div><b class="small">1 из 3</b></div><div><div class="mini"><i class="ok">М</i><i class="ok">И</i><i>Р</i></div><b class="small">2 из 3</b></div><div><div class="mini"><i class="ok">М</i><i class="ok">И</i><i class="ok">Р</i></div><b class="small">3 из 3 · DONE</b></div></div>
+<figcaption>Серый пунктир обозначает резерв. Зелёная ячейка означает, что драйвер подтвердил именно это задание. Потеря подтверждения блокирует дальнейшую выдачу.</figcaption>
+</figure>
+<div>
+<h3 class="slim">Где находятся изменения</h3>
+<div class="row"><div><span class="tag main">В main</span></div><p><b>Инструменты и каталог команд.</b> Атлас учитывает корни импорта Python. Пилот Developer Tools проверили в отдельном окружении. F8f сверяет регистрацию команд и показывает в каталоге, как операция возвращает результат.</p></div>
+<div class="row"><div><span class="tag ok">В рабочей ветке</span></div><p><b>Семь коммитов после исходных тестов.</b> Исправлены отзыв допуска при STOP, подписки, передача ключа задания и учёт результата. Отмену можно найти в журнале и файле логгера по одному ключу.</p></div>
+<div class="row"><div><span class="tag next">До приёмки</span></div><p><b>Автоматический обмен между процессами.</b> В примере сверху стенд согласует запуск и передаёт снимки состояния. Следующая проверка должна пройти без этой помощи.</p></div>
+</div>
+<div class="note"><b>Вердикт за день.</b> R2-A1d и P5a допущены к реализации. Проверенную часть сохранили отдельно. Пара ещё не принята. Линию запускать рано.</div>
+<footer><span>main · a31ac34c0 &nbsp; / &nbsp; feat/r2-a1d-p5a · ca4c713a9</span><span>01 / 05</span></footer>
+</section>
+
+<section id="stop" aria-labelledby="t2">
+<header><span class="brand"><i class="logo" aria-hidden="true"></i>INSPECTOR 1.0</span><span class="headerdate">13 декабря 2026</span></header>
+<div><div class="eyebrow">Управление   /   Отзыв допуска</div><h2 id="t2">Что произойдёт, если пришёл STOP</h2><p class="lead">Опасный случай возникал между проверкой разрешения и записью. Задание успело пройти проверку, но ещё ждало освобождения транспорта.</p></div>
+<figure class="stack">
+<div class="line"><h3>Гонка между STOP и записью</h3><span class="small">Пример с ожидающей записью</span></div>
+<div class="small"><b>Было</b> · прежняя проверка оставалась в силе</div>
+<div class="path" role="group" aria-label="Ранее запись старой работы могла пройти после STOP"><div class="node ">Задание<span>допущено</span></div><i class="arrow" aria-hidden="true"></i><div class="node ">Ожидание<span>занят транспорт</span></div><i class="arrow" aria-hidden="true"></i><div class="node blue">STOP<span>подтверждён</span></div><i class="arrow" aria-hidden="true"></i><div class="node red">Старая запись<span>могла пройти</span></div></div>
+<div class="small"><b>Стало</b> · перед первой записью транспорт проверяет отзыв под тем же замком</div>
+<div class="path" role="group" aria-label="Сейчас после отзыва разрешения старая работа не проходит"><div class="node ">Задание<span>с меткой запуска</span></div><i class="arrow" aria-hidden="true"></i><div class="node ">Ожидание<span>занят транспорт</span></div><i class="arrow" aria-hidden="true"></i><div class="node blue">STOP<span>метка отозвана</span></div><i class="arrow" aria-hidden="true"></i><div class="node green">Записи нет<span>допуск закрыт</span></div></div>
+<figcaption>Если транзакция уже началась, она заканчивается до записи STOP. При потере подтверждения после возможной отправки исход остаётся неизвестным. Повторять такое задание автоматически нельзя.</figcaption>
+</figure>
+<figure class="stack">
+<h3>Один маршрут для команд и STOP</h3>
+<div class="path" role="group" aria-label="Общее объявление операции, диспетчеризация и драйвер"><div class="node blue">OpSpec<span>свойства сигнала</span></div><i class="arrow" aria-hidden="true"></i><div class="node ">Command<wbr>Manager<span>команда</span></div><i class="arrow" aria-hidden="true"></i><div class="node ">Keyed<wbr>Executor<span>порядок и приоритет</span></div><i class="arrow" aria-hidden="true"></i><div class="node solid">Драйвер<span>протокол прибора</span></div></div>
+<p>В каталоге видно, какие команды могут прервать работу и по какому устройству определяется порядок. STOP остаётся доступен при закрытом приёме обычных заданий. Отзыв действует и на повтор после занятости, и на следующую загрузку программы.</p>
+</figure>
+<div><h3 class="slim">Как проверили универсальность</h3>
+<div class="trio"><div><b>Робот v2</b><p>Ключ <code>job_id</code>. Драйвер различает очередь, отправку и подтверждённое исполнение.</p></div><div><b>Сортировщик</b><p>Ключ <code>ticket</code>. Общий учёт не требует букв, слотов или команд робота.</p></div><div><b>Частотный привод</b><p>Синхронный ответ. Для него не создаётся очередь фоновых заданий.</p></div></div></div>
+<div class="note info"><b>Что доказал стенд.</b> Проверены обе очередности у замка Modbus, отказ STOP и повторная загрузка. Физическое торможение и время остановки на оборудовании не измерялись.</div>
+<footer><span>Отзыв · 9b8dacca1 &nbsp; / &nbsp; Общий допуск · 27e8b63c5</span><span>02 / 05</span></footer>
+</section>
+
+<section id="trace" aria-labelledby="t3">
+<header><span class="brand"><i class="logo" aria-hidden="true"></i>INSPECTOR 1.0</span><span class="headerdate">13 декабря 2026</span></header>
+<div><div class="eyebrow">Наблюдаемость   /   Диагностика по ключу</div><h2 id="t3">Как проследить судьбу задания</h2><p class="lead">В отдельной ветке журнала 4.1 терялся job_id, а постановка считалась успехом. В новой ветке ключ доходит до драйвера и сохраняется при повторе запроса.</p></div>
+<figure class="panel dark stack">
+<div><div class="eyebrow">Проверенный сценарий</div><h3>Два одинаковых запроса, один допуск</h3></div>
+<div class="trace">
+<div class="time">Запрос</div><div class="rail"></div><div><b>Хаб проверяет операцию</b><p>Журнал присваивает записи <code>admit</code> номер <code>seq</code>. Драйвер получает ключ.</p></div>
+<div class="time">Очередь</div><div class="rail wait"></div><div><b>Драйвер отвечает queued</b><p>Завершения ещё нет. Повтор с тем же ключом не создаёт второе задание.</p></div>
+<div class="time">Отмена</div><div class="rail"></div><div><b>STOP снимает задание до отправки</b><p>LoggerManager сохраняет ключ и статус <code>cancelled</code> в файле.</p></div>
+<div class="time">Итог</div><div class="rail last"></div><div><b>В журнале появляется один outcome</b><p><code>ref_seq</code> указывает на допуск в том же запуске журнала.</p></div>
+</div></figure>
+<div><h3 class="slim">Что можно узнать при разборе сбоя</h3>
+<div class="row"><div><b>Журнал</b></div><p><code>backend_ctl → journal → device_command</code><br>Фильтр по <code>job_id</code> связывает операцию, прибор, автора и исход. Для сортировщика в поле поиска записывается значение <code>ticket</code>.</p></div>
+<div class="row"><div><b>Логгер</b></div><p>В файле LoggerManager проверен поиск отмены по тому же ключу. Стадия и код причины помогают сопоставить предупреждение с записью журнала.</p></div>
+<div class="row"><div><b>Телеметрия</b></div><p><code>operation.events</code> считает события по операции и стадии. <code>operation.journal_errors</code> показывает сбои диагностики. В состоянии раскладки видны незавершённые задания и ключ проблемного задания.</p></div>
+</div>
+<div class="note"><b>Проверка отказа.</b> STOP дошёл до клиента во время задержки записи. В отдельном тесте исключение журнала не изменило успешный результат операции.</div>
+<p class="hint">Использованы настоящий журнал в памяти и тестовый канал backend_ctl. Полный аудит синхронных команд, отказов до обработчика и смены запуска журнала остаётся в работе. Ветка журнала 4.1 хранится отдельно.</p>
+<footer><span>Ключи и маршрут · 87d73c940 &nbsp; / &nbsp; Журнал и LoggerManager · ca4c713a9</span><span>03 / 05</span></footer>
+</section>
+
+<section id="tests" aria-labelledby="t4">
+<header><span class="brand"><i class="logo" aria-hidden="true"></i>INSPECTOR 1.0</span><span class="headerdate">13 декабря 2026</span></header>
+<div><div class="eyebrow">Доказательства   /   Программные испытания</div><h2 id="t4">Что показали проверки</h2><p class="lead">Начали с воспроизведения исходных падений. Затем проверили, какие ошибки вызваны кодом, какие связаны с отсутствующими функциями и где ошибался сам стенд.</p></div>
+<figure>
+<div class="path" role="group" aria-label="Три разных набора испытаний на трёх последовательных ревизиях"><div class="node red">54 проверки<span>42 упали, 12 прошли<br><code>db4dfd433</code></span></div><i class="arrow" aria-hidden="true"></i><div class="node blue">67 проверок<span>38 упали, 29 прошли<br><code>d3efa98ca</code></span></div><i class="arrow" aria-hidden="true"></i><div class="node green">108 проверок<span>все прошли<br><code>ca4c713a9</code></span></div></div>
+<figcaption>Состав менялся. Финальный набор включает 101 проверку пары и 7 проверок журнала. Из этих чисел нельзя вычислить процент готовности системы.</figcaption>
+</figure>
+<div><h3>Какие дефекты удалось воспроизвести</h3>
+<table class="checks"><thead><tr><th>Узел</th><th>Было</th><th>Что проверено после правки</th></tr></thead><tbody>
+<tr><td>StateStore</td><td>При потере ответа сервер мог сохранить лишнюю подписку.</td><td>Подписку можно снять по известному ID. При замене процессов число лишних подписок снизилось с 3 до 0.</td></tr>
+<tr><td>Перезапуск</td><td>После гибели двух процессов старое задание могло уйти повторно.</td><td>Ручная и автоматическая замена не запускают старую работу. В тесте PM команду хаба заменяет двойник.</td></tr>
+<tr><td>Рецепт и пауза</td><td>Ошибка в рецепте не мешала активации. Пауза проходила без эха.</td><td>Рецепт проверяют до активации. Отложенный ответ и отсутствие обязательного эха не подтверждают паузу.</td></tr>
+</tbody></table>
+</div>
+<div><h3 class="slim">Успешные проверки в пересекающихся наборах</h3>
+<div class="trio"><div><b>1 581 проверка</b><p>Раскладка, StateStore, управление процессами, контракты и маршруты.</p></div><div><b>389 проверок</b><p>STOP, ввод-вывод и драйвер. Включены два исправленных случая ручного движения.</p></div><div><b>31 проверка</b><p>Журнал и логгер. У backend_ctl отдельно прошли 238, пропущены 5.</p></div></div></div>
+<div class="note warn"><b>Открытые вопросы.</b> Два теста камер ожидают задержку пакетов 400 и получают 0. Оба падают и на исходном main. Ранний широкий прогон после исправления ручного движения полностью не повторяли. Осталось разобрать шесть предупреждений о потоках. В итоговых 108 проверках счётчики G3 и G4 равны нулю.</div>
+<footer><span>Подписки · 6b6a0776a &nbsp; / &nbsp; Перезапуск через PM · d3efa98ca</span><span>04 / 05</span></footer>
+</section>
+
+<section id="next" aria-labelledby="t5">
+<header><span class="brand"><i class="logo" aria-hidden="true"></i>INSPECTOR 1.0</span><span class="headerdate">13 декабря 2026</span></header>
+<div><div class="eyebrow">Следующий шаг   /   ORDER 4.1</div><h2 id="t5">Что осталось до приёмки</h2><p class="lead">В раскладке уже есть получатель результатов. Теперь нужно, чтобы оба источника сами сообщали о готовности и исходах, даже когда камера перестала присылать кадры.</p></div>
+<figure class="panel">
+<div class="line slim"><h3>Целевая схема программного стенда</h3><span class="tag next">Пунктир — предстоит подключить</span></div>
+<div class="path" role="group" aria-label="Рабочее направление задания от раскладки к драйверу"><div class="node solid">Раскладка<span>резерв и job_id</span></div><i class="arrow" aria-hidden="true"></i><div class="node blue">robot_io<span>отправка</span></div><i class="arrow" aria-hidden="true"></i><div class="node solid">Хаб и драйвер<span>исполнение</span></div></div>
+<div class="links first" aria-hidden="true"><div class="arrdown"></div><div class="arrdown"></div></div>
+<div class="fork"><div class="node orange">robot_io → transfer<span>Передача, отказ или потеря</span></div><div class="node orange">Хаб → execution<span>Отправка, исполнение или сбой</span></div></div>
+<div class="links" aria-hidden="true"><div class="arrdown"></div><div class="arrdown"></div></div>
+<div class="node green">StateStore → воркер раскладки<span>Проверка источника, запуска, ключа и свежести результата</span></div>
+<figcaption>В проверке «МИР» согласование запуска и доставку снимков пока выполняет стенд.</figcaption>
+</figure>
+<div><h3 class="slim">Что должно пройти до объединения с main</h3>
+<ol>
+<li><b>Запустить полный хаб в изолированном ProcessManager.</b><p>Привязать прибор, роли и адреса к рецепту. На старте выдача закрыта.</p></li>
+<li><b>Согласовать новый запуск после паузы.</b><p>Раскладка создаёт метку <code>arm</code>. Хаб возвращает новый <code>run_token</code>. Оба источника должны подтвердить одного владельца, один запуск и готовность принимать задания.</p></li>
+<li><b>Собрать «МИР» без ручной доставки результатов.</b><p>Получить DONE после третьего подтверждения, даже без нового кадра.</p></li>
+<li><b>Проверить отказы и провести независимое ревью.</b><p>Потерять источник, задержать ответ, повторить STOP и заменить оба процесса. Проверить отсутствие старой работы и лишних подписок, завершение потоков и полноту журнала.</p></li>
+</ol></div>
+<div class="note warn"><b>После приёмки</b> можно перейти к P5b и интеграции журнала 4.1. Для P7 нужны решения владельца об очистке и поздней укладке. β11 остаётся открытой.</div>
+<p class="hint">Источники — Git за 13 декабря, stage-0.md, signals.md и ORDER 4.1. Рабочий бэкенд и оборудование не запускали.</p>
+<footer><span>Учёт результата раскладки · 4642a4c78 &nbsp; / &nbsp; Приёмка впереди</span><span>05 / 05</span></footer>
+</section>
+</main>
+<script>
+const steps = [...document.querySelectorAll('button[data-n]')];
+const symbols = [...document.querySelectorAll('#word i')];
+const messages = ['Все места в резерве','Осталось подтвердить И и Р','Осталось подтвердить Р','Слово собрано'];
+function confirmed(number){
+  steps.forEach((button,index)=>button.setAttribute('aria-pressed',String(index === number)));
+  symbols.forEach((letter,index)=>{
+    if(index<number) letter.className='ok';
+    else letter.removeAttribute('class');
+  });
+  document.getElementById('score').textContent=number+' из 3 · '+(number===3?'DONE':'Ожидание');
+  document.getElementById('state').textContent=messages[number];
+}
+steps.forEach(button=>button.addEventListener('click',()=>confirmed(Number(button.dataset.n))));
+let beforePrint=0;
+window.addEventListener('beforeprint',()=>{beforePrint=steps.findIndex(b=>b.getAttribute('aria-pressed')==='true');confirmed(0)});
+window.addEventListener('afterprint',()=>confirmed(beforePrint));
+document.getElementById('print').addEventListener('click',()=>window.print());
+</script>
+</body>
+</html>

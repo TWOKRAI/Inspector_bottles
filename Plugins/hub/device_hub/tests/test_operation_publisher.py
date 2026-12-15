@@ -167,6 +167,53 @@ def test_concurrent_start_spreads_readers_and_never_skips_an_overdue_tick(monkey
     assert waits[-2:] == [0, 0]
 
 
+@pytest.mark.parametrize("published_at", [0.31, 0.35, None])
+def test_owner_read_schedule_respects_active_deadline(monkeypatch, published_at):
+    from Plugins.hub.device_hub import operation_publisher
+
+    writer, _, state, token = _running()
+    initial = state["feeder.owner"]
+    wall_origin = initial[0]["_fresh"]["src_ts"]
+    deadline = writer._until
+    monotonic_origin = deadline - 0.4
+    elapsed = 0.273
+    writer._phase = 0.106
+    stop = threading.Event()
+    seen = []
+
+    def wait(delay):
+        nonlocal elapsed
+        accepting = state["sorting.sort_a.outcomes"][0]["accepting"]
+        seen.append((elapsed, accepting))
+        elapsed += delay
+        if writer._gate.rev == 4 or not accepting or len(seen) == 5:
+            stop.set()
+
+    def read(path, default, *, refresh, timeout):
+        if published_at is None or elapsed < published_at:
+            return initial
+        return _level("a1", token, rev=4, ts=wall_origin + published_at)
+
+    monkeypatch.setattr(
+        operation_publisher,
+        "time",
+        SimpleNamespace(
+            perf_counter=lambda: elapsed,
+            monotonic=lambda: monotonic_origin + elapsed,
+            time=lambda: wall_origin + elapsed,
+        ),
+    )
+    monkeypatch.setattr(writer._ctx.state_proxy, "get", read)
+    monkeypatch.setattr(writer._wake, "wait", wait)
+    writer.run(stop, threading.Event())
+    assert 0.273 < seen[1][0] < 0.4, seen
+    if published_at is None:
+        assert seen[-1][0] >= 0.4 and not seen[-1][1] and writer._until == deadline, seen
+    else:
+        assert published_at <= seen[-1][0] < 0.4 and all(accepting for _, accepting in seen), seen
+        assert writer._gate.rev == 4
+
+
 def test_shutdown_while_reading_owner_discards_late_snapshot():
     writer, driver, state, token = _running()
     path = "sorting.sort_a.outcomes"

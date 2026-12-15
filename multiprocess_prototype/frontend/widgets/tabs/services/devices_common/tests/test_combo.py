@@ -28,7 +28,7 @@ def make_combo(qtbot, *, kind: str = "robot", with_bindings: bool = False):
 
     bindings = None
     if with_bindings:
-        bindings = MagicMock()
+        bindings = MagicMock(read_model=None)
         # bind_fanout: запомним callbacks для ручного вызова
         bindings._fanout_cbs = []
 
@@ -108,7 +108,7 @@ def test_conn_delta_updates_label(qtbot) -> None:
     registry_cb("devices.registry.r1", {"id": "r1", "kind": "robot", "name": "Робот"})
     # Обновить conn
     conn_cb("devices.state.r1.conn", {"conn": "connected"})
-    assert "connected" in combo._combo.currentText()
+    assert "связь есть" in combo._combo.currentText()
 
 
 def test_connect_button_calls_presenter(qtbot) -> None:
@@ -189,7 +189,7 @@ def test_partial_registry_node_keeps_known_device(qtbot) -> None:
 
     assert combo._combo.count() == 1
     assert combo.current_device_id() == "r1"
-    assert combo._combo.currentText() == "Робот 1 (r1) [?]"
+    assert combo._combo.currentText() == "Робот 1 (r1) [? нет данных]"
     assert combo._registry == {"r1": {"id": "r1", "kind": "robot", "name": "Робот 1"}}
     assert changes == []
 

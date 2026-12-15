@@ -15,6 +15,7 @@ QueueChannel — канал поверх multiprocessing.Queue / queue.Queue.
 
 import threading
 import time
+from multiprocessing.queues import Queue as ProcessQueue
 from queue import Queue, Empty, Full
 from typing import Callable, Dict, Any, List, Optional
 
@@ -54,6 +55,15 @@ class QueueChannel(MessageChannel):
     @property
     def channel_type(self) -> str:
         return "queue"
+
+    @property
+    def input_connection(self):
+        """Конец канала только для ожидания готовности. Чтение остаётся за Queue.get."""
+        # У multiprocessing.Queue нет публичного доступа к Connection. Изолируем
+        # зависимость от реализации здесь, для прочих очередей остаётся poll.
+        if not isinstance(self._queue, ProcessQueue) or getattr(self._queue, "_closed", False):
+            return None
+        return getattr(self._queue, "_reader", None)
 
     # ---- IMessageChannel: отправка ----
 

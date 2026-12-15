@@ -1344,6 +1344,40 @@ class TestSendSyncPrefersRequestOverSend:
         assert proxy.get_subtree("cameras.0") == {"fps": 30}
         assert len(router.request_calls) == 1
 
+    def test_many_one_snapshot_without_cache_or_revision_side_effects(self):
+        tree = {"line": {"a": [{"rev": 11}], "b": None, "other": 1}, "hub": {"state": {"rev": 9}}}
+        router = _RealisticRouter(request_result={"status": "ok", "value": tree, "revision": 42})
+        proxy = StateProxy("cam", router=router)
+        proxy._cache["line.a"] = "previous"
+        revision = proxy._last_revision
+        paths = ["line.a", "line.b", "hub.state", "line.missing"]
+        result = proxy.get_many(iter([*paths, "line.a"]), timeout=0.06)
+        assert result == {"line.a": [{"rev": 11}], "line.b": None, "hub.state": {"rev": 9}}
+        assert proxy.get("line.a") == "previous" and proxy._last_revision == revision
+        ((message, timeout),) = router.request_calls
+        assert message["command"] == "state.get_subtree" and timeout == 0.06
+        assert message["data"]["paths"] == paths and "path" not in message["data"]
+        assert message["data"]["request_id"] and not router.send_calls
+
+    @pytest.mark.parametrize("reply", [None, {"status": "error"}, {"status": "ok", "value": []}])
+    def test_many_failed_snapshot_never_falls_back_to_cache_or_individual_reads(self, reply):
+        router = _RealisticRouter(request_result=reply, request_success=reply is not None)
+        proxy = StateProxy("cam", router=router)
+        proxy._cache["line.a"] = "previous"
+        assert proxy.get_many(("line.a", "line.b")) == {}
+        assert len(router.request_calls) == 1 and not router.send_calls
+
+    def test_many_never_requests_root_or_patterns(self):
+        router = _RealisticRouter()
+        proxy = StateProxy("cam", router=router)
+        assert proxy.get_many([]) == {}
+        for path in ("", "a..b", "a.*", "**.b", "a."):
+            with pytest.raises(ValueError):
+                proxy.get_many(["line.a", path])
+        with pytest.raises(TypeError):
+            proxy.get_many("line.a")
+        assert not router.request_calls
+
     def test_request_timeout_is_fail_open(self):
         """Таймаут/неуспех request() — fail-open (default), не исключение."""
         router = _RealisticRouter(request_success=False)

@@ -1,0 +1,150 @@
+{
+  "profile": "after",
+  "routes": 1,
+  "scenario": "steady",
+  "receiver": "system",
+  "sources": {
+    "multiprocess_framework/modules/state_store_module/interfaces.py": "d204e51e61807c7264aeebee9878b77e4c643a4939e7bfd3295241b040a97831",
+    "multiprocess_framework/modules/state_store_module/proxy/state_proxy.py": "4936d77f9f911b4defe11a9932d28b0ade751b2106c26fc56f945ca2059e5c3a",
+    "Plugins/hub/device_hub/operation_publisher.py": "b4f59d1e3cc6c21e18d0c3850254720e14bda9be579e807ae856b04e751669b8",
+    "Plugins/io/robot_io/plugin.py": "ec9dfce024130be18fe4a1484ad8e6a8bcc6e18a0a7c80758a94d77041baad84",
+    "Plugins/processing/word_layout/outcomes.py": "a4085a727a1d24143fe80b36a320e696b2dbf4e4e0714ee96c10ac913b89c979",
+    "Plugins/processing/word_layout/plugin.py": "3805c09b7884018aac9a101fc0593a6cabaec01ad08efb6e1d267ff332508828"
+  },
+  "receiver_sources": {
+    "multiprocess_framework/modules/router_module/core/router_manager.py": "3e2322f32667c9a931756afa73adb491e882a9d9fbe24199018e92b6cb7c3c44",
+    "multiprocess_framework/modules/process_module/threads/system_threads.py": "2735a6148d87821300efc06eda515378177f19701e2f965cab411dfde26c519c",
+    "multiprocess_framework/modules/router_module/channels/queue_channel.py": "dff90fa43824dc0892d1583516a6b02e40f6dfe732b3da776c4254f60db90fa4"
+  },
+  "python": "3.12.12",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "idle_confirmed": true,
+  "all_admitted": true,
+  "admitted_at_start": 1,
+  "admitted_at_end": 1,
+  "cpu_s": {
+    "clients": 0.828,
+    "state_store": 1.016
+  },
+  "seconds": 20.0,
+  "consumers": {
+    "layout": {
+      "ipc_requests": {
+        "state.get_subtree": 284
+      },
+      "completed_cycles": 284,
+      "requests_per_cycle": {
+        "1": 284
+      },
+      "read_rtt_ms": {
+        "p50": 1.701,
+        "p95": 3.117,
+        "p99": 3.905,
+        "max": 3.998
+      },
+      "cycle_ms": {
+        "p50": 1.91,
+        "p95": 3.494,
+        "p99": 4.364,
+        "max": 4.495
+      },
+      "read_source_age_ms": {
+        "p50": 64.823,
+        "p95": 143.868,
+        "p99": 159.993,
+        "max": 172.781
+      },
+      "publication_gap_ms": {
+        "p50": 75.316,
+        "p95": 125.346,
+        "p99": 127.677,
+        "max": 128.567
+      },
+      "publications": 284,
+      "timeouts": 0,
+      "missing_values": 0,
+      "revocations": 0
+    },
+    "sender": {
+      "ipc_requests": {
+        "state.get_subtree": 169
+      },
+      "completed_cycles": 169,
+      "requests_per_cycle": {
+        "1": 169
+      },
+      "read_rtt_ms": {
+        "p50": 1.341,
+        "p95": 2.492,
+        "p99": 3.122,
+        "max": 3.742
+      },
+      "cycle_ms": {
+        "p50": 1.668,
+        "p95": 3.053,
+        "p99": 3.834,
+        "max": 4.161
+      },
+      "read_source_age_ms": {
+        "p50": 58.995,
+        "p95": 155.295,
+        "p99": 157.999,
+        "max": 170.995
+      },
+      "publication_gap_ms": {
+        "p50": 124.22,
+        "p95": 136.507,
+        "p99": 138.498,
+        "max": 139.26
+      },
+      "publications": 169,
+      "timeouts": 0,
+      "missing_values": 0,
+      "revocations": 0
+    },
+    "hub": {
+      "ipc_requests": {
+        "state.get": 125
+      },
+      "completed_cycles": 125,
+      "requests_per_cycle": {
+        "1": 125
+      },
+      "read_rtt_ms": {
+        "p50": 1.042,
+        "p95": 2.14,
+        "p99": 2.934,
+        "max": 3.353
+      },
+      "cycle_ms": {
+        "p50": 1.279,
+        "p95": 2.573,
+        "p99": 3.085,
+        "max": 3.71
+      },
+      "read_source_age_ms": {
+        "p50": 58.816,
+        "p95": 122.397,
+        "p99": 124.723,
+        "max": 126.01
+      },
+      "publication_gap_ms": {
+        "p50": 157.081,
+        "p95": 172.399,
+        "p99": 173.658,
+        "max": 174.44
+      },
+      "publications": 125,
+      "timeouts": 0,
+      "missing_values": 0,
+      "revocations": 0
+    }
+  },
+  "background": {
+    "ipc_requests": {
+      "state.get_subtree": 135
+    },
+    "requested_paths": 270
+  },
+  "problems": []
+}

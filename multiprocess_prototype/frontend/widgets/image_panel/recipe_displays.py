@@ -33,6 +33,8 @@ import string
 from collections.abc import Callable, Hashable
 
 from multiprocess_framework.modules.logger_module import get_std_logger
+from multiprocess_framework.modules.process_module.health.link_state import LinkState
+from Services.camera_device.link_state import from_camera_link
 
 logger = get_std_logger(__name__)
 
@@ -343,10 +345,17 @@ def plate_text(template: str, fields: dict) -> str:
     return "".join(out)
 
 
-def plate_status(link_state: str | None, age_s: float) -> str:
-    """Вторая строка плашки: ``нет связи`` только при ``link_state == "lost"``, иначе ``нет кадров``."""
-    word = "нет связи" if link_state == "lost" else "нет кадров"
-    return f"{word}, {int(age_s)} с"
+def plate_status(link_state: object, age_s: float, *, lost_for_s: object = None) -> str:
+    """Длительность обрыва сообщает сеанс. Насос измеряет только время без кадров."""
+    state = from_camera_link(link_state)
+    if state is LinkState.ERROR and link_state == "lost":
+        if type(lost_for_s) is int and lost_for_s >= 0:
+            return f"нет связи, {lost_for_s} с"
+        return f"нет связи, без кадров {int(age_s)} с"
+    text = f"нет кадров, {int(age_s)} с"
+    if state is LinkState.UP and link_state == "idle":
+        return f"{text} · камера ответила на пробу"
+    return text
 
 
 __all__ = [

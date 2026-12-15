@@ -53,6 +53,19 @@ class _ReadModelLike(Protocol):
     def get_node(self, path: str, default: Any = None) -> Any: ...
 
 
+def read_leaf(bindings: GuiStateBindings | None, path: str) -> Any:
+    """Прочитать один лист локального снимка между пачками, без подписки и IPC.
+
+    Внутри callback текущей дельты используйте её значение. Модель обновляется после callback.
+    """
+    model = getattr(bindings, "read_model", None)
+    if model is None:
+        return None
+    # У полной модели get читает один ключ за O(1). Минимальная модель даёт только get_node.
+    get = getattr(model, "get", None)
+    return get(path) if get is not None else model.get_node(path)
+
+
 # ---------------------------------------------------------------------------
 # Property setters — маппинг имени свойства на вызов метода виджета
 # ---------------------------------------------------------------------------

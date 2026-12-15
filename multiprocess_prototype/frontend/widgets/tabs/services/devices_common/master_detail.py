@@ -32,14 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from .device_list_panel import DeviceListPanel
-
-_CONN_TEXT = {
-    "connected": "● подключено",
-    "connecting": "◌ подключение…",
-    "disconnecting": "◌ отключение…",
-    "disconnected": "○ отключено",
-    "error": "✕ ошибка",
-}
+from .link_indicator import connection_id, indicator
 
 
 def _render_device_io(value: dict) -> tuple[str, str, str]:
@@ -101,7 +94,7 @@ class DeviceDetailPage(QWidget):
         header = QHBoxLayout()
         self._name_label = QLabel(f"<b>{name}</b>  <span style='color:gray'>({device_id})</span>")
         header.addWidget(self._name_label)
-        self._conn_label = QLabel(_CONN_TEXT["disconnected"])
+        self._conn_label = QLabel(indicator(None).label)
         header.addWidget(self._conn_label)
         header.addStretch(1)
 
@@ -141,7 +134,7 @@ class DeviceDetailPage(QWidget):
 
         # conn-индикатор через bindings
         if bindings is not None and hasattr(bindings, "bind_fanout"):
-            bindings.bind_fanout("devices.state.*.conn", self._on_conn_delta, owner=self)
+            bindings.bind_fanout(f"devices.state.{device_id}.conn", self._on_conn_delta, owner=self)
 
     def _handle_edit(self) -> None:
         if self._on_edit:
@@ -165,11 +158,8 @@ class DeviceDetailPage(QWidget):
                 pass
 
     def _on_conn_delta(self, path: str, value: Any) -> None:
-        parts = path.split(".")
-        if len(parts) < 4 or parts[2] != self._device_id:
-            return
-        conn = value.get("conn", "?") if isinstance(value, dict) else value
-        self._conn_label.setText(_CONN_TEXT.get(str(conn), f"? {conn}"))
+        if connection_id(path) == self._device_id:
+            self._conn_label.setText(indicator(value).label)
 
 
 class DeviceMasterDetail(QWidget):

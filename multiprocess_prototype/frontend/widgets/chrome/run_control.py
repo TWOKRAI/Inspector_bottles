@@ -454,9 +454,7 @@ class RunControlWidget(QWidget):
             for button in self._cond_widgets:
                 button.setEnabled(False)
                 self._top.removeWidget(button)
-                button.hide()
-                button.setParent(None)
-                button.deleteLater()
+                button.close()
             self._cond_widgets.clear()
             self._groups = view.cond_buttons
             if self._refusal_group is not None and self._refusal_group not in self._groups:
@@ -466,7 +464,8 @@ class RunControlWidget(QWidget):
                 # Устарел текст ответа, но уже отправленные команды ещё выполняются.
                 self._active_group = None
             for group in self._groups:
-                button = QPushButton(group.label.replace("&", "&&"))
+                button = QPushButton(group.label.replace("&", "&&"), self)
+                button.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
                 button.setObjectName("RunConditionButton")
                 button.clicked.connect(lambda _checked=False, g=group: self._send_condition(g))
                 self._top.insertWidget(self._top.indexOf(self._start_btn), button)

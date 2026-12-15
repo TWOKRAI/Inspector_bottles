@@ -316,6 +316,8 @@ def test_stale_leaf_and_lost_delta_recovered_by_explicit_get(route, monkeypatch)
         proxy.set(_LOCAL, refreshed)
         assert dropped.wait(2)
         assert proxy.get(_LOCAL) == old
+        assert proxy.get_many((_LOCAL, _REMOTE), timeout=0.4) == {_LOCAL: refreshed}
+        assert proxy.get(_LOCAL) == old
         assert proxy.get(_LOCAL, refresh=True, timeout=0.4) == refreshed
         reply = _read(proxy, _LOCAL)
         assert reply["value"] == refreshed
@@ -478,19 +480,17 @@ def test_reader_remembers_transient_replacement_and_stops_before_second_get(inte
         callbacks[path] = callback, exclude_self, sync
         return path
 
-    def read(path, *args, **kwargs):
-        reads.append(path)
-        if path != _REMOTE:
-            return None
+    def read(paths, *, timeout):
+        reads.append(tuple(paths))
         if interrupt == "stop":
             stop.set()
-            return None
+            return {}
         for writer in (EventWindow(), layout._test_sources["execution"]):
             value = writer.snapshot(
                 time.time(), owner=progress.owner, arm=progress.arm, run_token=progress.token, accepting=True, active=[]
             )
-            callbacks[path][0]([_make_delta(path, new=value, source="devices")])
-        return value
+            callbacks[_REMOTE][0]([_make_delta(_REMOTE, new=value, source="devices")])
+        return {_REMOTE: value}
 
     def publish(path, value):
         levels.append(value[0])
@@ -499,11 +499,12 @@ def test_reader_remembers_transient_replacement_and_stops_before_second_get(inte
     state.subscribe = subscribe
     state.is_subscription_confirmed = lambda key: True
     state.unsubscribe = lambda *a, **k: True
-    state.get = read
+    state.get_many = read
     state.set = publish
     layout._result_loop(stop, threading.Event())
+    assert reads == [(_REMOTE, _LOCAL)]
     if interrupt == "stop":
-        assert reads == [_REMOTE] and not levels
+        assert not levels
     else:
         assert not levels[0]["enabled"] and not levels[0]["ready_for_jobs"]
         assert progress.fault_job == key and state.last()["cells"] == "!"

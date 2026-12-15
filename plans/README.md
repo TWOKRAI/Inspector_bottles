@@ -97,9 +97,8 @@ python3 scripts/plans_ledger.py close <plan>      # archive-on-done (git mv + с
 ```
 
 Колонки: **план** — путь относительно `plans/` (ссылкой или как есть); **ветка**;
-**фаза** — фаза первой открытой задачи; **задачи** — `закрыто/всего` по заголовкам
-`### Task X.Y` (задача закрыта, если отмечены все её чекбоксы или в «Порядок
-выполнения» у неё `[DONE]`); **статус** — `DRAFT` / `ACTIVE` / `DONE` / `ARCHIVED`
+**фаза** — фаза первой открытой задачи, которая может отличаться от приоритета владельца в ORDER.
+**Задачи** в строке `add` — `done/total` со всеми отложенными и заменёнными задачами. Для рабочего прогресса использовать текстовый `status --plan` и сводку. Из знаменателя они исключают также задачи с неизвестным статусом. **Статус** — `DRAFT` / `ACTIVE` / `DONE` / `ARCHIVED`
 (`DONE` сверяй с git: `git merge-base --is-ancestor <ветка> main`); **обновлено** — дата.
 
 ## Активные
@@ -164,7 +163,7 @@ python3 scripts/plans_ledger.py close <plan>      # archive-on-done (git mv + с
 | [foundation-hardening](2026-11-28_foundation-hardening/plan.md) | docs/foundation-hardening | phase 0 | 0/1 | DRAFT | 2026-11-28 |
 | [journal-unified-service](2026-11-27_journal-unified-service/plan.md) | feat/journal-unified-service | phase 1 | 27/65 | DRAFT | 2026-11-30 |
 | [platform-unification](2026-12-13_platform-unification.md) | — | — | 4/5 | DRAFT | 2026-12-13 |
-| [developer-tools](2026-12-13_developer-tools/plan.md) | — | — | 5/6 | ACTIVE | 2026-12-13 |
+| [developer-tools](2026-12-13_developer-tools/plan.md) | — | — | 7/9 | ACTIVE | 2026-12-15 |
 | [atlas](2026-10-04_atlas/plan.md) | feat/atlas | phase 1R | 53/82 | ACTIVE | 2026-12-15 |
 
 ## Архив

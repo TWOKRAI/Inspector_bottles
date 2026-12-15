@@ -61,17 +61,17 @@
 
 | Файл | Писатели по порядку |
 |---|---|
-| `Plugins/hub/device_hub/plugin.py` | R215 (2.15c+F2) → F1a → F1t → F1b (только тест) → журнал 4.1 (+F9) → журнал 4.4 → N7 → F7a → F7b → F8 → word-layout P6/P5a, R2-A1d (по согласию «серво»); 2.15d плагин не трогает (N7 даёт `blocks_start`) |
-| `Services/device_hub/manager.py` | F1t (`safe_stop_all`) → F7a → F7b; тело `robot_park_all` — FREEZE |
+| `Plugins/hub/device_hub/plugin.py` | R215 (2.15c+F2) → F1a → F1t → F1b (только тест) → R2-A1d + P5a → журнал 4.1 (+F9) → наблюдаемость 0.14b → журнал 4.4 → N7 → F7a → F7b → F8; 2.15d плагин не трогает (N7 даёт `blocks_start`) |
+| `Services/device_hub/manager.py` | F1t (`safe_stop_all`) → R2-A1d → F7a → F7b; тело `robot_park_all` — FREEZE |
 | `Services/device_hub/registry/{entry,store}.py` | F7d |
-| `Services/device_hub/spi.py` | F1a (`preempts`) → F1s (`safe_stop` в Protocol) → N7 → F8 (→ R2-A1d) |
-| `Services/device_hub/drivers/base.py` | R215 → F1s (`safe_stop`) → журнал 4.4 (автомат связи) → N7 (`CONDITION_ACTIONS`) → 2.15d (N8) → F7b |
-| `Services/device_hub/drivers/robot_driver_v2/driver.py`, `park.py` | 2.15c (ветка серво) → F1s → N7 → F7b → 2.15d |
+| `Services/device_hub/spi.py` | F1a (`preempts`) → F1s (`safe_stop` в Protocol) → R2-A1d → N7 → F8 |
+| `Services/device_hub/drivers/base.py` | R215 → F1s (`safe_stop`) → R2-A1d → журнал 4.4 (автомат связи) → N7 (`CONDITION_ACTIONS`) → 2.15d (N8) → F7b |
+| `Services/device_hub/drivers/robot_driver_v2/driver.py`, `park.py` | 2.15c (ветка серво) → F1s → R2-A1d (`driver.py`) → N7 → F7b → 2.15d |
 | `multiprocess_prototype/backend/config/system.yaml` (`:367`) | F1t |
 | `Services/device_hub/drivers/vfd_driver.py` | F1b |
 | `multiprocess_framework/.../worker_module/keyed_executor.py`, `executor_manager.py`, `interfaces.py` | F1k |
 | `multiprocess_prototype/backend/topology/base.yaml` | F1a (`max_pending_per_key`, `preempt_on_pause`, `device_stop`) |
-| `command_module/core/command_manager.py` | F1c (`register_command`, ключ `ctx`) ∥ журнал 1.3g/1.7 (сборка `ctx` `:725-731`) — малый конфликт, разрешает журнал на ступени 2 |
+| `command_module/{core/command_manager.py,interfaces.py,README.md,DECISIONS.md}` и тесты | F1c, F1g (`register_command`, ключ `ctx`) ∥ журнал 1.3g/1.7 (сборка `ctx` `:725-731`) — малый конфликт, разрешает журнал на ступени 2 |
 | `process_module/generic/plugin_orchestrator.py` | 2.15f (ветка серво) → F1p (проход паузы) → F4 |
 | `process_module/health/{schema,readiness_policy}.py`, `heartbeat/process_heartbeat.py`, `process_manager_module/monitor/process_monitor.py` | 2.15f (ветка серво) → F4 |
 | `process_module/health/codes.py` (новый) | F3 |
@@ -86,7 +86,12 @@
 | `multiprocess_prototype/backend/launch.py` | журнал 1.5 (`:728-756`) / 2.15d (`:560-610`) — кто второй, переносит ветку; F6 (`:780-815`) |
 | `multiprocess_prototype/recipes/{hikvision_letter_robot,letter_robot_sim}.yaml` | F2 (ветка серво) → F7c → word-layout P6 (по согласию) |
 | `frontend/widgets/chrome/run_control.py`, `frontend/bridge/process_manager_proxy.py` | 2.15b |
-| `Plugins/io/robot_io/plugin.py` | RIO1 → журнал 4.2 |
+| `Plugins/io/robot_io/plugin.py` | RIO1 → RIO1b → P5a (origin, ключ) → P7 → сверка остатка журнала 4.2 |
+| `multiprocess_prototype/backend/tests/snapshots/{hikvision_letter_robot,phone_sketch}.build.json` | F1t в main. При изменении сборки R2-DAY → P5a → Пульт 6.8 и сверка → F7c. Обновлять только меняющийся эталон |
+| `multiprocess_prototype/frontend/forms/tests/snapshots/catalog_register_fields.txt` | P5a → P5b → P7, затем изменения схем F7 |
+| `Services/device_hub/drivers/robot_driver_v2/{state,driver,jobs,ops,programs}.py` | Сначала сверить остатки C-104, C-38 (также `drivers/base.py`), R2-C129, C-39. Затем R2-A1d, R2-A4 и N7 по затронутым файлам |
+| `process_module/commands/builtin_commands.py`, `state_store_module/core/event_window.py` | Ф расширяет экспорт F8f. В первой паре один исполнитель согласует с Ф функции окна и тесты, без второго писателя |
+| `state_store_module/manager/state_store_manager.py`, `backend_ctl/{driver,mcp_tools,events,watch}.py` | Наблюдаемость 0.14a → 0.14b → 0.15. Передача хаба для 0.14b после журнала 4.1 |
 
 Параллельно можно (разные файлы): F1k ∥ F3 ∥ N6 ∥ F7c ∥ F8f; F4 ∥ F1a; LK1 ∥ F4 (LK1 не трогает `health/__init__.py`;
 с F8f делит `process_module/DECISIONS.md` — после неё). Уже нарушают `no_god_files` (sentrux): `robot_driver_v2/driver.py`, `ops.py` — новых импортов туда не добавлять.
@@ -98,9 +103,9 @@
 |---|---|---|---|---|
 | `2026-11-27_journal-unified-service` (поправка 92, `c0176f20b`) | N1 = 1.3g (`origin`/`author`), 4.1 (+F9), 4.2, 4.4 | F1 до 4.1; F3 до 4.1 (`reason_code`); W2 до 4.4; F5 (`origin` у `CommandRef`) | 1.3g до F6; хаб после 4.4 | `plugin.py` хаба: порядок §3; `process_manager_process.py` и `command_manager.py` — после 1.3g |
 | `2026-10-27_system-run-state` (APPROVED 2026-11-02, без `contract.lock`) | 2.15a–f, 2.4 | — | 2.15c+2.15f в `main` до F1a и F4; 2.15b/2.15d переписаны под F3/F4/N7/N8 | `plugin.py`, `driver.py`, `process_heartbeat.py` |
-| `robot-protocol-v2` | драйвер робота v2, R2-A1d (драйвер, хаб, `spi.py`), R2-DAY, C-129 | правило: новый код «под вид» в плагин хаба не добавлять (12 §3.1 п.3) | — | `spi.py`, `driver.py`: R2-A1d после F8 |
+| `robot-protocol-v2` | драйвер робота v2, R2-A1d (драйвер, хаб, `spi.py`), R2-DAY, C-129 | правило: новый код «под вид» в плагин хаба не добавлять (12 §3.1 п.3) | — | `spi.py`, `driver.py` у R2-A1d до F8. F8 сохраняет поля ключа |
 | `2026-11-26_device-common-base` | `Services/camera_device` (`DevicePort`, связь камер), хаб-зеркало (2.0) | LK1 — словарь связи для камер (id `W2-…` там заняты) | действующий словарь связи камер (`session.py:54`) | нет общих файлов; W2 вводит константы, камеры переходят на них в 2.0 |
-| `2026-11-28_foundation-hardening` | раскладка идей; word-layout P5a–P7, R2-A1d | — | порядок «P6 → 4.1 → P5a» на хабе | P6/P5a на `plugin.py` хаба и рецептах букв — после 2.15d, по согласию «серво» |
+| `2026-11-28_foundation-hardening` | раскладка идей; word-layout P5a–P7, R2-A1d | — | [порядок ORDER 0.5](../2026-11-28_foundation-hardening/stage-0.md) | P6 хаб не меняет. Общий файл — [контракт 4.1](../2026-11-28_foundation-hardening/proposals/2026-11-27_journal-unified-service.md) |
 | `device-tree-recipe` | вкладки приборов, B2 (R-10), E1, V1 | — | B2 переходит в F7a | `cmd_device_sync_set`: B2 → SUPERSEDED строкой-ссылкой |
 | `2026-07-06_constructor-master` (F9-x, DRAFT) | F9-2 поля команды, F9-16 версия конверта IPC (владелец: в 1.0 нет) | — | — | F9-2 и 1.3g/F5 про поля команды: F9-2 сверить с F5 на стадии 0 |
 
@@ -119,12 +124,12 @@
 
 ## 6. Строки для соседей (применяются после одобрения владельца; ORDER.md — координатор или слово владельца)
 
-- `plans/queue/ORDER.md`, после строки 27.4: «| 27.5 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F2 | **1.0 · полоса «Серво и пуск».** Основание конструктора приборов (решение владельца 2026-11-30): СТОП (C-138), коды условий, условия из драйвера, C-136, схемы настроек, типы аргументов; общая безопасная остановка, кнопка условия из данных; F6 — 2.0. Порядок на хабе: 2.15c+F2 → F1a → F1t → журнал 4.1 → 4.4 → N7 → F7a → F7b → F8 → 2.15b/2.15d. ~11,3M |»
+- Действует [ORDER](../queue/ORDER.md), решение 32. Прежняя строка 27.5 снята. Очерёдность хаба в §3.
 - `plans/2026-11-27_journal-unified-service/plan.md`, рядом со строками 4.1/4.4: «Основание: F1a, F1b, F3 — до 4.1 (F1a, F1b ждут вердикта `cto` по СТОП); F8 ставит `bad_args` в точку допуска 4.1; LK1 (словарь связи, бывш. W2) — до 4.4 (`plans/2026-11-30_device-signal-foundation`); хаб после 4.4 — N7».
-- `plans/robot-protocol-v2/plan.md`, у R2-A1d: «`spi.py`, `driver.py`, хаб — после F8 и 2.15d плана основания; новый код «под вид» в плагин хаба не добавлять».
+- R2-A1d идёт с P5a до F8 и 2.15d. В хабе используется декларация операции без новой ветки по виду.
 - `plans/2026-11-26_device-common-base/plan.md`, «Связи»: «Словарь связи `LinkState` — LK1 плана основания (framework); камеры переходят в 2.0».
 - `plans/device-tree-recipe.md:245`, строка B2: «[SUPERSEDED 2026-11-30 — взята в F7a `plans/2026-11-30_device-signal-foundation`]».
-- `plans/2026-11-28_foundation-hardening/amendments.md` §3: «Хаб после 2.15d: P6, P5a, R2-A1d — порядок плана основания §3».
+- У foundation-hardening порядок обновлён поправкой 4.
 - `plans/2026-10-27_system-run-state/plan.md`, строка 2.15: «2.15b, 2.15d переписаны 2026-11-30 под план основания (поправка 14)» — внесено поправкой 14.
 - `docs/claude/OPEN_QUESTIONS.md`: вопросы 3–7 `plan.md` (новые) — лид.
 
@@ -289,8 +294,8 @@ R5 пустая очередь -> `['stop']`, один проход. Инъек�
 **Цель владельца (2026-12-06).** Система будет похожа на PLC и HMI: модули и плагины дают интерфейс входов и
 выходов (опора — `registers_module`), сигналы привязываются к кнопкам, модулям и плагинам через рецепт или граф рецепта
 в GUI. Это не меняет объём 1.0 (таблица связей и редактор — 2.0), но каждый договор 1.0 про действие, условие и
-аргументы проверяется: его можно записать в рецепте с явным адресатом и нарисовать связью. Открыто до F5: у формы
-действия нет адресата (`process` снят), у выходов-сигналов модуля нет объявления.
+аргументы проверяется: его можно записать в рецепте с явным адресатом и нарисовать связью. В действующем F5 адресат находится во внешнем маршруте (ADR-PM-074).
+[Входы и выходы первой пары](../2026-11-28_foundation-hardening/signals.md) проверяет ORDER 0.5.
 
 **Что есть сегодня.** Единого «сигнала» нет, носителей четыре:
 
@@ -385,6 +390,7 @@ R5 пустая очередь -> `['stop']`, один проход. Инъек�
 | 1а | R215 (2.15c+F2, 2.15f) | ревью, стенд 2.15 | F1a, F4 |
 | 1б | F1k, F1c, F1p, F1a, F1s, F1t, F1b | ревью каждой, S1 (робот в движении, системный «Стоп» при исполняемом `vfd_run`), вопросы 1–4 владельца | журнал 4.1 |
 | 2а | F3 | ревью | журнал 4.1 |
+| ORDER 4.1 | R2-A1d + P5a → P5b → P7 | до приёмки первой пары экспорт F8f, испытать разрыв, паузу и второй вид. Передать хаб после первой пары | журнал 4.1 → 0.14b |
 | 2б | F4, F5, N6, F8f, LK1 | ревью; LK1 — до 4.4 | журнал 4.4, N7 |
 | 3 | N7, 2.15b, 2.15d, F7a, F7c, F7b, F7d, F8 | ревью каждой; после журнала 4.4 в `main` | 5.1 |
 | — | F6 | отложена в 2.0 (решение владельца 2026-11-30, вопрос `cto` (2)) | — |

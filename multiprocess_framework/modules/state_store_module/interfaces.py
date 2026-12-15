@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Callable, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -207,6 +208,11 @@ class IStateProxy(ABC):
         Returns:
             Значение из кэша или через IPC.
         """
+        ...
+
+    @abstractmethod
+    def get_many(self, paths: Iterable[str], *, timeout: float | None = None) -> dict[str, Any]:
+        """Один серверный снимок по точным путям, без кэша. Нет ответа — пустой словарь."""
         ...
 
     @abstractmethod
