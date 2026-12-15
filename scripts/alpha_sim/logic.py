@@ -9,10 +9,12 @@ from __future__ import annotations
 import math
 import re
 import statistics
+from collections import Counter
 from dataclasses import dataclass, replace
 
 _PREFIX = "WordLayoutPlugin: "
 _NUM = r"-?\d+(?:\.\d+)?"
+_JOB_KEY = r"[A-Za-z0-9._-]{1,128}"  # Формат метки ExchangeLog.job
 _EPS = 1e-9  # границы окон включительные: запас на двоичную арифметику
 
 # --- Углы -----------------------------------------------------------------------------------------------------------
@@ -45,12 +47,13 @@ class DiskLine:
     place: tuple[float, float, float, float] | None  # x, y, z, r
     progress: tuple[int, int] | None
     skip: str | None  # текст после «пропуск: » дословно
+    job_id: str | None = None
 
 
 _DISK_RE = re.compile(rf"^{re.escape(_PREFIX)}диск '([^']+)' ({_NUM})° → (.*)$", re.DOTALL)
 _TAKE_RE = re.compile(
     rf"^ячейка (\d+):(?: взять\(({_NUM}),({_NUM})\) →)? положить x({_NUM}) y({_NUM}) z({_NUM}) r({_NUM})° "
-    r"\[(\d+)/(\d+)\]$"
+    rf"\[(\d+)/(\d+)\](?: job=({_JOB_KEY}))?$"
 )
 _SKIP_PREFIX = "пропуск: "
 _WORD_RE = re.compile(rf"^{re.escape(_PREFIX)}слово '(.+)' \(источник: [^)]*\)$")
@@ -73,7 +76,7 @@ def parse_layout_line(msg: str) -> DiskLine | None:
         return None
     pick = (_num(t.group(2)), _num(t.group(3))) if t.group(2) is not None else None
     place = (_num(t.group(4)), _num(t.group(5)), _num(t.group(6)), _num(t.group(7)))
-    return DiskLine(letter, angle, int(t.group(1)), pick, place, (int(t.group(8)), int(t.group(9))), None)
+    return DiskLine(letter, angle, int(t.group(1)), pick, place, (int(t.group(8)), int(t.group(9))), None, t.group(10))
 
 
 def parse_word_line(msg: str) -> tuple[str, str | None, int | None, int | None] | None:
@@ -96,6 +99,7 @@ class CvtJob:
     argc: int | None
     res_status: int | None
     res_errno: int | None
+    job_id: str | None = None  # None у архива без меток, пустая строка при разрыве связи
 
 
 _OPCODE_RE = re.compile(r"^W\*? CMD_OPCODE = (\d+) \(([^)]*)\)")
@@ -103,6 +107,27 @@ _ARGC_RE = re.compile(r"^W\*? CMD_ARGC = (\d+)")
 _ARG_RE = re.compile(r"^W\*? CMD_ARGS\[(\d+)\] = (-?\d+)")
 _RES_RE = re.compile(r"RES_SEQ = (\d+), RES_STATUS = (-?\d+), RES_ERRNO = (-?\d+)")
 _CMD_SEQ_RE = re.compile(r"^W\*? CMD_SEQ = (\d+)")
+_JOB_RE = re.compile(rf"# job=({_JOB_KEY}) cmd_seq=(\d+)")
+
+
+def _job_markers(texts: list[str]) -> dict[int, str] | None:
+    """Метка и CMD_SEQ принадлежат одной записи обмена. При конфликте номер не использовать."""
+    if not any(t.startswith("# job=") for t in texts):
+        return None
+    markers = {}
+    seen = set()
+    for pos, text in enumerate(texts):
+        match = _JOB_RE.fullmatch(text)
+        if match:
+            seq = int(match[2])
+            if seq in seen:
+                markers.pop(seq, None)
+            elif pos + 1 < len(texts):
+                command = _CMD_SEQ_RE.fullmatch(texts[pos + 1])
+                if command and int(command[1]) == seq:
+                    markers[seq] = match[1]
+            seen.add(seq)
+    return markers
 
 
 def parse_cvt_jobs(texts: list[str]) -> list[CvtJob]:
@@ -113,12 +138,16 @@ def parse_cvt_jobs(texts: list[str]) -> list[CvtJob]:
     своего задания нет — ``res_status``/``res_errno`` равны ``None``.
     """
     jobs: list[dict] = []
+    markers = _job_markers(texts)
+    sequences: Counter[int] = Counter()
     cur: dict | None = None  # открытый блок; cur["cvt"] False — чужая команда, её строки пропускаются
     last_seq: int | None = None  # CMD_SEQ, объявленный перед блоком
     for text in texts:
         cmd_seq = _CMD_SEQ_RE.match(text)
         if cmd_seq is not None:
             last_seq = int(cmd_seq.group(1))
+            sequences[last_seq] += 1
+            cur = None
             continue
         op = _OPCODE_RE.match(text)
         if op is not None:
@@ -130,6 +159,7 @@ def parse_cvt_jobs(texts: list[str]) -> list[CvtJob]:
                 "status": None,
                 "errno": None,
             }
+            last_seq = None
             if cur["cvt"]:
                 jobs.append(cur)
             continue
@@ -150,7 +180,13 @@ def parse_cvt_jobs(texts: list[str]) -> list[CvtJob]:
         if arg is not None:
             cur["args"][int(arg.group(1))] = int(arg.group(2))
             continue
-    return [CvtJob(j["args"], j["argc"], j["status"], j["errno"]) for j in jobs]
+    result = []
+    for j in jobs:
+        key = None
+        if markers is not None:
+            key = markers.get(j["seq"], "") if sequences[j["seq"]] == 1 else ""
+        result.append(CvtJob(j["args"], j["argc"], j["status"], j["errno"], key))
+    return result
 
 
 def merge_exchange_lines(acc: dict[int, dict], lines: list[dict]) -> None:
@@ -612,6 +648,15 @@ def _align(feed_letters: list[str], line_letters: list[str]) -> list[tuple[int |
     return pairs
 
 
+def _index_jobs(disks: list[tuple[str, DiskLine]], jobs: list[CvtJob]) -> dict[str, CvtJob] | None:
+    """По позиции можно сверять только два старых журнала, где ключей никогда не было."""
+    taken = Counter(line.job_id for _, line in disks if line.skip is None)
+    sent = Counter(job.job_id for job in jobs)
+    if not any(key is not None for key in (*taken, *sent)):
+        return None
+    return {j.job_id: j for j in jobs if j.job_id and taken[j.job_id] == sent[j.job_id] == 1}
+
+
 def judge_case(
     case_id: str,
     lines: list[str],
@@ -656,6 +701,7 @@ def judge_case(
     draft: list[tuple[Row, DiskLine | None, Expect | None, tuple[str, float] | None, bool]] = []
     angle_pairs: list[tuple[str, float, float]] = []
     taken_seen = 0
+    indexed = _index_jobs(disks, jobs) if jobs is not None else None
     extra = 0
     for fi, di in pairs:
         if di is None:
@@ -681,7 +727,12 @@ def judge_case(
             observed += f" | Δугла {wrap180(line.angle - fed[1]):+.1f}°"
         if line.skip is None:
             if jobs is not None:
-                job = jobs[taken_seen] if taken_seen < len(jobs) else None
+                if indexed is None:
+                    job = jobs[taken_seen] if taken_seen < len(jobs) else None
+                else:
+                    job = indexed.get(line.job_id or "")
+                    if job is None:
+                        why_list.append("нет однозначной связи job с CMD_SEQ")
                 why_list.extend(_judge_job(e, job) if e.skip is None else [])
                 observed += _job_suffix(job)
             taken_seen += 1

@@ -145,8 +145,15 @@ def test_g4_geometry_change_midword_line_and_reset() -> None:
     ok, err = layout._reg.update_field("first_y", -430.0)
     assert ok, err
     out = execute(layout, [_disc("Р", 3, 0.0)])[0]
+    assert "robot_job" not in out
+    assert layout._reg.pending_action == "clearance" and layout._reg.cells == "##......."
+    assert not any("геометрия ячеек изменена" in e["msg"] for e in services.logs)
+    batch = execute(layout, [{"signal_1": True}])[0]
+    assert [job["y_mm"] for job in batch["robot_return_jobs"]] == [-440.0, -330.0]
+    assert "robot_job" not in execute(layout, [_disc("Р", 3, 0.0)])[0]
+    out = execute(layout, [_disc("Р", 4, 0.0)])[0]
     lines = [e["msg"] for e in services.logs if "геометрия ячеек изменена" in e["msg"]]
-    assert lines == ["WordLayoutPlugin: геометрия ячеек изменена — ячейки с нуля (было заполнено 2/9)"]
+    assert lines == ["WordLayoutPlugin: геометрия ячеек изменена — ячейки с нуля (было заполнено 0/9)"]
     job = out["robot_job"]
     assert job["slot"] == 2
     assert job["place_y_mm"] == -210.0

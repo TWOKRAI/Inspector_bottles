@@ -222,6 +222,13 @@ class ShutdownSection(SchemaBase):
         return [] if value is None else value
 
 
+class DeviceChangeSection(SchemaBase):
+    """Сроки координации смены устройств в PM."""
+
+    timeout_s: float = Field(default=10.0, gt=0, strict=True, allow_inf_nan=False)
+    request_timeout_s: float = Field(default=0.6, gt=0, strict=True, allow_inf_nan=False)
+
+
 class SystemConfig(RunConfig):
     """Корневая схема system.yaml; плоские ключи работы PM (``run_*``) наследует от ``RunConfig``."""
 
@@ -231,6 +238,7 @@ class SystemConfig(RunConfig):
     display: DisplayDefaults = DisplayDefaults()
     storage: StorageDefaults = StorageDefaults()
     discovery: DiscoverySection = DiscoverySection()
+    device_change: DeviceChangeSection = DeviceChangeSection()
     backend_ctl: BackendCtlSection = BackendCtlSection()
     observability: ObservabilityConfig = ObservabilityConfig()
     telemetry: TelemetrySection = TelemetrySection()

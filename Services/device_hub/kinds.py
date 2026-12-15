@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from Services.device_hub.drivers.base import BaseDeviceDriver
+from Services.device_hub.drivers.base import BaseDeviceDriver, OperationLedger
 from Services.device_hub.drivers.generic_modbus_driver import GenericModbusDriver
 from Services.device_hub.drivers.hikvision_driver import HikvisionDriver
 from Services.device_hub.drivers.robot_driver import RobotDriver
@@ -48,6 +48,13 @@ class DriverContext:
     robot_store: RobotDataStore | None
     options: Mapping[str, Any]  # опции конструктора вида (``DeviceManager.set_driver_options``)
     resolve_device: Callable[[str], Any]  # драйвер по id (мост ПЧ через транспорт другого устройства)
+    operation_ledger: OperationLedger | None = None
+
+    def constructor_options(self) -> Mapping[str, Any]:
+        """Учёт передаётся отдельно от пользовательских настроек до создания очередей."""
+        if self.operation_ledger is None:
+            return self.options
+        return {**self.options, "operation_ledger": self.operation_ledger}
 
 
 type DriverBuild = Callable[[type, DeviceEntry, Any, DriverContext], DeviceDriver]
@@ -55,7 +62,7 @@ type DriverBuild = Callable[[type, DeviceEntry, Any, DriverContext], DeviceDrive
 
 def _build_plain(cls: type, entry: DeviceEntry, proto: Any, ctx: DriverContext) -> DeviceDriver:
     """Сборка по умолчанию: ``cls(entry, proto, **options)``."""
-    return cls(entry, proto, **ctx.options)
+    return cls(entry, proto, **ctx.constructor_options())
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,7 +185,7 @@ def _build_robot_v2(cls: type, entry: DeviceEntry, proto: Any, ctx: DriverContex
     if ctx.spawn is None:
         raise RuntimeError(f"робот {entry.id!r} (delta_v2): менеджер без spawn не создаёт драйвер v2")
     if ctx.robot_store is None:
-        return cls(entry, proto, publish=ctx.publish, spawn=ctx.spawn, **ctx.options)
+        return cls(entry, proto, publish=ctx.publish, spawn=ctx.spawn, **ctx.constructor_options())
     # Плохие данные бросают RobotDataInvalid и др. из фабрики, их перехватывает ``connect``
     param_source = param_source_for(ctx.robot_store, entry.id, entry.params)
     return cls(
@@ -188,7 +195,7 @@ def _build_robot_v2(cls: type, entry: DeviceEntry, proto: Any, ctx: DriverContex
         spawn=ctx.spawn,
         param_source=param_source,
         store=ctx.robot_store,
-        **ctx.options,
+        **ctx.constructor_options(),
     )
 
 
@@ -201,7 +208,7 @@ def _build_robot(cls: type, entry: DeviceEntry, proto: Any, ctx: DriverContext) 
 
 def _build_vfd(cls: type, entry: DeviceEntry, proto: Any, ctx: DriverContext) -> DeviceDriver:
     """ПЧ: транспорт может идти через другое устройство (``resolve_device``)."""
-    return cls(entry, proto, resolve_device=ctx.resolve_device, **ctx.options)
+    return cls(entry, proto, resolve_device=ctx.resolve_device, **ctx.constructor_options())
 
 
 # Встроенные виды хаба. Порядок строк и классов задаёт порядок команд плагина.

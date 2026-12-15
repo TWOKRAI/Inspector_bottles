@@ -811,6 +811,14 @@ def _take_job(st: Any) -> Any:
     return st.take_next_action()
 
 
+def _queues_idle(expected: bool) -> Callable[[Any], None]:
+    def check(st: Any) -> None:
+        # Состояние изолировано и принадлежит одному потоку теста на всём интервале проверки.
+        assert st.queues_idle_locked() is expected
+
+    return check
+
+
 def _no_setup(_st: Any) -> None:
     return None
 
@@ -868,6 +876,11 @@ _LATCH_ROWS: list[tuple[str, str, Callable[[Any], Any], Callable[[Any], Any], bo
     ),
     ("disconnect_owns_close", "disconnect_owns_close", _no_setup, lambda st: st.disconnect_owns_close(), False),
     ("take_next_action_nothing", "take_next_action", _no_setup, lambda st: st.take_next_action(), False),
+    ("handoff_idle", "queues_idle_locked", _no_setup, _queues_idle(True), False),
+    ("handoff_queued", "queues_idle_locked", lambda st: st.enqueue_job(("job", "j")), _queues_idle(False), False),
+    ("handoff_return", "queues_idle_locked", lambda st: st.enqueue_return((1, 2, 3)), _queues_idle(False), False),
+    ("handoff_captured", "queues_idle_locked", _job, _queues_idle(False), False),
+    ("handoff_program", "queues_idle_locked", _program, _queues_idle(False), False),
     ("view", "view", _no_setup, lambda st: st.view(), False),
     # C-29: «Отключить» и его счётчик защёлку не трогают
     ("disconnect_request", "disconnect_request", _no_setup, lambda st: st.disconnect_request(lambda: True), False),

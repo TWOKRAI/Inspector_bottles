@@ -32,6 +32,9 @@ class _FakeDrv:
     def __init__(self, connected: bool = True) -> None:
         self.is_connected = connected
 
+    def disconnect(self) -> None:
+        self.is_connected = False
+
 
 class TestSnapshotRace:
     """reader (snapshot) ∥ writer (upsert/remove) — 0 RuntimeError."""
@@ -56,10 +59,7 @@ class TestSnapshotRace:
                         mgr._drivers[f"d{i}"] = _FakeDrv()
                     if i >= 5:
                         old = f"d{i - 5}"
-                        try:
-                            mgr.remove(old)
-                        except Exception:
-                            pass  # remove гонок-безопасен; отсутствие записи не ошибка
+                        mgr.remove(old)  # единственный писатель, любой отказ удаления нарушает сценарий
             except BaseException as exc:  # pragma: no cover — сигнал гонки
                 errors.append(exc)
             finally:

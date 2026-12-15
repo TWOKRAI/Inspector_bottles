@@ -532,10 +532,10 @@ def test_on_set_active_partial_ready_shows_warning(
     assert "camera" not in error_msg
 
 
-def test_on_set_active_failure_dispatches_compensating_activate(
+def test_on_set_active_failure_does_not_dispatch_activate(
     mock_view: MagicMock,
 ) -> None:
-    """Провал apply → компенсирующий dispatch(ActivateRecipe(prev)) — дисплеи/editor назад."""
+    """До подтверждения PM дисплеи и редактор остаются на старом рецепте."""
     store = _make_store(slugs=["cup", "old"], active="old")
     dispatcher = _RecordingDispatcher()
     replace_fn = _make_async_apply({"success": False, "error": "boom", "rolled_back": True})
@@ -550,7 +550,7 @@ def test_on_set_active_failure_dispatches_compensating_activate(
     presenter.on_set_active()
 
     slugs = [cmd.slug for cmd in dispatcher.dispatched if isinstance(cmd, ActivateRecipe)]
-    assert slugs == ["cup", "old"], "нет компенсирующего dispatch'а прежнего рецепта"
+    assert slugs == [], "при отказе PM редактор не должен менять рецепт даже на время"
     assert store.get_active() == "old"
 
 

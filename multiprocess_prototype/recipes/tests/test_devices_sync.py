@@ -3,7 +3,7 @@
 Проверяют:
 1. extract_recipe_devices: есть / нет / битые записи.
 2. inject_recipe_devices: инжект в merged-топологию (dict-уровень).
-3. Активация: upsert_devices_fn вызывается ДО apply_topology_fn.
+3. Активация. Состав устройств передаётся только в рецепте через PM.
 
 Refs: plans/device-hub.md Фаза 3, Р11
 """
@@ -139,99 +139,27 @@ def test_inject_no_devices_process() -> None:
             assert "recipe_devices" not in pl
 
 
-# ------------------------------------------------------------------ #
-# Тест активации: upsert вызывается ДО apply_topology
-# ------------------------------------------------------------------ #
-
-
-def test_presenter_upsert_before_apply() -> None:
-    """При активации рецепта upsert_devices_fn вызывается ДО apply_topology_fn."""
+def test_presenter_leaves_device_sync_to_pm() -> None:
+    """Даже старый клиент с upsert_devices_fn не меняет устройства при активации."""
+    from multiprocess_prototype.domain.tests._fakes import FakeRecipeStore
     from multiprocess_prototype.frontend.widgets.tabs.recipes.presenter import RecipesPresenter
 
-    call_order: list[str] = []
-
-    class FakeStore:
-        def list(self):
-            return ["test_recipe"]
-
-        def get_active(self):
-            return None
-
-        def read_raw(self, slug):
-            return {
-                "name": slug,
-                "version": 4,
-                "devices": [{"id": "robot_main", "kind": "robot"}],
-                "blueprint": {"processes": [], "wires": []},
-            }
-
-        def set_active(self, slug):
-            return True
-
-    def fake_upsert(devices, slug):
-        call_order.append("upsert")
-
-    def fake_apply(source, on_result):
-        # async-контракт Task 2.1: результат доставляется в on_result
-        call_order.append("apply")
-        on_result({"success": True})
-
-    view = MagicMock()
-    view.confirm_delete.return_value = True
-
-    presenter = RecipesPresenter(
-        store=FakeStore(),
-        view=view,
-        apply_topology_fn=fake_apply,
-        upsert_devices_fn=fake_upsert,
-    )
-    presenter.on_set_active("test_recipe")
-
-    assert call_order == ["upsert", "apply"], f"Порядок вызовов: {call_order}"
-
-
-def test_presenter_no_upsert_without_devices() -> None:
-    """Рецепт без секции devices → upsert_devices_fn не вызывается."""
-    from multiprocess_prototype.frontend.widgets.tabs.recipes.presenter import RecipesPresenter
-
-    call_order: list[str] = []
-
-    class FakeStore:
-        def list(self):
-            return ["simple"]
-
-        def get_active(self):
-            return None
-
-        def read_raw(self, slug):
-            return {
-                "name": slug,
-                "version": 3,
-                "blueprint": {"processes": [], "wires": []},
-            }
-
-        def set_active(self, slug):
-            return True
-
-    def fake_upsert(devices, slug):
-        call_order.append("upsert")
-
-    def fake_apply(source, on_result):
-        # async-контракт Task 2.1: результат доставляется в on_result
-        call_order.append("apply")
-        on_result({"success": True})
-
-    view = MagicMock()
-    presenter = RecipesPresenter(
-        store=FakeStore(),
-        view=view,
-        apply_topology_fn=fake_apply,
-        upsert_devices_fn=fake_upsert,
-    )
-    presenter.on_set_active("simple")
-
-    # upsert НЕ вызван (нет devices), apply вызван
-    assert call_order == ["apply"], f"Порядок вызовов: {call_order}"
+    for devices in (None, [], [{"id": "robot_main", "kind": "robot"}]):
+        recipe = {"name": "target", "version": 4, "blueprint": {"processes": [], "wires": []}}
+        if devices is not None:
+            recipe["devices"] = devices
+        store = FakeRecipeStore(raw={"target": recipe})
+        apply, upsert = MagicMock(), MagicMock()
+        presenter = RecipesPresenter(store, MagicMock(), apply_topology_fn=apply, upsert_devices_fn=upsert)
+        presenter.on_set_active("target")
+        upsert.assert_not_called()
+        apply.assert_called_once()
+        source, reply = apply.call_args.args
+        assert source == recipe
+        assert store.get_active() is None
+        reply({"success": True, **({"device_sync": {"status": "applied"}} if devices is not None else {})})
+        assert store.get_active() == "target"
+        upsert.assert_not_called()
 
 
 def test_devices_section_not_a_list_is_announced(caplog) -> None:

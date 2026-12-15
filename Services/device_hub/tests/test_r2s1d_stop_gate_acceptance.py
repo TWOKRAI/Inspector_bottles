@@ -86,7 +86,9 @@ class _Publisher:
     def set(self, path: str, data: Any) -> None:
         self._put(path, data)
 
-    def merge(self, path: str, data: Any) -> None:
+    def merge(self, path: str, data: Any, *, replace_children: bool = False) -> None:
+        # StateProxy.merge заменяет дочерние снимки целиком при публикации свежего такта.
+        # Здесь фиксируется порядок самих вызовов, дерево в двойнике не создаётся.
         self._put(path, data)
 
     def _put(self, path: str, data: Any) -> None:

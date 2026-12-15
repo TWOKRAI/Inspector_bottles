@@ -81,6 +81,13 @@ def observability_with_journal(obs_section: dict, resolved: dict) -> dict:
     return out
 
 
+def recipe_topology_for_switch(orchestrator: "GenericProcessManagerApp", recipe: dict) -> dict:
+    from multiprocess_prototype.backend.launch import compose_recipe_topology
+
+    base = orchestrator.get_config("base_topologies") if "devices" in recipe else None
+    return compose_recipe_topology(recipe, base or (), orchestrator.get_config("presentation_overlay"))
+
+
 def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
     """Сконфигурировать TopologyManager: планировщик + сборка proc_dicts (runtime-хук).
 
@@ -107,11 +114,7 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
     from multiprocess_prototype.backend.assembly import BlueprintAssembler, FullReplacePlanner
     from multiprocess_prototype.backend.assembly.normalize import normalize_blueprint
     from multiprocess_prototype.backend.config.schemas import SystemConfig
-    from multiprocess_prototype.backend.launch import (
-        PROJECT_ROOT,
-        apply_presentation_overlay,
-        unwrap_recipe,
-    )
+    from multiprocess_prototype.backend.launch import PROJECT_ROOT
     from multiprocess_prototype.recipes.devices_sync import (
         extract_recipe_devices,
         validate_operation_routes,
@@ -173,43 +176,10 @@ def configure_topology_engine(orchestrator: "GenericProcessManagerApp") -> None:
                 return str(resolved)
         return str(orchestrator.get_config("observability_recipe_path") or "")
 
-    # Патч презентации, наложенный на boot-топологию (None, если презентации нет:
-    # бэкенд-вход, --headless, отсутствующий overlay в манифесте). Резолвится ОДИН
-    # раз здесь: он свойство запуска, а не рецепта, и от switch к switch не меняется.
-    presentation_overlay = orchestrator.get_config("presentation_overlay")
-
     def _build_proc_dicts(bp: dict) -> dict[str, dict]:
-        """unwrap рецепта v3 → presentation-патч → normalize → assemble.
-
-        Та же цепочка, что boot (`launch.SystemBuilder.from_manifest`), включая
-        презентационный патч. Без него горячая замена раздавала бы `gui` класс,
-        объявленный рецептом, — дренирующее воплощение: сегодня `gui` во всех
-        рецептах `protected`, поэтому окно переживает switch, и расхождение лишь
-        вечно горит в сигнале конфликта; сними кто-нибудь `protected` — и окно
-        пересобралось бы в дренирующем воплощении, то есть исчезло бы совсем.
-
-        Порядок «патч после unwrap, до normalize» взят паритетом с boot, и
-        только паритетом: инъекция, переворачивающая его, не изменила НИЧЕГО в
-        собранных proc_dict'ах — ассемблер добирает дефолты плагина сам, и
-        разница, видимая на промежуточном blueprint (3 ключа против 8), к
-        результату исчезает. Написано здесь, чтобы следующий не принял паритет за
-        инвариант и не начал его защищать.
-
-        deepcopy входа: unwrap_recipe отдаёт shallow-copy (ссылки внутрь
-        исходного blueprint), normalize_blueprint мутирует in-place →
-        без deepcopy повторный switch накапливал бы side-effect на IPC-рецепте.
-        """
+        """Сборка копии рецепта с конфигурацией действующего запуска."""
         recipe_path = _active_recipe_path()
-        unwrapped = copy.deepcopy(unwrap_recipe(bp))
-        if presentation_overlay:
-            # deepcopy ПАТЧА, а не только рецепта. `apply_presentation_overlay`
-            # сливает пополям поверхностно, поэтому список плагинов патча попадает
-            # в топологию ССЫЛКОЙ, а `normalize_blueprint` мутирует его in-place:
-            # без копии хранимый overlay обогащался бы per-category defaults на
-            # первом же switch и приезжал бы на следующий уже не тем, чем объявлен.
-            # Измерено: после одной сборки запись плагина в overlay вырастала с 3
-            # ключей до 8.
-            unwrapped = apply_presentation_overlay(unwrapped, copy.deepcopy(presentation_overlay))
+        unwrapped = recipe_topology_for_switch(orchestrator, bp)
         # Устройства рецепта (S-25). Секция `devices:` — top-level, сосед
         # `blueprint:`, и `unwrap_recipe` её выбрасывает — поэтому извлечение
         # идёт от СЫРОГО `bp`, а не от `unwrapped`. Без этого шага пересобранный
@@ -325,6 +295,17 @@ def apply_topology_with_display_reload(
     «применённый» ``resolved`` (вход без раздела рецепта) — после каждого успеха.
     ``blueprint is None`` или нет ``sys_config`` → без публикации.
     """
+
+    def apply_with_policy(bp):
+        return _apply_with_policy(orchestrator, bp, super_apply)
+
+    changes = getattr(orchestrator, "_device_changes", None)
+    if changes is not None:
+        return changes.apply(blueprint, apply_with_policy)
+    return apply_with_policy(blueprint)
+
+
+def _apply_with_policy(orchestrator, blueprint, super_apply):
     resolved = _switch_journal_documents(orchestrator, blueprint)
     if resolved is None:
         return _apply_with_display_reload(orchestrator, blueprint, super_apply)

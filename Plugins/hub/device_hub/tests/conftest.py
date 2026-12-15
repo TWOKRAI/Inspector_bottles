@@ -42,7 +42,7 @@ class FakeWorkerManager:
         """Остановить воркер (оставить в реестре — как реальный stop_worker)."""
         return name in self.workers
 
-    def remove_worker(self, name: str) -> bool:
+    def remove_worker(self, name: str, timeout: float = 5.0) -> bool:
         """Остановить и УДАЛИТЬ воркер из реестра (освобождает имя)."""
         return self.workers.pop(name, None) is not None
 

@@ -18,12 +18,14 @@ Refs: plans/prototype-skeleton-2026-05/phase-5-recipes-manager-v2.md Task 5.6
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 from multiprocess_framework.modules.recipe import RecipeConflict
-from multiprocess_framework.modules.recipe.detect import has_top_level_blueprint
+from multiprocess_framework.modules.recipe.detect import has_top_level_blueprint, nested_blueprint_data
 from multiprocess_prototype.domain.commands import ActivateRecipe
 from multiprocess_prototype.domain.errors import DomainError
+from multiprocess_prototype.frontend.widgets.tabs.services.devices_common.reply import unwrap_reply
 
 if TYPE_CHECKING:
     from multiprocess_prototype.domain.protocols.command_dispatcher import CommandDispatcher
@@ -61,6 +63,50 @@ def _slugify(name: str) -> str:
     # Убрать ведущие/хвостовые '_' и '-'
     slug = slug.strip("_-")
     return slug[:80]
+
+
+@dataclass(frozen=True)
+class _Activation:
+    """Запрос живого применения. Обратный вызов относится к одному экземпляру запроса."""
+
+    slug: str
+    previous: str | None
+    revision: str
+    has_devices: bool
+
+
+def _activation_failure(reply: dict | None, result: dict, has_devices: bool) -> str | None:
+    """Проверить и транспорт, и решение PM. Старые ответы без конверта допустимы."""
+    if not isinstance(reply, dict):
+        return "Нет ответа от ProcessManager. Проверьте состояние системы."
+    if result.get("debounced"):
+        return "Переключение отклонено. Предыдущая замена ещё выполняется."
+    if (
+        reply.get("success", True) is not True
+        or reply.get("error")
+        or reply.get("status") == "error"
+        or ("result" in reply and result is reply)
+        or result.get("success") is not True
+        or result.get("rolled_back")
+        or result.get("dispatched")
+        or result.get("error")
+        or result.get("status") == "error"
+    ):
+        error = result.get("message") or result.get("error") or reply.get("error")
+        if error == "timeout":
+            return "Время ожидания истекло. Проверьте результат переключения в ProcessManager."
+        reason = str(error or "ProcessManager не подтвердил применение топологии")
+        return reason + (" (выполнен откат)" if result.get("rolled_back") else "")
+    sync = result.get("device_sync")
+    if has_devices or "device_sync" in result:
+        if (
+            not isinstance(sync, dict)
+            or sync.get("status") != "applied"
+            or sync.get("success", True) is not True
+            or sync.get("error")
+        ):
+            return "Применение настроек устройств не подтверждено. Требуется сверка с ProcessManager."
+    return None
 
 
 class RecipesPresenter:
@@ -112,11 +158,7 @@ class RecipesPresenter:
                 загружает топологию рецепта в editor (Pipeline reload) и эмитит
                 RecipeActivated (cross-tab linking, G.6.6). None → legacy-путь
                 (только set_active, без загрузки в editor).
-            upsert_devices_fn: опциональный callback для upsert устройств рецепта
-                в процесс devices ДО apply_topology (Р11 device-hub).
-                Сигнатура: (devices: list[dict], slug: str) -> None.
-                Вызывается на worker-потоке (через RequestRunner).
-                None → пропуск (устройства не upsert'ятся при активации).
+            upsert_devices_fn: оставлен для совместимости. Применением устройств управляет PM.
         """
         self._store = store
         self._view = view
@@ -128,15 +170,15 @@ class RecipesPresenter:
         self._topology_store = topology_store
         # persist активного рецепта в файл состояния <stem>.state.yaml. None → no-op.
         self._persist_active_fn = persist_active_fn
-        # Фаза 3 device-hub: upsert устройств рецепта ДО apply_topology.
-        self._upsert_devices_fn = upsert_devices_fn
         # RS-4 dirty-контур: сессия редактора топологии. None → dirty-guard выключен
         # (активация без подтверждения, как до RS-4 — характеризация чистого пути).
         self._topology_session = topology_session
         self._selected_slug: str | None = None
-        # Task 2.1 topology-switch-hardening: guard от повторного apply, пока
-        # результат предыдущего не пришёл (backend дебаунсит МОЛЧА — здесь честно).
-        self._apply_in_flight = False
+        self._pending_activation: _Activation | None = None
+
+    @property
+    def _apply_in_flight(self) -> bool:
+        return self._pending_activation is not None
 
     # ------------------------------------------------------------------
     # Вспомогательные методы логирования (silent fallback)
@@ -320,15 +362,9 @@ class RecipesPresenter:
     def on_set_active(self, slug: str | None = None) -> None:
         """Сделать рецепт активным и применить топологию к живому backend.
 
-        Порядок (Task 2.1 topology-switch-hardening — async request/response):
-        1. store.set_active(slug) → dispatch(ActivateRecipe) → upsert устройств.
-        2. Если _apply_topology_fn задан — отправляет blueprint асинхронно;
-           РЕАЛЬНЫЙ результат PM приходит в _on_apply_result (Qt main-thread).
-           На время полёта view.set_switch_busy(True) + guard от второго клика.
-        3. По success → persist в манифест + load() (см. _finalize_activation).
-           По провалу (rolled_back / debounced / error) → откат slug'а,
-           компенсирующий ActivateRecipe(prev), БЕЗ persist (_rollback_activation).
-        4. Без _apply_topology_fn — финализация сразу (нет живого backend).
+        В живой системе сначала ожидаем подтверждение от PM. Только затем
+        меняем указатель, редактор, привязки дисплеев и манифест.
+        Автономный редактор применяет рецепт локально.
 
         Args:
             slug: slug для активации. Если None — использует _selected_slug.
@@ -373,159 +409,98 @@ class RecipesPresenter:
                     return
             # choice == "discard" (или успешный "save") → продолжаем активацию.
 
-        # FIX (load-display-rebind): store.set_active ОБЯЗАН выполниться ДО
-        # dispatch(ActivateRecipe). dispatch синхронно публикует RecipeActivated, на
-        # который подписан _rebuild_displays (app.py) — а тот читает recipe_manager.get_active().
-        # Раньше dispatch шёл первым → _rebuild_displays собирал слоты/routing дисплеев по
-        # СТАРОМУ активному рецепту (корень «кривой» загрузки: кадры нового рецепта летели
-        # не в тот слот). Теперь: set_active (engine._active_name обновлён, событий не шлёт)
-        # → dispatch (валидирует blueprint, грузит editor-топологию, эмитит TopologyReplaced
-        # + RecipeActivated уже с НОВЫМ активным). При отклонении валидации — откат slug.
-        # undoable=False: переключение рецепта = смена контекста, не правка (вне Ctrl+Z).
         from multiprocess_prototype.recipes.devices_sync import validate_operation_routes
 
         try:
-            candidate = self._store.read_raw(target_slug)
+            candidate, rev = self._store.read_raw_with_rev(target_slug)
             if isinstance(candidate, dict):
                 validate_operation_routes(candidate)
-            elif candidate is None and self._apply_topology_fn is not None:
-                raise ValueError(f"Ошибка чтения blueprint рецепта '{target_slug}'")
+            previous = self._store.get_active()
         except (ValueError, OSError) as exc:
             self._view.show_error(str(exc))
             return
-        prev_active = self._store.get_active()
-        success = self._store.set_active(target_slug)
-        if not success:
-            self._view.show_error(f"Рецепт '{target_slug}' не найден")
-            self._log_warning(f"RecipesPresenter.on_set_active: set_active=False для '{target_slug}'")
+
+        if self._apply_topology_fn is None:
+            self._activate_local(target_slug, previous)
+            return
+        if not isinstance(candidate, dict) or not rev:
+            self._view.show_error(f"Не удалось прочитать рецепт '{target_slug}' и его ревизию")
             return
 
-        if self._commands is not None:
-            try:
-                self._commands.dispatch(ActivateRecipe(slug=target_slug), undoable=False)
-            except DomainError as exc:
-                self._store.set_active(prev_active)  # откат: невалидный рецепт не остаётся активным
-                self._view.show_error(f"Не удалось активировать рецепт: {exc}")
-                self._log_error(f"RecipesPresenter.on_set_active: ActivateRecipe отклонён: {exc}")
+        # Секция devices принадлежит полному рецепту. При плоской топологии
+        # передаём саму топологию, сохраняя процессы и параметры.
+        source = candidate
+        if not has_top_level_blueprint(candidate) and "processes" not in candidate:
+            data = nested_blueprint_data(candidate)
+            if not data or not isinstance(data["blueprint"], dict) or "devices" in candidate:
+                self._view.show_error(f"Не удалось определить топологию рецепта '{target_slug}'")
                 return
-            except Exception as exc:  # noqa: BLE001
-                # Surface-not-mask: непредвиденные ошибки dispatch (напр. ValidationError
-                # от битого/несовместимого YAML рецепта) раньше пролетали мимо узкого
-                # except DomainError → «Загрузить» молча ломался. Теперь показываем + откат.
-                self._store.set_active(prev_active)
-                self._view.show_error(f"Ошибка активации рецепта '{target_slug}': {exc}")
-                self._log_error(f"RecipesPresenter.on_set_active: ActivateRecipe исключение: {exc!r}")
-                return
+            source = data if "devices" in data else data["blueprint"]
+        request = _Activation(target_slug, previous, rev, "devices" in source)
+        self._pending_activation = request
+        self._view.set_switch_busy(True)
+        try:
+            self._apply_topology_fn(source, lambda reply: self._on_apply_result(request, reply))
+        except Exception as exc:  # noqa: BLE001 — граница асинхронного запроса
+            self._log_error(f"RecipesPresenter: ошибка отправки запроса PM — {exc}")
+            self._on_apply_result(request, {"success": False, "error": str(exc)})
 
-        self._log_info(f"RecipesPresenter.on_set_active: активирован '{target_slug}'")
-
-        # Фаза 3 device-hub (Р11/У2): upsert устройств рецепта ДО apply_topology.
-        # devices — always-on, upsert+connect подготовят устройства заранее;
-        # иначе свежий robot_io стартует и форвардит в неподключённое устройство.
-        if self._upsert_devices_fn is not None:
-            recipe_raw_for_devices = candidate
-            if recipe_raw_for_devices is not None:
-                from multiprocess_prototype.recipes.devices_sync import extract_recipe_devices
-
-                recipe_devs = extract_recipe_devices(recipe_raw_for_devices)
-                if recipe_devs:
-                    try:
-                        self._upsert_devices_fn(recipe_devs, target_slug)
-                        self._log_info(
-                            f"RecipesPresenter.on_set_active: upsert {len(recipe_devs)} устройств "
-                            f"ДО apply_topology для '{target_slug}'"
-                        )
-                    except Exception as exc:  # noqa: BLE001
-                        # Деградация: upsert не удался — логируем, но не блокируем активацию
-                        self._log_warning(f"RecipesPresenter.on_set_active: upsert устройств не удался: {exc}")
-
-        # Если задан apply_topology_fn — горячая замена через async request/response
-        if self._apply_topology_fn is not None:
-            # Читаем raw YAML через RecipeStore Protocol
-            recipe_data = candidate
-            if recipe_data is None:
-                self._view.show_error(f"Ошибка чтения blueprint рецепта '{target_slug}'")
-                self._log_error(f"RecipesPresenter.on_set_active: не удалось прочитать '{target_slug}'")
-                return
-
-            # Task 2.2 displays-in-recipe: если рецепт v3 (top-level blueprint) —
-            # передаём ПОЛНЫЙ raw-dict, backend-овский unwrap_recipe извлечёт
-            # display_definitions из top-level «displays». Иначе (v2/plain) —
-            # только blueprint dict (backward compat).
-            if has_top_level_blueprint(recipe_data) and "processes" not in recipe_data:
-                # v3 рецепт (есть blueprint, нет top-level processes)
-                topology_source: dict = recipe_data
-            else:
-                # v2/plain: извлечь blueprint
-                topology_source = recipe_data.get("blueprint") or recipe_data.get("data", {}).get("blueprint") or {}
-
-            self._apply_in_flight = True
-            self._view.set_switch_busy(True)
-            self._log_info(f"RecipesPresenter.on_set_active: topology.apply отправлен для '{target_slug}' (async)")
-            try:
-                self._apply_topology_fn(
-                    topology_source,
-                    lambda result: self._on_apply_result(target_slug, prev_active, result),
-                )
-            except Exception as exc:  # noqa: BLE001
-                self._apply_in_flight = False
-                self._view.set_switch_busy(False)
-                self._log_error(f"RecipesPresenter.on_set_active: исключение отправки apply: {exc}")
-                self._rollback_activation(prev_active, f"Ошибка применения топологии: {exc}")
-            # persist/load — ТОЛЬКО в _on_apply_result по подтверждённому success
+    def _on_apply_result(self, request: _Activation, reply: dict | None) -> None:
+        """Обработать ровно один ответ для текущего запроса на потоке GUI."""
+        if self._pending_activation is not request:
             return
-
-        # Нет живого backend (apply_topology_fn=None) — финализируем сразу
-        self._finalize_activation(target_slug)
-
-    # ------------------------------------------------------------------
-    # Активация: результат backend + финализация/откат (Task 2.1)
-    # ------------------------------------------------------------------
-
-    def _on_apply_result(self, target_slug: str, prev_active: str | None, result: dict | None) -> None:
-        """Обработать РЕАЛЬНЫЙ результат PM (command-result-bridge, Qt main-thread).
-
-        Раньше здесь был optimistic-ack fire-and-forget: GUI активировал slug и
-        персистил рецепт в файл состояния, даже если backend откатился (rolled_back)
-        или молча съел запрос (debounce) — состояние GUI расходилось с backend.
-
-        Args:
-            target_slug: рецепт, который применялся.
-            prev_active: активный slug ДО активации (для отката).
-            result: dict-ответ PM (success/rolled_back/debounced/error) или None.
-        """
-        self._apply_in_flight = False
+        self._pending_activation = None
         self._view.set_switch_busy(False)
-
-        if isinstance(result, dict) and result.get("success"):
-            self._log_info(f"RecipesPresenter: apply_topology подтверждён для '{target_slug}'")
-            self._finalize_activation(target_slug)
-            # Task 2.2: частичный успех — топология применена, но часть
-            # процессов умерла на старте (initialize-провал, ready=False)
-            ready = result.get("ready")
-            if isinstance(ready, dict):
-                not_ready = sorted(name for name, ok in ready.items() if not ok)
-                if not_ready:
-                    self._log_error(f"RecipesPresenter: процессы не запустились: {not_ready}")
-                    self._view.show_error(
-                        "Рецепт применён, но процессы не запустились: "
-                        + ", ".join(not_ready)
-                        + " — проверьте вкладку «Процессы»"
-                    )
+        result = unwrap_reply(reply)
+        error = _activation_failure(reply, result, request.has_devices)
+        if error is None:
+            try:
+                current, revision = self._store.read_raw_with_rev(request.slug)
+                if current is None or revision != request.revision or self._store.get_active() != request.previous:
+                    error = "За время применения рецепт изменился. Требуется сверка с ProcessManager."
+            except (ValueError, OSError) as exc:
+                error = f"Не удалось сверить применённый рецепт — {exc}"
+        if error is not None:
+            self._log_error(f"RecipesPresenter: активация '{request.slug}' прервана — {error}")
+            self._view.show_error(error)
+            self.load()
             return
+        if not self._activate_local(request.slug, request.previous, request.revision):
+            return
+        ready = result.get("ready")
+        if isinstance(ready, dict):
+            not_ready = sorted(name for name, ok in ready.items() if not ok)
+            if not_ready:
+                self._view.show_error(
+                    "Рецепт применён, но процессы не запустились: "
+                    + ", ".join(not_ready)
+                    + " — проверьте вкладку «Процессы»"
+                )
 
-        if isinstance(result, dict):
-            if result.get("debounced"):
-                error_msg = "Переключение отклонено backend'ом: предыдущая замена ещё выполняется"
-            else:
-                error_msg = str(result.get("error") or "Ошибка применения топологии")
-                if result.get("rolled_back"):
-                    error_msg += " (выполнен откат к предыдущей топологии)"
-        else:
-            error_msg = "Ошибка применения топологии: нет ответа от ProcessManager"
-
-        self._log_error(f"RecipesPresenter: apply_topology провален для '{target_slug}': {error_msg}")
-        self._rollback_activation(prev_active, error_msg)
+    def _activate_local(self, slug: str, previous: str | None, rev: str | None = None) -> bool:
+        """RecipeActivated синхронно читает активный slug при перестройке дисплеев."""
+        changed = False
+        try:
+            changed = self._store.set_active(slug)
+            if not changed:
+                raise DomainError(f"Рецепт '{slug}' не найден")
+            if self._commands is not None:
+                self._commands.dispatch(ActivateRecipe(slug=slug, expected_rev=rev), undoable=False)
+        except Exception as exc:  # noqa: BLE001 — редактор не принял рецепт
+            if changed:
+                try:
+                    if not self._store.set_active(previous):
+                        self._log_error(f"RecipesPresenter: не удалось восстановить выбор '{previous}'")
+                except Exception as rollback_exc:  # noqa: BLE001
+                    self._log_error(f"RecipesPresenter: ошибка восстановления выбора — {rollback_exc}")
+            prefix = "PM подтвердил применение. Требуется сверка. " if rev is not None else ""
+            message = f"{prefix}Не удалось активировать рецепт '{slug}' в редакторе — {exc}"
+            self._log_error(message)
+            self._view.show_error(message)
+            self.load()
+            return False
+        self._finalize_activation(slug)
+        return True
 
     def _finalize_activation(self, slug: str) -> None:
         """Финализировать активацию ПОСЛЕ подтверждения (или без backend).
@@ -542,32 +517,6 @@ class RecipesPresenter:
 
         self.load()
         self._view.set_buttons_state(True, True)
-
-    def _rollback_activation(self, prev_active: str | None, error_msg: str) -> None:
-        """Вернуть GUI к prev_active после провала apply: slug + editor/дисплеи.
-
-        Компенсирующий dispatch(ActivateRecipe(prev)) — а не отложенный исходный
-        dispatch: дисплеи обязаны быть перестроены ДО прихода кадров новой
-        топологии (fix load-display-rebind), поэтому прямой dispatch идёт до
-        apply, а при провале выполняется обратный. Best-effort: ошибки отката
-        логируются, пользователь видит error_msg в любом случае.
-        """
-        try:
-            if prev_active:
-                self._store.set_active(prev_active)
-            else:
-                self._store.deactivate()
-        except Exception as exc:  # noqa: BLE001
-            self._log_error(f"RecipesPresenter: откат set_active({prev_active!r}) не удался: {exc}")
-
-        if self._commands is not None and prev_active:
-            try:
-                self._commands.dispatch(ActivateRecipe(slug=prev_active), undoable=False)
-            except Exception as exc:  # noqa: BLE001
-                self._log_error(f"RecipesPresenter: компенсирующий ActivateRecipe('{prev_active}') не удался: {exc}")
-
-        self._view.show_error(error_msg)
-        self.load()
 
     def on_save(self, slug: str | None = None) -> bool:
         """Сохранить текущую живую топологию в выбранный рецепт (Этап 1).

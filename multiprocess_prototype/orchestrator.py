@@ -28,6 +28,7 @@ from multiprocess_framework.modules.app_module.orchestrator import GenericProces
 from multiprocess_prototype.backend.orchestrator_hooks import (
     apply_topology_with_display_reload,
     configure_topology_engine,
+    recipe_topology_for_switch,
 )
 from multiprocess_prototype.splash.mirror import install_if_enabled as install_progress_mirror
 
@@ -57,6 +58,28 @@ class ProcessManagerProcessApp(GenericProcessManagerApp):
         """Runtime-хук: reload DisplayRegistry вокруг generic apply_topology."""
         return apply_topology_with_display_reload(self, blueprint, super().apply_topology)
 
+    def _get_protected_names(self) -> set[str]:
+        """Снимок, применение и откат сохраняют владельцев резервов защищённого хаба."""
+        protected = super()._get_protected_names()
+        if self._replace_in_progress:
+            from multiprocess_prototype.backend.assembly.planner import operation_senders
+
+            routes = operation_senders(protected, self.live_process_config)
+            protected.update(name for senders in routes.values() for name in senders)
+        return protected
+
+    def _cmd_system_run_start(self, data=None, **kwargs) -> dict:
+        changes = getattr(self, "_device_changes", None)
+        if changes and changes.prevents_start():
+            state, _ = self._run_snapshot()
+            return {
+                "success": False,
+                "state": state.value,
+                "error": "device_change_pending",
+                "message": "Смена настроек не подтверждена. Требуется сверка.",
+            }
+        return super()._cmd_system_run_start(data, **kwargs)
+
     def _register_builtin_commands(self) -> None:
         """Встроенные команды PM + хост сервисов ``service.*`` (1b.5) + сервис рецептов ``recipe.*`` (1b.1).
 
@@ -68,8 +91,29 @@ class ProcessManagerProcessApp(GenericProcessManagerApp):
         super()._register_builtin_commands()
         if not self.command_manager:
             return
-        self._register_service_commands()
+        from multiprocess_prototype.backend.device_change import DeviceChanges
+
         manifest_path = str(self.get_config("manifest_path") or "")
+        device_change = self.get_config("device_change") or {}
+        self._device_changes = DeviceChanges(
+            self,
+            manifest_path=manifest_path,
+            timeout=device_change.get("timeout_s", 10.0),
+            request_timeout=device_change.get("request_timeout_s", 0.6),
+            resolve_topology=lambda recipe: recipe_topology_for_switch(self, recipe),
+        )
+        if self._device_changes.prevents_start() and not self._run_gate:
+            # Без гейта событие уже выставлено конструктором PM. Дети ещё не созданы.
+            self._run_event.clear()
+            self._run_gate = True
+            self._log_warning("Незавершённая смена устройств. Работа удержана до сверки.")
+        self.command_manager.register_command(
+            "device_change.get",
+            self._device_changes.get,
+            metadata={"description": "Подтверждённое решение о смене настроек хаба"},
+            tags=["system"],
+        )
+        self._register_service_commands()
         if not manifest_path:
             self._log_warning("[recipe] manifest_path не задан — recipe.* не зарегистрированы")
             return

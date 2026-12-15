@@ -134,3 +134,41 @@ def test_incomplete_handshake_is_not_ready_indefinitely():
     p._start_deadline = time.monotonic() - 0.1
     assert not p.level(time.time())[0]["enabled"]
     assert layout.readiness(layout._ctx)[0]["code"] == "operation.start_timeout"
+
+
+@pytest.mark.parametrize("role,source", [("transfer", "отправитель"), ("execution", "хаб")])
+def test_admission_loss_reports_first_observed_source_after_stop(role, source):
+    layout, _, state = _make("М")
+    p = layout._progress
+    assert p.level(time.time())[0]["ready_for_jobs"]
+    p.headers[role]["accepting"] = False
+    assert not p.level(time.time())[0]["ready_for_jobs"]
+    assert not p.blocked
+    for header in p.headers.values():
+        header["accepting"] = False
+    p._start_deadline = time.monotonic() - 0.1
+    assert not p.level(time.time())[0]["enabled"]
+    layout.pause(layout._ctx)
+    layout._publish_state()
+    (reason,) = layout.readiness(layout._ctx)
+    assert reason["code"] == state.last()["hold_reason"] == "operation.start_timeout"
+    assert f"потерян допуск к выдаче заданий ({source})" in reason["reason"]
+    assert state.last()["recovery_required"] and state.last()["in_flight"] == 0
+    assert layout.cmd_reset({})["status"] == "error"
+
+
+def test_initial_timeout_does_not_inherit_loss_from_previous_arm():
+    layout, _, _ = _make("М")
+    p = layout._progress
+    assert p.level(time.time())[0]["ready_for_jobs"]
+    p.headers["transfer"]["accepting"] = False
+    p.level(time.time())
+    layout.pause(layout._ctx)
+    for role, window in layout._test_sources.items():
+        layout.receive_outcomes(
+            role, window.snapshot(time.time(), owner=p.owner, arm="", run_token="", accepting=False, active=[])
+        )
+    layout.resume(layout._ctx)
+    p._start_deadline = time.monotonic() - 0.1
+    assert not p.level(time.time())[0]["enabled"]
+    assert "нет подтверждения пуска" in layout.readiness(layout._ctx)[0]["reason"]

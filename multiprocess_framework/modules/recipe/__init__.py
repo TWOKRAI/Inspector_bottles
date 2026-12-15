@@ -22,6 +22,7 @@ from .recipe_engine import RecipeEngine
 from .yaml_io import (
     YamlPatchConflict,
     YamlWriteRefused,
+    _equal as recipe_values_equal,
     apply_delta,
     update_blueprint_metadata_preserving,
     update_yaml_preserving,
@@ -42,6 +43,7 @@ __all__ = [
     "update_yaml_preserving",
     "update_blueprint_metadata_preserving",
     "apply_delta",
+    "recipe_values_equal",
     "YamlPatchConflict",
     "YamlWriteRefused",
     "recipe_file_lock",

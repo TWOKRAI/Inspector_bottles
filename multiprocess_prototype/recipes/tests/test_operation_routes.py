@@ -13,6 +13,23 @@ from multiprocess_prototype.backend.recipe_format_hook import InspectorRecipeFor
 __all__ = []
 
 
+@pytest.mark.parametrize("name", ["word_layout", "robot_io", "device_hub"])
+@pytest.mark.parametrize("style", ["nested", "flat"])
+@pytest.mark.parametrize("policy", [{"severity": {"failure": "out_of_spec"}}, {"hold_s": 1.0}])
+def test_route_cannot_delay_or_downgrade_execution_failure(name, style, policy):
+    from multiprocess_prototype.recipes.devices_sync import inject_recipe_devices
+    from multiprocess_prototype.recipes.save import RecipeValidationError
+
+    raw = yaml.safe_load((Path(__file__).resolve().parents[1] / "letter_robot_sim.yaml").read_text(encoding="utf-8"))
+    plugins = [pl for p in raw["blueprint"]["processes"] for pl in p.get("plugins", [])]
+    plugin = next(pl for pl in plugins if pl["plugin_name"] == name)
+    node = plugin.setdefault("config", {}) if style == "nested" else plugin
+    node["readiness"] = policy
+    assert any("readiness" in str(e) for e in InspectorRecipeFormatHook().validate(raw))
+    with pytest.raises(RecipeValidationError, match="readiness"):
+        inject_recipe_devices(raw["blueprint"], raw["devices"])
+
+
 @pytest.mark.parametrize("recipe", ["letter_robot_sim", "hikvision_letter_robot"])
 @pytest.mark.parametrize("defect", ["missing", "unknown_protocol", "v1", "duplicate"])
 def test_two_devices_and_invalid_target_rejected(recipe, defect):
@@ -45,6 +62,7 @@ def test_activating_invalid_recipe_has_no_side_effects(recipe, defect):
     store, view = MagicMock(), MagicMock()
     store.get_active.return_value = "previous"
     store.read_raw.return_value = raw
+    store.read_raw_with_rev.return_value = raw, "first"
     calls = []
     presenter = RecipesPresenter(
         store=store,
@@ -225,7 +243,7 @@ def test_bad_driver_declaration_rejected_before_boot(defect):
         validate_operation_routes(raw, device_kinds=[invalid])
 
 
-@pytest.mark.parametrize("defect", ["reverse", "alias", "empty", "no_sender"])
+@pytest.mark.parametrize("defect", ["reverse", "alias", "empty", "no_sender", "intent_alias"])
 def test_direction_and_distinct_ports_required(defect):
     raw = yaml.safe_load((Path(__file__).resolve().parents[1] / "letter_robot_sim.yaml").read_text(encoding="utf-8"))
     plugins = next(p for p in raw["blueprint"]["processes"] if p["process_name"] == "layout")["plugins"]
@@ -236,7 +254,7 @@ def test_direction_and_distinct_ports_required(defect):
     elif defect == "no_sender":
         plugins.remove(sender)
     else:
-        value = "robot_job" if defect == "alias" else None
+        value = {"alias": "robot_job", "intent_alias": "return_intent"}.get(defect)
         layout["config"]["return_jobs_key"] = sender["config"]["return_jobs_source"] = value
     assert InspectorRecipeFormatHook().validate(raw)
 

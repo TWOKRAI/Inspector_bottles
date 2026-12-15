@@ -6,6 +6,44 @@
       "host": "127.0.0.1",
       "port": 8765
     },
+    "base_topologies": [
+      {
+        "description": "Фундамент: always-on инфра (headless, без презентации)",
+        "name": "base",
+        "processes": [
+          {
+            "executors": {
+              "device_io": {
+                "max_pending": 64,
+                "max_pending_per_key": 8,
+                "max_workers": 4,
+                "preempt_on_pause": true
+              },
+              "device_stop": {
+                "max_pending": 4,
+                "max_workers": 1
+              }
+            },
+            "plugins": [
+              {
+                "category": "hub",
+                "plugin_class": "Plugins.hub.device_hub.plugin.DeviceHubPlugin",
+                "plugin_name": "device_hub",
+                "registry_path": "data/devices.yaml"
+              }
+            ],
+            "process_class": "multiprocess_prototype.generic_process_app.GenericProcessApp",
+            "process_name": "devices",
+            "protected": true
+          }
+        ],
+        "wires": []
+      }
+    ],
+    "device_change": {
+      "request_timeout_s": 0.6,
+      "timeout_s": 10.0
+    },
     "initial_state": {
       "displays": {},
       "plugins": {
@@ -73,6 +111,17 @@
             "plugins": [
               {
                 "category": "hub",
+                "config": {
+                  "operation_routes": [
+                    {
+                      "execution": "devices.state.robot_main.job_outcomes",
+                      "owner": "processes.layout.state.word_layout.owner",
+                      "sender": "layout",
+                      "subject": "robot_main",
+                      "transfer": "processes.layout.state.robot_io.job_outcomes"
+                    }
+                  ]
+                },
                 "plugin_class": "Plugins.hub.device_hub.plugin.DeviceHubPlugin",
                 "plugin_name": "device_hub",
                 "recipe_devices": [
@@ -184,6 +233,7 @@
                 "config": {
                   "angle_invert": false,
                   "angle_zero_deg": 0.0,
+                  "device_id": "robot_main",
                   "disk_radius_mm": 55.0,
                   "encoder_source": "e_capture",
                   "first_x": 320.0,
@@ -192,6 +242,13 @@
                   "last_y": 300.0,
                   "line_angle_deg": 90.0,
                   "min_confidence": 0.5,
+                  "operation_route": {
+                    "execution": "devices.state.robot_main.job_outcomes",
+                    "owner": "processes.layout.state.word_layout.owner",
+                    "sender": "layout",
+                    "subject": "robot_main",
+                    "transfer": "processes.layout.state.robot_io.job_outcomes"
+                  },
                   "pick_source": "pick_xy",
                   "pick_z_mm": -132.0,
                   "pitch_mm": 0.0,
@@ -213,7 +270,14 @@
                 "config": {
                   "device_id": "robot_main",
                   "forward_deque_maxlen": 64,
-                  "job_source": "robot_job"
+                  "job_source": "robot_job",
+                  "operation_route": {
+                    "execution": "devices.state.robot_main.job_outcomes",
+                    "owner": "processes.layout.state.word_layout.owner",
+                    "sender": "layout",
+                    "subject": "robot_main",
+                    "transfer": "processes.layout.state.robot_io.job_outcomes"
+                  }
                 },
                 "plugin_class": "Plugins.io.robot_io.plugin.RobotIoPlugin",
                 "plugin_name": "robot_io"
@@ -1062,6 +1126,10 @@
         "resolution_width": 640,
         "ring_buffer_size": 3,
         "source_type": "simulator"
+      },
+      "device_change": {
+        "request_timeout_s": 0.6,
+        "timeout_s": 10.0
       },
       "discovery": {
         "auto_discover": true,
@@ -2401,6 +2469,17 @@
         "plugins": [
           {
             "category": "hub",
+            "config": {
+              "operation_routes": [
+                {
+                  "execution": "devices.state.robot_main.job_outcomes",
+                  "owner": "processes.layout.state.word_layout.owner",
+                  "sender": "layout",
+                  "subject": "robot_main",
+                  "transfer": "processes.layout.state.robot_io.job_outcomes"
+                }
+              ]
+            },
             "plugin_class": "Plugins.hub.device_hub.plugin.DeviceHubPlugin",
             "plugin_name": "device_hub",
             "recipe_devices": [
@@ -4315,6 +4394,7 @@
             "config": {
               "angle_invert": false,
               "angle_zero_deg": 0.0,
+              "device_id": "robot_main",
               "disk_radius_mm": 55.0,
               "encoder_source": "e_capture",
               "first_x": 320.0,
@@ -4323,6 +4403,13 @@
               "last_y": 300.0,
               "line_angle_deg": 90.0,
               "min_confidence": 0.5,
+              "operation_route": {
+                "execution": "devices.state.robot_main.job_outcomes",
+                "owner": "processes.layout.state.word_layout.owner",
+                "sender": "layout",
+                "subject": "robot_main",
+                "transfer": "processes.layout.state.robot_io.job_outcomes"
+              },
               "pick_source": "pick_xy",
               "pick_z_mm": -132.0,
               "pitch_mm": 0.0,
@@ -4344,11 +4431,19 @@
             "config": {
               "device_id": "robot_main",
               "forward_deque_maxlen": 64,
-              "job_source": "robot_job"
+              "job_source": "robot_job",
+              "operation_route": {
+                "execution": "devices.state.robot_main.job_outcomes",
+                "owner": "processes.layout.state.word_layout.owner",
+                "sender": "layout",
+                "subject": "robot_main",
+                "transfer": "processes.layout.state.robot_io.job_outcomes"
+              }
             },
             "device_id": "robot_main",
             "plugin_class": "Plugins.io.robot_io.plugin.RobotIoPlugin",
-            "plugin_name": "robot_io"
+            "plugin_name": "robot_io",
+            "target_process": "devices"
           }
         ],
         "queue_size": 64,

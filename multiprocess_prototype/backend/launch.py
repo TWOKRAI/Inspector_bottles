@@ -176,6 +176,16 @@ def load_topology_dict(bp_path: Path) -> dict:
     return unwrap_recipe(_load_raw_dict(bp_path))
 
 
+def compose_recipe_topology(raw: dict, base_topologies=(), presentation_overlay: dict | None = None) -> dict:
+    """Собрать изолированную топологию по конфигурации запуска и рецепту."""
+    topology = unwrap_recipe(raw)
+    for base in base_topologies:
+        topology = merge_topologies(base, topology)
+    if presentation_overlay:
+        topology = apply_presentation_overlay(topology, presentation_overlay)
+    return copy.deepcopy(topology)
+
+
 def merge_topologies(base_dict: dict, pipeline_dict: dict) -> dict:
     """Суммировать фундамент и pipeline в одну топологию.
 
@@ -539,6 +549,7 @@ class SystemBuilder:
         system_path: Path | None = None,
         theme: str | None = None,
         presentation_overlay: dict | None = None,
+        base_topologies: tuple[dict, ...] = (),
     ) -> None:
         self._sys_config = sys_config
         self._blueprint = blueprint
@@ -546,6 +557,7 @@ class SystemBuilder:
         self._manifest_path = manifest_path
         self._system_path = system_path
         self._theme = theme
+        self._base_topologies = base_topologies
         # Overlay, РЕАЛЬНО наложенный на boot-топологию (или None). Едет в
         # оркестратор, потому что горячая замена пересобирает топологию заново и
         # обязана наложить тот же патч: иначе `gui` получил бы класс из рецепта,
@@ -591,23 +603,12 @@ class SystemBuilder:
 
         # Извлекаем raw для device-секции ДО unwrap (Р11 device-hub)
         raw = _load_raw_dict(bp_path)
-        blueprint = unwrap_recipe(raw)
-
-        # Фундамент — СПИСОК фрагментов, склеиваемых по порядку. Каждый следующий
-        # ложится поверх предыдущих тем же merge_topologies, что и pipeline поверх
-        # фундамента, — отдельного механизма для инфраструктуры не заводим.
-        # Порядок значим и он же читается сверху вниз в манифесте.
-        for fragment in app.base:
-            blueprint = merge_topologies(load_topology_dict(fragment), blueprint)
-        # Overlay — ПАТЧ поверх УЖЕ СЛИТОЙ топологии (D8): процесс `gui` объявляет
-        # рецепт (в headless-воплощении), overlay подменяет ему класс на Qt-шный.
-        # Порядок «после слияния», а не «до»: патчить нужно то, что реально поедет,
-        # иначе объявление рецепта победило бы патч и окно не поднялось бы.
-        presentation_overlay: dict | None = None
-        if include_presentation and app.presentation:
-            presentation_overlay = load_topology_dict(app.presentation)
-            blueprint = apply_presentation_overlay(blueprint, presentation_overlay)
-        else:
+        base_topologies = tuple(load_topology_dict(fragment) for fragment in app.base)
+        presentation_overlay = (
+            load_topology_dict(app.presentation) if include_presentation and app.presentation else None
+        )
+        blueprint = compose_recipe_topology(raw, base_topologies, presentation_overlay)
+        if not (include_presentation and app.presentation):
             # S-22: overlay не наложен — сказать это ровно один раз за сборку.
             # `else`, а не два `if`: из ЭТОГО места тихого пути нет. Но поводов
             # внутри ТРИ (см. докстринг функции) — оба флага передаются сырыми,
@@ -648,6 +649,7 @@ class SystemBuilder:
             system_path=app.system,
             theme=app.styles.active if app.styles else None,
             presentation_overlay=presentation_overlay,
+            base_topologies=base_topologies,
         )
 
     @classmethod
@@ -873,6 +875,8 @@ class SystemBuilder:
                 # Дамп — ТОЛЬКО через шов: полный model_dump() материализует слой L1
                 # на той стороне и рецепт перестаёт что-либо переопределять (S-24).
                 "sys_config": sys_config_for_orchestrator(sys_config),
+                "base_topologies": list(self._base_topologies),
+                "device_change": sys_config.device_change.model_dump(),
                 # Тот же патч презентации, что лёг на boot-топологию (или None).
                 # Горячая замена собирает топологию с нуля из рецепта, а рецепт
                 # объявляет `gui` в дренирующем воплощении — без патча switch

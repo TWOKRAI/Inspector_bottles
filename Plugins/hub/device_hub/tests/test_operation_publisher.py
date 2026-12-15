@@ -376,6 +376,18 @@ def test_reserved_key_rejected_at_declaration(key):
         OpSpec("bin", result_key=key, output="sort.{device_id}.outcomes")
 
 
+def test_owner_cannot_repeat_unconfirmed_stop():
+    writer, driver, state, _ = _running()
+    writer.stop()
+    assert not writer.confirm_pause(None, time.monotonic() + 1)
+    calls = []
+    writer.reconfirm_stop = lambda: calls.append(1)
+    state["feeder.owner"] = _level(rev=4)
+    state["feeder.owner"][0]["recovery_binding"] = "restart"
+    writer.publish_once()
+    assert not calls
+
+
 @pytest.mark.parametrize("case", ["missing_execution", "driver_starting"])
 def test_empty_windows_require_usable_pause_before_start(case):
     from Plugins.io.robot_io.transfer import TransferWindow
@@ -383,7 +395,7 @@ def test_empty_windows_require_usable_pause_before_start(case):
     from Services.device_hub.operation_gate import OperationGate
 
     writer, driver, state = _rig()
-    p = JobProgress("sort_a")
+    p = JobProgress("sort_a", {})
     p.pause()
     writer.stop()
     io = TransferWindow("sort_a", OperationGate())

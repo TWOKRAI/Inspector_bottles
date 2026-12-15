@@ -112,8 +112,8 @@ def _foundation_names(manifest: Any, warn: "Callable[[str], None] | None" = None
 def _make_recipe_activated_handler(session: "TopologySession", recipes: Any) -> "Callable[[Any], None]":
     """Обработчик ``RecipeActivated``: новый baseline сессии + база правок = rev файла активированного рецепта.
 
-    Второе чтение после ``Project._apply_activate_recipe`` (окно между записью проекта и этим чтением
-    остаётся, design.md §7, Р6). Сбой чтения или ``rev is None`` -> база сбрасывается в ``(slug, None)``
+    При подтверждении PM редактор получает ревизию проверенного снимка. Для активации без ревизии
+    остаётся второе чтение. Сбой чтения или ``rev is None`` -> база сбрасывается в ``(slug, None)``
     (Save возьмёт rev своего чтения — как без базы) и пишется предупреждение; прежняя база от ДРУГОГО
     рецепта не остаётся.
     """
@@ -121,6 +121,9 @@ def _make_recipe_activated_handler(session: "TopologySession", recipes: Any) -> 
     def handler(event: Any) -> None:
         session.mark_activated()
         slug = event.slug
+        if getattr(event, "recipe_rev", None) is not None:
+            session.capture_base(slug, event.recipe_rev)
+            return
         try:
             rev = recipes.read_raw_with_rev(slug)[1]
             reason = "rev не получен (рецепт не читается)" if rev is None else None

@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
-from Services.device_hub.drivers.base import Operation, OperationLedger
+from Services.device_hub.drivers.base import Operation, OperationWriter
 
 from multiprocess_framework.modules.base_manager.interfaces import IHandle
 
@@ -187,7 +187,7 @@ class RobotState:
     """
 
     def __init__(
-        self, *, clock: Callable[[], float], queue_maxlen: int, operations: OperationLedger | None = None
+        self, *, clock: Callable[[], float], queue_maxlen: int, operations: OperationWriter | None = None
     ) -> None:
         self._operations = operations
         self._lock = operations.lock if operations is not None else threading.Lock()
@@ -785,6 +785,21 @@ class RobotState:
         self._insert_locked(queue, item, first=True)
         return True
 
+    def queues_idle_locked(self) -> bool:
+        """Под замком очереди. Незавершённый вызов тика отдельно контролирует WorkerManager."""
+        return not (
+            self._job_queue
+            or self._return_queue
+            or self._job_active
+            or self._activity_alive_locked()
+            or self._jog_starting
+            or self._jog_stopping
+            or self._parking
+            or self._connecting
+            or self._syncing
+            or self._disconnect_requests
+        )
+
     def take_next_action(self) -> tuple[tuple[float, float, float] | None, _Job | None]:
         """Одно действие за тик: (возврат, None) / (None, задание: ``job_active``, сброс защёлки) / (None, None)."""
         with self._lock:
@@ -835,7 +850,9 @@ class RobotState:
     def enqueue_job(self, job: _Job) -> int | None:
         """Длина очереди после добавления; None (R2-S1) — защёлка легла после ранней проверки операции."""
         with self._lock:
-            if self._parked:
+            if self._parked or (
+                self._operations and (not self._operations.current or self._operations.ledger.draining)
+            ):
                 return None
             self._insert_locked(self._job_queue, job)  # maxlen: старейшее вытесняется (паритет v1)
             return len(self._job_queue)
@@ -843,7 +860,9 @@ class RobotState:
     def enqueue_return(self, item: tuple[float, float, float]) -> int | None:
         """Длина очереди после добавления; None (R2-S1) — стоит защёлка."""
         with self._lock:
-            if self._parked:
+            if self._parked or (
+                self._operations and (not self._operations.current or self._operations.ledger.draining)
+            ):
                 return None
             self._insert_locked(self._return_queue, item)
             return len(self._return_queue)
@@ -1177,6 +1196,8 @@ class RobotState:
             self._park_failed = not ok
             self._parking = False
             if ok:
+                if self._operations is not None and self._operations.current:
+                    self._operations.ledger.recovery_pending = False
                 # R215 Д2: условие читает старое ``_parked`` — присваивание ДО ``_parked = True``.
                 self._parked_keep = keep and (not self._parked or self._parked_keep)
                 self._parked = True

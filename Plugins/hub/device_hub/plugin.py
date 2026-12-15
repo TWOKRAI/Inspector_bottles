@@ -44,6 +44,7 @@ from multiprocess_framework.modules.process_module.plugins import (
 from Services.device_hub import DeviceHubError
 from pydantic import ValidationError
 from Services.device_hub.manager import DeviceManager
+from Services.device_hub.registry.entry import DeviceEntry
 from Services.device_hub.registry.store import RegistryStore
 from Services.device_hub.link_state import from_hub_conn
 from Services.device_hub.kinds import DEFAULT_KINDS, DeviceKind, command_sources
@@ -52,7 +53,9 @@ from Services.robot_comm.store import RobotDataStore
 
 from .registers import DeviceHubRegisters
 from .operation_audit import OperationAudit, _is_ok
+from .operation_barrier import DEVICE_IO as _DEVICE_IO
 from .operation_publisher import OperationPublisher
+from .device_change import HubChange
 
 # Корень проекта — для резолва относительных путей.
 # <repo>/Plugins/hub/device_hub/plugin.py: [0]=device_hub, [1]=hub, [2]=Plugins, [3]=<repo> (как segmentation/plugin.py)
@@ -61,7 +64,6 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # Бюджет корня области потоков хаба, с (О8): окно ``work`` процесса 3.0 с минус запас 0.5 с
 _SCOPE_BUDGET_S = 2.5
 # Исполнители процесса: общий на команды приборов (с меткой паузы) и отдельный на стоп-команды
-_DEVICE_IO = "device_io"
 _DEVICE_STOP = "device_stop"
 # Срок остановки плагина (T5.3 круг 2): бюджет 3,0 с минус запас 0,5 с на фазу 4 и отчёт
 _SHUTDOWN_BUDGET_S = 3.0
@@ -326,6 +328,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # Устройства рецепта в порядке рецепта; перезаписывается целым кортежем (start, cmd_device_sync_set)
         self._recipe_ids: tuple[str, ...] = ()
         self._ctx = ctx
+        self._change = HubChange(self, ctx)
         # Выжившие, о которых reporter уже сообщил в health (по пути): отчёты корня и ``handle.close`` повторяются
         self._scope_seen: set[str] = set()
         self._scope_seen_lock = threading.Lock()
@@ -364,11 +367,15 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._operation_publishers = OperationPublisher.for_routes(
                 ctx.config.get("operation_routes", ()), self._manager, ctx
             )
+            for publisher in self._operation_publishers.values():
+                publisher.audit = self._operation_audit
+                publisher.reconfirm_stop = self._reconfirm_stop
 
-            # Очередь async connect/disconnect (Б2)
-            self._conn_queue: queue.Queue[tuple[str, str]] = queue.Queue()
+            # Запрос принадлежит поколению маршрута, в котором его приняли.
+            self._conn_queue: queue.Queue[tuple[str, str, int]] = queue.Queue()
             # Воркеры per-device: {device_id: worker_name}
             self._device_workers: dict[str, str] = {}
+            self._joining_workers: set[str] = set()
             # Lock для device_workers И desired_connected
             # (модифицируется из supervisor и командного потока)
             self._workers_lock = threading.Lock()
@@ -404,10 +411,11 @@ class DeviceHubPlugin(ProcessModulePlugin):
         recipe_devices = ctx.config.get("recipe_devices", [])
         recipe_origin: str = ctx.config.get("recipe_origin", "recipe")
         recipe_id_list: list[str] = []  # порядок рецепта сохраняется (readiness перечисляет причины в нём)
-        for dev_dict in recipe_devices:
-            if isinstance(dev_dict, dict) and "id" in dev_dict:
-                self._manager.upsert(dev_dict, origin=recipe_origin)
-                recipe_id_list.append(dev_dict["id"])
+        if recipe_devices:
+            pairs = self._manager.upsert_many(
+                [DeviceEntry.recipe_settings(row) for row in recipe_devices], recipe_origin
+            )
+            recipe_id_list.extend(entry.id for entry, _ in pairs)
         recipe_ids = set(recipe_id_list)
 
         # Обновить счётчики после recipe upsert
@@ -418,10 +426,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # запись в devices: подразумевает auto_connect — иначе pipeline молча
         # дропает job'ы до ручного «Подключить»).
         # НР-1: выставляем desired_connected=True, чтобы supervisor знал намерение.
-        for entry in self._manager.snapshot_registry():
+        for entry in sorted(self._manager.snapshot_registry(), key=lambda e: bool(e.transport.get("bridge"))):
             if entry.enabled and (entry.auto_connect or entry.id in recipe_ids):
                 self._desired_connected[entry.id] = True
-                self._conn_queue.put(("connect", entry.id))
+                self._conn_queue.put(("connect", entry.id, self._manager.route_generation(entry.id)))
         # После записи желаний: id в кортеже при ещё пустом желании не должен давать ложный ``readiness == []``
         self._recipe_ids = tuple(dict.fromkeys(recipe_id_list))
 
@@ -612,6 +620,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         self._shutting_down = True
         for publisher in getattr(self, "_operation_publishers", {}).values():
             publisher.stop(permanent=True)
+        if getattr(self, "_change", None):
+            self._change.stop()
         self._manager.request_stop_all_begin(deadline)
 
     def readiness(self, ctx: PluginContext) -> list[dict]:
@@ -623,8 +633,20 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 {"severity": "failure", "reason": text, "code": "config.invalid", "subject": ctx.process_name}
                 for text in getattr(self, "_stop_protection_reasons", ())
             ]
+            change = getattr(self, "_change", None)
+            if change and change.prevents_start:
+                reasons.append(
+                    {
+                        "severity": "failure",
+                        "reason": change.reason or "Смена настроек не завершена",
+                        "code": "config.invalid",
+                        "subject": ctx.process_name,
+                    }
+                )
             for dev_id in getattr(self, "_recipe_ids", ()):
                 if not desired.get(dev_id):
+                    continue
+                if change and change.expected_disconnect(dev_id):
                     continue
                 link = from_hub_conn(snapshot.get(dev_id, "disconnected"))
                 if link is not LinkState.UP:
@@ -706,6 +728,22 @@ class DeviceHubPlugin(ProcessModulePlugin):
             except Exception:  # no-health: отказ диагностики не мешает публикации соединения
                 pass
 
+    def _reconfirm_stop(self):
+        """На новом процессе первая пауза могла предшествовать подключению приборов."""
+        if (
+            self._shutting_down
+            or not self._pausing
+            or self._ctx.run_requested
+            or self._change.blocking
+            or len(self._operation_publishers) != 1
+        ):
+            return None
+        drivers = {key: self._manager.get_driver(key) for key in self._recipe_ids}
+        if not drivers or not all(d and d.is_connected and not self._manager.changing(k) for k, d in drivers.items()):
+            return None
+        deadline = time.monotonic() + _PAUSE_BUDGET_S
+        return drivers, self._manager.pause_all(deadline), deadline
+
     def pause(self, ctx: PluginContext) -> None:
         """RUNNING -> PAUSED: остановить движение роботов и ленту на месте (Task 2.2a); «домой» (``park``) НЕ зовётся.
 
@@ -739,6 +777,14 @@ class DeviceHubPlugin(ProcessModulePlugin):
                     publisher.stop()
                 except Exception as exc:
                     failures.append(f"DeviceHubPlugin.pause: {dev_id!r}: сбой отзыва допуска: {exc!r}")
+            if getattr(self, "_change", None):
+                self._change.stop()
+            stopped_group = {}
+            if publishers:
+                try:
+                    stopped_group = {key: self._manager.get_driver(key) for key in self._recipe_ids}
+                except Exception as exc:
+                    failures.append(f"DeviceHubPlugin.pause: состав не подтверждён: {exc!r}")
             try:
                 results = self._manager.pause_all(deadline)
             except Exception as exc:  # no-health: сбой обхода — в лог после и итоговое исключение
@@ -759,6 +805,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 except Exception:  # no-health: сбой самого лога не должен подменить контрактное исключение
                     pass
                 raise RuntimeError(TEXT_PAUSE_FAILED)
+            for publisher in publishers.values():
+                publisher.confirm_group(stopped_group, results, deadline)
         except BaseException:  # no-health: только снятие флага, исключение уходит оркестратору как было
             self._pausing = False
             raise
@@ -768,6 +816,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
         self._pausing = False
         # Аварийный release_paused при отказе наблюдателя не является командой START.
         if ctx.run_requested is False:
+            return
+        if getattr(self, "_change", None) and self._change.blocking:
             return
         for publisher in getattr(self, "_operation_publishers", {}).values():
             publisher.resume()
@@ -807,7 +857,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         параллельно (``request_stop_all(deadline)``; после хука ``request_stop`` потоки стопа уже запущены — тут только
         ожидание) -> удаление воркеров -> ``scope.close`` с остатком срока (всегда, ``finally``) -> фаза 4 без записи
         стопа: одна проверка эха на робота, закрытие сокетов, сохранение реестра.
-        ``remove_worker`` фреймворка (до 5,0 с на поток) в срок НЕ входит: его время съедает остаток бюджета закрытия.
+        На ожидание выхода тактов остаётся общий остаток срока. Неподтверждённый выход виден в health.
         Повторный вызов и вызов после упавшего ``configure`` — без действия (К7).
         """
         scope = self._scope
@@ -825,17 +875,11 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._manager.request_stop_all(deadline)
             self._report_unconfirmed_stops(ctx)
 
-            # Остановить и удалить per-device воркеры (remove_worker освобождает имена; вне срока)
+            # Не удерживать замок на join. После _shutting_down новые такты не запускаются.
             with self._workers_lock:
-                for dev_id, wname in list(self._device_workers.items()):
-                    try:
-                        if ctx.worker_manager is not None:
-                            remove_fn = getattr(ctx.worker_manager, "remove_worker", None)
-                            if remove_fn:
-                                remove_fn(wname)
-                    except Exception as exc:  # no-health: teardown воркеров на shutdown — лог, следующий воркер
-                        ctx.log_warning(f"DeviceHubPlugin: воркер {wname!r} ({dev_id}) не удалён: {exc!r}")
-                self._device_workers.clear()
+                stopping = tuple(self._device_workers)
+            for dev_id in stopping:
+                self._stop_device_worker(dev_id, timeout=max(0.0, deadline - time.monotonic()))
         finally:
             # Единственное ожидание потоков драйверов, остаток срока. Выжившие — в health через reporter корня
             scope.close(budget_s=max(0.0, deadline - time.monotonic()))
@@ -901,6 +945,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
             if self._shutting_down:
                 continue  # shutdown идёт: воркеры не пересоздаём, очередь connect не разбираем (К1)
 
+            self._change.advance()
             # 1. Разобрать очередь connect/disconnect
             self._process_conn_queue()
 
@@ -913,63 +958,71 @@ class DeviceHubPlugin(ProcessModulePlugin):
             if self._shutting_down:
                 return  # запрос остаётся в очереди
             try:
-                op, dev_id = self._conn_queue.get_nowait()
+                op, dev_id, generation = self._conn_queue.get_nowait()
             except queue.Empty:  # no-health: control-flow — очередь разобрана
                 break
+            terminal = None
+            epoch = None
             try:
-                if op == "connect":
-                    # C-29 (а): «Отключить» уже нажато — этот connect не идёт и ничего не публикует.
-                    # Только `is False`: connect без записи в словаре (интеграционные тесты) идёт как раньше.
-                    with self._workers_lock:
-                        skip = self._desired_connected.get(dev_id) is False
-                    if skip:
+                with self._manager.connection_request(dev_id, generation, disconnect=op == "disconnect") as valid:
+                    if not valid:
                         continue
-                    self._set_conn(dev_id, "connecting")
-                    ok = self._manager.connect(dev_id)
-                    # C-29 (б): «Отключить» пришло во время connect — desired True и сброс лимита не ставятся.
-                    # Проверка и запись под одним замком с cmd_device_disconnect (K): либо K раньше, либо позже.
-                    with self._workers_lock:
-                        driver = self._manager.get_driver(dev_id)
-                        stop = self._desired_connected.get(dev_id) is False or (
-                            driver is not None and driver.disconnect_pending is True
-                        )
-                        if driver is not None and not stop:
-                            # НР-1/НР-2: проставляем desired на драйвере (для reconnect в tick)
-                            driver.desired_connected = True
-                            # Ручной/повторный connect: сбросить лимит попыток, чтобы
-                            # после «сдался» (reconnect_exhausted) кнопка «Подключить»
-                            # дала драйверу заново полный лимит попыток.
-                            driver.reset_reconnect()
-                    if stop:
-                        conn = "disconnecting"
-                    else:
-                        conn = "connected" if ok else "error"
-                    self._set_conn(dev_id, conn)
-                elif op == "disconnect":
-                    # C-29: сбой публикации статуса не отменяет disconnect — иначе счётчик «Отключить» драйвера
-                    # (request_disconnect) остался бы навсегда. Ошибка уходит в health, как у соседних веток.
-                    try:
-                        self._set_conn(dev_id, "disconnecting")
-                    except Exception as pub_exc:
-                        if self._ctx:
-                            self._ctx.health.report_error(
-                                pub_exc, context="device_hub.disconnect_publish", device_id=dev_id
-                            )
-                    # НР-1: desired=False на драйвере ДО disconnect (tick не реконнектит)
-                    driver = self._manager.get_driver(dev_id)
-                    if driver is not None:
-                        driver.desired_connected = False
-                    self._manager.disconnect(dev_id)
-                    self._set_conn(dev_id, "disconnected")
-                    # Остановить per-device воркер
-                    self._stop_device_worker(dev_id)
+                    if op == "connect":
+                        with self._conn_lock:
+                            epoch = self._cond_epochs.setdefault(dev_id, object())
+                        terminal = self._connect_device(dev_id, generation)
+                    elif op == "disconnect":
+                        self._disconnect_device(dev_id)
+                # Условия могут долго публиковаться. Удаление после обмена разрешено и
+                # отзовёт эпоху, если наблюдатель ещё не вошёл в очередь доставки.
+                if terminal is not None and generation == self._manager.route_generation(dev_id):
+                    self._set_conn(dev_id, terminal, _epoch=epoch)
             except Exception as exc:
-                self._set_conn(dev_id, "error", reason=str(exc))
+                if generation != self._manager.route_generation(dev_id):
+                    continue
+                self._set_conn(dev_id, "error", reason=str(exc), _epoch=epoch)
                 self._publish_state(f"devices.state.{dev_id}.last_error", str(exc))
                 self._reg.last_error = str(exc)
                 if self._ctx:
                     self._ctx.health.report_error(exc, context=f"device_hub.{op}", device_id=dev_id)
             self._update_counters()
+
+    def _connect_device(self, dev_id: str, generation: int) -> str | None:
+        """Супервизор сверяет намерение до и после подключения (C-29)."""
+        with self._workers_lock:
+            if not self._desired_connected.get(dev_id) or self._manager.changing(dev_id):
+                return
+        self._set_conn(dev_id, "connecting")
+        if self._shutting_down or generation != self._manager.route_generation(dev_id):
+            return
+        ok = self._manager.connect(dev_id, publish=False)
+        with self._workers_lock:
+            if generation != self._manager.route_generation(dev_id) or self._manager.changing(dev_id):
+                return
+            driver = self._manager.get_driver(dev_id)
+            stop = not self._desired_connected.get(dev_id) or (driver is not None and driver.disconnect_pending is True)
+            if driver is not None and not stop:
+                driver.desired_connected = True
+                driver.reset_reconnect()
+        return "disconnecting" if stop else ("connected" if ok else "error")
+
+    def _disconnect_device(self, dev_id: str) -> None:
+        """Сбой публикации не отменяет отключение и погашение request_disconnect."""
+        try:
+            self._set_conn(dev_id, "disconnecting")
+        except Exception as pub_exc:
+            try:
+                self._ctx.health.report_error(pub_exc, context="device_hub.disconnect_publish", device_id=dev_id)
+            except Exception:  # no-health: даже сбой канала диагностики не отменяет отключение
+                pass
+        driver = self._manager.get_driver(dev_id)
+        if driver is not None:
+            driver.desired_connected = False
+        try:
+            self._manager.disconnect(dev_id)
+            self._set_conn(dev_id, "disconnected")
+        finally:
+            self._stop_device_worker(dev_id)
 
     def _ensure_device_workers(self) -> None:
         """Привести факт к desired: воркер есть <=> desired_connected=True.
@@ -987,27 +1040,24 @@ class DeviceHubPlugin(ProcessModulePlugin):
         with self._workers_lock:
             if self._shutting_down:
                 return
-            # Остановить воркеры для desired=False (факт > desired)
-            for dev_id in list(self._device_workers):
-                if not self._desired_connected.get(dev_id, False):
-                    wname = self._device_workers.pop(dev_id, None)
-                    with self._conn_lock:
-                        self._tick_writers.pop(dev_id, None)
-                    if wname and self._ctx and self._ctx.worker_manager:
-                        remove_fn = getattr(self._ctx.worker_manager, "remove_worker", None)
-                        if remove_fn:
-                            try:
-                                remove_fn(wname)
-                            except Exception:  # no-health: defensive остановка воркера (desired=False)
-                                pass
-                    # Воркер снят: возраст его последнего такта не наследует следующий воркер (см. _stop_device_worker)
-                    self._tick_ok_at.pop(dev_id, None)
+            # Повторить неподтверждённое снятие, даже если уже запрошено переподключение.
+            stopping = [
+                dev_id
+                for dev_id in self._device_workers
+                if not self._desired_connected.get(dev_id, False)
+                or (dev_id not in self._tick_writers and not self._manager.changing(dev_id))
+            ]
+        for dev_id in stopping:
+            self._stop_device_worker(dev_id, timeout=0.0)
 
+        with self._workers_lock:
+            if self._shutting_down:
+                return
             # Создать воркеры для desired=True без существующего воркера
             for dev_id in list(self._desired_connected):
                 if not self._desired_connected.get(dev_id, False):
                     continue
-                if dev_id in self._device_workers:
+                if dev_id in self._device_workers or self._manager.changing(dev_id):
                     continue
                 # НР-3: драйвер должен существовать (не удалён remove)
                 driver = self._manager.get_driver(dev_id)
@@ -1049,6 +1099,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
                             self._tick_ok_at[did] = _clock()
                         fails = 0  # исключений ``drv.tick`` подряд
                         tick_n = 0
+                        first_connected = True
                         while not stop_evt.is_set() and self._tick_writers.get(did) == incarnation:
                             if pause_evt.is_set():
                                 time.sleep(0.1)
@@ -1067,6 +1118,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
                                     self._tick_ok_at[did] = _clock()
                                 fails = 0
                                 conn = _conn_of(drv, snapshot)
+                                if first_connected and conn == "connected":
+                                    self._change.confirm_tick(did)
+                                    first_connected = False
                                 image = None
                                 if snapshot is not None:
                                     # Метка и показания проходят одним state.merge. Пустой такт и ошибка
@@ -1179,28 +1233,34 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._ctx.log_warning(f"device_hub: {dev_id}: params.{key} негоден — подстройка не применена")
         return None
 
-    def _stop_device_worker(self, dev_id: str) -> None:
-        """Остановить и ПОЛНОСТЬЮ удалить per-device воркер из WorkerManager.
-
-        Б-1 ревью Fable: stop_worker оставляет имя в реестре WorkerManager,
-        поэтому повторный create_worker вернёт False. remove_worker
-        останавливает поток И удаляет запись — имя освобождается для
-        повторного connect.
-        """
+    def _stop_device_worker(self, dev_id: str, *, timeout: float = 5.0) -> bool:
+        """Отозвать публикацию и дождаться подтверждения выхода тика, сохраняя имя до успеха."""
         with self._workers_lock:
-            wname = self._device_workers.pop(dev_id, None)
+            wname = self._device_workers.get(dev_id)
+            if wname is None:
+                return True
+            if dev_id in self._joining_workers:
+                return False
+            self._joining_workers.add(dev_id)
             with self._conn_lock:
                 self._tick_writers.pop(dev_id, None)
-        if wname and self._ctx and self._ctx.worker_manager:
-            remove_fn = getattr(self._ctx.worker_manager, "remove_worker", None)
-            if remove_fn:
-                try:
-                    remove_fn(wname)
-                except Exception:  # no-health: defensive остановка воркера при disconnect/remove
-                    pass
-        # Воркер остановлен: без записи возраст не проверяется — иначе disconnect -> connect до первого такта нового
-        # воркера дал бы ложное «нет обновления связи»
-        self._tick_ok_at.pop(dev_id, None)
+        removed = False
+        try:
+            removed = self._ctx.worker_manager.remove_worker(wname, timeout=timeout) is True
+            if not removed:
+                raise TimeoutError(f"Не подтверждён выход воркера {wname}")
+        except Exception as exc:
+            try:
+                self._ctx.health.report_error(exc, context="device_hub.remove_worker", device_id=dev_id, worker=wname)
+            except Exception:  # no-health: отказ диагностики не разрешает повторное создание
+                pass
+        finally:
+            with self._workers_lock:
+                self._joining_workers.discard(dev_id)
+                if removed:
+                    self._device_workers.pop(dev_id)
+                    self._tick_ok_at.pop(dev_id, None)
+        return removed
 
     # ------------------------------------------------------------------ #
     # State-публикация
@@ -1219,12 +1279,13 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
     def _deliver_conn(self, dev_id: str, conn: str | None, extra: dict) -> None:
         """Первый писатель доставляет переходы своего прибора по порядку, без замка вокруг IPC и журнала."""
-        epoch = None
+        epoch = extra.pop("_epoch", None)
         drv = None
         if conn == "connected" and (self._conn_snapshot.get(dev_id) != conn or dev_id not in self._cond_drivers):
             # Не вкладываем замок реестра в замок доставки. Удаление во время lookup отменяет регистрацию.
-            with self._conn_lock:
-                epoch = self._cond_epochs.setdefault(dev_id, object())
+            if epoch is None:
+                with self._conn_lock:
+                    epoch = self._cond_epochs.setdefault(dev_id, object())
             manager = getattr(self, "_manager", None)
             drv = manager.get_driver(dev_id) if manager is not None else None
         with self._conn_lock:
@@ -1426,6 +1487,12 @@ class DeviceHubPlugin(ProcessModulePlugin):
         Любой сбой журнала ловится (``_journal_errors``): команда и СТОП исполняются.
         """
 
+        if stop_class and type(dev_id) is str and dev_id:
+            with self._manager.stop_request(dev_id):
+                return self._dispatch_device(origin_pair, dev_id, op, data, kind, call, needs_link, True)
+        return self._dispatch_device(origin_pair, dev_id, op, data, kind, call, needs_link, stop_class)
+
+    def _dispatch_device(self, origin_pair, dev_id, op, data, kind, call, needs_link, stop_class):
         def refuse(code, reply):
             return self._operation_audit.sync(
                 origin_pair, dev_id, op, data, None, stop=stop_class, refusal=(code, reply)
@@ -1447,6 +1514,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 }
                 return refuse("device.kind_mismatch", reply)
             entry_kind = entry.kind
+            if not stop_class and self._manager.changing(dev_id):
+                return refuse("operation.draining", {"status": "error", "message": "Идёт смена настроек"})
             driver = self._manager.get_driver(dev_id)
             if needs_link:
                 try:
@@ -1511,7 +1580,8 @@ class DeviceHubPlugin(ProcessModulePlugin):
             incomplete = unconfirmed is None or bool(unconfirmed) or any(_entry_failed(row) for row in rows.values())
             return data, incomplete
 
-        return self._operation_audit.sync(origin_pair, "", op, {}, call, stop=True, aggregate=aggregate)
+        with self._manager.stop_request():
+            return self._operation_audit.sync(origin_pair, "", op, {}, call, stop=True, aggregate=aggregate)
 
     def _driver_call(
         self, data: dict, expected_kind: str, op: str, *, origin_pair: tuple[str, str, bool] | None = None
@@ -1559,6 +1629,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
     def cmd_device_list(self, data: dict) -> dict:
         """Список всех устройств реестра."""
+        if "sync_preview" in data:
+            return self._safe_call(self._change.preview, data["sync_preview"])
+        if data.get("sync_status") is True:
+            return {"status": "ok", "device_sync": self._change.status()}
         return self._safe_call(lambda: {"devices": self._manager.list_devices()})
 
     def cmd_device_describe(self, data: dict) -> dict:
@@ -1568,8 +1642,11 @@ class DeviceHubPlugin(ProcessModulePlugin):
 
     def cmd_device_upsert(self, data: dict) -> dict:
         """Создать/обновить устройство."""
-        origin = data.pop("origin", None)
-        result = self._safe_call(self._manager.upsert, data, origin)
+        if self._change.blocks_update(data):
+            return {"status": "error", "message": "Настройки экземпляра меняет ProcessManager"}
+        patch = dict(data)
+        origin = patch.pop("origin", None)
+        result = self._safe_call(self._manager.upsert, patch, origin)
         # Публикуем реестр после успешного upsert — аналогично cmd_device_upsert_many.
         # Без этого комбо DeviceComboController не получит push-дельту devices.registry.*
         # и GUI отобразит устройство только после явного pull/refresh.
@@ -1589,26 +1666,35 @@ class DeviceHubPlugin(ProcessModulePlugin):
         devices = data.get("devices", [])
         origin = data.get("origin")
         do_connect = bool(data.get("connect", False))
-        results = []
-        upserted_ids: list[str] = []
-        for dev_dict in devices:
-            if isinstance(dev_dict, dict):
-                r = self._safe_call(self._manager.upsert, dev_dict, origin)
-                results.append(r)
-                if r.get("status") == "ok" and "id" in dev_dict:
-                    upserted_ids.append(dev_dict["id"])
+        if not isinstance(devices, list):
+            return {"status": "error", "message": "devices должен быть списком"}
+        if any(self._change.blocks_update(row) for row in devices):
+            return {"status": "error", "message": "Настройки экземпляра меняет ProcessManager"}
+        accepted = []
+
+        def apply():
+            accepted.extend(self._manager.upsert_many(devices, origin))
+            return {"results": [{"status": "ok"} for _ in accepted], "count": len(accepted)}
+
+        result = self._safe_call(apply)
+        if result["status"] != "ok":
+            self._update_counters()
+            return result
         self._publish_full_registry()
         self._update_counters()
-        # Р11: auto-connect все upserted-устройства (async через supervisor)
         if do_connect:
             with self._workers_lock:
-                for dev_id in upserted_ids:
-                    self._desired_connected[dev_id] = True
-            for dev_id in upserted_ids:
-                self._conn_queue.put(("connect", dev_id))
-        return {"status": "ok", "results": results, "count": len(results)}
+                for entry, generation in sorted(accepted, key=lambda pair: bool(pair[0].transport.get("bridge"))):
+                    if generation == self._manager.route_generation(entry.id):
+                        self._desired_connected[entry.id] = True
+                        self._conn_queue.put(("connect", entry.id, generation))
+        return result
 
     def cmd_device_sync_set(self, data: dict) -> dict:
+        """Только запрос к решению PM либо точный повтор уже применённого состава."""
+        return self._change.submit(data)
+
+    def _apply_recipe_set(self, data: dict) -> dict:
         """Полная синхронизация recipe-устройств реестра с переданным набором.
 
         Идемпотентная замена набора recipe-устройств (план device-tree-recipe,
@@ -1646,34 +1732,32 @@ class DeviceHubPlugin(ProcessModulePlugin):
         )
         prev_desired: dict[str, bool | None] = {}  # прежнее желание: вернуть id, чей upsert не прошёл
         with self._workers_lock:
+            previous = self._recipe_ids
             if do_connect:
                 for dev_id in candidate_ids:
                     prev_desired[dev_id] = self._desired_connected.get(dev_id)
                     self._desired_connected[dev_id] = True
             self._recipe_ids = tuple(dict.fromkeys((*self._recipe_ids, *candidate_ids)))
 
-        # 1. upsert целевого набора
-        new_ids: set[str] = set()
-        new_id_order: list[str] = []  # порядок присланного ``devices`` (для ``_recipe_ids``)
-        results = []
-        for dev_dict in devices:
-            if isinstance(dev_dict, dict) and "id" in dev_dict:
-                r = self._safe_call(self._manager.upsert, dev_dict, origin)
-                results.append(r)
-                if r.get("status") == "ok":
-                    new_ids.add(dev_dict["id"])
-                    new_id_order.append(dev_dict["id"])
+        # Сначала проверить все строки под одним замком реестра.
+        accepted = []
 
-        # id, чей upsert не прошёл: вернуть прежнее желание (нет прежнего — снять), из кортежа он уйдёт в конце команды
-        failed_ids = [dev_id for dev_id in prev_desired if dev_id not in new_ids]
-        if failed_ids:
+        def apply():
+            accepted.extend(self._manager.upsert_many([DeviceEntry.recipe_settings(row) for row in devices], origin))
+            return {}
+
+        result = self._safe_call(apply)
+        if result["status"] != "ok":
             with self._workers_lock:
-                for dev_id in failed_ids:
-                    prev = prev_desired[dev_id]
-                    if prev is None:
-                        self._desired_connected.pop(dev_id, None)
+                self._recipe_ids = previous
+                for key, wish in prev_desired.items():
+                    if wish is None:
+                        self._desired_connected.pop(key, None)
                     else:
-                        self._desired_connected[dev_id] = prev
+                        self._desired_connected[key] = wish
+            return dict(result, rejected=candidate_ids, upserted=[], removed=[])
+        new_id_order = [entry.id for entry, _ in accepted]
+        new_ids = set(new_id_order)
 
         # 2. удалить лишние recipe-устройства (bridge-зависимые — первыми)
         stale = [
@@ -1695,10 +1779,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # 3. auto-connect upserted (async через supervisor)
         if do_connect:
             with self._workers_lock:
-                for dev_id in new_ids:
-                    self._desired_connected[dev_id] = True
-            for dev_id in new_ids:
-                self._conn_queue.put(("connect", dev_id))
+                for entry, generation in sorted(accepted, key=lambda pair: bool(pair[0].transport.get("bridge"))):
+                    if generation == self._manager.route_generation(entry.id):
+                        self._conn_queue.put(("connect", entry.id, generation))
 
         # Набор рецепта для readiness — целым новым кортежем, ПОСЛЕ записи желаний: иначе в окне новый id в кортеже
         # при ещё пустом желании. Устройства вне рецепта (ручные) в него не входят
@@ -1708,7 +1791,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
             "status": "ok",
             "upserted": sorted(new_ids),
             "removed": removed_ids,
-            "count": len(results),
+            "count": len(accepted),
         }
 
     def cmd_device_remove(self, data: dict) -> dict:
@@ -1722,11 +1805,18 @@ class DeviceHubPlugin(ProcessModulePlugin):
         не пересоздаст воркер в окне между remove и stop.
         """
         dev_id = data.get("device_id", "")
+        try:
+            self._manager.check_remove(dev_id)
+        except (DeviceHubError, RuntimeError) as exc:  # no-health: отказ до изменения намерения оператора
+            return self._safe_call(lambda message: {"status": "error", "message": message}, str(exc))
         # НР-3: сначала desired=False, потом воркер, потом remove —
         # атомарно по отношению к _ensure_device_workers
         with self._workers_lock:
+            if self._manager.changing(dev_id):
+                return {"status": "error", "message": f"Идёт смена настроек {dev_id}"}
             self._desired_connected.pop(dev_id, None)
-        self._stop_device_worker(dev_id)
+        if not self._stop_device_worker(dev_id):
+            return {"status": "error", "message": f"Не подтверждён выход воркера {dev_id}"}
         result = self._safe_call(self._manager.remove, dev_id)
         # Очистить state удалённого устройства и обновить реестр в StateStore.
         # _publish_full_registry после remove не публикует удалённую запись →
@@ -1734,8 +1824,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # что приводит к исчезновению устройства из комбо в GUI.
         if result.get("status") == "ok":
             # Запись снимка соединений — только ПОСЛЕ остановки воркера и ``manager.remove``: ещё не снятый tick-воркер
-            # записал бы устаревший ``connected`` обратно. Остаточное (консервативно): ``connect`` снятого id в
-            # очереди даёт ``{"conn": "error"}`` до следующего ``connecting``
+            # записал бы устаревший ``connected`` обратно. Запросы к прежнему поколению снимает супервизор.
             self._deliver_conn(dev_id, None, {})
             # ``_tick_ok_at`` снял ``_stop_device_worker``; порог — гигиена словаря (новый воркер его перечитает)
             self._conn_stale_s.pop(dev_id, None)
@@ -1763,8 +1852,11 @@ class DeviceHubPlugin(ProcessModulePlugin):
             return {"status": "error", "message": str(exc)}
         # НР-1: выставляем desired перед постановкой в очередь
         with self._workers_lock:
+            generation = self._manager.route_generation(dev_id)
+            if self._manager.changing(dev_id):
+                return {"status": "error", "message": f"Идёт смена настроек {dev_id}"}
             self._desired_connected[dev_id] = True
-        self._conn_queue.put(("connect", dev_id))
+        self._conn_queue.put(("connect", dev_id, generation))
         return {"status": "ok", "conn": "connecting"}
 
     def cmd_device_disconnect(self, data: dict) -> dict:
@@ -1776,9 +1868,12 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._manager.get(dev_id)
         except DeviceHubError as exc:  # no-health: неизвестный device_id — ошибка уходит в ответ команды
             return {"status": "error", "message": str(exc)}
-        # НР-1: desired=False — supervisor НЕ пересоздаст воркер
+        # Сначала закрыть намерение. Если захват начнётся до постановки в очередь,
+        # супервизор увидит отказ и передаст отключение только прежнему экземпляру.
         with self._workers_lock:
             self._desired_connected[dev_id] = False
+            self._manager.interrupt_handoff(dev_id)
+            generation = self._manager.route_generation(dev_id)
             # C-29: точка линеаризации «Отключить» (K) — до постановки в очередь, под _workers_lock; без ввода-вывода
             # (у драйверов кроме робота v2 — умолчание базы, ничего). Замки: _workers_lock -> _registry_lock ->
             # состояние. Исключение драйвера ловится здесь, в health уходит после выхода из замка (нет ребра
@@ -1797,7 +1892,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
             if self._ctx:
                 self._ctx.log_warning(f"DeviceHubPlugin: health для {dev_id!r} не принят: {exc!r}")
         finally:
-            self._conn_queue.put(("disconnect", dev_id))
+            self._conn_queue.put(("disconnect", dev_id, generation))
         return {"status": "ok", "conn": "disconnecting"}
 
     def cmd_robot_park_all(self, data: dict) -> dict:
@@ -1949,7 +2044,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
         ):
             return refuse("operation.not_admitted", "нет допуска операции")
         args = {k: v for k, v in data.items() if k not in ("correlation_id", "device_id")}
-        return self._operation_audit.run(driver, spec, args, envelope, self._safe_call)
+        change = getattr(self, "_change", None)
+        return self._operation_audit.run(
+            driver, spec, args, envelope, self._safe_call, before_issue=change.before_issue if change else None
+        )
 
     def _op_command(self, data: dict, source: OpSource, spec: OpSpec) -> dict:
         """Тело сгенерированной команды: данные робота -> ``_robot_data``; операция без связи -> ``_driver_call``;
@@ -2039,7 +2137,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 "status": "ok",
                 "devices": [
                     {
-                        "serial": getattr(d, "serial", getattr(d, "serial_number", "")),
+                        "serial": getattr(d, "serial_number", getattr(d, "serial", "")),
                         "model": getattr(d, "model_name", ""),
                         "ip": getattr(d, "ip_address", getattr(d, "display_name", "")),
                         "index": getattr(d, "index", i),

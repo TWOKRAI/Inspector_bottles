@@ -87,6 +87,11 @@ class OperationLedger:
         self.revoked = OperationLease(clock, 0.0)
         self.revoked.set()
         self.unresolved_reason = ""  # Сверка после unknown. Смена допуска и park не являются сверкой.
+        self.activity_revision = 0
+        self.reconciliation: tuple[str, str] | None = None
+        self.recovery_pending = False
+        self.writer: OperationWriter | None = None
+        self.draining = False
         self._high = 0
         self._tickets: set[str] = set()
         self.observers: dict[str, OperationReceipt] = {}
@@ -96,27 +101,50 @@ class OperationLedger:
     def accepting(self) -> bool:
         return not self.revoked.is_set()
 
+    def drained(self) -> bool:
+        """Под общим замком. Учитывает и интервал от создания квитанции до admit."""
+        return not (self._active or self.observers or self.unresolved_reason or self.recovery_pending)
+
     def quiescent(self) -> bool:
         return not self.accepting() and not self._active
+
+    def recovery_revision(self, writer: OperationWriter) -> int | None:
+        """Под замком очереди. Наличие unknown допускается, незакрытой квитанции — нет."""
+        if self.writer is not writer or self.draining or self.observers or not self.quiescent():
+            return None
+        return self.activity_revision
+
+    def reconcile(self, writer: OperationWriter, revision: int, recovery_id: str) -> bool:
+        """Под тем же замком после проверки остановки. Не выдаёт нового допуска."""
+        if type(revision) is not int or not recovery_id or self.recovery_revision(writer) != revision:
+            return False
+        if self.reconciliation and self.reconciliation[0] == recovery_id:
+            return False
+        self.reconciliation = recovery_id, self.unresolved_reason
+        self.recovery_pending = True
+        self.unresolved_reason = ""
+        self.activity_revision += 1
+        return True
 
     def open(self, owner: str, arm: str, token: str, until: float) -> bool:
         if not all(type(v) is str and v.strip() and len(v) <= 128 for v in (owner, arm, token)):
             return False
         if type(until) not in (int, float) or not math.isfinite(until) or until <= self.clock():
             return False
-        if self.unresolved_reason:
+        if self.unresolved_reason or self.recovery_pending:
             return False
         if token == self.token:
             if (owner, arm) != (self.owner, self.arm) or not self.accepting():
                 return False
             self.revoked.until = until
             return True
-        if self.accepting() or self._active or arm == self.arm:
+        if self.draining or self.accepting() or self._active or arm == self.arm:
             return False
         if owner != self.owner:
             self._high = 0
-        self._tickets.clear()
+            self._tickets.clear()
         self.owner, self.arm, self.token = owner, arm, token
+        self.activity_revision += 1
         self.closed_reason = ""
         self.revoked = OperationLease(self.clock, until)
         return True
@@ -135,6 +163,7 @@ class OperationLedger:
         )
         record[self.specs[item.op].result_key] = item.key
         self.window.append(record)
+        self.activity_revision += 1
         return record
 
     def admit(self, op: str, args: dict, *, check_only: bool = False) -> tuple[Operation | None, dict]:
@@ -169,6 +198,8 @@ class OperationLedger:
             if prev != args or record["op"] != op:
                 return refuse("operation.key_conflict", "unknown")
             return None, dict(record, status="ok", duplicate=True)
+        if self.draining:
+            return refuse("operation.draining")
         if spec.ordered_key:
             n = ordered_key_number(key, self.owner)
             if n is None:
@@ -224,6 +255,7 @@ class OperationLedger:
     def hold(self, reason: str) -> None:
         """Сохранить первую неопределённость до сверки даже при последующей остановке."""
         self.unresolved_reason = self.unresolved_reason or reason
+        self.activity_revision += 1
         self.close(self.unresolved_reason)
 
     def close(self, reason: str) -> None:
@@ -241,6 +273,60 @@ class OperationLedger:
             closed_reason=self.unresolved_reason or self.closed_reason,
             active=[entry[2] for entry in self._active.values()],
         )
+
+
+class OperationWriter:
+    """Право одного экземпляра менять учёт маршрута. Вызывается под общим замком очереди."""
+
+    def __init__(self, ledger: OperationLedger) -> None:
+        self.ledger = ledger
+        self.lock = ledger.lock
+
+    @property
+    def current(self) -> bool:
+        return self.ledger.writer is self
+
+    @property
+    def token(self) -> str:
+        return self.ledger.token if self.current else ""
+
+    @property
+    def revoked(self) -> OperationLease:
+        return self.ledger.revoked
+
+    @property
+    def closed_reason(self) -> str:
+        return self.ledger.closed_reason
+
+    @property
+    def unresolved_reason(self) -> str:
+        return self.ledger.unresolved_reason
+
+    def accepting(self) -> bool:
+        # Действие допуска уже принятого задания и разрешение новой выдачи различаются.
+        return self.current and self.ledger.accepting()
+
+    def open(self, owner: str, arm: str, token: str, until: float) -> bool:
+        return self.current and self.ledger.open(owner, arm, token, until)
+
+    def close(self, reason: str) -> None:
+        if self.current:
+            self.ledger.close(reason)
+
+    def admit(self, op: str, args: dict, *, check_only: bool = False) -> tuple[Operation | None, dict]:
+        if not self.current:
+            key = self.ledger.specs[op].result_key
+            return None, dict(
+                status="error",
+                stage="refused",
+                reason_code="operation.replaced",
+                message="operation.replaced",
+                **{key: args.get(key, "")},
+            )
+        return self.ledger.admit(op, args, check_only=check_only)
+
+    def transition(self, item: Operation, stage: str, reason: str = "", **extra: Any) -> bool:
+        return self.current and self.ledger.transition(item, stage, reason, **extra)
 
 
 class BaseDeviceDriver(BaseManager, ObservableMixin):
@@ -298,6 +384,7 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         *,
         clock: Any = None,
         sleep: Any = None,
+        operation_ledger: OperationLedger | None = None,
     ) -> None:
         BaseManager.__init__(self, manager_name=f"driver_{entry.id}")
         ObservableMixin.__init__(self)
@@ -313,7 +400,15 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
         specs = {spec.name: spec for spec in self.OP_SPECS if spec.name in self.ASYNC_OPS}
         if specs.keys() != self.ASYNC_OPS or any(not s.result_key for s in specs.values()):
             raise ValueError("ASYNC_OPS requires declared result keys")
-        self.operations = OperationLedger(entry.id, specs, self._clock) if specs else None
+        self.operations: OperationWriter | None = None
+        if operation_ledger is not None and (entry.id != operation_ledger.subject or specs != operation_ledger.specs):
+            raise ValueError("Несовместимый профиль операций маршрута")
+        if specs:
+            ledger = operation_ledger or OperationLedger(entry.id, specs, self._clock)
+            self.operations = OperationWriter(ledger)
+            with ledger.lock:
+                if ledger.writer is None:
+                    ledger.writer = self.operations
 
         # Диагностические счётчики (Р8)
         self._stats: dict[str, Any] = {
@@ -345,11 +440,12 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
     @contextmanager
     def observe_operation(self, op: str, args: dict) -> Iterator[OperationReceipt]:
         """Наблюдатель регистрируется до вызова. Публикация и обмен всегда вне замка."""
-        ledger = self.operations
-        if ledger is None:
+        writer = self.operations
+        if writer is None:
             raise ValueError("synchronous operation")
+        ledger = writer.ledger
         with ledger.lock:
-            _, prior = ledger.admit(op, args, check_only=True)
+            _, prior = writer.admit(op, args, check_only=True)
             receipt = OperationReceipt(prior=prior or None)
             key = args.get(ledger.specs[op].result_key)
             if not prior:
@@ -358,6 +454,7 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
                     receipt.prior = dict(status="error", stage="unknown", reason_code="operation.concurrent")
                 else:
                     ledger.observers[key] = receipt
+                    ledger.activity_revision += 1
         try:
             yield receipt
         finally:
@@ -365,11 +462,32 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
                 with ledger.lock:
                     ledger.observers.pop(key, None)
 
+    def matches_identity(self, params: dict) -> bool:
+        """Переопределить, если физический адрес задаётся также вне transport."""
+        return True
+
+    def confirm_handoff(self) -> bool:
+        """Подтвердить новое соединение до выдачи. Для видов без периодического опроса нужен свой способ."""
+        if not self.is_connected:
+            return False
+        sample = self.tick()
+        return bool(sample and sample.get("quality") == "good" and self.is_connected)
+
+    def handoff_released(self) -> bool:
+        """Подтвердить освобождение физического сеанса вне замка очереди."""
+        if self.is_connected or self.stop_unconfirmed or self.stop_write_pending:
+            return False
+        return self.transport is None or not self.transport.is_connected
+
+    def handoff_idle_locked(self) -> bool:
+        """Дополнительная проверка драйвера под замком очереди, без обмена и ожидания."""
+        return True
+
     def operation_snapshot(self, now: float) -> list[dict] | None:
         if self.operations is None:
             return None
         with self.operations.lock:
-            return self.operations.snapshot(now)
+            return self.operations.ledger.snapshot(now)
 
     def open_operations(self, owner: str, arm: str, token: str, until: float) -> bool:
         if self.operations is None:
@@ -382,12 +500,20 @@ class BaseDeviceDriver(BaseManager, ObservableMixin):
             with self.operations.lock:
                 self.operations.close(reason)
 
+    def recovery_session(self) -> object | None:
+        """Идентификатор соединения, участвовавшего в подтверждённой остановке."""
+        return None
+
+    def stationary(self) -> bool:
+        """Свежее измерение по запросу сверки. Неизвестный тип запрещает сверку."""
+        return False
+
     def operations_quiescent(self) -> bool:
         """Допуск закрыт, нет операций в очереди и в исполнении. Только память, без опроса прибора."""
         if self.operations is None:
             return True
         with self.operations.lock:
-            return self.operations.quiescent()
+            return self.operations.current and self.operations.ledger.quiescent()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Громко отказать классу, у которого ``request_stop`` и ``stop_aware`` не совпадают.

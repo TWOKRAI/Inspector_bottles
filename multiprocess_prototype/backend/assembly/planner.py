@@ -31,6 +31,10 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from multiprocess_framework.modules.base_manager import BaseManager, ObservableMixin
+from multiprocess_framework.modules.process_module.configs.observability_layers import RECIPE_PATH_CONFIG_KEY
+from multiprocess_framework.modules.recipe import recipe_values_equal
+
+from .assembler import BlueprintInvalid
 
 
 #: Мета-поля записи плагина: они определяют, КАКОЙ плагин грузится, но в
@@ -81,7 +85,7 @@ def _diverged_paths(live: Any, new: Any, prefix: str = "", depth: int = 0) -> li
         for i, (a, b) in enumerate(zip(live, new)):
             paths.extend(_diverged_paths(a, b, f"{prefix[:-1]}[{i}].", depth + 1))
         return paths
-    return [] if live == new else [prefix[:-1] if prefix else "<корень>"]
+    return [] if recipe_values_equal(live, new) else [prefix[:-1] if prefix else "<корень>"]
 
 
 def _canonicalize_plugin_entry(entry: Any) -> Any:
@@ -112,16 +116,18 @@ def _canonicalize_plugin_entry(entry: Any) -> Any:
     )
 
     meta = {k: entry[k] for k in _PLUGIN_META_KEYS if k in entry}
-    return {**meta, "config": PluginOrchestrator._extract_plugin_config(entry)}
+    config = PluginOrchestrator._extract_plugin_config(entry)
+    if entry.get("plugin_name") == "device_hub":
+        config.pop("recipe_revision", None)
+    return {**meta, "config": config}
 
 
 def _canonicalize_proc_dict_for_comparison(proc_dict: dict) -> dict:
     """Привести proc_dict к канонической форме ТОЛЬКО для сравнения.
 
-    Канонизируется единственно ``proc_dict["config"]["plugins"]`` (если есть
-    и это список) — остальные ключи proc_dict сравниваются дословно, как
-    раньше. Чистая функция: строит новые dict'ы, ничего не мутирует во
-    входе (ни ``proc_dict``, ни вложенные записи плагинов).
+    Адрес слоя наблюдаемости L2 переводит сам PM при смене рецепта.
+    Его прежнее значение в снимке старта не меняет конфигурацию плагинов.
+    Строим копию, не меняя исходные данные.
     """
     config = proc_dict.get("config")
     if not isinstance(config, dict):
@@ -130,7 +136,35 @@ def _canonicalize_proc_dict_for_comparison(proc_dict: dict) -> dict:
     if not isinstance(plugins, list):
         return proc_dict
     canonical_plugins = [_canonicalize_plugin_entry(p) for p in plugins]
-    return {**proc_dict, "config": {**config, "plugins": canonical_plugins}}
+    normalized = {**config, "plugins": canonical_plugins}
+    normalized.pop(RECIPE_PATH_CONFIG_KEY, None)
+    return {**proc_dict, "config": normalized}
+
+
+def _without_device_settings(proc: dict) -> dict:
+    """Исключить из копии только поля, которые отдельно сверит хаб. Маршруты и класс обязательны."""
+    canonical = _canonicalize_proc_dict_for_comparison(proc)
+    config = canonical.get("config")
+    if isinstance(config, dict) and isinstance(config.get("plugins"), list):
+        for plugin in config["plugins"]:
+            if isinstance(plugin, dict) and plugin.get("plugin_name") == "device_hub":
+                plugin["config"] = {
+                    k: v for k, v in plugin["config"].items() if k not in ("recipe_devices", "recipe_origin")
+                }
+    return canonical
+
+
+def operation_senders(protected: set[str], lookup: Callable[[str], dict | None]) -> dict[str, set[str]]:
+    """Граф уже собранных маршрутов. В 1.0 отправитель и владелец резервов живут в одном процессе."""
+    senders = {}
+    for name in protected:
+        proc = lookup(name) or {}
+        for plugin in (proc.get("config") or {}).get("plugins") or ():
+            if isinstance(plugin, dict) and plugin.get("plugin_name") == "device_hub":
+                routes = _canonicalize_plugin_entry(plugin)["config"].get("operation_routes")
+                if routes:
+                    senders.setdefault(name, set()).update(route["sender"] for route in routes)
+    return senders
 
 
 class FullReplacePlanner(BaseManager, ObservableMixin):
@@ -175,6 +209,7 @@ class FullReplacePlanner(BaseManager, ObservableMixin):
         # живого. Заполняется в commands(); PM читает через
         # ``_collect_protected_conflicts`` и поднимает в ответ apply + hub.
         self.last_protected_conflicts: list[str] = []
+        self.last_device_settings_only: set[str] = set()
 
     # -------------------------------------------------------------------------
     # Lifecycle (BaseManager контракт)
@@ -249,7 +284,9 @@ class FullReplacePlanner(BaseManager, ObservableMixin):
         #      ∈ new → создаётся как обычный новый процесс (не «никогда не стартует»,
         #      регресс b).
         live_protected = self._protected_provider()
-        old = self._current_provider()  # живые non-protected, не из аргумента
+        retained = self._retained_owners(proc_dicts, live_protected)
+        live_protected = live_protected | retained
+        old = self._current_provider() - retained  # живые non-protected, не из аргумента
 
         # B-2: расхождение конфига РЕАЛЬНОГО выжившего (live_protected) с новым
         # рецептом. Такой процесс НЕ рестартится (живёт со старым конфигом) → если
@@ -302,6 +339,22 @@ class FullReplacePlanner(BaseManager, ObservableMixin):
 
         return cmds
 
+    def _retained_owners(self, desired: dict[str, dict], protected: set[str]) -> set[str]:
+        """Пересоздание владельца без замены издателя теряет резервы и навсегда разрывает допуск."""
+        lookup = self._protected_config_provider
+        if lookup is None:
+            return set()
+        graph = operation_senders(protected, lookup)
+        if graph != operation_senders(protected, desired.get):
+            raise BlueprintInvalid(["Для изменения маршрутов защищённого хаба нужен перезапуск"])
+        owners = {name for senders in graph.values() for name in senders}
+        for name in sorted(owners | graph.keys()):
+            live = lookup(name)
+            compare = _without_device_settings if name in graph else _canonicalize_proc_dict_for_comparison
+            if live is None or name not in desired or not recipe_values_equal(compare(live), compare(desired[name])):
+                raise BlueprintInvalid([f"Изменение участника маршрута {name!r} требует перезапуска"])
+        return owners
+
     def _detect_protected_conflicts(self, proc_dicts: dict[str, dict], live_protected: set[str]) -> list[str]:
         """Имена РЕАЛЬНЫХ выживших (live_protected), чей конфиг в новом рецепте разошёлся.
 
@@ -318,6 +371,7 @@ class FullReplacePlanner(BaseManager, ObservableMixin):
         ``proc_dicts[name]`` — результат одного ассемблера. Провайдер не задан →
         детекция выключена (пустой список).
         """
+        self.last_device_settings_only.clear()
         if self._protected_config_provider is None:
             return []
         conflicts: list[str] = []
@@ -330,8 +384,12 @@ class FullReplacePlanner(BaseManager, ObservableMixin):
             # _canonicalize_plugin_entry). Дословное сравнение целых dict'ов
             # давало ложный конфликт на КАЖДОМ switch — воспроизведено
             # повторным apply той же топологии (applied=0, конфликты те же).
-            if _canonicalize_proc_dict_for_comparison(live) != _canonicalize_proc_dict_for_comparison(proc_dicts[name]):
+            if not recipe_values_equal(
+                _canonicalize_proc_dict_for_comparison(live), _canonicalize_proc_dict_for_comparison(proc_dicts[name])
+            ):
                 conflicts.append(name)
+                if recipe_values_equal(_without_device_settings(live), _without_device_settings(proc_dicts[name])):
+                    self.last_device_settings_only.add(name)
                 paths = _diverged_paths(
                     _canonicalize_proc_dict_for_comparison(live),
                     _canonicalize_proc_dict_for_comparison(proc_dicts[name]),

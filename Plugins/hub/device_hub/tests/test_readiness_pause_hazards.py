@@ -33,6 +33,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+# F7a. В этих тестах проверяется применение уже подтверждённого состава.
+# Отказ на прямой запрос до решения PM проверяет test_device_change_pm.
 import pytest
 
 from Plugins.hub.device_hub.tests.test_readiness_and_pause import (
@@ -74,7 +76,7 @@ def hub(tmp_path: Path) -> PauseHub:
 
 
 def _sync_set(hub: PauseHub, devices: list[dict]) -> dict:
-    res = hub.plugin.cmd_device_sync_set({"devices": devices, "origin": "recipe:alpha"})
+    res = hub.plugin._apply_recipe_set({"devices": devices, "origin": "recipe:alpha"})
     assert res["status"] == "ok", res
     return res
 
@@ -439,7 +441,7 @@ def test_review_sync_set_window_lists_the_new_device_instead_of_an_empty_answer(
 
     def run_sync() -> None:
         try:
-            box["result"] = hub.plugin.cmd_device_sync_set(
+            box["result"] = hub.plugin._apply_recipe_set(
                 {"devices": [_entry("r_new", "robot", "delta_v2")], "origin": "recipe:alpha"}
             )
         except BaseException as exc:  # noqa: BLE001 — переносится в поток теста
@@ -467,12 +469,12 @@ def test_review_sync_set_failed_upsert_is_not_listed_and_keeps_the_previous_wish
     bad = {**_entry("r_bad", "robot", "delta_v2"), "kind": "no_such_kind"}
     bad_x = {**_entry("r_x", "robot", "delta_v2"), "kind": "no_such_kind"}
 
-    res = hub.plugin.cmd_device_sync_set(
+    res = hub.plugin._apply_recipe_set(
         {"devices": [_entry("r_ok", "robot", "delta_v2"), bad, bad_x], "origin": "recipe:alpha"}
     )
 
-    assert res["status"] == "ok" and res["upserted"] == ["r_ok"], res
-    assert readiness(hub.plugin, hub.ctx) == [_not_connected("r_ok")]
+    assert res["status"] == "error" and res["upserted"] == [], res
+    assert readiness(hub.plugin, hub.ctx) == []
     assert hub.plugin._desired_connected.get("r_bad") is None  # приватное чтение: желание не утекло
     assert hub.plugin._desired_connected.get("r_x") is False  # прежнее желание оператора сохранено
 
@@ -480,7 +482,7 @@ def test_review_sync_set_failed_upsert_is_not_listed_and_keeps_the_previous_wish
     # id в readiness не входит (оно вне рецепта)
     assert hub.plugin.cmd_device_upsert(_entry("r_bad", "robot", "delta_v2"))["status"] == "ok"
     assert hub.plugin.cmd_device_connect({"device_id": "r_bad"})["status"] == "ok"
-    assert readiness(hub.plugin, hub.ctx) == [_not_connected("r_ok")]
+    assert readiness(hub.plugin, hub.ctx) == []
 
 
 class _BrokenLinkReadDriver(FakeDriver):

@@ -26,6 +26,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 import time
@@ -170,6 +172,38 @@ def _make_yaml():
     return y
 
 
+def _digest(value: dict) -> str:
+    encoded = json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def _read_checkpoint(path: Path) -> dict | None:
+    """Отсутствие одной части или подмена снимка старой версией закрывает чтение и запись."""
+    import yaml
+
+    guard = path.with_suffix(".sha256")
+    try:
+        expected = guard.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        expected = None
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if expected is not None:
+            raise ValueError(f"Утрачена контрольная точка {path}") from None
+        return None
+    data = yaml.safe_load(raw)
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("value"), dict)
+        or data.get("sha256") != _digest(data["value"])
+        or expected is None
+        or yaml.safe_load(expected) != {"sha256": data["sha256"]}
+    ):
+        raise ValueError(f"Повреждена контрольная точка {path}")
+    return data["value"]
+
+
 class ManifestStore:
     """Сериализованный read/write манифеста — закрывает гонку backend↔GUI.
 
@@ -252,6 +286,32 @@ class ManifestStore:
                 self._atomic_write_state_unlocked(state_path, desired)
         return value
 
+    def _checkpoint_path(self, name: str) -> Path:
+        if not name.isascii() or not name.isidentifier() or name != name.lower():
+            raise ValueError("Недопустимое имя контрольной точки")
+        path = self._path.resolve()
+        return path.with_name(f"{path.name}.{name}.state.yaml")
+
+    def read_checkpoint(self, name: str) -> dict | None:
+        """Прочитать именованный снимок приложения под общим замком манифеста."""
+        with self._locked(exclusive=False):
+            return _read_checkpoint(self._checkpoint_path(name))
+
+    def write_checkpoint(self, name: str, value: dict, *, expected: dict | None) -> None:
+        """Условно заменить один снимок из JSON-данных. Ошибку записи получает вызывающий."""
+        path = self._checkpoint_path(name)
+        digest = _digest(value)
+        with self._locked(exclusive=True):
+            current = _read_checkpoint(path)
+            if (current is None) != (expected is None) or (
+                current is not None and expected is not None and _digest(current) != _digest(expected)
+            ):
+                raise RuntimeError(f"Изменилась контрольная точка {name}")
+            # Сначала закрепить ожидаемую версию. При прерывании между заменами
+            # старое терминальное решение уже не может разрешить запуск.
+            self._atomic_write_state_unlocked(path.with_suffix(".sha256"), {"sha256": digest})
+            self._atomic_write_state_unlocked(path, {"value": value, "sha256": digest})
+
     # --- Внутреннее ---
 
     def _read_unlocked(self) -> dict[str, Any]:
@@ -306,6 +366,8 @@ class ManifestStore:
         try:
             with tmp.open("w", encoding="utf-8") as f:
                 yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False)
+                f.flush()
+                os.fsync(f.fileno())
             for attempt in range(_REPLACE_RETRIES):
                 try:
                     os.replace(tmp, state_path)

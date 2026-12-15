@@ -90,7 +90,7 @@ from typing import Any
 
 from multiprocess_framework.modules.base_manager.interfaces import IHandle, ScopeClosedError
 
-from Services.device_hub.drivers.base import BaseDeviceDriver, logger
+from Services.device_hub.drivers.base import BaseDeviceDriver, OperationLedger, logger
 from Services.device_hub.drivers.exchange_log import TEXT_BAD_CONFIG, ExchangeLog, ExchangeLogTransport
 from Services.device_hub.drivers.robot_driver_v2.args import _StoreIOError
 from Services.device_hub.drivers.robot_driver_v2.park import ParkMachine, safe_stop_via_park
@@ -173,10 +173,12 @@ class _RobotDriverCore(BaseDeviceDriver):
         spawn: Callable[..., IHandle] | None = None,
         store: RobotDataStore | None = None,
         client_factory: Callable[[Any, ClientV2Config], RobotClientV2] | None = None,
+        operation_ledger: OperationLedger | None = None,
     ) -> None:
-        super().__init__(entry, protocol, clock=clock, sleep=sleep)
+        super().__init__(entry, protocol, clock=clock, sleep=sleep, operation_ledger=operation_ledger)
         params: Mapping[str, Any] = getattr(entry, "params", None) or {}
         self._params = params
+        self._release_failed = False
         policy = params.get("servo_off_running")
         self._servo_policy = "warning" if policy == "warning" else "stop"
         if policy not in (None, "stop", "warning"):
@@ -358,6 +360,14 @@ class _RobotDriverCore(BaseDeviceDriver):
         if hold:
             text = f"{self.CONDITION_CODES['park.failed']}, {hold}" if self._state.park_failed else hold
             return [{"code": "operation.unresolved", "text": f"{self.entry.id}: {text}", "on_run": "stop"}]
+        if self.operations is not None and self.operations.ledger.recovery_pending:
+            result.append(
+                dict(
+                    code="operation.unresolved",
+                    text=f"{self.entry.id}: после сверки подтвердите возврат домой",
+                    on_run="stop",
+                )
+            )
         if self._state.park_failed:
             result.append(
                 {
@@ -632,6 +642,7 @@ class _RobotDriverCore(BaseDeviceDriver):
                 try:
                     self._transport.disconnect()
                 except Exception as exc:
+                    self._release_failed = True
                     self._record_err()  # сбой закрытия фиксируется, не глушится молча (как v1)
                     logger.warning(
                         f"робот {self.entry.id!r}: транспорт при отключении не закрыт: {type(exc).__name__}: {exc}"
@@ -655,10 +666,12 @@ class _RobotDriverCore(BaseDeviceDriver):
         try:
             report = handle.close(budget_s)
         except Exception as exc:
+            self._release_failed = True
             self._record_err()
             logger.warning(f"робот {self.entry.id!r}: запись потока не закрыта: {type(exc).__name__}: {exc}")
             return
         if report.survivors:
+            self._release_failed = True
             self._record_err()
             logger.warning(f"робот {self.entry.id!r}: поток драйвера не вышел за срок: {', '.join(report.survivors)}")
             self._publish_error(TEXT_THREAD_SURVIVED)
@@ -895,6 +908,26 @@ class _RobotDriverCore(BaseDeviceDriver):
     # ------------------------------------------------------------------ #
     # Операции
     # ------------------------------------------------------------------ #
+
+    def handoff_released(self) -> bool:
+        return not self._release_failed and super().handoff_released()
+
+    def handoff_idle_locked(self) -> bool:
+        return self._state.queues_idle_locked()
+
+    def recovery_session(self):
+        if self.is_connected:
+            return self._state.conn_generation(), self._session_now()
+        return None
+
+    def stationary(self) -> bool:
+        tlm = self._read_tlm()
+        return (
+            len(tlm) == _TLM_COUNT
+            and _w(tlm, "TLM_MOVING") == 0
+            and _w(tlm, "TLM_ACTIVITY") == 0
+            and _w(tlm, "TLM_CFG_EPOCH") == self._epoch
+        )
 
     def close_operations(self, reason: str) -> None:
         self._state.revoke_queued_operations(reason)

@@ -297,7 +297,9 @@ class FakeRecipeStore:
         all_slugs = set(self._data.keys()) | set(self._raw.keys())
         return tuple(sorted(all_slugs))
 
-    def read(self, slug: str) -> Recipe | None:
+    def read(self, slug: str, *, expected_rev: str | None = None) -> Recipe | None:
+        if expected_rev is not None and slug in self._data and self._current_rev(slug) != expected_rev:
+            raise DomainError(f"Рецепт '{slug}' изменился")
         return self._data.get(slug)
 
     def write(self, slug: str, recipe: Recipe, *, expected_rev: str | None = None) -> str:

@@ -29,6 +29,7 @@ from Services.hikvision_camera.sdk.constants import (
     MV_TRIGGER_MODE_OFF,
 )
 from Services.hikvision_camera.sdk.errors import check_sdk_error, SdkError
+from .discovery import hardware_serial
 
 
 class CameraState(Enum):
@@ -72,6 +73,7 @@ class HikvisionCamera:
         self._camera: MvCamera | None = None
         self._state = CameraState.CLOSED
         self._camera_index: int = 0
+        self._opened_serial: str | None = None
         self._buf_lock = threading.Lock()
         # Отказы SDK при записи узлов: {имя узла: "0x%08X"}. Сбрасывается в начале
         # каждого неидемпотентного open(); видны в get_parameters плагина.
@@ -96,8 +98,8 @@ class HikvisionCamera:
 
     # ── Управление жизненным циклом ────────────────────────────────────
 
-    def open(self, camera_index: int = 0) -> bool:
-        """Открыть камеру по индексу. CLOSED → OPEN.
+    def open(self, camera_index: int = 0, *, serial: str | None = None) -> bool:
+        """Открыть единственную камеру с заданным serial или выбрать по индексу. CLOSED → OPEN.
 
         Если уже OPEN или GRABBING — возвращает True (идемпотентно).
         Для GigE устанавливает оптимальный размер пакета.
@@ -112,9 +114,10 @@ class HikvisionCamera:
             self._on_error("Hikvision SDK не доступен")
             return False
 
-        # Идемпотентность: уже открыта
+        if serial is not None and (not isinstance(serial, str) or not serial.strip()):
+            return False
         if self._state in (CameraState.OPEN, CameraState.GRABBING):
-            return True
+            return serial is None or serial == self._opened_serial
 
         # Старые коды отказов не переживают close() -> open()
         self.param_errors = {}
@@ -131,6 +134,17 @@ class HikvisionCamera:
                 self._on_error("Камеры не найдены")
                 return False
 
+            if serial is not None:
+                # Второе перечисление могло бы вернуть другой порядок камер.
+                matches = [
+                    i
+                    for i in range(device_list.nDeviceNum)
+                    if hardware_serial(device_list.pDeviceInfo[i].contents) == serial
+                ]
+                if len(matches) != 1:
+                    self._on_error("Нет единственной камеры с указанным серийным номером")
+                    return False
+                camera_index = matches[0]
             if camera_index >= device_list.nDeviceNum:
                 self._on_error(f"Индекс камеры {camera_index} недоступен (всего {device_list.nDeviceNum})")
                 return False
@@ -197,6 +211,7 @@ class HikvisionCamera:
                 self._camera = None
                 raise
 
+            self._opened_serial = serial
             self._state = CameraState.OPEN
             self._on_status("Камера открыта успешно")
             return True

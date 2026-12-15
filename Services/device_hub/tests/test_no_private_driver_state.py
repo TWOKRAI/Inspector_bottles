@@ -58,7 +58,10 @@ _OTHER_DRIVER_TESTS = (
 # 4.1: test_command_journal.py и test_command_journal_blind.py.
 # 4.4: test_link_journal.py.
 # N7 и 2.15d: test_driver_conditions, test_run_start_action и test_readiness_run_start_action.
-_SCANNED_FILES = 112
+# F7a, recipe_settings, operation_handoff_blind, handoff_hazards, worker_handoff, operation_barrier, change_bridge
+# F7a и P7: test_hikvision_identity, test_registry_driver_consistency, test_bridge_order,
+# test_clearance_proof, test_device_composition. Список разрешённых обращений не расширяется.
+_SCANNED_FILES = 123
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(

@@ -16,6 +16,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+# F7a. В этих тестах проверяется применение уже подтверждённого состава.
+# Отказ на прямой запрос до решения PM проверяет test_device_change_pm.
 import pytest
 
 from Plugins.hub.device_hub.plugin import TEXT_STATE_UNAVAILABLE
@@ -193,7 +195,7 @@ def test_b4a_remove_then_sync_set_does_not_inherit_old_age(make_scene: Callable[
         "transport": _TCP,
         "params": dict(_STALE),
     }
-    assert sc.plugin.cmd_device_sync_set({"devices": [entry], "origin": "recipe:b4"})["status"] == "ok"
+    assert sc.plugin._apply_recipe_set({"devices": [entry], "origin": "recipe:b4"})["status"] == "ok"
     assert sc.readiness() == _NOT_CONNECTED
     bounded(sc.plugin._process_conn_queue)
     assert sc.readiness() == [], "до первого хода нового воркера возраст не проверяется"

@@ -177,7 +177,8 @@ class _WorkersStop:
     """Stoppable воркеров процесса в сегменте ``work`` (Task 1.2a, О2).
 
     ``request_stop`` — ничего: у ``WorkerManager`` нет неблокирующего «стоп всем»
-    (это 1.3). ``join_until`` — ``stop_all_workers`` с остатком срока; остановлен,
+    (это 1.3). После сигнала плагинам дать зависимым от IPC воркерам принять последние
+    ответы до остановки общего приёмника. ``stop_all_workers`` получает остаток срока. Процесс остановлен,
     только если ни у одного воркера поток не жив (``is_alive``, а не статус:
     ``stop_all_workers`` пишет STOPPED безусловно). Менеджер читается поздно —
     в момент закрытия.
@@ -193,7 +194,20 @@ class _WorkersStop:
         manager = getattr(self._process, "worker_manager", None)
         if manager is None:
             return True
-        manager.stop_all_workers(timeout=max(0.0, deadline - time.monotonic()))
+        # request_stop плагинов уже вызван. Оставляем хотя бы половину общего срока
+        # остальным воркерам, даже если получатель так и не дождался подтверждения.
+        cleanup_until = (deadline + time.monotonic()) / 2
+        try:
+            orchestrator = getattr(self._process, "_orchestrator", None)
+            first = dict.fromkeys(
+                name
+                for plugin in getattr(orchestrator, "plugins", ())
+                for name in getattr(plugin, "ipc_cleanup_workers", ())
+            )
+            for name in first:
+                manager.stop_worker(name, timeout=max(0.0, cleanup_until - time.monotonic()))
+        finally:
+            manager.stop_all_workers(timeout=max(0.0, deadline - time.monotonic()))
         for name in list(manager.list_workers()):
             status = manager.get_worker_status(name)
             if status and status.get("is_alive"):

@@ -205,6 +205,7 @@ class RecipeActivated:
     event_type: ClassVar[str] = "RecipeActivated"
 
     slug: str
+    recipe_rev: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

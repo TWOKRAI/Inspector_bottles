@@ -12,6 +12,9 @@ publish_cb — инъекция конструктора: ``(path, dict) -> None
 
 from __future__ import annotations
 
+from contextlib import contextmanager, nullcontext
+from copy import deepcopy
+from dataclasses import dataclass
 import itertools
 import threading
 import time
@@ -21,8 +24,9 @@ from typing import TYPE_CHECKING, Any, cast
 from multiprocess_framework.modules.base_manager import BaseManager, ObservableMixin
 from multiprocess_framework.modules.base_manager.interfaces import IHandle, ScopeClosedError
 from multiprocess_framework.modules.logger_module import get_std_logger
+from multiprocess_framework.modules.recipe import recipe_values_equal
 
-from Services.device_hub.drivers.base import PAUSE_OPS
+from Services.device_hub.drivers.base import PAUSE_OPS, BaseDeviceDriver, OperationLedger
 from Services.device_hub.drivers.robot_driver_v2.texts import TEXT_PARKING
 from Services.device_hub.errors import (
     DeviceHubError,
@@ -99,6 +103,22 @@ class _SafeStopRun:
         self.driver = driver  # ссылка держит объект: id(driver) — ключ записи — не переиспользуется, пока она есть
         self.done = threading.Event()
         self.outcome: dict = {}
+
+
+class RouteBusy(RuntimeError):
+    """Приём обычных команд этого маршрута закрыт."""
+
+
+@dataclass(eq=False, slots=True)
+class DriverHandoff:
+    """Локальный одноразовый допуск супервизора. Не сериализуется и не принимается из команды."""
+
+    subject: str
+    previous: BaseDeviceDriver | None
+    candidate: DeviceEntry | None = None
+    interrupted: bool = False
+    retiring: bool = False
+    previous_entry: DeviceEntry | None = None
 
 
 def _next_stop_k() -> int:
@@ -178,11 +198,17 @@ class DeviceManager(BaseManager, ObservableMixin):
 
         # Живые драйверы: id -> BaseDeviceDriver
         self._drivers: dict[str, DeviceDriver] = {}
+        self._generations: dict[str, int] = {}
+        self._handoffs: dict[str, DriverHandoff] = {}
+        self._ledgers: dict[str, OperationLedger] = {}
+        self._inflight: dict[str, int] = {}
+        self._removing: set[str] = set()
 
         # RLock на _entries/_drivers: мутируются из командного потока
         # (upsert/remove) и supervisor (connect→_get_or_create_driver).
         # Короткие критические секции — НЕ держать на время connect-IO!
         self._registry_lock = threading.RLock()
+        self._store_lock = threading.Lock()
 
         # Фабрики драйверов: kind -> callable(entry, protocol) -> driver
         self._factories: dict[str, DeviceKind | Callable] = {}
@@ -334,6 +360,7 @@ class DeviceManager(BaseManager, ObservableMixin):
         Поток, не вышедший к сроку, остаётся в ``_pause_inflight`` до своего выхода; его поздний итог возвращённый
         словарь не меняет. Не трогает ``request_stop_all``, ``_shutdown`` и очереди драйверов.
         """
+        self.interrupt_handoff()
         results: dict[str, dict] = {}
         targets: list[tuple[str, str, dict]] = []
         for entry in self.snapshot_registry():
@@ -567,6 +594,7 @@ class DeviceManager(BaseManager, ObservableMixin):
         Приборов нет -> ``{"status": "ok", "devices": {}}``. ``_pause_inflight`` не читается и не пишется: зависший
         ``safe_stop`` не мешает паузе слать ``stop``.
         """
+        self.interrupt_handoff()
         try:
             return self._safe_stop_all(timeout_s, stopped, should_stop)
         except Exception as exc:  # no-health: страховка «не бросает» — ошибка уходит в ответ команды и в лог
@@ -721,9 +749,15 @@ class DeviceManager(BaseManager, ObservableMixin):
         self.request_stop_all()  # стоп робота уходит до любых ожиданий потоков
         with self._registry_lock:
             driver_ids = list(self._drivers)
+            unpublished = {
+                key: self._drivers[key] for key in driver_ids if key not in self._entries and key in self._handoffs
+            }
         for dev_id in driver_ids:
             try:
-                self.disconnect(dev_id)
+                if dev_id in unpublished:
+                    unpublished[dev_id].disconnect()
+                else:
+                    self.disconnect(dev_id)
             except Exception:
                 logger.exception(f"device_hub: disconnect {dev_id!r} при остановке не прошёл")
         self._save()
@@ -780,17 +814,31 @@ class DeviceManager(BaseManager, ObservableMixin):
                 raise ValueError(f"вид {row.kind!r} повторён в таблице видов")
             self._factories[row.kind] = row
 
-    def _create_driver(self, factory: DeviceKind | Callable, entry: DeviceEntry, proto: Any) -> DeviceDriver:
+    def _create_driver(
+        self, factory: DeviceKind | Callable, entry: DeviceEntry, proto: Any, ledger: OperationLedger | None = None
+    ) -> DeviceDriver:
         if not isinstance(factory, DeviceKind):
             return factory(entry, proto)
+        options = self._options_for(entry.kind, entry.protocol)
+        cls = factory.driver_class(entry.protocol)
+        if "operation_ledger" in options:
+            raise ValueError("Учёт операций принадлежит менеджеру")
+        replacing = ledger is not None
+        if cls.ASYNC_OPS:
+            specs = {spec.name: spec for spec in cls.OP_SPECS if spec.name in cls.ASYNC_OPS}
+            ledger = ledger or OperationLedger(entry.id, specs, options.get("clock") or time.monotonic)
         ctx = DriverContext(
             publish=self._publish,
             spawn=self._spawn,
             robot_store=self._robot_store,
-            options=self._options_for(entry.kind, entry.protocol),
+            options=options,
+            operation_ledger=ledger,
             resolve_device=self._get_driver,
         )
-        return factory.create(entry, proto, ctx)
+        driver = factory.create(entry, proto, ctx)
+        if replacing and (driver.operations is None or driver.operations.ledger is not ledger):
+            raise RuntimeError("Фабрика не приняла учёт маршрута")
+        return driver
 
     # ------------------------------------------------------------------ #
     # CRUD реестра
@@ -856,6 +904,356 @@ class DeviceManager(BaseManager, ObservableMixin):
         """Число подключённых устройств (по ``is_connected``)."""
         return len(self.connected_ids())
 
+    def route_generation(self, dev_id: str) -> int:
+        """Метка отложенных команд, не переиспользуется и после удаления записи."""
+        with self._registry_lock:
+            return self._generations.get(dev_id, 0)
+
+    def changing(self, dev_id: str) -> bool:
+        """Зарезервирован ли маршрут для смены исполнителя."""
+        with self._registry_lock:
+            return dev_id in self._handoffs
+
+    def interrupt_handoff(self, dev_id: str | None = None) -> None:
+        """STOP закрывает фиксацию даже в разрыве связи и до ответа драйвера."""
+        with self._registry_lock:
+            for change in self._handoffs.values():
+                if dev_id is None or change.subject == dev_id:
+                    change.interrupted = True
+
+    def _require_free(self, dev_id: str) -> None:
+        if dev_id in self._handoffs or dev_id in self._removing:
+            raise RouteBusy(f"{dev_id}: выполняется смена настроек или удаление")
+
+    @contextmanager
+    def stop_request(self, dev_id: str | None = None):
+        """От получения адресата до результата STOP смена не может снять прежний сеанс."""
+        with self._registry_lock:
+            self.interrupt_handoff(dev_id)
+            keys = (dev_id,) if dev_id is not None else tuple(self._drivers)
+            for key in keys:
+                self._inflight[key] = self._inflight.get(key, 0) + 1
+        try:
+            yield
+        finally:
+            with self._registry_lock:
+                self.interrupt_handoff(dev_id)
+                for key in keys:
+                    self._release_route(key)
+
+    def _release_route(self, dev_id: str) -> None:
+        self._inflight[dev_id] -= 1
+        if not self._inflight[dev_id]:
+            del self._inflight[dev_id]
+
+    @contextmanager
+    def connection_request(self, dev_id: str, generation: int, *, disconnect: bool):
+        """Срок жизни заявки супервизора от проверки поколения до последнего изменения состояния."""
+        with self._using_route(dev_id, generation=generation, release=disconnect) as valid:
+            yield valid
+
+    @contextmanager
+    def _using_route(self, dev_id: str, *, stop: bool = False, release: bool = False, generation: int | None = None):
+        """Граница прямых и вложенных вызовов. Блокировки снимаются до ввода-вывода."""
+        with self._registry_lock:
+            change = self._handoffs.get(dev_id)
+            valid = True
+            if generation is not None:
+                current = self.route_generation(dev_id)
+                # begin_handoff уже сменил поколение, но ещё не сменил драйвер.
+                # Принятое перед захватом отключение адресовано ровно прежнему экземпляру.
+                previous = (
+                    release
+                    and generation == current - 1
+                    and change is not None
+                    and change.candidate is None
+                    and self._drivers.get(dev_id) is change.previous
+                )
+                valid = (
+                    (generation == current or previous) and dev_id not in self._removing and (release or change is None)
+                )
+            if stop or (valid and release and generation is not None):
+                if change is not None:
+                    change.interrupted = True
+            elif valid and not release:
+                self._require_free(dev_id)
+            if valid:
+                self._inflight[dev_id] = self._inflight.get(dev_id, 0) + 1
+        if not valid:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            with self._registry_lock:
+                self._release_route(dev_id)
+
+    def validate_addition(self, raw: dict) -> DeviceEntry:
+        """Проверка состава до первого побочного действия и повтор при захвате."""
+        entry = DeviceEntry.from_dict(deepcopy(DeviceEntry.recipe_settings(raw)))
+        with self._registry_lock:
+            self._check_kind(entry.kind)
+            factory = self._factories[entry.kind]
+            stored = self._entries.get(entry.id)
+            if (
+                not entry.origin.startswith("recipe:")
+                or not entry.enabled
+                or (stored is not None and not recipe_values_equal(stored.to_dict(), entry.to_dict()))
+                or entry.id in self._drivers
+                or entry.id in self._ledgers
+                or not isinstance(factory, DeviceKind)
+            ):
+                raise RuntimeError(f"{entry.id}: требуется свободный маршрут рецепта")
+            factory.driver_class(entry.protocol)
+        return entry
+
+    def begin_addition(self, raw: dict) -> DriverHandoff:
+        with self._registry_lock:
+            key = self.validate_addition(raw).id
+            self._require_free(key)
+            if self._stop_deadline is not None or self._inflight.get(key):
+                raise RouteBusy(f"{key}: маршрут занят")
+            self._generations[key] = self.route_generation(key) + 1
+            change = self._handoffs[key] = DriverHandoff(key, None, previous_entry=self._entries.get(key))
+            return change
+
+    def install_addition(self, change: DriverHandoff, raw: dict) -> BaseDeviceDriver:
+        entry = self.validate_addition(raw)
+        if change.subject != entry.id or change.previous is not None:
+            raise RuntimeError("Неверная привязка нового устройства")
+        protocol = self._load_protocol(entry.protocol) if entry.protocol else None
+        driver = self._create_driver(self._factories[entry.kind], deepcopy(entry), protocol)
+        if not isinstance(driver, BaseDeviceDriver) or driver.is_connected:
+            raise RuntimeError(f"{entry.id}: требуется новый отключённый исполнитель")
+        with self._registry_lock:
+            self._check_handoff(change)
+            if not self.handoff_ready(change):
+                raise RouteBusy(f"{entry.id}: изменился маршрут")
+            # Для зависимого моста носитель виден через resolve_device. Реестр ещё прежний.
+            self._drivers[entry.id] = driver
+            if driver.operations is not None:
+                self._ledgers[entry.id] = driver.operations.ledger
+            change.candidate = entry
+        return driver
+
+    def begin_handoff(self, dev_id: str) -> DriverHandoff:
+        """Закрыть новую выдачу. Старый исполнитель продолжает очередь с прежним сроком допуска."""
+        with self._registry_lock:
+            self._require_free(dev_id)
+            driver = self._drivers.get(dev_id)
+            entry = self.get(dev_id)
+            if (
+                not isinstance(driver, BaseDeviceDriver)
+                or not isinstance(self._factories[entry.kind], DeviceKind)
+                or self._stop_deadline is not None
+                or not entry.origin.startswith("recipe:")
+            ):
+                raise RuntimeError(f"{dev_id}: маршрут не поддерживает смену")
+            ledger = self._ledgers.get(dev_id)
+            with ledger.lock if ledger else nullcontext():
+                if ledger:
+                    if ledger.writer is not driver.operations or ledger.unresolved_reason:
+                        raise RuntimeError(f"{dev_id}: требуется сверка владельца")
+                    ledger.draining = True
+                self._generations[dev_id] = self.route_generation(dev_id) + 1
+                change = self._handoffs[dev_id] = DriverHandoff(dev_id, driver)
+                return change
+
+    def _check_handoff(self, change: DriverHandoff) -> None:
+        if self._handoffs.get(change.subject) is not change or change.interrupted or self._stop_deadline is not None:
+            raise RuntimeError(f"{change.subject}: смена прервана или устарела")
+
+    def handoff_ready(self, change: DriverHandoff) -> bool:
+        """Проверить окончание вызовов, квитанций и очереди. Выход тика подтверждает WorkerManager."""
+        with self._registry_lock:
+            self._check_handoff(change)
+            if (
+                change.candidate is not None
+                or self._inflight.get(change.subject)
+                or self._drivers.get(change.subject) is not change.previous
+            ):
+                return False
+            if change.previous is None:
+                return self._entries.get(change.subject) is change.previous_entry
+            ledger = self._ledgers.get(change.subject)
+            with ledger.lock if ledger else nullcontext():
+                return (not ledger or ledger.drained()) and change.previous.handoff_idle_locked()
+
+    def cancel_handoff(self, change: DriverHandoff) -> None:
+        """Снять запрет до отзыва. Не выдаёт нового допуска и не оживляет истёкший."""
+        with self._registry_lock:
+            self._check_handoff(change)
+            if change.candidate is not None or change.previous is None or not change.previous.is_connected:
+                raise RuntimeError("После отключения требуется сверка")
+            ledger = self._ledgers.get(change.subject)
+            if ledger:
+                with ledger.lock:
+                    if ledger.unresolved_reason:
+                        raise RuntimeError("Требуется сверка результата")
+                    ledger.draining = False
+            del self._handoffs[change.subject]
+
+    @staticmethod
+    def check_endpoint(driver: BaseDeviceDriver, raw: dict) -> None:
+        """Переподключение к иному физическому прибору требует отдельной сверки."""
+        if not recipe_values_equal(driver.entry.transport, raw.get("transport", {})) or not driver.matches_identity(
+            raw.get("params", {})
+        ):
+            raise RuntimeError(f"{driver.entry.id}: требуется сверка транспорта и физического адреса")
+
+    def replace_driver(self, change: DriverHandoff, raw: dict) -> BaseDeviceDriver:
+        """После подтверждения выхода тика установить нового писателя без подключения и публикации."""
+        dev_id = change.subject
+        old = change.previous
+        if old is None or change.retiring or not self.handoff_ready(change) or not old.handoff_released():
+            raise RuntimeError(f"{dev_id}: прежний исполнитель не освобождён")
+        before = self.get(dev_id)
+        entry = DeviceEntry.from_dict(deepcopy({**before.to_dict(), **DeviceEntry.recipe_settings(raw)}))
+        self.check_endpoint(old, entry.to_dict())
+        if (entry.id, entry.kind, entry.protocol) != (
+            dev_id,
+            old.entry.kind,
+            old.entry.protocol,
+        ) or not entry.origin.startswith("recipe:"):
+            raise RuntimeError(f"{dev_id}: изменён маршрут исполнения")
+        ledger = self._ledgers.get(dev_id)
+        # Выше подтверждён тот же профиль. Повторный разбор с диска задерживает пульсы
+        # соседей и может незаметно заменить сам протокол во время смены параметров.
+        protocol = deepcopy(old.protocol)
+        new = self._create_driver(self._factories[entry.kind], deepcopy(entry), protocol, ledger)
+        if not isinstance(new, BaseDeviceDriver) or new is old or new.is_connected:
+            raise RuntimeError(f"{dev_id}: требуется новый отключённый экземпляр")
+        with self._registry_lock:
+            if not self.handoff_ready(change) or not old.handoff_released():
+                raise RuntimeError(f"{dev_id}: не подтверждён выход")
+            with ledger.lock if ledger else nullcontext():
+                if ledger:
+                    if not ledger.drained() or ledger.writer is not old.operations or not old.handoff_idle_locked():
+                        raise RuntimeError(f"{dev_id}: прежний владелец занят")
+                    ledger.close("operation.replaced")
+                    ledger.writer = new.operations
+                self._drivers[dev_id] = new
+                change.candidate = entry
+        return new
+
+    def finish_handoff(self, change: DriverHandoff) -> None:
+        """Фиксация одиночного маршрута после подтверждения связи."""
+        self.finish_handoffs([change])
+
+    def finish_handoffs(self, changes: Sequence[DriverHandoff], *, unchanged: Sequence[dict] = ()) -> None:
+        """Открыть весь подготовленный набор вместе, после решения координатора."""
+        changes = tuple(changes)
+        if len({c.subject for c in changes}) != len(changes):
+            raise ValueError("Повтор маршрута")
+        with self._registry_lock:
+            for change in changes:
+                self._check_handoff(change)
+                driver = self._drivers[change.subject]
+                if change.retiring:
+                    if driver is not change.previous or not self.handoff_ready(change) or not driver.handoff_released():
+                        raise RuntimeError(f"{change.subject}: нет подтверждения освобождения устройства")
+                    continue
+                if (
+                    change.candidate is None
+                    or self._inflight.get(change.subject)
+                    or not driver.is_connected
+                    or driver.stop_unconfirmed
+                    or driver.stop_write_pending
+                ):
+                    raise RuntimeError(f"{change.subject}: подключение не подтверждено")
+            # Название и источник рецепта тоже принадлежат решению. Для прежних исполнителей
+            # проверяем отсутствие изменения конфигурации под тем же замком, без переподключения.
+            updates = {change.subject: change.candidate for change in changes if not change.retiring}
+            removed = {change.subject for change in changes if change.retiring}
+            for row in unchanged:
+                key = row["id"]
+                self._require_free(key)
+                current = self.get(key)
+                if (
+                    key in updates
+                    or not current.origin.startswith("recipe:")
+                    or not row["origin"].startswith("recipe:")
+                    or self.get_driver(key) is None
+                    or self.would_change(row)
+                ):
+                    raise RuntimeError(f"{key}: запись вышла за границы согласованной смены")
+                replacement = DeviceEntry.from_dict(deepcopy({**current.to_dict(), **DeviceEntry.recipe_settings(row)}))
+                if not recipe_values_equal(current.to_dict(), replacement.to_dict()):
+                    updates[key] = replacement
+            if any(
+                e.transport.get("bridge") in removed
+                for e in (*self._entries.values(), *updates.values())
+                if e.id not in removed
+            ):
+                raise RegistryIntegrityError("Нельзя снять носитель действующего моста")
+            before = {key: self._entries.get(key) for key in updates.keys() | removed}
+        # Сохранить состав до публикации. Ввод-вывод не занимает замок реестра.
+        with self._store_lock:
+            with self._registry_lock:
+                staged = {k: e for k, e in self._entries.items() if k not in removed}
+                staged.update(updates)
+                self._verify_commit(changes, before)
+            if self._store is not None:
+                self._store.save(list(staged.values()))
+            with self._registry_lock:
+                self._verify_commit(changes, before)
+                for key in removed:
+                    del self._entries[key]
+                self._entries.update(updates)
+                for change in changes:
+                    dev_id = change.subject
+                    ledger = self._ledgers.get(dev_id)
+                    if ledger:
+                        with ledger.lock:
+                            if change.retiring:
+                                ledger.close("operation.removed")
+                                ledger.writer = None
+                            else:
+                                ledger.draining = False
+                    if change.retiring:
+                        del self._drivers[dev_id]
+                        self._ledgers.pop(dev_id, None)
+                    del self._handoffs[dev_id]
+                    self._generations[dev_id] = self.route_generation(dev_id) + 1
+        for key in (*removed, *updates):
+            try:
+                self._publish(f"devices.registry.{key}", {} if key in removed else updates[key].to_dict())
+            except Exception:  # no-health: решение уже принято, наблюдатель не меняет исход
+                logger.exception("Не опубликована смена настроек %s", key)
+
+    def _verify_commit(self, changes, before):
+        if any(self._entries.get(key) is not entry for key, entry in before.items()):
+            raise RuntimeError("Реестр изменился во время фиксации")
+        for change in changes:
+            self._check_handoff(change)
+            driver = self._drivers[change.subject]
+            if self._inflight.get(change.subject) or (
+                not driver.handoff_released()
+                if change.retiring
+                else not driver.is_connected or driver.stop_unconfirmed or driver.stop_write_pending
+            ):
+                raise RuntimeError(f"{change.subject}: изменилось соединение при фиксации")
+
+    def would_change(self, raw: dict) -> bool:
+        """Нужна ли смена настроек уже созданного драйвера для полной записи рецепта.
+
+        В реестре может уже находиться следующая ревизия. Фактически принятые настройки
+        хранит экземпляр драйвера, в том числе при разрыве соединения. Операция не меняет реестр.
+        """
+        driver = self.get_driver(raw["id"])
+        if driver is None:
+            return False
+        return self._settings_differ(driver.entry, DeviceEntry.recipe_settings(raw))
+
+    @staticmethod
+    def _settings_differ(current: DeviceEntry, candidate: dict) -> bool:
+        return (
+            current.kind != candidate.get("kind", current.kind)
+            or current.protocol != candidate.get("protocol", current.protocol)
+            or not recipe_values_equal(current.params, candidate["params"])
+            or not recipe_values_equal(current.transport, candidate["transport"])
+        )
+
     def upsert(
         self,
         entry_dict: dict,
@@ -867,11 +1265,8 @@ class DeviceManager(BaseManager, ObservableMixin):
         рецепт их не задаёт ЯВНО (ключ отсутствует в entry_dict).
         origin проставляется если передан.
 
-        н4 ревью Fable: исправлена мёртвая ветка — старая проверка
-        ``key in ("name","enabled") and key not in entry_dict`` невыполнима
-        (итерация по entry_dict.items() гарантирует key in entry_dict).
-        Теперь: при recipe-origin храним множество _явно_ переданных ключей
-        и пропускаем name/enabled, которых НЕТ в исходном dict.
+        После создания драйвера даже отключённый клиент сохраняет адрес и
+        настройки. Менять их и владельца можно лишь через согласованную смену.
 
         Args:
             entry_dict: Dict с полями DeviceEntry (обязательно id, kind).
@@ -880,49 +1275,54 @@ class DeviceManager(BaseManager, ObservableMixin):
         Returns:
             Обновлённый DeviceEntry.
         """
-        dev_id = entry_dict.get("id", "")
+        return self.upsert_many([entry_dict], origin)[0][0]
+
+    def _checked_patch(self, patch: dict, origin: str | None) -> tuple[DeviceEntry, int]:
+        """Под замком реестра подготовить запись и поколение, пока без мутации."""
+        if not isinstance(patch, dict):
+            raise ValueError("Ожидается запись устройства")
+        if origin is not None:
+            patch["origin"] = origin
+        dev_id = patch.get("id", "")
+        self._require_free(dev_id)
         existing = self._entries.get(dev_id)
-
-        if existing is not None:
-            # Merge: новые данные поверх старых, но name/enabled только
-            # если ЯВНО заданы в entry_dict (ключ присутствует).
-            # Множество ключей entry_dict — источник истины «явно задано».
-            explicit_keys = set(entry_dict.keys())
-            merged = existing.to_dict()
-            for key, value in entry_dict.items():
-                if key in ("name", "enabled") and key not in explicit_keys:
-                    # Невозможная ветка (safety), но семантика ясна
-                    continue  # pragma: no cover
-                merged[key] = value
-            # Защита: name/enabled НЕ затираются, если рецепт их не указал
-            for protected_key in ("name", "enabled"):
-                if protected_key not in explicit_keys:
-                    merged[protected_key] = getattr(existing, protected_key)
-            if origin is not None:
-                merged["origin"] = origin
-            entry = DeviceEntry.from_dict(merged)
-        else:
-            if origin is not None:
-                entry_dict = {**entry_dict, "origin": origin}
-            entry = DeviceEntry.from_dict(entry_dict)
+        merged = {**existing.to_dict(), **patch} if existing else patch
+        entry = DeviceEntry.from_dict(merged)
         self._check_kind(entry.kind)
+        if entry.transport.get("type") == "bridge":
+            self._require_free(entry.transport.get("bridge", ""))
+        generation = self.route_generation(dev_id)
+        if existing is None:
+            return entry, generation
+        driver = self._drivers.get(dev_id)
+        applied = driver.entry if driver is not None else existing
+        if entry.origin == existing.origin and not self._settings_differ(applied, merged):
+            return entry, generation
+        if driver is not None:
+            raise RegistryIntegrityError(f"{dev_id}: требуется согласованная смена настроек")
+        if self._inflight.get(dev_id):
+            raise RouteBusy(f"{dev_id}: исполнитель занят")
+        # Отложенное подключение было адресовано прежней записи.
+        return entry, generation + 1
 
+    def upsert_many(self, rows: Sequence[dict], origin: str | None = None) -> list[tuple[DeviceEntry, int]]:
+        """Проверить весь набор до изменения реестра. Вернуть поколения для заявок подключения."""
+        patches = deepcopy(list(rows))
         with self._registry_lock:
-            self._entries[entry.id] = entry
-        self._save()
-        self._publish(f"devices.registry.{entry.id}", entry.to_dict())
-        return entry
+            checked = [self._checked_patch(patch, origin) for patch in patches]
+            if len({entry.id for entry, _ in checked}) != len(checked):
+                raise RegistryIntegrityError("Повтор устройства в одном наборе")
+            for entry, generation in checked:
+                self._entries[entry.id] = entry
+                self._generations[entry.id] = generation
+        if checked:
+            self._save()
+            for entry, _ in checked:
+                self._publish(f"devices.registry.{entry.id}", entry.to_dict())
+        return checked
 
-    def remove(self, dev_id: str) -> None:
-        """Удалить устройство из реестра.
-
-        ADR-DH-004: удаление носителя при живых bridge-зависимых ЗАБЛОКИРОВАНО
-        (RegistryIntegrityError). Решение: блокировка, НЕ каскад.
-
-        Raises:
-            DeviceNotFoundError: Устройство не найдено.
-            RegistryIntegrityError: Есть зависимые bridge-устройства.
-        """
+    def check_remove(self, dev_id: str) -> None:
+        """Предварительная проверка до отзыва тика и повтор под замком при удалении."""
         with self._registry_lock:
             if dev_id not in self._entries:
                 raise DeviceNotFoundError(f"Устройство {dev_id!r} не найдено")
@@ -939,16 +1339,53 @@ class DeviceManager(BaseManager, ObservableMixin):
                     f"bridge-устройства: {dependents}. Удалите зависимые сначала."
                 )
 
-        # Отключить драйвер если есть (ВНЕ lock — IO)
-        if dev_id in self._drivers:
-            try:
+            self._require_free(dev_id)
+            if self._inflight.get(dev_id):
+                raise RuntimeError(f"{dev_id}: исполнитель занят")
+            ledger = self._ledgers.get(dev_id)
+            if ledger:
+                with ledger.lock:
+                    if not ledger.drained():
+                        raise RouteBusy(f"{dev_id}: требуется подтверждённый итог")
+
+    def remove(self, dev_id: str) -> None:
+        """Удалить устройство из реестра.
+
+        ADR-DH-004: удаление носителя при живых bridge-зависимых ЗАБЛОКИРОВАНО
+        (RegistryIntegrityError). Решение: блокировка, НЕ каскад.
+
+        Raises:
+            DeviceNotFoundError: Устройство не найдено.
+            RegistryIntegrityError: Есть зависимые bridge-устройства.
+        """
+        with self._registry_lock:
+            self.check_remove(dev_id)
+            self._removing.add(dev_id)
+
+        try:
+            if self.get_driver(dev_id) is not None:
                 self.disconnect(dev_id)
-            except Exception:
-                pass
+            ledger = self._ledgers.get(dev_id)
+            if ledger:
+                driver = self.get_driver(dev_id)
+                if not isinstance(driver, BaseDeviceDriver) or not driver.handoff_released():
+                    raise RouteBusy(f"{dev_id}: освобождение транспорта не подтверждено")
+                with ledger.lock:
+                    if not ledger.drained():
+                        raise RouteBusy(f"{dev_id}: требуется подтверждённый итог")
+                    ledger.close("operation.removed")
+                    ledger.writer = None
+        except BaseException:
+            with self._registry_lock:
+                self._removing.discard(dev_id)
+            raise
 
         with self._registry_lock:
             self._entries.pop(dev_id, None)
             self._drivers.pop(dev_id, None)
+            self._ledgers.pop(dev_id, None)
+            self._removing.discard(dev_id)
+            self._generations[dev_id] = self.route_generation(dev_id) + 1
         self._save()
         self._publish(f"devices.registry.{dev_id}", {})
 
@@ -956,16 +1393,35 @@ class DeviceManager(BaseManager, ObservableMixin):
     # Lifecycle: connect / disconnect
     # ------------------------------------------------------------------ #
 
-    def connect(self, dev_id: str) -> bool:
+    def connect(self, dev_id: str, *, publish: bool = True) -> bool:
         """Подключить устройство (синхронно — async-обёртку даёт плагин Фазы 2).
 
-        Bridge-устройство: connect требует connected-носителя.
+        Для моста нужен подключённый носитель. Супервизор с ``publish=False`` сам сообщает
+        результат после проверки намерения и освобождения маршрута.
 
         Raises:
             DeviceNotFoundError: Устройство не найдено.
             DeviceHubError: Носитель bridge не подключён.
+            RouteBusy: Носитель занят сменой или удалением.
         """
-        entry = self.get(dev_id)
+        with self._using_route(dev_id):
+            entry = self.get(dev_id)
+            current = self.get_driver(dev_id)
+            if isinstance(current, BaseDeviceDriver):
+                # Существующий клиент использует настройки своего экземпляра.
+                entry = current.entry
+            # Учитывать подключение и на носителе до создания клиента моста.
+            # Иначе после отказа супервизор запустит его реконнект тактом.
+            transport = entry.transport
+            bridge = transport.get("type") == "bridge"
+            with self._using_route(transport.get("bridge", "")) if bridge else nullcontext():
+                ok, state = self._connect(entry)
+        if publish:
+            self._conn(dev_id, state)
+        return ok
+
+    def _connect(self, entry: DeviceEntry) -> tuple[bool, str]:
+        dev_id = entry.id
         try:
             driver = self._get_or_create_driver(entry)
         except STORE_ERRORS as exc:
@@ -978,8 +1434,7 @@ class DeviceManager(BaseManager, ObservableMixin):
             # Ошибка данных или конфига оператора (битый params.yaml, плохой robot_params, недопустимый id) с постоянным
             # текстом: оператор видит причину в last_error; health не трогаем, исключение из менеджера не выходит
             self._publish(f"devices.state.{dev_id}.last_error", str(exc))
-            self._conn(dev_id, "error")
-            return False
+            return False, "error"
 
         # Bridge: проверить connected-носителя
         if entry.transport.get("type") == "bridge":
@@ -994,8 +1449,7 @@ class DeviceManager(BaseManager, ObservableMixin):
         # C-29 (В3): connect, прерванный «Отключить», — не ошибка (`is True`: подмены MagicMock дают истинный объект)
         aborted = not ok and driver.disconnect_pending is True
         conn = "connected" if ok else ("disconnecting" if aborted else "error")
-        self._conn(dev_id, conn)
-        return ok
+        return ok, conn
 
     def disconnect(self, dev_id: str) -> None:
         """Отключить устройство.
@@ -1005,6 +1459,10 @@ class DeviceManager(BaseManager, ObservableMixin):
         Raises:
             DeviceNotFoundError: Устройство не найдено.
         """
+        with self._using_route(dev_id, release=True):
+            self._disconnect(dev_id)
+
+    def _disconnect(self, dev_id: str) -> None:
         with self._registry_lock:
             exists = dev_id in self._entries
         if not exists:
@@ -1044,6 +1502,9 @@ class DeviceManager(BaseManager, ObservableMixin):
             return {"status": "error", "message": str(exc)}
 
         driver = self.get_driver(dev_id)
+        stop = driver is not None and any(s.name == op and (s.preempts or s.passes_hold) for s in driver.OP_SPECS)
+        if stop:
+            self.interrupt_handoff(dev_id)
         if driver is None or not driver.is_connected:
             # error= дублирует message для CommandManager-лога (он читает reason/error)
             msg = f"Устройство {dev_id!r} не подключено"
@@ -1066,7 +1527,19 @@ class DeviceManager(BaseManager, ObservableMixin):
                     break
             return result
 
-        return driver.call(op, args)
+        try:
+            with self._using_route(dev_id, stop=stop):
+                if driver is not self.get_driver(dev_id):
+                    return {"status": "error", "message": "Сменился исполнитель"}
+                return driver.call(op, args)
+        except RouteBusy:
+            reply = dict(
+                status="error", stage="refused", reason_code="operation.draining", message="Идёт смена настроек"
+            )
+            for spec in driver.OP_SPECS:
+                if spec.name == op and spec.result_key:
+                    reply[spec.result_key] = args.get(spec.result_key, "")
+            return reply
 
     def robot_data(self, dev_id: str, op: str, args: dict | None = None) -> dict:
         """Офлайн-данные робота v2 (путь О4 мимо ``call``): параметры, точки, СК, программы (T5.3c).
@@ -1077,6 +1550,10 @@ class DeviceManager(BaseManager, ObservableMixin):
         входных значений>}``; ``RevisionConflict`` добавляет ``current_rev``; плохие аргументы — ``TEXT_BAD_ARGS``.
         ``OSError`` хранилища -> постоянный ``TEXT_STORE_ERROR``; полный текст ошибки (путь, имя) — в лог.
         """
+        with self._using_route(dev_id):
+            return self._robot_data(dev_id, op, args)
+
+    def _robot_data(self, dev_id: str, op: str, args: dict | None = None) -> dict:
         try:
             entry = self.get(dev_id)
         except DeviceNotFoundError as exc:
@@ -1137,6 +1614,7 @@ class DeviceManager(BaseManager, ObservableMixin):
         ждёт его ``seq`` (``drv.park_current_seq()``), в ``R`` ещё ``"joined": True``; присоединённый park живёт
         по своему сроку, хаб ждёт только свой (итог может быть ``timeout``).
         """
+        self.interrupt_handoff()
         t0 = time.monotonic()
         try:
             return self._park_all(args, should_stop, t0)
@@ -1299,6 +1777,10 @@ class DeviceManager(BaseManager, ObservableMixin):
 
         Валидация: access не может быть 'w' (write-only).
         """
+        with self._using_route(dev_id):
+            return self._read_register(dev_id, name)
+
+    def _read_register(self, dev_id: str, name: str) -> dict:
         driver = self._get_connected_driver(dev_id)
         if driver.protocol is None:
             return {"status": "error", "message": f"Устройство {dev_id!r} без протокола"}
@@ -1323,6 +1805,10 @@ class DeviceManager(BaseManager, ObservableMixin):
             dev_id: ID устройства.
             values: {name: value, ...}
         """
+        with self._using_route(dev_id):
+            return self._write_registers(dev_id, values)
+
+    def _write_registers(self, dev_id: str, values: dict) -> dict:
         # Д2 (T5.3c): регистры робота v2 пишут только команды robot_*; отказ не зависит от связи (до проверки драйвера)
         if self.get(dev_id).protocol == "delta_v2":
             return {"status": "error", "message": "запись регистров робота v2 — только командами robot_*"}
@@ -1395,12 +1881,17 @@ class DeviceManager(BaseManager, ObservableMixin):
         if entry.protocol:
             protocol = self._load_protocol(entry.protocol)
 
-        driver = self._create_driver(factory, entry, protocol)
+        # Изменения входного словаря и записи реестра не меняют настройки работающего экземпляра.
+        driver = self._create_driver(factory, deepcopy(entry), protocol)
         with self._registry_lock:
             # Double-check: другой поток мог создать
             existing = self._drivers.get(entry.id)
             if existing is not None:
                 return existing
+            if self._entries.get(entry.id) is not entry or entry.id in self._removing:
+                raise RuntimeError("Запись изменилась во время сборки драйвера")
+            if isinstance(driver, BaseDeviceDriver) and driver.operations is not None:
+                self._ledgers[entry.id] = driver.operations.ledger
             self._drivers[entry.id] = driver
         return driver
 
@@ -1421,5 +1912,5 @@ class DeviceManager(BaseManager, ObservableMixin):
         """
         if self._store is None:
             return
-        with self._registry_lock:
-            self._store.save(list(self._entries.values()))
+        with self._store_lock:
+            self._store.save(self.snapshot_registry())

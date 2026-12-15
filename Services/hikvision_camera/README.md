@@ -1,5 +1,7 @@
 # hikvision_camera_module_2
 
+При открытии из хаба `HikvisionCamera.open(serial=...)` требует ровно одно совпадение в списке SDK и создаёт дескриптор по той же записи. Два одинаковых номера, пустой номер и отсутствие совпадения дают отказ. Вызов по индексу сохранён для прежних клиентов. В `DeviceInfo` физический номер возвращает `serial_number`. Старое поле `serial` у GigE по-прежнему содержит IP. Проверки с имитатором MVS находятся в [тесте хаба](../device_hub/tests/test_hikvision_identity.py).
+
 Рефакторинг модуля промышленной камеры Hikvision. Чистая архитектура на трёх слоях: SDK bindings → бизнес-логика → плагин для фреймворка.
 
 ---
@@ -134,23 +136,23 @@ processes:
       - plugin_class: hikvision_camera_module_2.plugin.plugin.HikvisionCameraPlugin
         plugin_name: hikvision_camera
         category: source
-        
+
         # Параметры камеры (из HikvisionCameraConfig)
         camera_id: 0
         camera_index: 0
-        
+
         # Разрешение и fps
         resolution_width: 1920
         resolution_height: 1080
         fps: 25
-        
+
         # Стартовые параметры
         exposure_time_us: 10000.0
         gain_db: 0.0
-        
+
         # Авто-старт при запуске процесса
         auto_start: true
-    
+
     # Направить кадры в процессор
     chain_targets: [processor]
 ```
@@ -247,12 +249,12 @@ class HikvisionCamera:
     close() -> None                         # закрыть камеру
     start_grabbing() -> bool                # начать захват
     stop_grabbing() -> None                 # остановить захват
-    
+
     # Захват и параметры
     capture_frame(timeout_ms: int) -> (np.ndarray | None, int)
     get_parameters() -> CameraParameters
     set_parameters(params: CameraParameters) -> bool
-    
+
     # Обратные вызовы (опционально)
     on_status: Callable[[str], None]        # для статусных сообщений
     on_error: Callable[[str], None]         # для ошибок
@@ -273,7 +275,7 @@ class DeviceInfo:
     model_name: str
     serial: str
     display_name: str
-    
+
     def to_dict(self) -> dict  # Dict at Boundary
 ```
 
@@ -284,14 +286,14 @@ class FrameConverter:
     @staticmethod
     def to_bgr(frame: np.ndarray, pixel_type: int) -> np.ndarray | None:
         """Конвертировать в BGR.
-        
+
         Поддерживает:
         - Bayer RG8/GR8/GB8/BG8 → BGR (через cv2.cvtColor)
         - Grayscale (Mono8) → BGR (копирование в 3 канала)
         - RGBA → BGR (отбросить alpha)
         - RGB → BGR (permute каналов)
         """
-    
+
     @staticmethod
     def resize(frame: np.ndarray, width: int, height: int) -> np.ndarray:
         """Изменить размер кадра (INTER_LINEAR)."""
@@ -302,7 +304,7 @@ class FrameConverter:
 ```python
 class HikvisionCameraPlugin(ProcessModulePlugin):
     """Source-плагин.
-    
+
     configure()    — создание HikvisionCamera из конфига
     start()        — start_grabbing() если auto_start
     produce()      → (frame: np.ndarray, metadata: dict)

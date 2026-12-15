@@ -46,6 +46,9 @@ class _ClockedTransport(FakeRobotTransport):
     def _event(self, text):
         if "CMD seq=" in text and "op=CVT_JOB" in text:
             self._number += 1
+            # Новый экземпляр симулятора снова начинает с 1. Сохраняем каждую выдачу.
+            with (self._dir / "issued.txt").open("a", encoding="utf-8") as issued:
+                issued.write(f"{os.getpid()} {text}\n")
             (self._dir / f"sent.{self._number}").touch()
         if "DONE seq=" in text and "op=CVT_JOB" in text:
             (self._dir / f"done.{self._number}").touch()
@@ -121,7 +124,10 @@ def _children(tmp_path, *, journal):
 
 
 @contextmanager
-def _line(tmp_path, monkeypatch, *, journal=True):
+def _line(tmp_path, monkeypatch, *, journal=True, pm_config=None):
+    manifest = tmp_path / "app.yaml"
+    if not manifest.exists():
+        manifest.write_text("name: simulation\npipeline: simulation.yaml\n", encoding="utf-8")
     for name in ("PAIR_PM_DIR", "MULTIPROCESS_LOG_DIR", "INSPECTOR_DATA_DIR"):
         monkeypatch.setenv(name, str(tmp_path))
     monkeypatch.delenv("BACKEND_CTL", raising=False)
@@ -133,10 +139,12 @@ def _line(tmp_path, monkeypatch, *, journal=True):
         shared_resources=srm,
         config={
             "initial_state": {"probe": True},
+            "manifest_path": str(manifest),
             "processes_config": children,
             "stop_process_timeout": 5.0,
             "shutdown_timeout": 12.0,
             "run_gate": True,
+            **(pm_config or {}),
         },
     )
     pm.attach_stop_budget(stop_budget(12.0))
@@ -170,7 +178,11 @@ def _windows(store):
 
 
 def _agreed(store, enabled):
-    owner, transfer, execution = _windows(store)
+    return _windows_agree(_windows(store), enabled)
+
+
+def _windows_agree(windows, enabled):
+    owner, transfer, execution = windows
     return (
         owner.get("enabled") is enabled
         and owner.get("ready_for_jobs") is enabled
@@ -366,3 +378,85 @@ def test_pm_loss_of_executor_blocks_layout(tmp_path, monkeypatch):
         assert not _windows(store)[0]["ready_for_jobs"]
         assert _wait_until(lambda: bool(store.get(_LAYOUT + ".outcome_fault", "")), 2), _windows(store)
         assert not (tmp_path / "sent.1").exists()
+
+
+@pytest.mark.parametrize(
+    "lost", [("station",), ("sorting",), ("sorting", "station")], ids=["devices", "layout", "both"]
+)
+def test_restart_either_side_without_double_occupancy(tmp_path, monkeypatch, lost):
+    """После захвата исход неизвестен. Перезапуск не должен разрешать ни повтор, ни новую выдачу."""
+    with _line(tmp_path, monkeypatch) as (pm, store):
+        old_token = _start(pm, store)
+        old_owner = _windows(store)[0]["owner"]
+        old_epoch = _windows(store)[2]["epoch"]
+        _feed_disc(pm, "М", 1)
+        assert _wait_until(lambda: (tmp_path / "sent.1").exists(), 4)
+        (admit,) = _commands(pm, 1)
+        assert admit["event"] == "admit"
+        assert store.get(_LAYOUT + ".cells") == "r.."
+        issued = (tmp_path / "issued.txt").read_bytes()
+        assert len(issued.splitlines()) == 1
+        for name in lost:
+            child = pm._process_registry.get_process_by_name(name)
+            child.kill()
+            child.join(5)
+            assert not child.is_alive()
+        if "station" not in lost:
+            assert _wait_until(lambda: not _windows(store)[2]["accepting"], 2), _windows(store)
+        if "sorting" not in lost:
+            assert _wait_until(lambda: store.get(_LAYOUT + ".cells") == "!..", 3), store.get(_LAYOUT)
+        for name in reversed(lost):
+            assert pm.restart_process(name)
+        if "sorting" in lost:
+            assert _wait_until(lambda: _windows(store)[0].get("owner") not in (None, old_owner), 12)
+        if "station" in lost:
+            assert _wait_until(lambda: _windows(store)[2].get("epoch") not in (None, old_epoch), 12)
+        assert _wait_until(lambda: store.get(_LAYOUT + ".recovery_required"), 5), store.get(_LAYOUT)
+        assert _wait_until(lambda: not _windows(store)[2]["accepting"], 3)
+        current = store.get(_LAYOUT)
+        assert current["hold_reason"] and not current["done"] and current["slots_filled"] == 0
+        assert not current["owner"][0]["ready_for_jobs"]
+        if "sorting" not in lost:
+            assert current["cells"] == "!.." and current["fault_job_id"] == admit["job_id"]
+        else:
+            assert _windows(store)[0]["run_token"] != old_token
+        _feed_disc(pm, "М", 2)
+        assert not pm._cmd_system_run_start()["success"]
+        assert (tmp_path / "issued.txt").read_bytes() == issued
+        assert not (tmp_path / "done.1").exists()
+        if "station" in lost:
+            assert _commands(pm, 1) == [admit]
+        # Задержавшаяся команда прежнего владельца с его действительным в прошлом
+        # токеном и следующим номером. Обычная защита от дубля здесь не поможет.
+        stale = dict(
+            device_id="rv2",
+            job_id=f"{old_owner}-2",
+            run_token=old_token,
+            char="И",
+            slot=1,
+            x_mm=300.0,
+            y_mm=-250.0,
+            place_x=450.0,
+            place_y=-300.0,
+            e_capture=0,
+        )
+        reply = pm.router_manager.request(
+            dict(
+                type="command",
+                command="robot_enqueue_job",
+                origin="line",
+                sender=pm.name,
+                targets=["station"],
+                data=stale,
+            ),
+            timeout=3,
+        )
+        result = reply["result"]
+        if "station" not in lost and result.get("error") == "preempted":
+            # Пережившая сбой станция может ещё закрывать очередь в ходе аварийной паузы.
+            # Тогда команда отклоняется исполнителем очереди до вызова драйвера.
+            assert result == {"success": False, "error": "preempted"}
+        else:
+            assert result.get("stage") == "refused" and result.get("reason_code") == "operation.not_admitted", reply
+        assert (tmp_path / "issued.txt").read_bytes() == issued
+        assert store.get(_LAYOUT + ".recovery_required")
