@@ -60,9 +60,9 @@
 - Task 0.12a: Клиенты порта читают токен — «до 1.0» [DONE 2026-11-22 — ветка refactor/observability-signal-contracts, a0aa28ae9…3815a5849; ревью стадии 5 APPROVED, раунд 2]
 - Task 0.12b: Порт закрыт без токена: сервер и поставка — «до 1.0» [DONE 2026-11-22 — ветка refactor/observability-signal-contracts, b250ae622…bcb9a63f1; ревью стадии 5 APPROVED, раунд 2]
 - Task 0.13: O-1, строка SF1, стенд — «до 1.0» [DONE 2026-11-22 — ветка refactor/observability-signal-contracts, f16e6dff8…f822a1e7c; стенд PASS 45, ревью стадии 5 APPROVED, раунд 2]
-- Task 0.14a: `state.get` отдаёт возраст и класс свежести (Б1) — «до 1.0» [PENDING] (поправка 11)
-- Task 0.14b: метка свежести у `devices.*` (Б1) — «до 1.0» [PENDING] (после 0.14a, журнала, серво)
-- Task 0.15: страница событий отличает «пусто» от «наблюдения нет» (Б2) — «до 1.0» [PENDING] (после журнала)
+- Task 0.14a: `state.get` отдаёт возраст и класс свежести [DONE 2026-12-14 — `8ad72a8d4`, 138 passed] [Приёмка](tasks/0.14a.result.md)
+- Task 0.14b: метка свежести `devices.*` и флаг MCP [IN PROGRESS] [Код принят в `3dae808f8`, остаётся живой стенд](tasks/0.14b.result.md)
+- Task 0.15: пустая страница и отсутствие наблюдения [IN PROGRESS] [Код принят в `50bd63bf0`, остаётся живой стенд](tasks/0.15.result.md)
 
 ### Phase 1: Срез 1 — отчёт о мощности
 
