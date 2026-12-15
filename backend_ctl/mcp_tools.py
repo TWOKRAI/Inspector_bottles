@@ -132,8 +132,31 @@ def _capabilities(drv: BackendDriver, args: Dict[str, Any]) -> Any:
     fmt = args.get("format") or "detailed"
     if fmt not in FORMATS:
         return {"success": False, "error": f"неизвестный format {fmt!r}: ожидаю один из {list(FORMATS)}"}
-    caps = drv.capabilities(**_kw_timeout(args))
     process = args.get("process")
+    commands_only = args.get("commands_only", False)
+    if not isinstance(commands_only, bool) or (
+        commands_only and (fmt != "concise" or not isinstance(process, str) or not process.strip())
+    ):
+        return {"success": False, "error": "commands_only требует format=concise и имя процесса"}
+    caps = drv.capabilities(**_kw_timeout(args))
+    if commands_only:
+        card = caps.processes.get(process)
+        if card is None:
+            return {"success": False, "error": "process_not_listed"}
+        if card.process != process:
+            return {"success": False, "error": "process_mismatch"}
+        valid = all(isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"] for c in card.commands)
+        return {
+            "success": True,
+            "format": "concise",
+            "ok": caps.ok,
+            "processes": {
+                process: {
+                    "ok": card.ok and not card.missing and valid,
+                    "commands": sorted(c["name"] for c in card.commands) if valid else [],
+                }
+            },
+        }
     if fmt == "concise":
         return render_concise(caps, process)
     if fmt == "help":
@@ -578,6 +601,10 @@ TOOLS: List[ToolSpec] = [
                     "description": "Формат ответа (по умолчанию detailed).",
                 },
                 "process": {"type": "string", "description": "Сузить свод до одного процесса. Опц."},
+                "commands_only": {
+                    "type": "boolean",
+                    "description": "С format=concise и process оставить только имена команд и признаки полноты.",
+                },
                 "timeout": _TIMEOUT,
             }
         ),
