@@ -29,15 +29,16 @@ __all__ = []
 class LostOutcomeLayout(line.WordLayoutPlugin):
     """После реальной выдачи симулятору доставить неопределённый исход через окно исполнителя."""
 
-    def receive_outcomes(self, role, value, **kwargs):
-        if role == "execution" and value:
-            value = deepcopy(value)
+    def _receive_windows(self, windows):
+        if windows.get("execution"):
+            value = deepcopy(windows["execution"])
+            windows = {**windows, "execution": value}
             for event in value[0]["events"]:
                 if event["stage"] == "sent":
                     event.update(stage="unknown", reason_code="operation.lost_done")
                     value[0]["active"] = []
                     break
-        super().receive_outcomes(role, value, **kwargs)
+        super()._receive_windows(windows)
 
 
 def test_unknown_blocks_start_after_ack(tmp_path, monkeypatch):

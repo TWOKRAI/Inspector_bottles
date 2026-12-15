@@ -89,6 +89,34 @@ def _make_self_router(name: str) -> Tuple[RouterManager, _LoopbackQueueRegistry,
     return router, qr, q_system
 
 
+def test_receive_reports_consumed_reply_only_on_the_receiving_thread():
+    router, _, incoming = _make_self_router("client")
+    responses = []
+
+    def on_response(reply):
+        responses.append((reply["result"], router.receive()))
+
+    try:
+        assert not router.last_receive_had_input
+        cid = router.request_async(
+            {"type": "command", "command": "probe", "targets": ["remote"], "sender": "client"},
+            on_response=on_response,
+            timeout=3.0,
+        )
+        assert cid
+        incoming.put({"type": "response", "request_id": cid, "result": 42, "success": True})
+        assert router.receive() == []
+        assert responses == [(42, [])] and router.last_receive_had_input
+        seen = []
+        other = threading.Thread(target=lambda: seen.append(router.last_receive_had_input))
+        other.start()
+        other.join(2)
+        assert seen == [False]
+        assert router.receive() == [] and not router.last_receive_had_input
+    finally:
+        router.shutdown()
+
+
 def _pump(router: RouterManager, stop: threading.Event) -> threading.Thread:
     """Фоновый приёмный цикл — как SystemThreads._message_processing_loop
     (используется ТОЛЬКО там, где тест намеренно терпим к нескольким

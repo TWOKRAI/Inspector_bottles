@@ -63,6 +63,54 @@ class TestQueueExistsInEveryProcess:
 
 
 class TestReceiverDrainsTheTailQueue:
+    def test_ready_without_input_backs_off_instead_of_spinning(self, monkeypatch):
+        import threading
+        from types import SimpleNamespace
+
+        from ..threads import system_threads
+
+        stop, calls, delays = threading.Event(), [], []
+
+        def receive(**kwargs):
+            calls.append(kwargs)
+            if len(calls) == 4:
+                stop.set()
+            return []
+
+        router = SimpleNamespace(receive=receive, wait_for_input=lambda *a, **kw: True)
+        threads = system_threads.SystemThreads(SimpleNamespace(router_manager=router))
+        monkeypatch.setattr(system_threads, "time", SimpleNamespace(sleep=delays.append))
+        threads._message_processing_loop(stop, threading.Event())
+        assert all(call["return_messages"] is False for call in calls)
+        assert delays == [0.01, 0.01]
+
+    def test_busy_pump_yields_and_empty_pump_backs_off(self, monkeypatch):
+        import threading
+        from types import SimpleNamespace
+
+        from ..threads import system_threads
+
+        stop, pause = threading.Event(), threading.Event()
+        batches = iter([[], [{"type": "command"}], [{"type": "event"}], [], [], [], [], [], [], []])
+        delays, handled = [], []
+
+        def wait(seconds):
+            delays.append(seconds)
+            if len(delays) == 10:
+                stop.set()
+
+        def receive(**kwargs):
+            router.last_receive_had_input = len(delays) == 3  # Только ответ на request.
+            return next(batches)
+
+        router = SimpleNamespace(receive=receive)
+        threads = system_threads.SystemThreads(SimpleNamespace(router_manager=router))
+        monkeypatch.setattr(system_threads, "time", SimpleNamespace(sleep=wait))
+        monkeypatch.setattr(threads, "_handle_message", lambda msg: handled.append(msg["type"]))
+        threads._message_processing_loop(stop, pause)
+        assert handled == ["command", "event"]
+        assert delays == [0.01, 0, 0, 0, 0.001, 0.002, 0.004, 0.008, 0.01, 0.01]
+
     def test_message_processor_polls_it(self):
         """Приёмный поток опрашивает класс хвоста наравне с system/state.
 

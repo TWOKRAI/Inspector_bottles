@@ -1582,6 +1582,7 @@ class TestDispatchCommand(unittest.TestCase):
 
     def _router_with_cm(self, cm):
         router = _make_router("rr_cmd")
+        self.addCleanup(router.shutdown)
         router.initialize()
         router.process = SimpleNamespace(command_manager=cm)
         router.reply_to_request = Mock()
@@ -1629,6 +1630,7 @@ class TestDispatchCommand(unittest.TestCase):
     def test_no_command_manager_falls_back(self):
         # Роутер без CommandManager (bare/тест) → event_dispatcher по ключу.
         router = _make_router("rr_nocm")
+        self.addCleanup(router.shutdown)
         router.initialize()
         router.process = None
         router.event_dispatcher.dispatch = Mock()

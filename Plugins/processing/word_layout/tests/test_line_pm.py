@@ -149,14 +149,22 @@ def _line(tmp_path, monkeypatch, *, journal=True, pm_config=None):
     )
     pm.attach_stop_budget(stop_budget(12.0))
     before = set(threading.enumerate())
+    feeders = {}
+
+    def remember_queues(generation):
+        for name in (*children, pm.name):
+            for kind, q in pm._process_queues_snapshot(name).items():
+                feeders[q] = (generation, name, kind)
+
     try:
         assert pm.initialize()
+        remember_queues("initial")
         yield pm, pm._state_store_manager.store
     finally:
         for i in range(1, 5):
             (tmp_path / f"go.{i}").touch()
         processes = [pm._process_registry.get_process_by_name(name) for name in children]
-        queues = [q for name in (*children, pm.name) for q in pm._process_queues_snapshot(name).values()]
+        remember_queues("final")
         pm.stop_process("sorting")
         srm._system_stop_event.set()
         pm.shutdown()
@@ -168,9 +176,16 @@ def _line(tmp_path, monkeypatch, *, journal=True, pm_config=None):
                 child.kill()
             child.join(5)
             assert not child.is_alive()
-        for q in queues:
+        for q in feeders:
             q.close()
-        assert _wait_until(lambda: not (set(threading.enumerate()) - before), 3)
+        assert _wait_until(lambda: not (set(threading.enumerate()) - before), 3), {
+            "threads": [t.name for t in set(threading.enumerate()) - before],
+            "queues": [
+                (label, q._thread.ident)
+                for q, label in feeders.items()
+                if getattr(q, "_thread", None) and q._thread.is_alive()
+            ],
+        }
 
 
 def _windows(store):

@@ -3,9 +3,7 @@
 **Slug:** `word-layout`
 **Статус:** DRAFT
 **Текущий этап** — Phase 5, [ORDER 0.5 и четыре задания](2026-11-28_foundation-hardening/stage-0.md).
-P6 влит. P5a и R2-A1d приняты 14.12.2026 в feat/r2-a1d-p5a. P5c принята в `96b989368`. [P5b принята в ветке](word-layout/tasks/P5b.result.md). [P7 принята в ветке](word-layout/tasks/P7.result.md) по [решению 41](queue/decisions.md). β11 открыта.
-
-P5b, P5c и P7 вошли в [поставку восстановления 15.12.2026](../docs/reports/2026-12-15_devices-recovery-checkpoint.md).
+P6 влит. P5a и R2-A1d приняты 14.12.2026 в feat/r2-a1d-p5a. P5b доступна. P7 требует решений владельца. β11 открыта.
 
 **Корректность детекта (важно):** в `hikvision_letter_robot` `center_crop` режет кадр по
 триггеру линии → `ml_inference` даёт ~1 предсказание на диск (без пауз между разными буквами).
@@ -155,17 +153,17 @@ Plugins/processing/word_layout/
   - **Files:** [P5a, состав изменений](word-layout/tasks/P5a.md#files) вместе с [R2-A1d](2026-11-28_foundation-hardening/proposals/R2-A1d.md).
   - **Acceptance:** два источника, отказ до драйвера, сим «МИР», доворот. Включает P8.
   - **Handoff:** reviewer (стадия 0, потоки) → tester (слепые REDS) → исполнитель → reviewer (потоки).
-- Task P5b: полная таблица, остановка при неизвестном исходе, сроки и прогресс [DONE 2026-12-14 — `da4f101cb`, приёмка в ветке](word-layout/tasks/P5b.result.md)
+- Task P5b: полная таблица, остановка при неизвестном исходе, сроки и прогресс [PENDING] (бриф APPROVED, пара принята)
   - **Files:** [P5b, состав изменений](word-layout/tasks/P5b.md#files).
   - **Acceptance:** девять DONE для β11, удержание при неопределённости, остановка линии.
   - **Handoff:** reviewer (стадия 0, потоки) → tester (слепые REDS) → исполнитель → reviewer (потоки).
-- Task P5c: приёмка α сводит диск и задание по ключу (А1, часть А6) [DONE 2026-12-14 — `96b989368`] ([проверки](../docs/reports/2026-12-14_device-outcomes.md))
+- Task P5c: приёмка α сводит диск и задание по ключу (А1, часть А6) [PENDING] (после P5a и R2-A1d)
   - **Level:** Middle+ · **Assignee:** developer · **Module contract:** impl-only
-  - **Files:** [Контракт и проверка P5c](word-layout/tasks/P5c.md), `scripts/alpha_sim/logic.py`, `Plugins/processing/word_layout/plugin.py`, `Plugins/processing/word_layout/tests/test_p3_disk_journal.py`, новый `scripts/alpha_sim/tests/test_alpha_key_pairing.py`.
+  - **Files:** `scripts/alpha_sim/logic.py`, `Plugins/processing/word_layout/plugin.py`, `Plugins/processing/word_layout/tests/test_p3_disk_journal.py`, новый `scripts/alpha_sim/tests/test_alpha_key_pairing.py`.
   - **Design:** P5c добавляет `job=<job_id>` в строку диска вместе с правкой `_TAKE_RE` и литералов P3; R2-A1d пишет в журнал обмена ПК пометку `# job=<job_id> cmd_seq=<n>` перед
     блоком `CVT_JOB` (слова на проводе не меняются); `logic.py` сводит строку диска → пометку → блок с тем же `CMD_SEQ`
     (`_CMD_SEQ_RE`, `logic.py:101-105`) вместо позиции (`:650-654`).
-  - **Acceptance:** журнал с потерянным вторым диском → пары остальных дисков верны. Проверено в `96b989368`.
+  - **Acceptance:** журнал с потерянным вторым диском → пары остальных дисков верны (сегодня — сдвиг и FAIL всех строк диска).
   - **Handoff:** developer(REDS first) -> reviewer · **Out of scope:** чтение через `backend_ctl` (P9).
 
 #### Потери, смена слова, α через `backend_ctl` (P6–P9)
@@ -182,7 +180,7 @@ Plugins/processing/word_layout/
     одна на потерю: если `health.report_error` сам пишет строку журнала, `log_warning` не добавлять (проверить на стадии 0).
   - **Handoff:** lead -> reviewer(stage 0, concurrency) -> tester(RED, blind) -> developer(GREEN, break-injection) -> reviewer
   - **Out of scope:** драйвер (R2-A1d).
-- Task P7: смена слова, геометрия, сброс и возврат ждут задания в пути [APPROVED в ветке] (раунд 6, решение 41)
+- Task P7: смена слова, геометрия, сброс и возврат ждут задания в пути [BLOCKED] (после P5b, проверка правок раунда 4 и решение владельца об очистке и поздней укладке)
   - **Files:** [P7, состав изменений](word-layout/tasks/P7.md#files).
   - **Acceptance:** сохранять последний запрос и удержание до сверки оператором.
   - **Handoff:** reviewer (стадия 0, потоки) → tester (слепые REDS) → исполнитель → reviewer (потоки).

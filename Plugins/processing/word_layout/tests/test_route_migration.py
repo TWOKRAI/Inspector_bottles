@@ -463,9 +463,9 @@ def test_transfer_worker_publishes_all_phases_without_a_new_frame():
     lock = threading.Lock()
     publisher_paused = threading.Event()
 
-    def get(path, default=None, **kwargs):
+    def get_many(paths, *, timeout):
         with lock:
-            return store.get(path, default)
+            return {path: store[path] for path in paths if path in store}
 
     def put(path, snapshot):
         with lock:
@@ -490,7 +490,7 @@ def test_transfer_worker_publishes_all_phases_without_a_new_frame():
                 )
 
     put("owner", line.progress.level(time.time()))
-    line.layout._state_proxy.get = line.rig.services.state_proxy.get = get
+    line.layout._state_proxy.get_many = line.rig.services.state_proxy.get_many = get_many
     line.layout._state_proxy.set = line.rig.services.state_proxy.set = put
     line.io._owner_path = "owner"
     stop = threading.Event()

@@ -105,11 +105,7 @@ class JobProgress:
         if self.migration:
             self._check_sources(now)
         if self.token and not self._both(now):
-            self.block("window.stale")
-            # К концу такта обработаны оба доступных окна. У оставшихся ключей нет
-            # подтверждения исхода. Поздний результат попадёт только в сведения для сверки.
-            if assembler is not None and self.pending:
-                self._hold_keys(assembler, list(self.pending), "window.stale")
+            self._lose_feedback(assembler)
         if self.arm and not self.blocked:
             if self._admitted(now):
                 self._start_deadline = 0.0
@@ -157,7 +153,16 @@ class JobProgress:
             self.headers.clear()
 
     def _both(self, now: float) -> bool:
-        return len(self.headers) == 2 and all(0 <= now - h["ts"] <= 0.4 for h in self.headers.values())
+        return all(
+            role in self.headers and not self.source_changed(role) and 0 <= now - self.headers[role]["ts"] <= 0.4
+            for role in self.cursors
+        )
+
+    def feedback_remaining(self, now: float) -> float:
+        """Остаток допуска по более старому из подтверждённых окон."""
+        if self.blocked or not self.token or not self._both(now):
+            return 0.0
+        return min(h["ts"] for h in self.headers.values()) + 0.4 - now
 
     def idle_sources(self, now: float) -> bool:
         return (
@@ -231,7 +236,7 @@ class JobProgress:
         )
 
     def _check_sources(self, now: float) -> None:
-        if not self._both(now) or any(self.source_changed(role) for role in self.cursors):
+        if not self._both(now):
             self.block("window.stale")
 
     def begin_migration(self, change_id: str, now: float) -> dict | None:
@@ -243,11 +248,7 @@ class JobProgress:
             if self.blocked:
                 return None
         if self.migration is None:
-            if (
-                not self._admitted(now)
-                or any(self.source_changed(role) for role in self.cursors)
-                or (self._committed and self._committed[0] == change_id)
-            ):
+            if not self._admitted(now) or (self._committed and self._committed[0] == change_id):
                 return None
             self.migration = _Migration(
                 change_id, self.arm, self.token, tuple(self.pending), {role: c.rev for role, c in self.cursors.items()}
@@ -270,6 +271,7 @@ class JobProgress:
         if m is None and self._committed == (change_id, self.arm):
             return {
                 "phase": "committed",
+                "arm": self.arm,
                 "drained": False,
                 "paused": False,
                 "ready": self.ready(now),
@@ -582,6 +584,21 @@ class JobProgress:
         else:
             proven = {k for k, p in self.pending.items() if p.accepted or p.sent}
         self._hold_keys(assembler, [key for key in self.pending if key not in proven], "window.gap")
+
+    def _lose_feedback(self, assembler: WordAssembler | None) -> None:
+        self.block("window.stale")
+        if assembler is not None:
+            self._hold_keys(assembler, list(self.pending), "window.stale")
+
+    def receive_snapshot(self, windows: dict[str, list | None], assembler: WordAssembler | None, now: float) -> None:
+        """Истёкший допуск не возобновляется, но финалы в полученном снимке ещё доказуемы."""
+        expired = bool(self.token) and not self._both(now)
+        # Факты исполнения имеют приоритет над пропуском в окне передачи.
+        for role in ("execution", "transfer"):
+            if role in windows or self.source_changed(role):
+                self.receive(role, windows.get(role), assembler, now)
+        if expired:
+            self._lose_feedback(assembler)
 
     def receive(self, role: str, value: list | None, assembler: WordAssembler | None, now: float):
         """Старый заголовок никогда не переносит задание на следующий запуск."""
