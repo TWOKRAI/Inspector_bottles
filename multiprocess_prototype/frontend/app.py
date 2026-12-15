@@ -69,15 +69,12 @@ def _load_boot_topology(manifest: Any, warn: "Callable[[str], None]") -> tuple[d
     (в т.ч. битый фрагмент фундамента) -> ``({}, None)``: редактор пуст, базы для рецепта нет (иначе Save
     сверялся бы с ревизией рецепта, которого редактор не держит).
     """
-    import yaml
-
     try:
-        from multiprocess_prototype.backend.launch import merge_topologies, unwrap_recipe
+        from multiprocess_prototype.backend.launch import compose_recipe_topology
 
         topology, rev = _read_boot_recipe(manifest.pipeline)
-        for fragment in manifest.base:
-            base_dict = unwrap_recipe(yaml.safe_load(fragment.read_text(encoding="utf-8")) or {})
-            topology = merge_topologies(base_dict, topology)
+        bases = tuple(_read_boot_recipe(fragment)[0] for fragment in manifest.base)
+        topology = compose_recipe_topology(topology, bases)
     except Exception as e:
         warn(f"Не удалось загрузить topology: {e}")
         return {}, None
@@ -152,7 +149,12 @@ def _save_active_topology(session: "TopologySession", recipes: Any, topology_rep
     topo = topology_repo.load().to_dict()
     try:
         new_rev = save_editor_topology_to_recipe(
-            recipes, slug, topo, expected_rev=session.base_rev_for(slug), foundation=session.foundation_names
+            recipes,
+            slug,
+            topo,
+            expected_rev=session.base_rev_for(slug),
+            foundation=session.foundation_names,
+            resolve_topology=session.resolve_recipe_topology,
         )
     except RecipeConflict:
         raise RuntimeError("Рецепт изменён снаружи — перезагрузите его") from None
@@ -286,6 +288,13 @@ def run_gui(process: "GuiProcess") -> None:
     from multiprocess_prototype.main import PROJECT_ROOT, resolve_manifest_path
 
     _manifest = load_manifest(resolve_manifest_path())
+    from multiprocess_prototype.backend.launch import compose_recipe_topology
+
+    def resolve_recipe_topology(recipe: dict) -> dict:
+        base = tuple(_read_boot_recipe(fragment)[0] for fragment in _manifest.base)
+        presentation = _read_boot_recipe(_manifest.presentation)[0] if _manifest.presentation else None
+        return compose_recipe_topology(recipe, base, presentation)
+
     if _manifest.styles is None:
         # Ф2 T2.3: styles — опциональный презентационный концерн (headless-бэкенд его
         # не читает и не дефолтит на frontend/styles/...). GUI без стилей — не тихий
@@ -644,7 +653,7 @@ def run_gui(process: "GuiProcess") -> None:
             state_proxy=None,  # GUI-процесс не имеет StateProxy
             logger=None,
             # Тот же класс хука, что у хаба (orchestrator.py): одна каноническая форма рецепта (design.md §10 п. 1).
-            format_hook=InspectorRecipeFormatHook(),
+            format_hook=InspectorRecipeFormatHook(resolve_recipe_topology),
         )
         _recipe_adapter = RecipeStateAdapter(
             recipe_manager=_recipe_manager,
@@ -783,7 +792,7 @@ def run_gui(process: "GuiProcess") -> None:
 
     # C-30 (Task 1.11): сессия создаётся ДО deps — один объект идёт и в AppServices
     # (Дисплеи пишут рецепт с её базой), и во вкладки (RuntimeDeps ниже).
-    topology_session = TopologySession()
+    topology_session = TopologySession(resolve_recipe_topology)
 
     _services_deps = AppServicesDeps(
         event_bus=event_bus,
@@ -1093,7 +1102,7 @@ def _setup_bridge_callbacks(
     ``bindings`` вне ``running`` вместо кадра плашка, в ``running`` кадр, снятый до входа в
     ``running``, не показывается. ``bindings is None`` — этого правила нет.
     """
-    from .state.bindings import DELETED
+    from .state.bindings import DELETED, read_leaf
     from .widgets.image_panel.recipe_displays import (
         DEFAULT_FPS_LIMIT,
         PLATE_WAIT,
@@ -1254,7 +1263,15 @@ def _setup_bridge_callbacks(
             "title": _display_titles.get(display_id, display_id),
             **{name: source.get(name) for name in ("number", "address", "serial", "process")},
         }
-        status = plate_status(None, youngest)
+        # Насос вызывает нас между пачками дельт. Читаем текущие листья из общей
+        # модели, без нового кэша, второго подписчика и обращения к камере.
+        process_name, _, plugin_name = source["source"].partition(".")
+        link_state = lost_for_s = None
+        if process_name and plugin_name and "." not in plugin_name:
+            path = f"processes.{process_name}.state.plugins.{plugin_name}.link"
+            link_state = read_leaf(bindings, f"{path}.state")
+            lost_for_s = read_leaf(bindings, f"{path}.lost_for_s")
+        status = plate_status(link_state, youngest, lost_for_s=lost_for_s)
         image_panel.show_no_signal(display_id, plate_text(source.get("template") or "", fields) + "\n" + status)
 
     process._frame_pump = FramePump(

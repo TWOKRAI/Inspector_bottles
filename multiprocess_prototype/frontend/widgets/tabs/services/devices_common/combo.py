@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .link_indicator import CONN_PATTERN, LinkIndicator, connection_id, current_indicator, indicator
 from .presenter import DevicesPresenter
 
 logger = get_std_logger(__name__)
@@ -64,10 +65,7 @@ class DeviceComboController:
 
         # Локальный кэш реестра {device_id: entry_dict}
         self._registry: dict[str, dict] = {}
-        # Подписки на conn-состояние {device_id: BindingHandle}
-        self._conn_handles: dict[str, Any] = {}
-        # Текущие conn-статусы {device_id: str}
-        self._conn_states: dict[str, str] = {}
+        self._rows: dict[str, int] = {}
 
         # Строим виджет
         self._widget = QWidget()
@@ -116,10 +114,8 @@ class DeviceComboController:
                 self._on_registry_delta,
                 owner=self._widget,
             )
-        # Также подписка на conn-состояние
-        if self._bindings is not None and hasattr(self._bindings, "bind_fanout"):
             self._bindings.bind_fanout(
-                "devices.state.*.conn",
+                CONN_PATTERN,
                 self._on_conn_delta,
                 owner=self._widget,
             )
@@ -168,21 +164,17 @@ class DeviceComboController:
 
     def _on_conn_delta(self, path: str, value: Any) -> None:
         """Callback от bind_fanout("devices.state.*.conn"): conn-статус."""
-        # path = "devices.state.<id>.conn", value = {"conn": "connected"|...} or str
-        parts = path.split(".")
-        if len(parts) < 4:
+        dev_id = connection_id(path)
+        if not dev_id or dev_id not in self._rows:
             return
-        dev_id = parts[2]
-        if dev_id not in self._registry:
-            return
-        if isinstance(value, dict):
-            conn = value.get("conn", "?")
-        elif isinstance(value, str):
-            conn = value
-        else:
-            conn = str(value)
-        self._conn_states[dev_id] = str(conn)
-        self._rebuild_combo()
+        row = self._rows[dev_id]
+        label = self._label(dev_id, indicator(value))
+        if self._combo.itemText(row) != label:
+            self._combo.setItemText(row, label)
+
+    def _label(self, dev_id: str, status: LinkIndicator) -> str:
+        name = self._registry[dev_id].get("name", dev_id)
+        return f"{name} ({dev_id}) [{status.label}]"
 
     # ------------------------------------------------------------------ #
     # Pull-запрос (fallback)
@@ -206,10 +198,10 @@ class DeviceComboController:
         prev = self._combo.currentData()
         self._combo.blockSignals(True)
         self._combo.clear()
-        for dev_id, entry in sorted(self._registry.items()):
-            name = entry.get("name", dev_id)
-            conn = self._conn_states.get(dev_id, "?")
-            label = f"{name} ({dev_id}) [{conn}]"
+        self._rows.clear()
+        for dev_id in sorted(self._registry):
+            self._rows[dev_id] = self._combo.count()
+            label = self._label(dev_id, current_indicator(self._bindings, dev_id))
             self._combo.addItem(label, dev_id)
         # Восстановить выбор
         if prev:

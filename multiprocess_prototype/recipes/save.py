@@ -39,6 +39,7 @@ Stability: lite
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import ValidationError
@@ -302,6 +303,7 @@ def save_editor_topology_to_recipe(
     locked_nodes: list[str] | None = None,
     expected_rev: str | None = None,
     foundation: frozenset[str] = frozenset(),
+    resolve_topology: Callable[[dict], dict] | None = None,
 ) -> str:
     """Единая последовательность записи графа редактора в рецепт: read_canonical → adapt → validate → save_raw.
 
@@ -343,6 +345,7 @@ def save_editor_topology_to_recipe(
             ревизии текущего чтения (в т.ч. пустая строка) → ``RecipeConflict`` до проверки содержимого.
         foundation: имена процессов фундамента (``TopologySession.foundation_names``); пусто — правило владения
             ничего не делает (вызывающий без сессии).
+        resolve_topology: сборка полной топологии из канона и настроек приложения для валидации.
 
     Returns:
         ``rev`` единственной записи.
@@ -386,8 +389,9 @@ def save_editor_topology_to_recipe(
         after = topology_to_canonical(topology, doc)
         from .devices_sync import validate_operation_routes
 
-        validate_operation_routes(after)
-        validate_recipe_blueprint(after.get("blueprint", {}))
+        effective = resolve_topology(after) if resolve_topology is not None else after.get("blueprint", {})
+        validate_operation_routes(after, effective)
+        validate_recipe_blueprint(effective)
     except ValidationError as exc:
         raise RecipeValidationError(_validation_messages(exc)) from None
     _validate_display_refs(after)

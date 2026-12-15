@@ -19,6 +19,7 @@ Qt-free: хук живёт на хабе.
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from typing import Any
 
 from multiprocess_framework.modules.recipe.detect import has_top_level_blueprint
@@ -30,6 +31,9 @@ from multiprocess_prototype.recipes.save import RecipeValidationError, validate_
 
 class InspectorRecipeFormatHook:
     """Формат рецепта Inspector: миграции → валидация → развёртка в топологию."""
+
+    def __init__(self, resolve_topology: Callable[[dict], dict] | None = None) -> None:
+        self._resolve_topology = resolve_topology
 
     def normalize(self, body: dict) -> dict:
         if has_top_level_blueprint(body):
@@ -51,8 +55,9 @@ class InspectorRecipeFormatHook:
         try:
             from multiprocess_prototype.recipes.devices_sync import validate_operation_routes
 
-            validate_operation_routes(body)
-            validate_recipe_blueprint(target)
+            effective = self._resolve_topology(body) if self._resolve_topology is not None else target
+            validate_operation_routes(body, effective)
+            validate_recipe_blueprint(effective)
         except RecipeValidationError as exc:
             return [{"path": exc.path or prefix, "message": str(msg)} for msg in exc.errors]
         except Exception as exc:  # noqa: BLE001 — pydantic ValidationError и пр.: контракт «не бросать»

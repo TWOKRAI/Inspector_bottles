@@ -248,6 +248,17 @@ class FullReplacePlanner(BaseManager, ObservableMixin):
         )
         return {"has_changes": True}
 
+    def check_device_change(self, blueprint: dict, deployed: dict[str, dict], hub: str) -> dict:
+        """Сверить весь граф процессов после сборки и вернуть конфиг хаба."""
+        desired = self._proc_dicts_fn(blueprint)
+        if desired.keys() != deployed.keys():
+            raise RuntimeError("Для изменения состава процессов требуется остановка")
+        for name, config in desired.items():
+            compare = _without_device_settings if name == hub else _canonicalize_proc_dict_for_comparison
+            if not recipe_values_equal(compare(config), compare(deployed[name])):
+                raise RuntimeError(f"Изменение конфигурации процесса {name!r} требует остановки")
+        return desired[hub]
+
     def commands(self, diff_result: dict, desired: dict) -> list[dict]:
         """Сгенерировать 5-фазный список команд для полной замены.
 

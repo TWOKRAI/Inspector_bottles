@@ -115,6 +115,10 @@ class TestProbe:
         page._on_check()
         page._on_conn_delta("devices.state.robot_x.conn", {"conn": "connected"})
         assert "связь есть" in page._status.text()
+        page._on_conn_delta("devices.state.robot_x.conn", {"conn": "failed"})
+        page._on_conn_delta("devices.state.robot_y.conn", {"conn": "connected"})
+        assert page._status.text() == "✕ попытки исчерпаны"
+        assert "red" in page._status.styleSheet()
 
 
 class TestCommit:

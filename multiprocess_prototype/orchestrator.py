@@ -26,6 +26,7 @@ from pathlib import Path
 from multiprocess_framework.modules.app_module.orchestrator import GenericProcessManagerApp
 
 from multiprocess_prototype.backend.orchestrator_hooks import (
+    admit_hot_topology,
     apply_topology_with_display_reload,
     configure_topology_engine,
     recipe_topology_for_switch,
@@ -48,6 +49,9 @@ class ProcessManagerProcessApp(GenericProcessManagerApp):
     def _configure_runtime(self) -> None:
         """Runtime-хук: сконфигурировать прототипный topology-engine (после base-init)."""
         configure_topology_engine(self)
+
+    def _admit_hot_topology(self, recipe: dict, hub: str):
+        return admit_hot_topology(self, recipe, hub)
 
     def _setup_state_store(self) -> None:
         """Стор базы + зеркало прогресса в заставку загрузки (Task 2.6; без порта в env — ничего)."""
@@ -101,17 +105,31 @@ class ProcessManagerProcessApp(GenericProcessManagerApp):
             timeout=device_change.get("timeout_s", 10.0),
             request_timeout=device_change.get("request_timeout_s", 0.6),
             resolve_topology=lambda recipe: recipe_topology_for_switch(self, recipe),
+            admit_hot=self._admit_hot_topology,
         )
-        if self._device_changes.prevents_start() and not self._run_gate:
-            # Без гейта событие уже выставлено конструктором PM. Дети ещё не созданы.
+        processes = self.get_config("processes_config") or {}
+        restored = self._device_changes.restore_hot_configuration(processes)
+        if restored is not processes:
+            self.update_config("processes_config", restored)
+        if self._device_changes.requires_manual_start():
+            # Восстановление требует отдельного START даже после следующего холодного запуска.
             self._run_event.clear()
             self._run_gate = True
-            self._log_warning("Незавершённая смена устройств. Работа удержана до сверки.")
+            self._run_autostart = type(self._run_autostart)(False)
+            self._log_warning("Восстановление смены устройств требует ручного пуска.")
         self.command_manager.register_command(
             "device_change.get",
             self._device_changes.get,
             metadata={"description": "Подтверждённое решение о смене настроек хаба"},
             tags=["system"],
+        )
+        self.command_manager.register_command(
+            "device_change.reconcile",
+            self._device_changes.reconcile,
+            metadata={"description": "Сверить холодное удержание после смены устройств"},
+            tags=["system"],
+            executor="pm-lifecycle-submit",
+            targets="all",
         )
         self._register_service_commands()
         if not manifest_path:
@@ -210,7 +228,7 @@ def build_recipe_service(pm, manifest_path: Path):
 
     return RecipeService(
         recipes_dir=recipes_dir,
-        hook=InspectorRecipeFormatHook(),
+        hook=InspectorRecipeFormatHook(lambda recipe: recipe_topology_for_switch(pm, recipe)),
         apply_topology=pm._cmd_topology_apply,
         persist_active=persist_active,
         read_active=read_active,

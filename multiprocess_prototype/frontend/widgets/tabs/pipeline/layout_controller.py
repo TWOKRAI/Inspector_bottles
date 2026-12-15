@@ -477,6 +477,7 @@ class LayoutController:
                 locked_nodes=sorted(self._locked_nodes),
                 expected_rev=session.base_rev_for(active_slug) if session is not None else None,
                 foundation=session.foundation_names if session is not None else frozenset(),
+                resolve_topology=session.resolve_recipe_topology if session is not None else None,
             )
             if session is not None:
                 session.rebase(active_slug, new_rev)

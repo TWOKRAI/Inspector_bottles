@@ -2,7 +2,28 @@
 
 from __future__ import annotations
 
-__all__ = ["generations", "verify_hub", "confirmed"]
+from dataclasses import dataclass
+
+__all__ = ["HotTopology", "hub_plugin_entry", "generations", "verify_hub", "confirmed"]
+
+
+@dataclass(frozen=True)
+class HotTopology:
+    """Подтверждённая конфигурация для допуска на работающей линии."""
+
+    processes: tuple[str, ...]
+    devices: list[dict]
+    origin: str
+    routes: dict[str, str]
+    previous_revision: str | None = None
+
+
+def hub_plugin_entry(config: dict | None) -> dict:
+    plugins = (config or {}).get("config", {}).get("plugins", ())
+    hubs = [plugin for plugin in plugins if plugin.get("plugin_name") == "device_hub"]
+    if len(hubs) != 1:
+        raise RuntimeError("Конфигурация хаба не подтверждена")
+    return hubs[0]
 
 
 def generations(pm, addresses) -> dict:

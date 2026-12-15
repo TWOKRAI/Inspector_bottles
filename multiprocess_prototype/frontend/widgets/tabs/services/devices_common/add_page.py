@@ -30,15 +30,8 @@ from PySide6.QtWidgets import (
 )
 
 from .device_form import DeviceFormWidget
+from .link_indicator import CONN_PATTERN, connection_id, indicator
 from .recipe_devices import RecipeDevicesError
-
-_CONN_TEXT = {
-    "connected": ("● связь есть", "color: green;"),
-    "connecting": ("◌ подключение…", "color: orange;"),
-    "disconnecting": ("◌ отключение…", "color: orange;"),
-    "disconnected": ("○ нет связи", "color: gray;"),
-    "error": ("✕ ошибка связи", "color: red;"),
-}
 
 _PROBE_ORIGIN = "probe"
 
@@ -111,7 +104,7 @@ class AddDevicePage(QWidget):
         self._set_buttons_enabled(False)
 
         if bindings is not None and hasattr(bindings, "bind_fanout"):
-            bindings.bind_fanout("devices.state.*.conn", self._on_conn_delta, owner=self)
+            bindings.bind_fanout(CONN_PATTERN, self._on_conn_delta, owner=self)
 
         # Загрузить протоколы → robot-устройства → построить форму
         self._presenter.device_protocols(self._kind, self._on_protocols)
@@ -150,7 +143,7 @@ class AddDevicePage(QWidget):
         if self._probe_id and self._probe_id != dev_id:
             self._presenter.device_remove(self._probe_id)
         self._probe_id = dev_id
-        self._set_status("Подключение…", "connecting")
+        self._set_status_conn("connecting")
         # Пробный upsert (origin=probe, НЕ в рецепт) → connect
         self._presenter.device_upsert(
             {**entry, "origin": _PROBE_ORIGIN},
@@ -158,11 +151,9 @@ class AddDevicePage(QWidget):
         )
 
     def _on_conn_delta(self, path: str, value: Any) -> None:
-        parts = path.split(".")
-        if len(parts) < 4 or parts[2] != self._probe_id:
+        if not self._probe_id or connection_id(path) != self._probe_id:
             return
-        conn = value.get("conn", "?") if isinstance(value, dict) else value
-        self._set_status_conn(str(conn))
+        self._set_status_conn(value)
 
     # ------------------------------------------------------------------ #
     # Сохранение / отмена
@@ -223,13 +214,14 @@ class AddDevicePage(QWidget):
 
     def _set_status(self, text: str, level: str | None) -> None:
         self._status.setText(text)
-        color = {"error": "color: red;", "connecting": "color: orange;"}.get(level or "", "color: gray;")
+        color = "color: red;" if level == "error" else "color: gray;"
         self._status.setStyleSheet(color)
 
-    def _set_status_conn(self, conn: str) -> None:
-        text, style = _CONN_TEXT.get(conn, (f"? {conn}", "color: gray;"))
-        self._status.setText(text)
-        self._status.setStyleSheet(style)
+    def _set_status_conn(self, value: object) -> None:
+        status = indicator(value)
+        if self._status.text() != status.label:
+            self._status.setText(status.label)
+            self._status.setStyleSheet(f"color: {status.color};")
 
 
 __all__ = ["AddDevicePage"]

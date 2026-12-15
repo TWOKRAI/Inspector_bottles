@@ -414,7 +414,9 @@ class RecipesPresenter:
         try:
             candidate, rev = self._store.read_raw_with_rev(target_slug)
             if isinstance(candidate, dict):
-                validate_operation_routes(candidate)
+                session = self._topology_session
+                resolve = session.resolve_recipe_topology if session is not None else None
+                validate_operation_routes(candidate, resolve(candidate) if resolve is not None else None)
             previous = self._store.get_active()
         except (ValueError, OSError) as exc:
             self._view.show_error(str(exc))
@@ -564,6 +566,7 @@ class RecipesPresenter:
                 topo,
                 expected_rev=session.base_rev_for(target_slug) if session is not None else None,
                 foundation=session.foundation_names if session is not None else frozenset(),
+                resolve_topology=session.resolve_recipe_topology if session is not None else None,
             )
             # RS-4: граф записан в рецепт-файл → снять dirty (diverged держится, если был:
             # запись в файл живую систему не тронула).

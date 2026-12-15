@@ -176,9 +176,11 @@ def test_real_bindings_replay_delete_and_replacement(qtbot, replay):
     assert p.stack.router.blocking_requests == []
     patterns = [m["data"]["pattern"] for m in p.stack.router.async_subscribes]
     assert "*.conditions.*" in patterns or "devices.conditions.*" in patterns
-    p.publish("devices", "r1", None)
-    assert p.buttons() == []
-    p.publish("devices", "r1", [_entry(command="new_action", label="Новый")])
+    old_button = p.button()
+    with qtbot.waitSignal(old_button.destroyed, timeout=1000):
+        p.publish("devices", "r1", None)
+        assert p.buttons() == []
+        p.publish("devices", "r1", [_entry(command="new_action", label="Новый")])
     assert p.button().text() == "Новый"
     assert not p.commands.calls
     p.button().click()

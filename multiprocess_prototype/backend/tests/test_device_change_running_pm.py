@@ -3,17 +3,42 @@
 from __future__ import annotations
 
 import threading
+from copy import deepcopy
 from uuid import uuid4
 
 import pytest
 
-from multiprocess_framework.modules.base_manager import open_scope
+from multiprocess_framework.modules.app_module.store import ManifestStore
+from multiprocess_framework.modules.process_module.plugins import PluginRegistry, Port, ProcessModulePlugin
 from multiprocess_framework.modules.state_store_module.tests.test_resync_starvation_acceptance import _wait_until
+from multiprocess_prototype.backend.assembly import BlueprintAssembler, FullReplacePlanner
+from multiprocess_prototype.backend.assembly.assembler import topology_structure
+from multiprocess_prototype.recipes.devices_sync import inject_recipe_devices
 from Plugins.processing.word_layout.tests import test_line_pm as line
 
 from . import test_device_change_pm as paused
 
 __all__ = []
+
+_STAND_MIGRATE = "stand.device_change.migrate"
+
+
+class StandProcessManager(paused.ProcessManagerProcessApp):
+    """Испытательный вход использует тот же исполнитель, что команды жизненного цикла PM."""
+
+    def _register_builtin_commands(self):
+        super()._register_builtin_commands()
+        self.command_manager.register_command(
+            _STAND_MIGRATE,
+            self._cmd_stand_migrate,
+            executor="pm-lifecycle-submit",
+            targets="all",
+        )
+
+    def _cmd_stand_migrate(self, data):
+        return self._device_changes.migrate(
+            data["blueprint"], change_id=data["change_id"], expected_revision=data["expected_revision"]
+        )
 
 
 def _migration(plugin, data, *, sender=False):
@@ -68,6 +93,58 @@ class ProbeHub(paused.ChangeProbeHub):
         return reply
 
 
+class StandPredictions(ProcessModulePlugin):
+    name = "stand_predictions"
+    outputs = [Port(name="predictions", dtype="list[dict]", shape="N")]
+
+    def configure(self, ctx):
+        pass
+
+    def process(self, item):
+        return item
+
+
+@pytest.fixture
+def stand_recipe(tmp_path, monkeypatch, scenario):
+    from multiprocess_prototype.backend.launch import compose_recipe_topology, resolve_log_dir_root
+
+    registry = PluginRegistry.snapshot()
+    try:
+        PluginRegistry.register(StandPredictions.name, StandPredictions)
+        monkeypatch.setattr(line, "WordLayoutPlugin", ProbeLayout)
+        monkeypatch.setattr(line, "RobotIoPlugin", ProbeSender)
+        monkeypatch.setattr(paused, "ChangeProbeHub", ProbeHub)
+        target = paused._simulation(tmp_path, monkeypatch)
+        monkeypatch.setattr(line, "GenericProcessManagerApp", StandProcessManager)
+        sorting, station = target.pop("processes")
+        sorting["plugins"].insert(0, line._plugin(StandPredictions, StandPredictions.name))
+        station["executors"] = line._children(tmp_path, journal=False)["station"]["config"]["executors"]
+        target["blueprint"] = {"processes": [sorting, station], "wires": []}
+        pm_config = {
+            "sys_config": dict(discovery=dict(auto_discover=False), system=dict(log_dir=str(tmp_path))),
+        }
+        if scenario == "normal":
+            target["blueprint"] = {"processes": [sorting], "wires": []}
+            pm_config["base_topologies"] = [{"processes": [station], "wires": []}]
+
+        topology = compose_recipe_topology(target, pm_config.get("base_topologies", ()))
+        pm_config["applied_topology_structure"] = topology_structure(topology)
+        old_devices = deepcopy(target["devices"])
+        old_devices[0]["params"]["servo_off_running"] = "warning"
+        initial = inject_recipe_devices(topology, old_devices, "stand_old")
+        manifest_path = tmp_path / "app.yaml"
+        manifest_path.write_text("name: simulation\npipeline: simulation.yaml\n", encoding="utf-8")
+        assembler = BlueprintAssembler(
+            {},
+            log_dir=resolve_log_dir_root(str(tmp_path)),
+            recipe_path=str(ManifestStore(manifest_path).load().pipeline),
+        )
+        pm_config["processes_config"] = assembler.assemble(initial)
+        yield target, pm_config
+    finally:
+        PluginRegistry.restore(registry)
+
+
 def _frozen(store, change_id, token):
     owner, transfer, _ = line._windows(store)
     return (
@@ -82,8 +159,8 @@ def _progress(pm, store):
     owner, transfer, execution = line._windows(store)
     return (
         pm._run_detail_snapshot(),
-        store.get("system.device_change"),
-        store.get(line._LAYOUT + ".outcome_fault"),
+        store.get("system.device_change", None),
+        store.get(line._LAYOUT + ".outcome_fault", None),
         owner,
         transfer,
         execution,
@@ -149,37 +226,81 @@ class _Replies:
         assert any(reply.get("result", {}).get("value", {}).get("phase") == "committed" for reply in self.statuses)
 
 
+def _check_topology_rejections(pm, store, tmp_path, monkeypatch, target, token, revision, generation):
+    layout_change = deepcopy(target)
+    layout = next(p for p in layout_change["blueprint"]["processes"][0]["plugins"] if p["plugin_name"] == "word_layout")
+    layout["config"]["first_y"] -= 10
+    process_change = deepcopy(target)
+    process_change["blueprint"]["processes"].append(
+        dict(process_name="observer", plugins=[line._plugin(StandPredictions, StandPredictions.name)])
+    )
+    wire_change = deepcopy(target)
+    wire_change["blueprint"]["wires"] = [
+        {"source": "sorting.stand_predictions.predictions", "target": "sorting.word_layout.predictions"}
+    ]
+    build = pm._full_replace_planner._proc_dicts_fn
+    assert build(wire_change) == build(target)
+    request = pm.router_manager.request
+    migration_requests = []
+
+    def observe(message, *args, **kwargs):
+        if message.get("command") in {"layout_migration", "io_migration", "hub_migration", "device_list"}:
+            migration_requests.append(message)
+        return request(message, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pm.router_manager, "request", observe)
+        for candidate, reason in (
+            (layout_change, "'sorting'"),
+            (process_change, "состава процессов"),
+            (wire_change, "Изменение связей"),
+            (target, "созданных во время работы"),
+        ):
+            replies = []
+            data = dict(blueprint=candidate, change_id=uuid4().hex, expected_revision=revision)
+            with patch.context() as topology_patch:
+                if candidate is target:
+                    wire = dict(source_process="sorting", target_process="station", status="active")
+                    topology_patch.setitem(pm._active_wires, "stand-runtime-wire", wire)
+                pm.command_manager.handle_command({"command": _STAND_MIGRATE, "data": data}, reply=replies.append)
+                assert _wait_until(lambda: bool(replies), 4), _progress(pm, store)
+            assert not replies[0]["success"] and replies[0]["error"] == "device_change", replies
+            assert reason in replies[0]["message"], replies
+            assert not migration_requests, migration_requests
+            assert line._agreed(store, True), _progress(pm, store)
+            assert line._windows(store)[0]["run_token"] == token
+            assert store.get(line._LAYOUT + ".slots_state") == "rrr" and not (tmp_path / "sent.2").exists()
+            assert paused._check_device(pm, "warning", 0, running=True) == generation
+
+
 @pytest.mark.parametrize("scenario", ["normal", "lost_reply", "stop", "lost_commit", "lost_status"])
-def test_migrate_three_active_jobs(tmp_path, monkeypatch, scenario):
-    monkeypatch.setattr(line, "WordLayoutPlugin", ProbeLayout)
-    monkeypatch.setattr(line, "RobotIoPlugin", ProbeSender)
-    monkeypatch.setattr(paused, "ChangeProbeHub", ProbeHub)
-    target = paused._simulation(tmp_path, monkeypatch)
-    with line._line(tmp_path, monkeypatch, journal=False) as (pm, store):
+def test_migrate_three_active_jobs(tmp_path, monkeypatch, scenario, stand_recipe):
+    target, pm_config = stand_recipe
+    with line._line(tmp_path, monkeypatch, journal=False, pm_config=pm_config) as (pm, store):
+        assert isinstance(pm._full_replace_planner, FullReplacePlanner)
         token = _inflight(pm, store, tmp_path)
         owner, transfer, execution = line._windows(store)
         keys = [job["job_id"] for job in execution["active"]]
         assert len(set(keys)) == 3 and all(job["run_token"] == token for job in execution["active"])
         old = paused._check_device(pm, "warning", 0, running=True)
         status = paused._request(pm, "device_list", {"sync_status": True})["device_sync"]
+        if scenario == "normal":
+            _check_topology_rejections(pm, store, tmp_path, monkeypatch, target, token, status["revision"], old)
         change_id = uuid4().hex
-        migrate = pm._device_changes.migrate
         done = threading.Event()
         results = []
+        request = dict(blueprint=target, change_id=change_id, expected_revision=status["revision"])
         replies = _Replies(pm.router_manager.request, scenario, change_id)
         if scenario == "lost_status":
             monkeypatch.setattr(pm._device_changes, "_timeout", 6.0)
 
-        def run(_):
-            try:
-                results.append(migrate(target, change_id=change_id, expected_revision=status["revision"]))
-            finally:
-                done.set()
+        def finish(reply):
+            results.append(reply)
+            done.set()
 
-        scope = open_scope("change-probe", budget_s=14)
         try:
             monkeypatch.setattr(pm.router_manager, "request", replies)
-            scope.spawn(run, name="migrate")
+            pm.command_manager.handle_command({"command": _STAND_MIGRATE, "data": request}, reply=finish)
             assert _wait_until(lambda: done.is_set() or _frozen(store, change_id, token), 4)
             assert not done.is_set() and _frozen(store, change_id, token), (results, _progress(pm, store))
             assert store.get(line._LAYOUT + ".slots_state") == "rrr" and not (tmp_path / "sent.2").exists()
@@ -193,9 +314,7 @@ def test_migrate_three_active_jobs(tmp_path, monkeypatch, scenario):
                 _finish_original_jobs(pm, store, tmp_path)
             assert done.wait(14), _progress(pm, store)
         finally:
-            report = scope.close()
             monkeypatch.setattr(pm.router_manager, "request", replies.request)
-            assert not report.survivors and not report.errors, report
         assert len(results) == 1, _progress(pm, store)
         result = results[0]
         if scenario == "stop":
@@ -230,7 +349,9 @@ def test_migrate_three_active_jobs(tmp_path, monkeypatch, scenario):
         )
         assert result["device_sync"]["change_id"] == change_id
         assert result["device_sync"]["revision"] != status["revision"]
-        assert migrate(target, change_id=change_id, expected_revision=status["revision"]) == result
+        done.clear()
+        pm.command_manager.handle_command({"command": _STAND_MIGRATE, "data": request}, reply=finish)
+        assert done.wait(3) and results[-1] == result
         assert paused._check_device(pm, "stop", 0, running=True) != old
         assert paused._request(pm, "device_describe", {"device_id": "rv2"})["probe"]["migrations"] == 1
         assert _wait_until(lambda: line._agreed(store, True), 4), _progress(pm, store)
@@ -245,3 +366,44 @@ def test_migrate_three_active_jobs(tmp_path, monkeypatch, scenario):
             assert [event["stage"] for event in events] == ["queued", "sent", "done"]
             assert all(event["run_token"] == token and event["arm"] == owner["arm"] for event in events)
         assert not (tmp_path / "sent.4").exists()
+        if scenario == "normal":
+            assert pm._cmd_system_run_stop()["accepted"]
+            assert _wait_until(lambda: line._agreed(store, False), 5), _progress(pm, store)
+            assert pm.restart_process("station")
+            paused._wait_for_robot_tick(pm, store)
+            after = paused._request(pm, "device_list", {"sync_status": True})["device_sync"]
+            assert after["boot"] != status["boot"]
+            assert after["revision"] == result["device_sync"]["revision"]
+            assert after["routes"] == status["routes"]
+            paused._check_device(pm, "stop", 0)
+            start_configs = {name: pm.live_process_config(name) for name in ("station", "sorting")}
+            start_configs["station"]["config"]["plugins"][0]["config"].pop("recipe_revision")
+
+    if scenario != "normal":
+        return
+    expected_revision = result["device_sync"]["revision"]
+    automatic = {**pm_config, "run_gate": False, "run_autostart": True}
+    issued = (tmp_path / "issued.txt").read_bytes()
+    assert issued.count(b"\n") == 3
+    with line._line(tmp_path, monkeypatch, journal=False, pm_config=automatic) as (cold, cold_store):
+        state = cold._device_changes.get(change_id=change_id)
+        assert state["phase"] == "hold" and state["restart_config_unverified"], state
+        assert cold._cmd_system_run_start()["error"] == "device_change_pending"
+        assert not cold._device_changes.reconcile(step="prepare", change_id=change_id)["success"]
+        assert _wait_until(lambda: line._agreed(cold_store, False), 8)
+        paused._wait_for_robot_tick(cold, cold_store)
+        paused._check_device(cold, "warning", 0)
+        assert not cold._run_event.is_set()
+
+    with line._line(
+        tmp_path, monkeypatch, journal=False, pm_config={**automatic, "processes_config": start_configs}
+    ) as (cold, cold_store):
+        state = cold._device_changes.get(change_id=change_id)
+        assert state["phase"] == "applied", state
+        assert _wait_until(lambda: cold._run_snapshot()[0].value == "ready", 12), cold._run_detail_snapshot()
+        assert _wait_until(lambda: line._agreed(cold_store, False), 8)
+        after = paused._request(cold, "device_list", {"sync_status": True})["device_sync"]
+        assert (after["revision"], after["routes"]) == (expected_revision, status["routes"])
+        paused._check_device(cold, "stop", 0)
+        assert not cold._run_event.is_set()
+        assert (tmp_path / "issued.txt").read_bytes() == issued

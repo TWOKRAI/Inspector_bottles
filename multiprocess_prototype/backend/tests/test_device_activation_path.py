@@ -62,8 +62,14 @@ def simulated_station(tmp_path, monkeypatch, request):
         for recipe in (old, target):
             (recipes / f"{recipe['name']}.yaml").write_text(yaml.safe_dump(recipe), encoding="utf-8")
         manifest = ManifestStore(tmp_path / "app.yaml")
+        base = ""
+        if inherited_hub:
+            (tmp_path / "foundation.yaml").write_text(yaml.safe_dump(foundation), encoding="utf-8")
+            base = "base: [foundation.yaml]\n"
+        (tmp_path / "system.yaml").write_text("{}\n", encoding="utf-8")
         manifest.path.write_text(
-            "name: sim\nversion: 1\npipeline: recipes/old.yaml\nrecipes: recipes\n", encoding="utf-8"
+            "name: sim\nversion: 1\npipeline: recipes/old.yaml\nrecipes: recipes\nsystem: system.yaml\n" + base,
+            encoding="utf-8",
         )
         blueprint = old["blueprint"]
         if inherited_hub:
@@ -152,16 +158,14 @@ def test_gui_activation_preserves_layout_and_confirms_driver(simulated_station, 
 
 @pytest.mark.parametrize("simulated_station", [False, True], ids=["recipe-hub", "foundation-hub"], indirect=True)
 def test_activation_keeps_confirmed_hub_settings_on_restart(simulated_station):
-    pm, _, _, recipes = simulated_station
+    pm, store, _, recipes = simulated_station
     target = yaml.safe_load((recipes / "new.yaml").read_text(encoding="utf-8"))
     first = pm._cmd_topology_apply({"topology_dict": target})
     assert first["success"] and first["device_sync"]["status"] == "applied", first
     paused._check_device(pm, "stop", 1)
 
     assert pm.restart_process("station")
-    assert _wait_until(
-        lambda: paused._request(pm, "device_describe", {"device_id": "rv2"}).get("conn") == "connected", 8
-    )
+    paused._wait_for_robot_tick(pm, store)
     paused._check_device(pm, "stop", 0)
     status = paused._request(pm, "device_list", {"sync_status": True})["device_sync"]
     assert status["revision"] == first["device_sync"]["revision"]

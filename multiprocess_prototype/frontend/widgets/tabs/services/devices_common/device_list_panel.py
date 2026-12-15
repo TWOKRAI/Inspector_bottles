@@ -25,18 +25,11 @@ from typing import Any
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
+from .link_indicator import CONN_PATTERN, LinkIndicator, connection_id, current_indicator, indicator
+
 # Роли элементов списка (Qt.UserRole + N)
 _ROLE_DEVICE_ID = int(Qt.ItemDataRole.UserRole) + 1
 _ROLE_IS_ADD = int(Qt.ItemDataRole.UserRole) + 2
-
-# Текстовые conn-индикаторы (без зависимости от иконок)
-_CONN_GLYPH = {
-    "connected": "●",
-    "connecting": "◌",
-    "disconnecting": "◌",
-    "disconnected": "○",
-    "error": "✕",
-}
 
 _DEBOUNCE_MS = 200
 
@@ -59,7 +52,7 @@ class DeviceListPanel(QWidget):
         self._kind = kind
         self._recipe_store = recipe_store
         self._bindings = bindings
-        self._conn_states: dict[str, str] = {}
+        self._rows: dict[str, tuple[QListWidgetItem, str]] = {}
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -79,13 +72,12 @@ class DeviceListPanel(QWidget):
         self._debounce.setInterval(_DEBOUNCE_MS)
         self._debounce.timeout.connect(self.refresh)
 
+        self.refresh()
         # Подписки на StateStore (push). registry-дельта = триггер refresh
         # (перечитать рецепт); conn-дельта = обновить индикатор.
         if bindings is not None and hasattr(bindings, "bind_fanout"):
             bindings.bind_fanout("devices.registry.*", self._on_registry_delta, owner=self)
-            bindings.bind_fanout("devices.state.*.conn", self._on_conn_delta, owner=self)
-
-        self.refresh()
+            bindings.bind_fanout(CONN_PATTERN, self._on_conn_delta, owner=self)
 
     # ------------------------------------------------------------------ #
     # Публичное API
@@ -114,12 +106,16 @@ class DeviceListPanel(QWidget):
         """Перечитать список устройств из активного рецепта (выбор сохраняется)."""
         prev = self._selected_device_id()
         self._list.blockSignals(True)
+        self._rows.clear()
         self._list.clear()
         for entry in self._recipe_store.list(kind=self._kind):
             dev_id = str(entry.get("id", ""))
             if not dev_id:
                 continue
-            item = QListWidgetItem(self._format_label(entry))
+            name = entry.get("name") or dev_id
+            item = QListWidgetItem()
+            self._rows[dev_id] = (item, name)
+            self._render_link(item, name, current_indicator(self._bindings, dev_id))
             item.setData(_ROLE_DEVICE_ID, dev_id)
             self._list.addItem(item)
         # Строка-действие «+ Добавить устройство» — всегда последняя
@@ -143,12 +139,11 @@ class DeviceListPanel(QWidget):
         dev_id = item.data(_ROLE_DEVICE_ID)
         return str(dev_id) if dev_id else None
 
-    def _format_label(self, entry: dict) -> str:
-        dev_id = str(entry.get("id", ""))
-        name = entry.get("name") or dev_id
-        conn = self._conn_states.get(dev_id, "disconnected")
-        glyph = _CONN_GLYPH.get(conn, "○")
-        return f"{glyph} {name}"
+    @staticmethod
+    def _render_link(item: QListWidgetItem, name: str, status: LinkIndicator) -> None:
+        if item.toolTip() != status.title:
+            item.setText(f"{status.glyph} {name}")
+            item.setToolTip(status.title)
 
     def _on_item_clicked(self, item: QListWidgetItem) -> None:
         if item.data(_ROLE_IS_ADD):
@@ -163,17 +158,10 @@ class DeviceListPanel(QWidget):
         self._debounce.start()
 
     def _on_conn_delta(self, path: str, value: Any) -> None:
-        parts = path.split(".")
-        if len(parts) < 4:
-            return
-        dev_id = parts[2]
-        if isinstance(value, dict):
-            conn = value.get("conn", "?")
-        else:
-            conn = value
-        self._conn_states[dev_id] = str(conn)
-        # Только перерисовать метки (без перечитывания рецепта)
-        self._debounce.start()
+        dev_id = connection_id(path)
+        if dev_id and dev_id in self._rows:
+            item, name = self._rows[dev_id]
+            self._render_link(item, name, indicator(value))
 
 
 __all__ = ["DeviceListPanel"]

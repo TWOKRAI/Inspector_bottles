@@ -16,6 +16,7 @@ app-специфика (per-category defaults из ``SystemConfig``) приме�
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from multiprocess_framework.modules.data_schema_module import deep_merge, process
@@ -27,6 +28,7 @@ from multiprocess_framework.modules.process_manager_module.launcher.schema impor
 )
 from multiprocess_framework.modules.process_module.configs.observability_layers import (
     APP_CONFIG_KEY,
+    ORCHESTRATOR_PROCESS_NAME,
     OVERRIDE_CONFIG_KEY,
     RECIPE_PATH_CONFIG_KEY,
     ObservabilityLayers,
@@ -35,7 +37,21 @@ from multiprocess_framework.modules.process_module.configs.observability_layers 
 )
 from multiprocess_framework.modules.process_manager_module.topology.blueprint import (
     SystemBlueprint,
+    Wire,
 )
+
+
+def topology_structure(blueprint: dict[str, Any]) -> dict[str, Any]:
+    """Часть топологии, которую нельзя восстановить из конфигов детей."""
+    wires = [Wire.model_validate(wire) for wire in blueprint.get("wires") or ()]
+    return deepcopy(
+        {
+            "wires": sorted([wire.source, wire.target] for wire in wires),
+            "displays": blueprint.get("displays") or [],
+            "display_definitions": blueprint.get("display_definitions") or [],
+            "observability": resolve_recipe_section(blueprint.get("observability"), ORCHESTRATOR_PROCESS_NAME),
+        }
+    )
 
 
 class BlueprintInvalid(Exception):

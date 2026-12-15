@@ -14,11 +14,13 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from multiprocess_framework.modules.display_module import DisplayEntry, DisplayRegistry
+from multiprocess_prototype.backend.orchestrator_hooks import apply_topology_with_display_reload
 
 
 # ---------------------------------------------------------------------------
@@ -177,6 +179,23 @@ class TestApplyTopologyDisplays:
         assert result["success"] is True
         # Реестр очищен (reload([]) = пусто)
         assert _registry_ids() == set()
+
+    def test_graph_snapshot_keeps_displays_until_explicit_reload(self):
+        pm = SimpleNamespace(_full_replace_planner=object(), get_config=lambda key: None)
+        blueprint = {"processes": [], "wires": []}
+        definitions = _make_defs("screen")
+
+        def apply(raw):
+            return apply_topology_with_display_reload(pm, raw, lambda _: {"success": True})
+
+        assert apply(dict(blueprint, display_definitions=definitions))["success"]
+        assert apply(blueprint)["success"]
+        assert _registry_ids() == {"screen"}
+        assert pm._applied_topology_structure["display_definitions"] == definitions
+
+        assert apply(dict(blueprint, display_definitions=[]))["success"]
+        assert not _registry_ids()
+        assert pm._applied_topology_structure["display_definitions"] == []
 
     def test_reload_is_metadata_only_no_shm(self):
         """Проверка: reload не вызывает create_memory_dict / release_process_memory.

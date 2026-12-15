@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 import pytest
 
 from multiprocess_framework.modules.app_module import ManifestStore
@@ -14,7 +16,7 @@ __all__ = []
 
 def _backed(tmp_path, *, line=False):
     transport = _Line() if line else _Hub(["idle", "paused", "ready", "applied"], lambda _: None)
-    transport.pm = DeviceChanges(transport.pm._pm, manifest_path=tmp_path / "app.yaml")
+    transport.pm = DeviceChanges(transport.pm._pm, manifest_path=tmp_path / "app.yaml", admit_hot=transport.admit_hot)
     return transport
 
 
@@ -130,3 +132,37 @@ def test_abort_can_only_complete_a_paused_topology_change(tmp_path):
     del paused["routes"], paused["owners"], paused["reservations"]
     store.write_checkpoint("device_change", paused, expected=invalid)
     assert not DeviceChanges(transport.pm._pm, manifest_path=path).prevents_start()
+
+
+@pytest.mark.parametrize("changed", ["routes", "implementation", "legacy", None])
+def test_cold_hot_commit_matches_the_effective_boot_configuration(tmp_path, changed):
+    transport = _backed(tmp_path, line=True)
+    assert transport.migrate()["success"]
+    path = tmp_path / "app.yaml"
+    store = ManifestStore(path)
+    applied = store.read_checkpoint("device_change")
+    assert "devices" not in applied and "restart_fingerprint" in applied
+    boot = deepcopy(transport.pm._pm._process_configs)
+    plugin = boot["hub"]["config"]["plugins"][0]
+    del plugin["config"]["recipe_revision"]
+    plugin["recipe_origin"] = plugin["config"].pop("recipe_origin")
+    if changed == "routes":
+        plugin["config"]["operation_routes"] = [{"subject": "rv2", "sender": "other"}]
+    elif changed == "implementation":
+        plugin["plugin_class"] = "other.DeviceHub"
+    elif changed == "legacy":
+        older = {key: value for key, value in applied.items() if key != "restart_fingerprint"}
+        store.write_checkpoint("device_change", older, expected=applied)
+
+    cold = DeviceChanges(transport.pm._pm, manifest_path=path)
+    config = cold.restore_hot_configuration(boot)
+    assert cold.requires_manual_start()
+    if changed:
+        assert cold.prevents_start()
+        assert config is boot
+        assert not cold.reconcile(step="prepare", change_id=transport.key)["success"]
+    else:
+        assert not cold.prevents_start()
+        hub = config["hub"]["config"]["plugins"][0]
+        assert hub["config"]["recipe_revision"] == applied["revision"]
+        assert "recipe_revision" not in plugin["config"]

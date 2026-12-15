@@ -1,4 +1,6 @@
-# Task LK1: общий словарь связи `LinkState` (в отчёте 10 — W2)
+# Task LK1 — общий словарь связи `LinkState` (в отчёте 10 — W2)
+
+**APPROVED 14.12.2026** · [результаты](LK1.result.md) · `098cc7298`
 
 - **Level:** Senior · **Assignee:** teamlead <!-- lint-language: allow -->
 - **Module contract:** new-lite (`process_module/health/link_state.py`)
@@ -9,36 +11,42 @@ TASK: LK1 — один закрытый набор состояний связи
 ROLE: teamlead
 CHAIN: lead(DESIGN) -> you(шаг 0, INTERFACE+REDS, GREEN) -> reviewer -> журнал 4.4 (потребитель)
 
+FACTS:
+<!-- atlas:facts a31ac34 -->
+- Промежуточное состояние хаба — `git grep -n "disconnecting" -- Plugins/hub/device_hub/plugin.py` → `self._set_conn(dev_id, "disconnecting")`
+- Словарь камеры — `git grep -n "self._link =" -- Services/camera_device/session.py` → `up | idle | silent | lost | off`
+<!-- /atlas:facts -->
+
 DESIGN (decided by the lead — you type it, you do not derive it):
-  Шаг 0 (отчёт лиду ≤ 10 строк, до правки): сверить словари по коду — хаб `conn`: `disconnected|connecting|connected|
-  error|failed` (`Plugins/hub/device_hub/plugin.py:78-84`, `:406`; докстринг `:12` без `failed`); камеры —
-  `Services/camera_device/interface.py:21`, `plugin_base.py:115-117`, `:781-792`. Расхождение с этим списком — стоп, лиду.
-  Д1. `link_state.py` (stdlib): `class LinkState(StrEnum)`: `DOWN = "down"`, `CONNECTING = "connecting"`, `UP = "up"`,
-      `ERROR = "error"`, `FAILED = "failed"` (сдались до ручного «Подключить»). Таблицы перевода — чистые функции:
-      `from_hub_conn(str) -> LinkState` (`disconnected->down`, `connected->up`, прочие — одноимённые; неизвестное -> `ERROR`),
-      `from_camera_link(str) -> LinkState` (по шагу 0). Значения на проводе — строки (Dict at Boundary).
+  Шаг 0 от 14.12. Хаб публикует также `disconnecting` через `_set_conn` и `DeviceManager`.
+  По [решению 39](../../queue/decisions.md) оставляем его шестым состоянием. У камеры источником
+  служит `session.link()["state"]`. Отдельные `session.state` и `LinkEvent` имеют другие значения.
+  Д1. В ядре только `LinkState(StrEnum)` и `translate_link_state`. Неизвестный вход даёт `ERROR`.
+      Таблицы переводов и функции принадлежат [сервисам](LK1.developer.md). На проводе строка `state.value`.
+      [Схема, сценарии и соответствия](../../../docs/diagrams/device-architecture/link-state.html).
   Д2. (изменено вердиктом `cto` 2026-12-05 §7: без второй таблицы) Коды условий связи `link.down`, `link.error`,
       `link.failed`, `link.stale` добавляются в единый словарь F3 — `FRAMEWORK_CODES`
       (`process_module/health/codes.py`). Отдельной таблицы `LINK_CODES` нет; их берут N7 (хаб) и камеры.
   Д3. ADR в `process_module/DECISIONS.md`: словарь, правило «журнал 4.4 пишет `data.from`/`data.to` значениями `LinkState`»,
       камеры переходят в 2.0 (план `device-common-base`).
 
-FILES (complete list — nothing else; need another file -> stop and ask the lead):
-  1. `multiprocess_framework/modules/process_module/health/link_state.py` — новый
-  2. `multiprocess_framework/modules/process_module/tests/test_link_state.py` — новый
-  3. `multiprocess_framework/modules/process_module/DECISIONS.md` — Д3
-  4. `multiprocess_framework/modules/process_module/health/codes.py` — Д2
-  LITERALS: тесты, считающие коды словаря F3 (`test_condition_codes.py`), — перечень прогоном до правки
+FILES (ядро):
+  1. multiprocess_framework/modules/process_module/health/link_state.py
+  2. multiprocess_framework/modules/process_module/tests/test_link_state.py
+  3. multiprocess_framework/modules/process_module/DECISIONS.md
+  4. multiprocess_framework/modules/process_module/health/codes.py
+  5. multiprocess_framework/modules/process_module/tests/test_condition_codes.py
 
 REDS (predicted red tests, <= 10, `path::test_name`):
-  - .../test_link_state.py::test_five_states_exact · ::test_hub_conn_mapping · ::test_camera_mapping
-  - ::test_unknown_is_error · ::test_link_codes_in_framework_dictionary
+  - multiprocess_framework/modules/process_module/tests/test_link_state.py::test_link_states_exact
+  - multiprocess_framework/modules/process_module/tests/test_link_state.py::test_unknown_is_error
+  - multiprocess_framework/modules/process_module/tests/test_link_state.py::test_link_codes_in_framework_dictionary
 
-ACCEPTANCE: `[s.value for s in LinkState]` = `["down", "connecting", "up", "error", "failed"]`; `from_hub_conn("disconnected")`
+ACCEPTANCE: `[s.value for s in LinkState]` = `["down", "connecting", "up", "error", "failed", "disconnecting"]`; `from_hub_conn("disconnected")`
   = `"down"`, `("failed")` = `"failed"`, `("zzz")` = `"error"`; `link.down`, `link.error`, `link.failed`, `link.stale` есть в `FRAMEWORK_CODES`.
-  Инъекция: `failed -> error` в переводе хаба -> `test_hub_conn_mapping`.
+  Инъекции `failed -> error` и `disconnecting -> down` в памяти обнаружены `test_hub_conn_mapping` 14.12.
 
-TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(git rev-parse --show-toplevel)" bash $M/scripts/machine_gate.sh light <session> $M/.venv/Scripts/python.exe -m pytest -q --tb=short multiprocess_framework/modules/process_module/tests/test_link_state.py`
+TESTS: `M=d:/PROJECT_INNOTECH/Inspector_vision/Inspector_bottles; PYTHONPATH="$(git rev-parse --show-toplevel)" bash $M/scripts/machine_gate.sh light <session> $M/.venv/Scripts/python.exe -m pytest -q --tb=short multiprocess_framework/modules/process_module/tests/test_link_state.py multiprocess_framework/modules/process_module/tests/test_condition_codes.py Services/device_hub/tests/test_link_state.py Services/camera_device/tests/test_link_state.py`
 
 OUT OF SCOPE: перевод хаба и камер на словарь (N7 — хаб; камеры — 2.0); журнал 4.4; `health/__init__.py` (экспорт — в N7)
 TRAPS: имя `W2` в планах камер занято — в коммитах и ADR писать `LK1`

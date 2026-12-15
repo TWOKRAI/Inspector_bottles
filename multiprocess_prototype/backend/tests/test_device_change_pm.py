@@ -6,16 +6,34 @@ import threading
 from copy import deepcopy
 from time import monotonic
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 
 from multiprocess_framework.modules.state_store_module.tests.test_resync_starvation_acceptance import _wait_until
+from multiprocess_framework.modules.process_module.generic.plugin_orchestrator import PluginOrchestrator
+from multiprocess_framework.modules.state_store_module.core.freshness import FRESH_KEY
 from multiprocess_prototype.backend.device_change import DeviceChanges
+from multiprocess_prototype.backend.device_change_evidence import HotTopology, hub_plugin_entry
 from multiprocess_prototype.orchestrator import ProcessManagerProcessApp
 from Plugins.processing.word_layout.tests import test_line_pm as line
 
 __all__ = []
+
+
+class ProtocolStandProcessManager(ProcessManagerProcessApp):
+    """Стенд транспорта и восстановления с вручную собранными probe-процессами."""
+
+    def _admit_hot_topology(self, recipe, hub):
+        config = PluginOrchestrator._extract_plugin_config(hub_plugin_entry(self.live_process_config(hub)))
+        return HotTopology(
+            processes=tuple(self._process_configs),
+            devices=recipe["devices"],
+            origin=f"recipe:{recipe['name']}",
+            routes={route["subject"]: route["sender"] for route in config.get("operation_routes", ())},
+            previous_revision=config.get("recipe_revision"),
+        )
 
 
 class ChangeProbeHub(line.SimHub):
@@ -60,6 +78,10 @@ class ChangeProbeHub(line.SimHub):
             "run": self._ctx.run_requested,
             "observed_gap": self.observed_gap,
         }
+        if driver is not None and data.get("check_servo_policy"):
+            with patch.object(driver, "servo_state", return_value="off"):
+                condition = next(c for c in driver.conditions() if c["code"] == "servo.off")
+                result["probe"]["servo_policy"] = condition["on_run"]
         return result
 
     def cmd_device_sync_set(self, data):
@@ -67,11 +89,11 @@ class ChangeProbeHub(line.SimHub):
         return super().cmd_device_sync_set(data)
 
 
-def _simulation(tmp_path, monkeypatch, *, interleave=False):
+def _simulation(tmp_path, monkeypatch, *, interleave=False, journal=False):
     # Выбор класса касается только фабрики тестового стенда. Сам PM регистрирует system-команды.
-    monkeypatch.setattr(line, "GenericProcessManagerApp", ProcessManagerProcessApp)
+    monkeypatch.setattr(line, "GenericProcessManagerApp", ProtocolStandProcessManager)
     monkeypatch.setattr(line, "SimHub", ChangeProbeHub)
-    children = line._children(tmp_path, journal=False)
+    children = line._children(tmp_path, journal=journal)
     hub = children["station"]["config"]["plugins"][0]
     hub["config"]["probe_publish_before_rebind"] = interleave
     entry = hub["recipe_devices"][0]
@@ -99,6 +121,19 @@ def _request(pm, command, data):
     return reply["result"]
 
 
+def _wait_for_robot_tick(pm, store):
+    started = pm._instance_started_at["station"]
+    path = "devices.state.rv2"
+
+    def connected():
+        return (
+            store.get(f"{path}.{FRESH_KEY}", {}).get("src_ts", 0) >= started
+            and store.get(f"{path}.conn", {}).get("conn") == "connected"
+        )
+
+    assert _wait_until(connected, 8), store.get(path, None)
+
+
 def _check_device(pm, mode, sync_calls, *, running=False):
     reply = _request(pm, "device_describe", {"device_id": "rv2"})
     assert reply["status"] == "ok" and reply["conn"] == "connected", reply
@@ -118,6 +153,8 @@ def test_paused_settings_wait_for_pm_and_change_real_driver_once(tmp_path, monke
         previous = _check_device(pm, "warning", 0)
         epoch = line._windows(store)[2]["epoch"]
         calls = []
+        probe = {"device_id": "rv2", "check_servo_policy": True}
+        assert _request(pm, "device_describe", probe)["probe"]["servo_policy"] == "warning"
 
         def decide(blueprint):
             assert blueprint == target
@@ -127,10 +164,12 @@ def test_paused_settings_wait_for_pm_and_change_real_driver_once(tmp_path, monke
         rollback = pm._device_changes.apply(deepcopy(target), decide)
         assert rollback["success"] is False, rollback
         assert calls == [previous] and _check_device(pm, "warning", 0) == previous
+        assert _request(pm, "device_describe", probe)["probe"]["servo_policy"] == "warning"
         result = pm._device_changes.apply(deepcopy(target), decide)
         assert result["success"] is True and result["device_sync"]["status"] == "applied", result
         assert calls == [previous, previous]
         assert _check_device(pm, "stop", 1) != previous
+        assert _request(pm, "device_describe", probe)["probe"]["servo_policy"] == "stop"
         assert _request(pm, "device_describe", {"device_id": "rv2"})["probe"]["observed_gap"] is interleave
         last_rev = line._windows(store)[2]["rev"]
         assert _wait_until(lambda: line._agreed(store, False) and line._windows(store)[2]["rev"] > last_rev, 4), (
@@ -209,7 +248,8 @@ def test_legacy_sync_cannot_change_driver_before_pm_decision(tmp_path, monkeypat
         assert not (tmp_path / "sent.1").exists()
 
 
-def test_pm_apply_path_fences_incompatible_change_before_topology(tmp_path, monkeypatch):
+@pytest.mark.parametrize("change", ["protocol", "endpoint"], ids=["protocol", "C-180-endpoint"])
+def test_pm_apply_path_fences_incompatible_change_before_topology(tmp_path, monkeypatch, change):
     """Настоящие гейт, ретаргет, TopologyManager, хук и адресат. Процессы остаются на месте."""
     target = _simulation(tmp_path, monkeypatch)
     with line._line(tmp_path, monkeypatch, journal=False) as (pm, store):
@@ -224,7 +264,10 @@ def test_pm_apply_path_fences_incompatible_change_before_topology(tmp_path, monk
 
         pm._topology_manager.configure(diff_fn=diff, commands_fn=lambda *_: [])
         invalid = deepcopy(target)
-        invalid["devices"][0]["protocol"] = "different"
+        if change == "protocol":
+            invalid["devices"][0]["protocol"] = "different"
+        else:
+            invalid["devices"][0]["transport"]["host"] = "127.0.0.2"
         refused = pm._cmd_topology_apply({"topology_dict": invalid})
         assert not refused["success"] and not built, refused
         assert _check_device(pm, "warning", 0) == previous
@@ -239,8 +282,18 @@ def test_pm_apply_path_fences_incompatible_change_before_topology(tmp_path, monk
 def test_local_stop_wins_even_without_operation_routes(monkeypatch, stop_at):
     """ПЧ без асинхронных окон. Хаб ещё сообщает running из предыдущего такта."""
     state = SimpleNamespace(value="stopping" if stop_at == "entry" else "running")
-    pm = SimpleNamespace(_run_snapshot=lambda: (state, 0), _log_warning=lambda msg: None)
-    changes = DeviceChanges(pm, timeout=1)
+    configs = {"hub": {"config": {"plugins": [{"plugin_name": "device_hub"}]}}}
+    pm = SimpleNamespace(
+        _run_snapshot=lambda: (state, 0),
+        _log_warning=lambda msg: None,
+        _process_configs=configs,
+        live_process_config=lambda name: deepcopy(configs.get(name)),
+    )
+    changes = DeviceChanges(
+        pm,
+        timeout=1,
+        admit_hot=lambda recipe, hub: HotTopology((hub,), recipe["devices"], "recipe:stand", {}),
+    )
     target = dict(
         processes=[dict(name="hub", plugins=[dict(plugin_name="device_hub")])],
         devices=[dict(id="belt", name="belt", kind="vfd")],
