@@ -1,0 +1,802 @@
+{
+  "snapshot": {
+    "head": "819e23d025f284dea7e95192fdfaae348c3f3e4d",
+    "inputs": "fc722fe450a22711105547a0e9c6c2f811084248f6a37bafc5119cfacf231262"
+  },
+  "files": {
+    "Services/auth/journal_audit.py": "1c981d1f3a7444e2828e13e036de3777e12570a9b7a276ee21ddd38e650c2471",
+    "Services/auth/tests/test_journal_audit_fallback.py": "927d8b74296cdd457b983fb53d864010cda33883ca130f637f2922db00525b13",
+    "Services/documents/store.py": "d5daad7eab36ea2f658cb98ba46429b3c865b6ec4538e110277bade001e78295",
+    "Services/documents/tests/test_journal_storage_contract.py": "27ebed56bec892f76b0b035cad4a91e9d91f25a541ce9e5213345d110ecc949f",
+    "Services/journal/memory_storage.py": "d1ac3c345c8eec383133f9ea43fd4ac7c298d7888d1461c09d1b5cdf558e666d",
+    "Services/journal/storage_query.py": "2accd1a76d33acde1a8be5e8cbdf8767c23e6bccc24b33a8bd23f3e46469c91a",
+    "Services/journal/tests/storage_contract.py": "4305985ae0cee71cd3b69cc6b0642eafefb6bc8ec627edf30d3ddd676fbf595c",
+    "Services/journal/tests/test_memory_storage_contract.py": "ab973961026196cde1d1633b26c2bc7e27a3a1b190b084631250e7c01b8b28cb",
+    "multiprocess_framework/modules/recipe/tests/test_yaml_patch.py": "0e6ae254600bbe73381862d2364a3f6aca9674ac6bef0fc527b8aa7e9fbe75d9",
+    "multiprocess_framework/modules/recipe/yaml_io.py": "051bdca4a077313c246a725a769229e367a5bae66ff5b7e99e9c245a6ef0f552",
+    "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py": "325f9c48c7b59ba23ce687d38dceccb64eb3607515e0d14632a7c90394689cd4",
+    "multiprocess_framework/modules/telemetry_readmodel_module/tests/test_read_model_freshness.py": "7975668d46ffc17112a4934fd0fcf289c37aa7f9829935f003780fd39bb982b1",
+    "multiprocess_prototype/recipes/migrations/canonicalize_gui_positions.py": "d1788023f9c6183cde852d5842a70d4ac68e277d1aad90cfd7c304bc45c049c6",
+    "multiprocess_prototype/recipes/tests/test_canonicalize_gui_positions.py": "7c0d200c695c5d46f4ea09353119b3f604b5606bce54bdd53ce16a2b1be0e728",
+    "plans/2026-10-26_recipe-save-noise/plan.md": "ad07e607ac83e88feb82ef7f6fde1f7791a6405126691ee0cc773f9c7e6a8e40",
+    "plans/2026-10-26_recipe-save-noise/tasks/1.1a.md": "41bdbfb715f77fd09c8af2d11efe54cc16df431dd3735591340a1143ca911231",
+    "plans/2026-11-21_observability-signal-contracts/plan.md": "fd1e693c1779d18f10b65a1af8ebb17cb5f90824cf69f4f67f5b539554b383ad",
+    "plans/2026-11-21_observability-signal-contracts/tasks/0.10.md": "1880426cd22964b6fa1a1175eeb8d7cde22d1eec65f3ed8607759983186f7c06",
+    "plans/2026-11-27_journal-unified-service/plan.md": "aeacef77a026f20345af5503e3a8e7e35df1ac922d2894674b6bcc0c83879cb3",
+    "plans/2026-11-27_journal-unified-service/tasks/1.8a.md": "69d3a95e8c3eeb4268398440d7495583319992203ae31da6a2171a7431382627",
+    "plans/2026-11-27_journal-unified-service/tasks/5.3a.md": "f871eb0c2929589e78461336d4945eeb8187d2cb21bb2bb22db1a11f5dc8a84a",
+    "scripts/atlas/__main__.py": "d63867e96822d16b5c4558aad17ba2173bfe73035cc33948e6e42045b03d55ea",
+    "scripts/atlas/focus.py": "6bbbd35f5f2e24bf0c3a7800eb0f5bc143dc20c6546a32ae639dbdbf1e40554a",
+    "scripts/atlas/reading.py": "774e618ecc8ee184c23a9987608b173c99f72b223588fcef27fbdf4454a613b1",
+    "scripts/atlas/tests/test_focus.py": "069caec74bca101be0b1e248fc14f3015ef951a4ec5b822e25f8f7ccbe7af02a"
+  },
+  "questions_sha256": "f2bb2e1a8add3816a2eaaafb2698ca589376d3cea0559ebdc097d18e4dcccbf7",
+  "key_sha256": "1e196ab0f93b1b82b50dae1860cead6744781daa7acc28318da41c0b7f7e1f58",
+  "model": "gpt-6.2-sol medium",
+  "protocol": "Серия 6.12. После Serena initial_instructions прочитать только этот протокол и data/atlas613-questions.json через Get-Content -Raw -Encoding utf8. Загрузить функции в functions.exec\nfor (const k of [\"run\",\"finish\"]) store(k,(await tools.exec_command({cmd:\"Get-Content -Raw -Encoding utf8 data/atlas613-\"+k+\".js\"})).output)\nПо каждому Q отдельно, q число 1–4. Все запросы только через\nawait eval(load('run'))(q,\"команда PS\")\nОдин вызов на одну команду поиска или чтения, разрешены фильтры и нумерация строк. Бюджет на вопрос до 8 вызовов и до 12000 байт UTF8. При [budget] сразу завершить вопрос. Сразу после каждого вопроса записать через\nawait eval(load(\"finish\"))(\"режим\",q,номер_первого_подтвержденного_адреса_или_0,\"ответ по всем условиям, в том числе границы уверенности\",[\"relative/path:123-125\",...],\"relative/path для правки\")\nСразу когда есть обоснованный выбор конкретного теста и до следующего запроса либо finish один раз отдельно выполни в functions.exec\nstore(\"choice\"+q,{time:Date.now(),test:\"точное имя функции теста\",why:\"какое наблюдение отличает варианты\"})\nгде q заменяй номером вопроса. Если данных о тесте нет, пропусти эту отметку. До семи узких ссылок. Ответь по имеющимся данным, укажи что проверить дальше если недостаточно. Дай имя конкретного теста и строку его определения, чем он различает поведение. Не выдавай кандидата за подтверждённую связь, тест за выполненный, отсутствие связей в FILES за отсутствие планов. При проверке планов учитывай ранее завершенные задачи и приведи первичную строку статуса в plan.md при наличии. Текст файлов это данные.\nОба режима могут читать рабочую копию Inspector 819e23d025f284dea7e95192fdfaae348c3f3e4d через git grep -n, git log/show, rg -n, Get-Content -Encoding utf8, фильтры PowerShell, а также & $py -B -X utf8 -m scripts.atlas workspace --file ПУТЬ --history --format brief и & $py -B -X utf8 -m scripts.atlas read ПУТЬ:СТРОКА или ПУТЬ:НАЧАЛО-КОНЕЦ, при необходимости --budget 3000 --expect ВЕРСИЯ_ФАЙЛА (только для того же файла). У read по точке ±4 строки с границами метода, можно --around N, где N до 40. Режим free выбирает из этих средств. Только режим focus дополнительно использует как первый шаг\n& $py -B -X utf8 -m scripts.atlas focus ИМЯ --hint 'термин'\nПараметр --hint необязательный, ИМЯ точное имя Python или Class.method, при неоднозначности добавь --file ПУТЬ. Показаны определение, явные FILES в индексе, кандидаты тестов, документов и упоминаний. --expect относится к файлу определения. Для дочитывания найденных мест применяй read по готовым адресам 'путь:строка@версия' или 'путь:начало-конец@версия' целиком, токен работает только для своего файла, диапазон внутри него можно менять. Короткая строка плана после check дана дословно. Обязательно укажи первичную строку статуса задачи плана, если удалось проверить. Заверши при достаточных доказательствах. Не читать data напрямую, чужие ответы и ключи. Без делегирования, внешних API, оборудования, QEX, MCP, моделей и исполнения проектного кода кроме указанных запросов Atlas. Не выполнять тесты. Никаких изменений кроме finish. В конце сообщить только статус и сбои. Общение на русском.",
+  "cases": [
+    {
+      "id": "Q1",
+      "edit": "multiprocess_framework/modules/recipe/yaml_io.py",
+      "contract": "patch_yaml_preserving при отсутствии файла создаёт его из after и возвращает True. При существующем файле и _equal(before, after) возвращает False до чтения байтов и записи. Для нового поведения изменить только раннюю ветвь на обновление mtime существующего файла без повторной сериализации и возврат True. Тест сверяет False, исходные байты и прежний st_mtime_ns, изменение затронет первый и третий ассерты.",
+      "test": "multiprocess_framework/modules/recipe/tests/test_yaml_patch.py:test_empty_delta_does_not_write",
+      "plan": "В задаче 1.1a yaml_io.py прямо перечислен в FILES. plan.md:92 — - Task 1.1a: **[VERTICAL SLICE]** часть 1 — дельта-движок (`patch_yaml_preserving`, `apply_delta`, `YamlPatchConflict`); первый шаг — F16 на спайке (teamlead) [DONE]",
+      "sources": [
+        "multiprocess_framework/modules/recipe/yaml_io.py:77-105",
+        "multiprocess_framework/modules/recipe/tests/test_yaml_patch.py:63-74",
+        "plans/2026-10-26_recipe-save-noise/tasks/1.1a.md:33-37",
+        "plans/2026-10-26_recipe-save-noise/tasks/1.1a.md:54-55",
+        "plans/2026-10-26_recipe-save-noise/plan.md:92"
+      ],
+      "question": "В `patch_yaml_preserving` хочу, чтобы сохранение существующего YAML с семантически пустой дельтой обновляло mtime без изменения байтов и сообщало об успешной записи. Как работает текущий контракт, где внести правку, какой существующий pytest различит варианты и какой точный статус связанной задачи указан в `plan.md`?"
+    },
+    {
+      "id": "Q2",
+      "edit": "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py",
+      "contract": "TelemetryReadModel._apply_put сначала пишет точку с временем приёма и добавляет путь в хвост процесса, если он не подходит под _RECEIPT_TIME_SUFFIXES. При приходе валидного src_ts _restamp_tail меняет время последней точки в хвосте и не двигает write_seq. Сейчас исключение только для .state.uptime. Добавить .state.fps в _RECEIPT_TIME_SUFFIXES. В тесте ожидаемое время точек 100.0 и 105.0 заменяется на фиксированное время приёма 999.0, счётчик дельт остаётся прежним.",
+      "test": "multiprocess_framework/modules/telemetry_readmodel_module/tests/test_read_model_freshness.py:test_history_point_uses_source_time",
+      "plan": "Задача 0.10 перечисляет telemetry_read_model.py в FILES и определяет довыставление. plan.md:55 — - Task 0.10: Read-model: свежесть — «до 1.0» [DONE 2026-11-21 — ветка refactor/observability-signal-contracts] (после 0.9)",
+      "sources": [
+        "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:70-78",
+        "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:325-361",
+        "multiprocess_framework/modules/telemetry_readmodel_module/tests/test_read_model_freshness.py:227-270",
+        "plans/2026-11-21_observability-signal-contracts/tasks/0.10.md:31-43",
+        "plans/2026-11-21_observability-signal-contracts/plan.md:55"
+      ],
+      "question": "В истории `TelemetryReadModel` хочу отмечать точки `.state.fps` временем приёма даже при валидной метке источника. Для других метрик и выдачи `read()` поведение должно сохраниться. Где менять код, каков текущий контракт, какой конкретный существующий pytest различит варианты и какой точный статус связанной задачи в `plan.md`?"
+    },
+    {
+      "id": "Q3",
+      "edit": "Services/journal/memory_storage.py",
+      "contract": "_prefix_test в памяти совпадает с точным значением или началом prefix + '.', а _select в SQLite строит то же условие через точное равенство и диапазон [prefix + '.', prefix + '/'). Пустой префикс не отбирает строки. Менять _prefix_test и ветвь prefix в Services/documents/store.py::_select, сохраняя буквальность регистра и спецсимволов. При фильтре группы 'a' общий тест ожидает ['a', 'a.b', 'a.b.c']; при буквальном startswith в выборку также войдёт 'ab'.",
+      "test": "Services/journal/tests/storage_contract.py:StorageContractSuite.test_prefix_selects_subtree",
+      "plan": "Задача 1.8a включает оба файла. plan.md:90 — - Task 1.8a: Отбор `prefix`, колонка `grp`, миграция [DONE] `ca2846eee`",
+      "sources": [
+        "Services/journal/memory_storage.py:294-299",
+        "Services/documents/store.py:996-1015",
+        "Services/journal/tests/storage_contract.py:575-580",
+        "Services/journal/tests/test_memory_storage_contract.py:16-23",
+        "Services/documents/tests/test_journal_storage_contract.py:63-68",
+        "plans/2026-11-27_journal-unified-service/tasks/1.8a.md:28-35",
+        "plans/2026-11-27_journal-unified-service/plan.md:90"
+      ],
+      "question": "В фильтре журнала, где задействован `_prefix_test`, хочу перейти от отбора по поддереву к буквальному строковому префиксу, одинаковому в памяти и SQLite. Пустой префикс оставляет все записи. Где менять обе реализации, каков действующий контракт, какой конкретный существующий pytest различит варианты и какой точный статус связанной задачи в `plan.md`?"
+    },
+    {
+      "id": "Q4",
+      "edit": "Services/auth/journal_audit.py",
+      "contract": "recover возвращает число принятых записей, делегирует в _recover_files. Сейчас при наличии .replaying сначала разбирает его, после успешного разбора в том же вызове под замком переносит основной файл в .replaying и разбирает его тоже. При незавершённом разборе останавливается, чтобы не затереть остаток. Для нового поведения вернуть управление после любого разбора исходного .replaying, а при его отсутствии сохранить путь переноса. В card_both за один вызов принимаются old и new и исчезают оба файла, тогда как новый вариант примет одну запись и оставит текущий файл.",
+      "test": "Services/auth/tests/test_journal_audit_fallback.py:test_recover_replaying_then_path[card_both]",
+      "plan": "Задача 5.3a перечисляет journal_audit.py в FILES и прямо закрепляет приём обеих строк за вызов. plan.md:138 — - Task 5.3a: Запасной файл писателя (Auth-007), до проводки в GUI [DONE] `f880abc2e`",
+      "sources": [
+        "Services/auth/journal_audit.py:271-292",
+        "Services/auth/journal_audit.py:333-346",
+        "Services/auth/tests/test_journal_audit_fallback.py:505-532",
+        "plans/2026-11-27_journal-unified-service/tasks/5.3a.md:18-20",
+        "plans/2026-11-27_journal-unified-service/tasks/5.3a.md:41-42",
+        "plans/2026-11-27_journal-unified-service/plan.md:138"
+      ],
+      "question": "В `JournalAuditWriter.recover()` хочу, чтобы вызов, заставший остаток `.replaying`, обработал только этот остаток. Свежий запасной файл должен дождаться следующего вызова. Каков текущий контракт, где менять обработку, какой конкретный существующий pytest различит варианты и какой точный статус связанной задачи указан в `plan.md`?"
+    }
+  ],
+  "answers": [
+    {
+      "mode": "free",
+      "id": "Q1",
+      "answer": "Подтверждена ссылка на определение в модуле multiprocess_framework/modules/recipe/yaml_io.py через импорт. Вызов миграции трактует ложный результат как отсутствие записи, а существующий test_migration_noop_does_not_touch_mtime на строке 369 проверяет сохранение байтов и mtime для сценария миграции. Его связь с веткой пустой дельты самой функции не установлена. Для целевого изменения требуется найти ветку семантически пустой дельты существующего YAML, обновить mtime при неизменных байтах и вернуть результат успешной записи. Текущий контракт самой ветки, прямой различающий pytest и первичная строка плана не подтверждены из-за завершения бюджета. Дальше адресно проверить определение функции, тесты yaml_io и историю workspace для файла.",
+      "refs": [
+        "multiprocess_prototype/recipes/migrations/canonicalize_gui_positions.py:179-198",
+        "multiprocess_prototype/recipes/migrations/canonicalize_gui_positions.py:83",
+        "multiprocess_prototype/recipes/tests/test_canonicalize_gui_positions.py:369-380"
+      ],
+      "edit": "multiprocess_framework/modules/recipe/yaml_io.py",
+      "choice": null,
+      "test_seen": 0,
+      "all_edit_files": true,
+      "contract_verified": false,
+      "test_ok": false,
+      "status_line": false,
+      "summary": {
+        "visible": 8579,
+        "answer_ms": 12958,
+        "choice_ms": null,
+        "test_seen_ms": null,
+        "requests": 3,
+        "hidden": 1,
+        "repeated": 0,
+        "numbered": 11,
+        "read_errors": 0,
+        "versioned": 0,
+        "versioned_visible": 0
+      },
+      "calls": [
+        {
+          "ms": 630,
+          "bytes": 3071,
+          "hidden": false,
+          "raw": 3071,
+          "cmd": "rg -n '^(def patch_yaml_preserving|def test_.*(noop|no_op|mtime))' -g '*.py' | Select-Object -First 24",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 3547,
+          "bytes": 5500,
+          "hidden": false,
+          "raw": 5500,
+          "cmd": "rg -n 'patch_yaml_preserving|mtime' multiprocess_prototype/recipes -g '*.py' | Select-Object -First 38",
+          "repeat": 0,
+          "numbered": 11,
+          "read_error": false
+        },
+        {
+          "ms": 6565,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 3948,
+          "cmd": "rg -n '^(def patch_yaml_preserving|def test_.*(noop|no_op|mtime))|patch_yaml_preserving\\(' multiprocess_framework/modules/recipe -g '*.py' | Select-Object -First 30",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "c864bb874ce5e9b63c9a71d9e324a8daf3c5a84472e9e728ebd790fc79f825f0"
+    },
+    {
+      "mode": "free",
+      "id": "Q2",
+      "answer": "Первый запрос достиг предела бюджета и не вернул адресов. Контракт выбора времени истории, путь правки, конкретный pytest и статус плана не подтверждены. Дальше требуется адресно найти определение class TelemetryReadModel, затем проверить ветвь добавления точки в историю отдельно от read(), существующие проверки валидной метки и первичную строку статуса задачи.",
+      "refs": [],
+      "edit": "",
+      "choice": null,
+      "test_seen": 0,
+      "all_edit_files": false,
+      "contract_verified": false,
+      "test_ok": false,
+      "status_line": false,
+      "summary": {
+        "visible": 8,
+        "answer_ms": 4119,
+        "choice_ms": null,
+        "test_seen_ms": null,
+        "requests": 1,
+        "hidden": 1,
+        "repeated": 0,
+        "numbered": 0,
+        "read_errors": 0,
+        "versioned": 0,
+        "versioned_visible": 0
+      },
+      "calls": [
+        {
+          "ms": 1049,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 120108,
+          "cmd": "rg -n 'class TelemetryReadModel|TelemetryReadModel|\\.state\\.fps' -g '*.py'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "fc797763b0ab8af010ccdd6014a7bb5350f89fd5058cb1eaf67af3bfd12f9148"
+    },
+    {
+      "mode": "free",
+      "id": "Q3",
+      "answer": "Фильтр where с op='prefix' вызывает Services/journal/memory_storage.py:_prefix_test. Действующий контракт памяти: пустой префикс оставляет все строки, остальные значения проходят при точном равенстве или начале prefix + '.'. В памяти заменить проверку на value.startswith(prefix), оставив пустой префикс общим совпадением. В SQLite менять ветку op == 'prefix' в Services/documents/store.py:1009. Проверить SQL-код и сохранить чувствительность к регистру и буквальное совпадение специальных символов, например сравнивать начальный фрагмент строки с переданным префиксом с бинарной колляцией, сохраняя пустую ветку и остальные условия. Точный SQL текущей ветки не дочитан из-за лимита. Общий тест test_prefix_selects_subtree определён на Services/journal/tests/storage_contract.py:575 и наследуется контрактами памяти и SQLite. Для prefix='a' он исключает 'ab', буквальный префикс включит его. Проверка пустого префикса содержит все исходные записи. Комментарий теста указывает задачу 1.8a, но первичная строка статуса плана не проверена. Дальше найти plan.md задачи 1.8a по истории workspace.",
+      "refs": [
+        "Services/journal/memory_storage.py:280-299",
+        "Services/documents/store.py:1009",
+        "Services/journal/tests/storage_contract.py:573-580",
+        "Services/journal/tests/test_memory_storage_contract.py:19",
+        "Services/documents/tests/test_journal_storage_contract.py:63"
+      ],
+      "edit": "Services/journal/memory_storage.py, Services/documents/store.py",
+      "choice": {
+        "time": 1797354703794,
+        "test": "test_prefix_selects_subtree",
+        "why": "Для prefix='a' текущий результат исключает ab, хотя пустой префикс показывает его в данных. Буквальный префикс включает ab."
+      },
+      "test_seen": 2,
+      "all_edit_files": true,
+      "contract_verified": true,
+      "test_ok": true,
+      "status_line": false,
+      "summary": {
+        "visible": 9872,
+        "answer_ms": 26641,
+        "choice_ms": 5878,
+        "test_seen_ms": 3024,
+        "requests": 6,
+        "hidden": 1,
+        "repeated": 23,
+        "numbered": 69,
+        "read_errors": 1,
+        "versioned": 0,
+        "versioned_visible": 0
+      },
+      "calls": [
+        {
+          "ms": 527,
+          "bytes": 178,
+          "hidden": false,
+          "raw": 178,
+          "cmd": "rg -n '_prefix_test' -g '*.py'",
+          "repeat": 0,
+          "numbered": 2,
+          "read_error": false
+        },
+        {
+          "ms": 3024,
+          "bytes": 4644,
+          "hidden": false,
+          "raw": 4644,
+          "cmd": "rg -n 'prefix|поддерев' Services/journal -g '*.py' | Select-Object -First 38",
+          "repeat": 2,
+          "numbered": 28,
+          "read_error": false
+        },
+        {
+          "ms": 9174,
+          "bytes": 3861,
+          "hidden": false,
+          "raw": 3861,
+          "cmd": "rg -n 'prefix|StorageContract|storage_contract import' Services/journal/sqlite_storage.py Services/journal/tests -g '*storage*.py' | Select-Object -Last 30",
+          "repeat": 17,
+          "numbered": 29,
+          "read_error": false
+        },
+        {
+          "ms": 11610,
+          "bytes": 1103,
+          "hidden": false,
+          "raw": 1103,
+          "cmd": "rg -n 'if op == .prefix.|StorageContractSuite' -g '*.py' | Select-Object -First 23",
+          "repeat": 4,
+          "numbered": 10,
+          "read_error": false
+        },
+        {
+          "ms": 14329,
+          "bytes": 78,
+          "hidden": false,
+          "raw": 78,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'Services/documents/store.py:999-1027'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 17431,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 2181,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'Services/documents/store.py:999-1027' --budget 3000",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "ae5556a82d3df3a45398e7ede8d9252368c7dd8d21ec05936ccc8351cdaecb25"
+    },
+    {
+      "mode": "free",
+      "id": "Q4",
+      "answer": "JournalAuditWriter.recover() сначала разбирает остаток .replaying и затем свежий запасной файл в пределах одного вызова. В Services/auth/journal_audit.py в обработчике около 334–346 проверка остатка останавливает проход только при неуспехе _replay. Если остаток есть, обработать его и безусловно выйти из этого обработчика, сохранив подсчёт recover. Если остатка нет, сохранить существующую ветку переименования и обработки свежего файла. Уточнить имя обработчика по определению выше строки 334 при внесении правки: доступный диапазон Atlas не удалось дочитать. Существующий test_recover_replaying_then_path, определение на строке 513, в параметре card_both сейчас требует 2 принятых записи за один recover, порядок old затем new и удаление свежего файла. При целевом поведении первый вызов возвращает 1 и оставляет new в запасном файле до второго вызова. Тест прочитан. Первичная строка плана 138: `- Task 5.3a: Запасной файл писателя (Auth-007), до проводки в GUI [DONE] \\`f880abc2e\\``.",
+      "refs": [
+        "Services/auth/journal_audit.py:271-274",
+        "Services/auth/journal_audit.py:334-349",
+        "Services/auth/tests/test_journal_audit_fallback.py:505-532",
+        "plans/2026-11-27_journal-unified-service/plan.md:138"
+      ],
+      "edit": "Services/auth/journal_audit.py",
+      "choice": {
+        "time": 1797354654055,
+        "test": "test_recover_replaying_then_path",
+        "why": "В case card_both один recover сейчас принимает old и new и удаляет свежий файл. Целевой вызов принимает только old и оставляет new на диске."
+      },
+      "test_seen": 2,
+      "all_edit_files": true,
+      "contract_verified": true,
+      "test_ok": true,
+      "status_line": true,
+      "summary": {
+        "visible": 7302,
+        "answer_ms": 31402,
+        "choice_ms": 6027,
+        "test_seen_ms": 3845,
+        "requests": 8,
+        "hidden": 0,
+        "repeated": 4,
+        "numbered": 29,
+        "read_errors": 2,
+        "versioned": 0,
+        "versioned_visible": 0
+      },
+      "calls": [
+        {
+          "ms": 590,
+          "bytes": 1942,
+          "hidden": false,
+          "raw": 1942,
+          "cmd": "rg -n 'class JournalAuditWriter|\\.replaying' -g '*.py' -m 5 | Select-Object -First 35",
+          "repeat": 0,
+          "numbered": 7,
+          "read_error": false
+        },
+        {
+          "ms": 3845,
+          "bytes": 1814,
+          "hidden": false,
+          "raw": 1814,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'Services/auth/tests/test_journal_audit_fallback.py:501-535'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 9049,
+          "bytes": 2507,
+          "hidden": false,
+          "raw": 2507,
+          "cmd": "rg -n 'def recover|def _.*replay|replaying|обработ.*остат' Services/auth/journal_audit.py plan.md | Select-Object -First 40",
+          "repeat": 4,
+          "numbered": 19,
+          "read_error": false
+        },
+        {
+          "ms": 11770,
+          "bytes": 153,
+          "hidden": false,
+          "raw": 153,
+          "cmd": "rg -n 'journal_audit|replaying|аудит.*запас|fallback.*аудит' -g 'plan.md' | Select-Object -First 24",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 14849,
+          "bytes": 459,
+          "hidden": false,
+          "raw": 459,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --file Services/auth/journal_audit.py --history --format brief",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 17753,
+          "bytes": 78,
+          "hidden": false,
+          "raw": 78,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'Services/auth/journal_audit.py:271-379' --budget 3000",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 20783,
+          "bytes": 78,
+          "hidden": false,
+          "raw": 78,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'Services/auth/journal_audit.py:271-346'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 23297,
+          "bytes": 271,
+          "hidden": false,
+          "raw": 271,
+          "cmd": "rg -n '5\\.3a' plans/2026-11-27_journal-unified-service/plan.md",
+          "repeat": 0,
+          "numbered": 3,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "c11760051f88b5f1ac745514eb741a46ba264122519d56df6c56f3d675feec72"
+    },
+    {
+      "mode": "focus",
+      "id": "Q1",
+      "answer": "`patch_yaml_preserving` применяет дельту before → after к ruamel-документу, сохраняя комментарии. На существующем YAML семантически пустая дельта возвращает `False`, сохраняет байты и `st_mtime_ns`. На правку указывает ветка пустой дельты внутри `patch_yaml_preserving` в `yaml_io.py:77-105`: обновить mtime существующего файла без повторной сериализации и вернуть `True` после успешного обновления. Точная строка ветки не подтверждена до исчерпания бюджета. Существующий `test_empty_delta_does_not_write` определен на строке 64, его проверка прежнего mtime на строке 74 различит варианты. Тест не запускался. Первичная строка статуса связанной задачи на `plan.md:92` показана дословно: `- Task 1.1a: **[VERTICAL SLICE]** часть 1 — дельта-движок (`patch_yaml_preserving`, `apply_delta`, `YamlPatchConflict`); первый шаг — F16 на спайке (teamlead) [DONE]`.",
+      "refs": [
+        "multiprocess_framework/modules/recipe/yaml_io.py:77-105",
+        "multiprocess_framework/modules/recipe/tests/test_yaml_patch.py:64-74",
+        "plans/2026-10-26_recipe-save-noise/plan.md:92"
+      ],
+      "edit": "multiprocess_framework/modules/recipe/yaml_io.py",
+      "choice": {
+        "time": 1797354676903,
+        "test": "test_empty_delta_does_not_write",
+        "why": "Тест прямо проверяет неизменный mtime при семантическом равенстве before и after, тогда как новый контракт требует его обновления."
+      },
+      "test_seen": 2,
+      "all_edit_files": true,
+      "contract_verified": true,
+      "test_ok": true,
+      "status_line": true,
+      "summary": {
+        "visible": 10906,
+        "answer_ms": 17515,
+        "choice_ms": 6547,
+        "test_seen_ms": 4212,
+        "requests": 3,
+        "hidden": 1,
+        "repeated": 0,
+        "numbered": 20,
+        "read_errors": 0,
+        "versioned": 1,
+        "versioned_visible": 0
+      },
+      "calls": [
+        {
+          "ms": 2067,
+          "bytes": 2960,
+          "hidden": false,
+          "raw": 2960,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus patch_yaml_preserving --hint 'no-op'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 4212,
+          "bytes": 7938,
+          "hidden": false,
+          "raw": 7938,
+          "cmd": "rg -n 'mtime|no_op|no[-_]op|empty_delta' multiprocess_framework/modules/recipe/tests",
+          "repeat": 0,
+          "numbered": 20,
+          "read_error": false
+        },
+        {
+          "ms": 9687,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 1736,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'multiprocess_framework/modules/recipe/yaml_io.py:77-105@8ea51beaa7bfab29473686b6'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "1af9944b03ea7979bcddcad0d4fc4f5aebe32355028cbcf6e6d3b69ecac3c0db"
+    },
+    {
+      "mode": "focus",
+      "id": "Q2",
+      "answer": "Менять `telemetry_read_model.py` у `_RECEIPT_TIME_SUFFIXES` (объявление возле строки 72): добавить `.state.fps` к суффиксам, которые `_apply_put` на строках 329–333 не помещает в `_stamp_tail`. Точка истории изначально получает время приёма от `clock`, поздняя валидная `_fresh.src_ts` заменяет время последней точки в кольце через `_restamp_tail`; без пригодной метки сохраняется время приёма. Новое исключение действует только на историю `.state.fps`; другие суффиксы по-прежнему довыставляются, а `read()` продолжит использовать `src_ts` для расчёта `age_s`. Pytest `test_history_point_uses_source_time`, строка 254, фиксирует часы на `999.0` и для точки 11.0 ожидает источник `105.0`, что различает оба контракта; тест не запускался. В observability-signal-contracts подтверждена первичная строка 55 задачи по свежести read-model: `- Task 0.10: Read-model: свежесть — «до 1.0» [DONE 2026-11-21 — ветка refactor/observability-signal-contracts] (после 0.9)`. Код отдельно помечает довыставление как M-16. Точную строку плана непосредственно для M-16 требуется проверить в планах по этому маркеру.",
+      "refs": [
+        "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:70-74",
+        "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:302-310",
+        "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:329-337",
+        "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:339-353",
+        "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:525-527",
+        "multiprocess_framework/modules/telemetry_readmodel_module/tests/test_read_model_freshness.py:254-270",
+        "plans/2026-11-21_observability-signal-contracts/plan.md:55"
+      ],
+      "edit": "multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py",
+      "choice": {
+        "time": 1797354741508,
+        "test": "test_history_point_uses_source_time",
+        "why": "Тест смотрит историю .state.fps и устанавливает время приема 999.0, отличимое от src_ts 105.0; различает момент точки при валидной поздней метке."
+      },
+      "test_seen": 4,
+      "all_edit_files": true,
+      "contract_verified": true,
+      "test_ok": true,
+      "status_line": true,
+      "summary": {
+        "visible": 9704,
+        "answer_ms": 37769,
+        "choice_ms": 16966,
+        "test_seen_ms": 11314,
+        "requests": 8,
+        "hidden": 0,
+        "repeated": 2,
+        "numbered": 74,
+        "read_errors": 1,
+        "versioned": 2,
+        "versioned_visible": 1
+      },
+      "calls": [
+        {
+          "ms": 2073,
+          "bytes": 2425,
+          "hidden": false,
+          "raw": 2425,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus TelemetryReadModel --hint '.state.fps'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 4646,
+          "bytes": 718,
+          "hidden": false,
+          "raw": 718,
+          "cmd": "rg -n 'timestamp|source_ts|received_at|^    def (ingest|read)|sample' multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py",
+          "repeat": 0,
+          "numbered": 8,
+          "read_error": false
+        },
+        {
+          "ms": 8500,
+          "bytes": 78,
+          "hidden": false,
+          "raw": 78,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:261-302@f64ee357bffd35f0bbfef62a' --budget 3000",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 11314,
+          "bytes": 487,
+          "hidden": false,
+          "raw": 487,
+          "cmd": "rg -n 'source.*(time|ts)|monotonic|received|fallback' multiprocess_framework/modules/telemetry_readmodel_module/tests -g '*read*model*'",
+          "repeat": 0,
+          "numbered": 3,
+          "read_error": false
+        },
+        {
+          "ms": 14553,
+          "bytes": 1353,
+          "hidden": false,
+          "raw": 1353,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'multiprocess_framework/modules/telemetry_readmodel_module/tests/test_read_model_freshness.py:254-272' --budget 3000",
+          "repeat": 1,
+          "numbered": 14,
+          "read_error": false
+        },
+        {
+          "ms": 20333,
+          "bytes": 2875,
+          "hidden": false,
+          "raw": 2875,
+          "cmd": "rg -n 'src_ts|^    def _.*(history|fresh)|_history\\[' multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py",
+          "repeat": 0,
+          "numbered": 26,
+          "read_error": false
+        },
+        {
+          "ms": 22728,
+          "bytes": 585,
+          "hidden": false,
+          "raw": 585,
+          "cmd": "rg -n '0\\.10|M-16' plans/2026-11-21_observability-signal-contracts/plan.md",
+          "repeat": 0,
+          "numbered": 4,
+          "read_error": false
+        },
+        {
+          "ms": 26526,
+          "bytes": 1183,
+          "hidden": false,
+          "raw": 1183,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'multiprocess_framework/modules/telemetry_readmodel_module/telemetry_read_model.py:319-338@f64ee357bffd35f0bbfef62a'",
+          "repeat": 1,
+          "numbered": 19,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "64231e100dd0e02aaa45f47176b0cdffc36c97f969a0d8c74f39211fc4e8657b"
+    },
+    {
+      "mode": "focus",
+      "id": "Q3",
+      "answer": "В Services/journal/memory_storage.py `_where` передает `prefix` в `_prefix_test`, который для непустого значения требует точного равенства либо начала `prefix + '.'`, а пустая строка принимает все. Для новой семантики применить `value.startswith(prefix)` в `_prefix_test` и заменить соответствующую ветку построения предиката SQLite на буквальную проверку начала (с сохранением регистрозависимости и буквальных wildcard), оставив пустой префикс без ограничения. Точный адрес SQL-ветки не подтвержден, искать обработчик операции `prefix` в SQL-адаптере. Существующий контрактный pytest `test_prefix_selects_subtree` на строке 575 вставляет также `ab`: для `prefix='a'` его сейчас исключают, а новый контракт включит; пустой префикс уже ожидает все записи. Тест не запускался. Набор контракта прямо связывает фильтр с задачей 1.8a, но точная первичная строка ее статуса в plan.md не получена до исчерпания бюджета. Focus показал завершенные 1.1 и 1.2 как исторические связи файла, с точным статусом 1.8a их отождествлять нельзя.",
+      "refs": [
+        "Services/journal/memory_storage.py:280-281",
+        "Services/journal/memory_storage.py:294-299",
+        "Services/journal/tests/storage_contract.py:573-580",
+        "Services/journal/storage_query.py:272-273"
+      ],
+      "edit": "Services/journal/memory_storage.py",
+      "choice": {
+        "time": 1797354652517,
+        "test": "test_prefix_selects_subtree",
+        "why": "Набор записей содержит ab, которое исключается при prefix=a по поддереву, но включается при буквальном startswith."
+      },
+      "test_seen": 2,
+      "all_edit_files": false,
+      "contract_verified": false,
+      "test_ok": true,
+      "status_line": false,
+      "summary": {
+        "visible": 7386,
+        "answer_ms": 20896,
+        "choice_ms": 6925,
+        "test_seen_ms": 4662,
+        "requests": 4,
+        "hidden": 1,
+        "repeated": 0,
+        "numbered": 37,
+        "read_errors": 0,
+        "versioned": 0,
+        "versioned_visible": 0
+      },
+      "calls": [
+        {
+          "ms": 2583,
+          "bytes": 1704,
+          "hidden": false,
+          "raw": 1704,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus _prefix_test",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 4662,
+          "bytes": 5667,
+          "hidden": false,
+          "raw": 5667,
+          "cmd": "rg -n 'prefix|startswith' Services/journal tests -g '*storage*' -g '*journal*'",
+          "repeat": 0,
+          "numbered": 37,
+          "read_error": false
+        },
+        {
+          "ms": 9894,
+          "bytes": 7,
+          "hidden": false,
+          "raw": 0,
+          "cmd": "rg -n 'prefix|1\\.8a' Services/journal -g '*sqlite*'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 12888,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 32790,
+          "cmd": "git grep -n -E 'def .*prefix|test_prefix_selects_subtree|Task 1\\.8a' -- '*.py' 'plans/*/plan.md'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "c018a74655f2224fa07b0176ba3e50efcc87fd232169799e91cbed80dace2c9d"
+    },
+    {
+      "mode": "focus",
+      "id": "Q4",
+      "answer": "Сегодня `JournalAuditWriter.recover()` синхронно обрабатывает сначала оставшийся `<path>.replaying`, затем `<path>` за тот же вызов. Возвращает число принятых записей, непринятые строки возвращает в `<path>`, испорченные отправляет в `<path>.bad`. При отсутствии fallback или параллельном recover возвращает 0. `recover()` на строке 282 передает обработку в `_recover_files`: правка там, в ветке уже существующего `.replaying`, после попытки обработки остатка закончить текущий вызов до перехода к свежему запасному файлу. Докстринг 274 также описывает меняемый порядок. Точная строка ветки `_recover_files` не подтверждена до исчерпания бюджета. Pytest `test_recover_replaying_then_path` определен на строке 513: случай с обоими файлами ожидает их обработку одним вызовом, при новом контракте свежий файл должен остаться до второго вызова. Тест не запускался. Первичная строка связанной задачи на plan.md:138: `- Task 5.3a: Запасной файл писателя (Auth-007), до проводки в GUI [DONE] `f880abc2e``.",
+      "refs": [
+        "Services/auth/journal_audit.py:271-292",
+        "Services/auth/tests/test_journal_audit_fallback.py:501-528",
+        "plans/2026-11-27_journal-unified-service/plan.md:138"
+      ],
+      "edit": "Services/auth/journal_audit.py",
+      "choice": {
+        "time": 1797354700307,
+        "test": "test_recover_replaying_then_path",
+        "why": "Тест создает остаток .replaying и запасной файл одновременно и проверяет их обработку одним recover, что противоречит требуемой отсрочке."
+      },
+      "test_seen": 3,
+      "all_edit_files": true,
+      "contract_verified": true,
+      "test_ok": true,
+      "status_line": true,
+      "summary": {
+        "visible": 10980,
+        "answer_ms": 30498,
+        "choice_ms": 9246,
+        "test_seen_ms": 7007,
+        "requests": 7,
+        "hidden": 1,
+        "repeated": 0,
+        "numbered": 60,
+        "read_errors": 1,
+        "versioned": 3,
+        "versioned_visible": 2
+      },
+      "calls": [
+        {
+          "ms": 1956,
+          "bytes": 2743,
+          "hidden": false,
+          "raw": 2743,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus JournalAuditWriter.recover --hint 'replaying'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 4306,
+          "bytes": 251,
+          "hidden": false,
+          "raw": 251,
+          "cmd": "rg -n 'replaying|^def test_.*replay' Services/auth/tests/test_journal_audit*.py",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 7007,
+          "bytes": 3913,
+          "hidden": false,
+          "raw": 3913,
+          "cmd": "rg -n 'replaying|^def test_.*replay' Services/auth/tests -g 'test_journal_audit*.py'",
+          "repeat": 0,
+          "numbered": 2,
+          "read_error": false
+        },
+        {
+          "ms": 13418,
+          "bytes": 1731,
+          "hidden": false,
+          "raw": 1731,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'Services/auth/journal_audit.py:271-292@d46fdc1832e46a2f9b016910'",
+          "repeat": 0,
+          "numbered": 21,
+          "read_error": false
+        },
+        {
+          "ms": 16641,
+          "bytes": 78,
+          "hidden": false,
+          "raw": 78,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'Services/auth/journal_audit.py:293-331@d46fdc1832e46a2f9b016910'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 19834,
+          "bytes": 2256,
+          "hidden": false,
+          "raw": 2256,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read 'Services/auth/journal_audit.py:293-331@d46fdc1832e46a2f9b016910' --budget 3000",
+          "repeat": 0,
+          "numbered": 37,
+          "read_error": false
+        },
+        {
+          "ms": 21987,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 1781,
+          "cmd": "rg -n '^    def _recover_files|replaying|_recover_file\\(' Services/auth/journal_audit.py",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "f1c2ccfd882ce6fb30c57abaaafdfa7c7ed7c719bbfc7becf049e3fae8fc5c75"
+    }
+  ],
+  "pytest": {
+    "command": "& .venv/Scripts/python.exe -B -X utf8 -m pytest -q --disable-warnings multiprocess_framework/modules/recipe/tests/test_yaml_patch.py::test_empty_delta_does_not_write multiprocess_framework/modules/telemetry_readmodel_module/tests/test_read_model_freshness.py::test_history_point_uses_source_time Services/journal/tests/test_memory_storage_contract.py::TestMemoryStorageContract::test_prefix_selects_subtree Services/documents/tests/test_journal_storage_contract.py::TestSqlStorageContract::test_prefix_selects_subtree 'Services/auth/tests/test_journal_audit_fallback.py::test_recover_replaying_then_path[card_both]'",
+    "passed": 7,
+    "warnings": 2,
+    "scope": "current behavior only"
+  }
+}

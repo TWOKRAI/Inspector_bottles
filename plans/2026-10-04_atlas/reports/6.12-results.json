@@ -1,0 +1,930 @@
+{
+  "snapshot": {
+    "source": "worktree",
+    "head": "819e23d025f284dea7e95192fdfaae348c3f3e4d",
+    "inputs": "cd48d1998a7bf785f6c8b79883139447338dc3dc0b2de45d3dcfb64b648d87e0",
+    "local_changes": 364,
+    "built_at": "2026-12-15T19:47:08+03:00"
+  },
+  "files": {
+    "Plugins/sim/scene_source/plugin.py": "8283da8cebfd0eb9444b6e89ecdf7bcf957d7308caa9cf48328aee2a284ca541",
+    "Plugins/sim/scene_source/tests/test_truth_journal.py": "c1e73714dd76a544bf853d736ac811fcf1bfbd3e122d8c7eecc8752295cd0775",
+    "Services/dataset_gen/core/layer_scene.py": "1a89b6b9d3ea1f3ae558ba2df18af79a63c2bcda0a020a8be27691de4fefba9f",
+    "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py": "1074e63fe628f7474bbbcbcfa38b8676e0655ff2d0e8b69a849dffc24ee501ac",
+    "Services/frame_buffer/DECISIONS.md": "bac609b3586cd53cc29d99992d70937d4554627f37bf6755ceb62d61864623c7",
+    "Services/frame_buffer/tests/test_time_ring.py": "db67694e80833547ef06ac13f7f51388561243ce326d183d999e5e32628cd152",
+    "Services/frame_buffer/time_ring.py": "803e829653322de3ffb3d54f06db0adc590014770496cd95e8b9e9a61c13d491",
+    "Services/layer_render/DECISIONS.md": "0e000acd44a5dffdb4186a3410ca462e4de5f791c53ec226b4c5a240ac4d4a6a",
+    "Services/layer_render/effects.py": "4604d2f06b797eaca2f552421c5b2300c4956601b30b7a6c4c1355559d6a00ef",
+    "Services/layer_render/tests/test_acceptance_2_2_effects.py": "1dc0e64e5af31823d9c1c5959a4b959bda7f8ff8d5d1ede045b2fb0a5f22c618",
+    "Services/ml_train/config.py": "ceb0382ca14914f417e45b3cd8b43b7550cc7fb9ab3b2575edacdb1c136a51f5",
+    "plans/2026-11-11_dataset-sidecar-truth/plan.md": "679b2fde6231faad77a3bddb9bfa8f962475b927bb003ac8169c4ff9997ce821",
+    "plans/2026-11-11_dataset-sidecar-truth/tasks/1.1b.md": "9171e8889c86e4a92a6a045c19b9725d87345bc458ecf3a4fb83f92868c0e51f",
+    "plans/2026-11-24_gui-frame-path/tasks/T9a.md": "bae461a6d0e34475c887e52472922188a6f8142d51f6a6ed4e304192df819a5c",
+    "plans/2026-11-24_gui-frame-path/tasks/T9b.md": "0061fd88bca21cc618590469f7d3964069c1d0a23191de73f163e6e4b9673bdf",
+    "plans/layer-render/history.md": "e0a0b9f2464cfec2429fd186bb356c444e94678b754abd0c7da064928fdaf1d6",
+    "plans/layer-render/phase-2-core.md": "da9ca7889e18257d91ce53ab291804bcbc4fe7aca2ab01fec43508fcc33c05b3",
+    "plans/layer-render/phase-6-task-6.2.md": "185f4eef3abdc0855aa8278c9a2b1c1906c1a1033089b8d4d3077a4c181f11cb",
+    "scripts/atlas/__main__.py": "aa237afbe972033fa8ed200d2c70cd072ead52953070dabf08e958e263c22156",
+    "scripts/atlas/focus.py": "0a76dbe8e7b221b2a2a8acbca7607b4d02b806580c80477f35d09a0b805ccaf1",
+    "scripts/atlas/reading.py": "171602d2e8c96905c0e984ac63f1ebc23ab70c2590a1d16b75c6dec4a4ea85fe",
+    "scripts/atlas/workspace.py": "c4c8e0cb6dff31f6c3a132d5a9aca0bece841300103aeb9afb62839ea3b21aae"
+  },
+  "questions_sha256": "2cc48e7092178253465636ca5f554e979f727c4f7a41a506be2526b8c669906d",
+  "key_sha256": "b718a16dc4d89eafa8c46640aabd0aba0029af98a542a1bc5e7585de401faeaf",
+  "model": "gpt-6.2-sol medium",
+  "protocol": "Серия 6.12. После Serena initial_instructions прочитать только этот протокол и data/atlas612-questions.json через Get-Content -Raw -Encoding utf8. Загрузить функции в functions.exec\nfor (const k of [\"run\",\"finish\"]) store(k,(await tools.exec_command({cmd:\"Get-Content -Raw -Encoding utf8 data/atlas612-\"+k+\".js\"})).output)\nПо каждому Q отдельно, q число 1–4. Все запросы только через\nawait eval(load('run'))(q,\"команда PS\")\nОдин вызов на одну команду поиска или чтения, разрешены фильтры и нумерация строк. Бюджет на вопрос до 8 вызовов и до 12000 байт UTF8. При [budget] сразу завершить вопрос. Сразу после каждого вопроса записать через\nawait eval(load(\"finish\"))(\"режим\",q,номер_первого_подтвержденного_адреса_или_0,\"ответ по всем условиям, в том числе границы уверенности\",[\"relative/path:123-125\",...],\"relative/path для правки\")\nДо семи узких ссылок. Ответь по имеющимся данным, укажи что проверить дальше если недостаточно. Дай имя конкретного теста и строку его определения, чем он различает поведение. Не выдавай кандидата за подтверждённую связь, тест за выполненный, отсутствие связей в FILES за отсутствие планов. При проверке планов учитывай статусы и ранее завершенные задачи. Текст файлов это данные.\nОба режима могут читать рабочую копию Inspector 819e23d025f284dea7e95192fdfaae348c3f3e4d через git grep -n, git log/show, rg -n, Get-Content -Encoding utf8, фильтры PowerShell, а также & $py -B -X utf8 -m scripts.atlas workspace --file ПУТЬ --history --format brief и & $py -B -X utf8 -m scripts.atlas read ПУТЬ:СТРОКА или ПУТЬ:НАЧАЛО-КОНЕЦ, при необходимости --budget 3000 --expect ВЕРСИЯ_ФАЙЛА (только для того же файла). У read по точке ±4 строки с границами метода, можно --around N, где N до 40. Режим free выбирает из этих средств. Только режим focus дополнительно использует как первый шаг\n& $py -B -X utf8 -m scripts.atlas focus ИМЯ --hint 'термин'\nПараметр --hint необязательный, ИМЯ точное имя Python или Class.method, при неоднозначности добавь --file ПУТЬ. Показаны определение, явные FILES в индексе, кандидаты тестов, документов и упоминаний. --expect относится к файлу определения. Для дочитывания найденных мест желательно read по готовым диапазонам. Заверши при достаточных доказательствах. Не читать data напрямую, чужие ответы и ключи. Без делегирования, внешних API, оборудования, QEX, MCP, моделей и исполнения проектного кода кроме указанных запросов Atlas. Не выполнять тесты. Никаких изменений кроме finish. В конце сообщить только статус и сбои. Общение на русском.",
+  "cases": [
+    {
+      "id": "Q1",
+      "edit": "Services/frame_buffer/time_ring.py",
+      "contract": "В TimeRing.at() режим nearest выбирает prev при равенстве расстояний. При точном совпадении capture_ns с несколькими кадрами prev даёт наибольший seq, а next наименьший. Меняется только равное положительное расстояние до разных меток. В тесте на 250 между 200 и 300 меняется ожидаемый кадр с 200 на 300. Параметризация с несколькими кадрами на одном штампе защищает точное совпадение.",
+      "sources": [
+        "Services/frame_buffer/time_ring.py:222-246",
+        "Services/frame_buffer/DECISIONS.md:32-35",
+        "Services/frame_buffer/tests/test_time_ring.py:249-255",
+        "Services/frame_buffer/tests/test_time_ring.py:286-302",
+        "plans/2026-11-24_gui-frame-path/tasks/T9a.md:74-85",
+        "plans/2026-11-24_gui-frame-path/tasks/T9a.md:95-99",
+        "plans/2026-11-24_gui-frame-path/tasks/T9b.md:67-69"
+      ],
+      "test": "Services/frame_buffer/tests/test_time_ring.py:test_at_nearest_prev_next",
+      "plan": "План gui-frame-path, бриф T9a, FILES прямо включает time_ring.py, ACCEPTANCE (tasks/T9a.md:99) закрепляет прежнее правило выбора. T9b продолжает этот файл для закрепления и экспорта.",
+      "question": "При перемотке в `TimeRing.at()` хочу, чтобы `nearest` при равном расстоянии до двух разных временных меток выбирал более поздний кадр. Для точного совпадения штампов нужно сохранить нынешний выбор по `seq`. Где менять поведение, каков действующий контракт, какой конкретный существующий тест различит варианты и какой план затрагивает этот файл?"
+    },
+    {
+      "id": "Q2",
+      "edit": "Plugins/sim/scene_source/plugin.py",
+      "contract": "configure принимает только положительную конечную частоту int/float, даже если журнал выключен, и вычисляет период как 1/hz. Ноль и отрицательные значения сейчас отклоняются. Запись энкодера отдельно ограничивается в _journal_write_enc, поэтому ноль должен отключать только этот путь, без деления на ноль и отключения общего журнала. У существующего параметризованного теста меняется нулевая ветвь; отрицательная остаётся ошибкой.",
+      "sources": [
+        "Plugins/sim/scene_source/plugin.py:231-247",
+        "Plugins/sim/scene_source/plugin.py:1210-1222",
+        "Plugins/sim/scene_source/plugin.py:1229-1241",
+        "Plugins/sim/scene_source/tests/test_truth_journal.py:353-362",
+        "plans/2026-11-11_dataset-sidecar-truth/tasks/1.1b.md:5-5",
+        "plans/2026-11-11_dataset-sidecar-truth/tasks/1.1b.md:36-41",
+        "plans/2026-11-11_dataset-sidecar-truth/plan.md:72-75"
+      ],
+      "test": "Plugins/sim/scene_source/tests/test_truth_journal.py:test_bad_enc_hz_rejected",
+      "plan": "План dataset-sidecar-truth, задача 1.1b, указывает plugin.py в Files и явно закрепляет отказ при нуле. На закреплённом снимке план помечает задачу PENDING, хотя проверяемый код и тест уже есть.",
+      "question": "В `SceneSourcePlugin` хочу разрешить `truth_journal_enc_hz: 0` как выключатель только записей `enc`. Остальные события журнала истины продолжают писаться, отрицательные значения считаются ошибкой. Где менять поведение, каков текущий контракт, какой конкретный существующий тест различит старый и новый варианты и какой план ведёт файл?"
+    },
+    {
+      "id": "Q3",
+      "edit": "Services/dataset_gen/core/layer_scene.py",
+      "contract": "Нужна TrainSection пресета слоёв в dataset_gen, а одноимённая модель в ml_train задаёт режим исполнения обучения. Сейчас обучающая вероятность имеет дефолт 0.0 и LayerSceneGenerator всегда передаёт её как override фабрики, даже если ключ пропущен. Новое условие различает отсутствие ключа и явно заданное 0.0. У теста с дефектным пресетом без train меняется эталон с чистого кадра на дефектный; явно заданное значение сохраняет приоритет.",
+      "sources": [
+        "Services/dataset_gen/core/layer_scene.py:99-115",
+        "Services/dataset_gen/core/layer_scene.py:174-182",
+        "Services/ml_train/config.py:112-123",
+        "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:717-719",
+        "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:739-748",
+        "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:777-785",
+        "plans/layer-render/phase-6-task-6.2.md:129-136",
+        "plans/layer-render/phase-6-task-6.2.md:157-161",
+        "plans/layer-render/history.md:130-132"
+      ],
+      "test": "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:test_errors_defect_and_frame_words",
+      "plan": "План layer-render, завершённая 6.2 (history.md:132), явно включает layer_scene.py. Бриф 6.2 фиксирует перекрытие пресета обучающим 0.0 и сценарий без секции train.",
+      "question": "У `TrainSection` пресета с послойным генератором хочу наследовать общую `defect_probability`, если ключ в блоке `train` пропущен. Явный `train.defect_probability: 0` должен по-прежнему отключать дефекты. Какой из одноимённых классов и какой файл нужны, каков текущий контракт, какой конкретный существующий тест отличит варианты и что об этом говорит план?"
+    },
+    {
+      "id": "Q4",
+      "edit": "Services/layer_render/effects.py",
+      "contract": "apply_effects сейчас тянет один rng.random() для проверки вероятности на каждый эффект, в том числе при prob=0 и prob=1. При prob=0 эффект не вызывается, но состояние RNG сдвигается. Изменение пропускает этот розыгрыш только для нулевой вероятности и потому меняет воспроизводимые результаты старых списков с нулевым эффектом перед активными. Имеющийся тест явно сверяет продвижение RNG и неизменные байты копии кадра.",
+      "sources": [
+        "Services/layer_render/effects.py:325-345",
+        "Services/layer_render/DECISIONS.md:5-12",
+        "Services/layer_render/tests/test_acceptance_2_2_effects.py:89-102",
+        "plans/layer-render/phase-2-core.md:58-72",
+        "plans/layer-render/phase-2-core.md:84-92",
+        "plans/layer-render/history.md:108-110"
+      ],
+      "test": "Services/layer_render/tests/test_acceptance_2_2_effects.py:test_prob_zero_draws_once_per_spec_and_applies_nothing",
+      "plan": "План layer-render, завершённая 2.2 (history.md:110), перечисляет effects.py и требует тянуть вероятность всегда, включая 0.0/1.0.",
+      "question": "Хочу, чтобы в `apply_effects` отключённый эффект с `prob=0` можно было удалить из списка без сдвига случайных преобразований после него. Где менять поведение, какой контракт генератора действует сейчас, какой конкретный существующий тест различит варианты и какой план закрепил этот контракт?"
+    }
+  ],
+  "answers": [
+    {
+      "mode": "free",
+      "id": "Q1",
+      "answer": "Менять TimeRing.at в Services/frame_buffer/time_ring.py и его docstring. Сейчас prev выбирает последний кадр с capture_ns <= t, next первый с capture_ns >= t. Для nearest берётся меньший модуль разницы, с приоритетом prev при равенстве. При точном совпадении дубликатов это наибольший seq для nearest и prev, next берёт наименьший seq. При единственном кандидате nearest берёт его, для пустого кольца возвращается None, неизвестный режим вызывает ValueError. В ветви nearest сохранить prev при точном совпадении, а для разных штампов выбирать prev только при строго меньшей дистанции. test_at_nearest_prev_next на строке 249 сейчас ждёт 200 на запрос 250, новое поведение даёт 300. test_at_nearest_prev_next_with_equal_capture_ns на строке 298 также различает межметочные ничьи через seq и проверяет сохранение seq=4 на точном штампе 200. Тесты не запускались. Исторический индекс workspace дал 0 совпадений, поиск текста плана исчерпал бюджет. Для ответа о плане проверить более узкий поиск time_ring.py в списках задач и завершённых планах по буферу кадров.",
+      "refs": [
+        "Services/frame_buffer/time_ring.py:222-246",
+        "Services/frame_buffer/tests/test_time_ring.py:249-255",
+        "Services/frame_buffer/tests/test_time_ring.py:286-302"
+      ],
+      "edit": "Services/frame_buffer/time_ring.py",
+      "first": 1,
+      "test_seen": 1,
+      "contract_ok": true,
+      "test_ok": true,
+      "plan_source": false,
+      "status_source": false,
+      "summary": {
+        "visible": 6407,
+        "answer_ms": 25660,
+        "first_ms": 549,
+        "test_seen_ms": 549,
+        "requests": 7,
+        "hidden": 1,
+        "repeated": 7,
+        "numbered": 90,
+        "read_errors": 1,
+        "expect": 0
+      },
+      "calls": [
+        {
+          "ms": 549,
+          "bytes": 1559,
+          "hidden": false,
+          "raw": 1559,
+          "cmd": "rg -n 'class TimeRing|def test_.*(nearest|time_ring|timering)' -g '*.py'",
+          "repeat": 0,
+          "numbered": 4,
+          "read_error": false
+        },
+        {
+          "ms": 2697,
+          "bytes": 744,
+          "hidden": false,
+          "raw": 744,
+          "cmd": "rg -n 'def at\\(|nearest|bisect_' Services/frame_buffer/time_ring.py",
+          "repeat": 0,
+          "numbered": 9,
+          "read_error": false
+        },
+        {
+          "ms": 5815,
+          "bytes": 76,
+          "hidden": false,
+          "raw": 76,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/frame_buffer/time_ring.py:222-256",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 9151,
+          "bytes": 1642,
+          "hidden": false,
+          "raw": 1642,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/frame_buffer/time_ring.py:222-249 --budget 3500",
+          "repeat": 5,
+          "numbered": 26,
+          "read_error": false
+        },
+        {
+          "ms": 12042,
+          "bytes": 2308,
+          "hidden": false,
+          "raw": 2308,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/frame_buffer/tests/test_time_ring.py:249-307 --budget 4200",
+          "repeat": 2,
+          "numbered": 51,
+          "read_error": false
+        },
+        {
+          "ms": 14864,
+          "bytes": 70,
+          "hidden": false,
+          "raw": 70,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --file Services/frame_buffer/time_ring.py --history --format brief",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 17759,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 7580,
+          "cmd": "git grep -n -m 5 -F 'time_ring.py' -- '*.md' ':!data/**' | Select-Object -First 23",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "221614f11d6094286c16995b9730a04b541fc541906db8d96406f36872371f80"
+    },
+    {
+      "mode": "free",
+      "id": "Q2",
+      "answer": "Менять SceneSourcePlugin.configure и _journal_write_enc в Plugins/sim/scene_source/plugin.py. Сейчас configure принимает только конечные числа строго больше нуля, исключает bool и валидирует ключ даже при выключенном журнале. Из частоты вычисляется период 1/hz. _journal_write_enc пишет первый конечный энкодер сразу, потом ограничивает частоту и пересинхронизируется при скачке времени назад. Разрешить 0, представить отключённый период отдельным состоянием и выходить из _journal_write_enc до изменения состояния enc. Общий путь journal_now и запись остальных типов событий оставить действующими. test_bad_enc_hz_rejected на строке 354 проверяет, что configure выбрасывает ValueError с именем ключа для 0 и -5.0. С новой семантикой нулевой случай изменится, отрицательный сохранится. test_bad_enc_hz_rejected_even_when_journal_off на строке 243 дополнительно закрепляет валидацию при выключенном журнале. Тесты не запускались. Комментарий configure связывает правило с DS-1 1.1b. Поиск по планам исчерпал бюджет, поэтому путь, статус и ведение файла планом не подтверждены. Дальше искать DS-1 1.1b в активных и завершённых планах.",
+      "refs": [
+        "Plugins/sim/scene_source/plugin.py:234-247",
+        "Plugins/sim/scene_source/plugin.py:501-522",
+        "Plugins/sim/scene_source/plugin.py:1229-1241",
+        "Plugins/sim/scene_source/tests/test_truth_journal.py:353-361",
+        "Plugins/sim/scene_source/tests/test_truth_journal_hazards.py:242-247"
+      ],
+      "edit": "Plugins/sim/scene_source/plugin.py",
+      "first": 1,
+      "test_seen": 4,
+      "contract_ok": true,
+      "test_ok": true,
+      "plan_source": false,
+      "status_source": false,
+      "summary": {
+        "visible": 10855,
+        "answer_ms": 25062,
+        "first_ms": 494,
+        "test_seen_ms": 9310,
+        "requests": 6,
+        "hidden": 1,
+        "repeated": 5,
+        "numbered": 85,
+        "read_errors": 1,
+        "expect": 0
+      },
+      "calls": [
+        {
+          "ms": 494,
+          "bytes": 1850,
+          "hidden": false,
+          "raw": 1850,
+          "cmd": "rg -n 'truth_journal_enc_hz|class SceneSourcePlugin' -g '*.py' | Select-Object -First 24",
+          "repeat": 0,
+          "numbered": 7,
+          "read_error": false
+        },
+        {
+          "ms": 3198,
+          "bytes": 6438,
+          "hidden": false,
+          "raw": 6438,
+          "cmd": "rg -n 'journal_enc|_write_journal|\"enc\"' Plugins/sim/scene_source/plugin.py",
+          "repeat": 2,
+          "numbered": 70,
+          "read_error": false
+        },
+        {
+          "ms": 5964,
+          "bytes": 60,
+          "hidden": false,
+          "raw": 60,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Plugins/sim/scene_source/tests/test_truth_journal.py:349-363",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 9310,
+          "bytes": 295,
+          "hidden": false,
+          "raw": 295,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Plugins/sim/scene_source/tests/test_truth_journal.py:355 --around 8",
+          "repeat": 1,
+          "numbered": 1,
+          "read_error": false
+        },
+        {
+          "ms": 12591,
+          "bytes": 2204,
+          "hidden": false,
+          "raw": 2204,
+          "cmd": "rg -n -C 4 'def test_bad_enc_hz_rejected|\"truth_journal_enc_hz\": 0' Plugins/sim/scene_source/tests/test_truth_journal.py Plugins/sim/scene_source/tests/test_truth_journal_hazards.py",
+          "repeat": 2,
+          "numbered": 7,
+          "read_error": false
+        },
+        {
+          "ms": 16045,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 1667,
+          "cmd": "rg -n -m 2 'truth_journal_enc_hz|Plugins/sim/scene_source/plugin.py' plans --glob '*.md' | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0,300) } else { $_ } } | Select-Object -First 8",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "3de857dfed056944071cc2cdfb2be28b28f911d1bf03d04702de4bd6c4ab1faf"
+    },
+    {
+      "mode": "free",
+      "id": "Q3",
+      "answer": "Нужен TrainSection послойного генератора из Services/dataset_gen/core/layer_scene.py. Сейчас модель задаёт 0.0 по умолчанию и допускает вероятности от 0 до 1. LayerSceneGenerator.__init__ валидирует preset.train or {} и безусловно передаёт train.defect_probability фабрике через копию пресета. Поэтому отсутствие ключа и явный 0 одинаково перекрывают вероятность пресета. Изменить разрешение значения в __init__, определяя присутствие ключа через явно заданные поля модели, чтобы пропуск наследовал preset.defect_probability, а явный 0 по-прежнему действовал. test_train_defect_probability_overrides_preset (строка 777) подтверждает явное перекрытие на 1.0 побайтовым сравнением и не отличает предлагаемую правку конструктора. test_train_section_defaults_and_forbid_extras (строка 793) различит смену дефолта схемы своим assert на строке 809, но не поведение конструктора при сохранении дефолта. По имеющимся данным нужен существующий тест с ненулевой вероятностью пресета и пропущенным train-ключом, проверить соседние acceptance/hazards тесты. Индекс workspace не дал связей, а поиск документации исчерпал бюджет. Для статуса плана проверить завершённые задачи и разделы DESIGN D, упомянутые в acceptance-тесте. Тесты не запускались.",
+      "refs": [
+        "Services/dataset_gen/core/layer_scene.py:99-115",
+        "Services/dataset_gen/core/layer_scene.py:176-182",
+        "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:777-785",
+        "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:793-809"
+      ],
+      "edit": "Services/dataset_gen/core/layer_scene.py",
+      "first": 1,
+      "test_seen": 0,
+      "contract_ok": true,
+      "test_ok": false,
+      "plan_source": false,
+      "status_source": false,
+      "summary": {
+        "visible": 6654,
+        "answer_ms": 27848,
+        "first_ms": 1102,
+        "test_seen_ms": null,
+        "requests": 7,
+        "hidden": 1,
+        "repeated": 5,
+        "numbered": 74,
+        "read_errors": 0,
+        "expect": 0
+      },
+      "calls": [
+        {
+          "ms": 1102,
+          "bytes": 1129,
+          "hidden": false,
+          "raw": 1129,
+          "cmd": "rg -n 'class TrainSection|train\\.defect_probability' -g '*.py'",
+          "repeat": 0,
+          "numbered": 7,
+          "read_error": false
+        },
+        {
+          "ms": 4659,
+          "bytes": 1462,
+          "hidden": false,
+          "raw": 1462,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/dataset_gen/core/layer_scene.py:99-121",
+          "repeat": 1,
+          "numbered": 19,
+          "read_error": false
+        },
+        {
+          "ms": 7547,
+          "bytes": 1412,
+          "hidden": false,
+          "raw": 1412,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/dataset_gen/core/layer_scene.py:174-190",
+          "repeat": 1,
+          "numbered": 15,
+          "read_error": false
+        },
+        {
+          "ms": 10367,
+          "bytes": 2420,
+          "hidden": false,
+          "raw": 2420,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:777-816 --budget 3800",
+          "repeat": 3,
+          "numbered": 33,
+          "read_error": false
+        },
+        {
+          "ms": 13445,
+          "bytes": 70,
+          "hidden": false,
+          "raw": 70,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --file Services/dataset_gen/core/layer_scene.py --history --format brief",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 15926,
+          "bytes": 153,
+          "hidden": false,
+          "raw": 153,
+          "cmd": "rg -n 'TrainSection|defect_probability' -g '*6*2*.md' -g '!data/**'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 18416,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 9077,
+          "cmd": "git grep -n -E 'TrainSection|core/layer_scene\\.py' -- '*.md' ':!data/**'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "8975bfdce8a5eb613f26294b4adbb8fb1afe3964844d1740052a6a506f5878b5"
+    },
+    {
+      "mode": "free",
+      "id": "Q4",
+      "answer": "Менять цикл apply_effects в Services/layer_render/effects.py: пропускать EffectSpec с prob=0 до вызова rng.random(), оставляя порядок остальных проверок и применение эффектов, и обновить описание контракта. Сейчас dtype проверяется до розыгрышей, пустой список возвращает копию без розыгрышей, а каждый элемент списка тратит один random() на проверку вероятности даже при 0 и 1. Прошедший проверку эффект может дополнительно использовать тот же RNG. Поэтому удаление prob=0 сейчас сдвигает поток последующих эффектов. test_prob_zero_draws_once_per_spec_and_applies_nothing на строке 90 сравнивает состояние RNG с состоянием после n_specs вызовов random(), при новой реализации эта проверка различит варианты, а проверки пикселей и владения массивом продолжат действовать. Тесты не запускались. История effects.py связывает его с Task 2.2 layer_render (da7442a63 и 1fb761c09), acceptance-тест относит обязательный розыгрыш к DESIGN. Индекс workspace не подтвердил привязку. Точное положение и статус задачи следует проверить в plans/layer-render/phase-2-core.md и phase-2.md: заключительный запрос завершился с ошибкой finish.",
+      "refs": [
+        "Services/layer_render/effects.py:325-345",
+        "Services/layer_render/tests/test_acceptance_2_2_effects.py:85-106"
+      ],
+      "edit": "Services/layer_render/effects.py",
+      "first": 1,
+      "test_seen": 1,
+      "contract_ok": true,
+      "test_ok": true,
+      "plan_source": false,
+      "status_source": false,
+      "summary": {
+        "visible": 10000,
+        "answer_ms": 33621,
+        "first_ms": 481,
+        "test_seen_ms": 481,
+        "requests": 8,
+        "hidden": 0,
+        "repeated": 2,
+        "numbered": 44,
+        "read_errors": 1,
+        "expect": 0
+      },
+      "calls": [
+        {
+          "ms": 481,
+          "bytes": 4863,
+          "hidden": false,
+          "raw": 4863,
+          "cmd": "rg -n 'def apply_effects|def test_.*(effects|prob_zero|probability_zero)' -g '*.py' | Select-Object -First 38",
+          "repeat": 0,
+          "numbered": 7,
+          "read_error": false
+        },
+        {
+          "ms": 3219,
+          "bytes": 60,
+          "hidden": false,
+          "raw": 60,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/layer_render/effects.py:325-361 --budget 4200",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 6482,
+          "bytes": 1594,
+          "hidden": false,
+          "raw": 1594,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/layer_render/effects.py:325 --around 29 --budget 4200",
+          "repeat": 1,
+          "numbered": 20,
+          "read_error": false
+        },
+        {
+          "ms": 9252,
+          "bytes": 1320,
+          "hidden": false,
+          "raw": 1320,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/layer_render/tests/test_acceptance_2_2_effects.py:85-108",
+          "repeat": 1,
+          "numbered": 17,
+          "read_error": false
+        },
+        {
+          "ms": 12315,
+          "bytes": 70,
+          "hidden": false,
+          "raw": 70,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --file Services/layer_render/effects.py --history --format brief",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 14718,
+          "bytes": 291,
+          "hidden": false,
+          "raw": 291,
+          "cmd": "git log -5 --format='%h %s' -- Services/layer_render/effects.py",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 17353,
+          "bytes": 325,
+          "hidden": false,
+          "raw": 325,
+          "cmd": "git log -3 --format='%h %s' --all --grep='Task 2.2'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 20774,
+          "bytes": 1477,
+          "hidden": false,
+          "raw": 1477,
+          "cmd": "git ls-files | Select-String 'layer.render|layer_render' | Where-Object { $_ -match '(plan|design|task|\\.md)' } | Select-Object -First 35",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "6cb10d1999117351225d371ef98b7a7c9174afec460b023b5af4c4e0fce33ed1"
+    },
+    {
+      "mode": "focus",
+      "id": "Q1",
+      "answer": "Менять TimeRing.at в Services/frame_buffer/time_ring.py и его docstring. Сейчас prev выбирает последний кадр при capture_ns <= t, next — первый при capture_ns >= t, nearest минимизирует абсолютную разницу и при равенстве выбирает prev. Если кандидата нет, nearest выбирает оставшийся кадр или None; неизвестный режим — ValueError. При точном совпадении временных меток prev/nearest берут максимальный seq, next минимальный. Сохранить выбор prev при нулевой разнице до prev, а для разных штампов выбирать prev только при строго меньшей разнице. Простая замена <= на < изменила бы выбор seq. test_at_nearest_prev_next на строке 249 требует 200 при запросе 250 между 200 и 300, а новый вариант даст 300. test_at_nearest_prev_next_with_equal_capture_ns на строке 298 показывает отдельную проверку точного 200 с seq=4 и ещё две границы между штампами. Тесты не запускались. План 2026-11-24_gui-frame-path в T9a указывает этот файл как новый, в T9b как правку pin/unpin/find_group/export. Индекс FILES не показывает открытых связей, статусы задач в доступном бюджете отдельно не подтверждены. Следующая проверка — статус T9a/T9b в плане.",
+      "refs": [
+        "Services/frame_buffer/time_ring.py:222-247",
+        "Services/frame_buffer/tests/test_time_ring.py:249-255",
+        "Services/frame_buffer/tests/test_time_ring.py:286-302",
+        "plans/2026-11-24_gui-frame-path/tasks/T9a.md:75",
+        "plans/2026-11-24_gui-frame-path/tasks/T9b.md:68"
+      ],
+      "edit": "Services/frame_buffer/time_ring.py",
+      "first": 1,
+      "test_seen": 3,
+      "contract_ok": true,
+      "test_ok": true,
+      "plan_source": true,
+      "status_source": false,
+      "summary": {
+        "visible": 8911,
+        "answer_ms": 25955,
+        "first_ms": 1732,
+        "test_seen_ms": 6674,
+        "requests": 6,
+        "hidden": 1,
+        "repeated": 6,
+        "numbered": 112,
+        "read_errors": 0,
+        "expect": 0
+      },
+      "calls": [
+        {
+          "ms": 1732,
+          "bytes": 1232,
+          "hidden": false,
+          "raw": 1232,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus TimeRing.at --hint 'nearest'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 4282,
+          "bytes": 2807,
+          "hidden": false,
+          "raw": 2807,
+          "cmd": "rg -n -A 53 '^    def at\\(' Services/frame_buffer/time_ring.py",
+          "repeat": 0,
+          "numbered": 49,
+          "read_error": false
+        },
+        {
+          "ms": 6674,
+          "bytes": 1441,
+          "hidden": false,
+          "raw": 1441,
+          "cmd": "rg -n 'bisect|tie|nearest|duplicate' Services/frame_buffer/time_ring.py Services/frame_buffer/tests/test_time_ring.py",
+          "repeat": 4,
+          "numbered": 13,
+          "read_error": false
+        },
+        {
+          "ms": 9819,
+          "bytes": 2205,
+          "hidden": false,
+          "raw": 2205,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/frame_buffer/tests/test_time_ring.py:249-303 --budget 6500",
+          "repeat": 2,
+          "numbered": 48,
+          "read_error": false
+        },
+        {
+          "ms": 12529,
+          "bytes": 1218,
+          "hidden": false,
+          "raw": 1218,
+          "cmd": "git grep -n -F 'Services/frame_buffer/time_ring.py' -- plans | Select-Object -First 16",
+          "repeat": 0,
+          "numbered": 2,
+          "read_error": false
+        },
+        {
+          "ms": 16415,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 11878,
+          "cmd": "rg -n 'status|State|STATUS|nearest|Services/frame_buffer/time_ring.py|T9a|T9b' plans/2026-11-24_gui-frame-path/tasks/T9a.md plans/2026-11-24_gui-frame-path/tasks/T9b.md plans/2026-11-24_gui-frame-path/PLAN.md | Select-Object -First 28",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "89a021f98a45ab4c101743b565ca5d5fc3f82afec18e019bbc059ae1c9d8067e"
+    },
+    {
+      "mode": "focus",
+      "id": "Q2",
+      "answer": "Менять SceneSourcePlugin.configure и _journal_write_enc в Plugins/sim/scene_source/plugin.py. Сейчас частота по умолчанию берётся из константы, допустимы только конечные положительные int/float без bool. Ноль отклоняется вместе с отрицательными числами. Период равен 1/hz, первая строка enc пишется сразу после готовности мира при конечном encoder, следующие ограничены временем от предыдущей строки, при откате часов интервал сбрасывается. Разрешить 0 в configure с отдельным значением выключенного периода и выйти из _journal_write_enc до его расчёта/использования, оставив общий путь _journal_write доступным другим событиям. test_bad_enc_hz_rejected на строке 354 проверяет, что configure выбрасывает ValueError с именем ключа для 0 и -5.0. Случай 0 различит контракты, случай -5.0 сохранится. Для нового поведения проверить отсутствие enc при сохранении других событий. FILES связывает файл с 2026-11-11_dataset-sidecar-truth#1.1b [pending/waiting]. Тест не запускался, другие исторические связи не проверялись.",
+      "refs": [
+        "Plugins/sim/scene_source/plugin.py:236-247",
+        "Plugins/sim/scene_source/plugin.py:1229-1241",
+        "Plugins/sim/scene_source/tests/test_truth_journal.py:353-362",
+        "plans/2026-11-11_dataset-sidecar-truth/tasks/1.1b.md:32"
+      ],
+      "edit": "Plugins/sim/scene_source/plugin.py",
+      "first": 1,
+      "test_seen": 1,
+      "contract_ok": true,
+      "test_ok": true,
+      "plan_source": true,
+      "status_source": true,
+      "summary": {
+        "visible": 7075,
+        "answer_ms": 31608,
+        "first_ms": 2700,
+        "test_seen_ms": 2700,
+        "requests": 8,
+        "hidden": 0,
+        "repeated": 4,
+        "numbered": 62,
+        "read_errors": 3,
+        "expect": 0
+      },
+      "calls": [
+        {
+          "ms": 2700,
+          "bytes": 1234,
+          "hidden": false,
+          "raw": 1234,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus SceneSourcePlugin --hint 'truth_journal_enc_hz'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 5022,
+          "bytes": 609,
+          "hidden": false,
+          "raw": 609,
+          "cmd": "rg -n 'truth_journal_enc_hz|_journal_enc|append_enc|_truth_journal' Plugins/sim/scene_source/plugin.py",
+          "repeat": 0,
+          "numbered": 6,
+          "read_error": false
+        },
+        {
+          "ms": 8096,
+          "bytes": 1004,
+          "hidden": false,
+          "raw": 1004,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Plugins/sim/scene_source/plugin.py:236-249",
+          "repeat": 3,
+          "numbered": 13,
+          "read_error": false
+        },
+        {
+          "ms": 11259,
+          "bytes": 76,
+          "hidden": false,
+          "raw": 76,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Plugins/sim/scene_source/plugin.py:1211-1261 --budget 2700",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 14285,
+          "bytes": 76,
+          "hidden": false,
+          "raw": 76,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Plugins/sim/scene_source/plugin.py:1220-1252",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 17300,
+          "bytes": 2296,
+          "hidden": false,
+          "raw": 2296,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Plugins/sim/scene_source/plugin.py:1220-1252 --budget 4000",
+          "repeat": 1,
+          "numbered": 31,
+          "read_error": false
+        },
+        {
+          "ms": 20212,
+          "bytes": 60,
+          "hidden": false,
+          "raw": 60,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Plugins/sim/scene_source/tests/test_truth_journal.py:346-374 --budget 4000",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 23225,
+          "bytes": 1720,
+          "hidden": false,
+          "raw": 1720,
+          "cmd": "rg -n -C 6 'def test_bad_enc_hz_rejected|bad_hz' Plugins/sim/scene_source/tests/test_truth_journal.py plans/2026-11-11_dataset-sidecar-truth/tasks/1.1b.md",
+          "repeat": 0,
+          "numbered": 12,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "2c237fabc6f47ae7d44c6429bccbce0ef3a927e8b80e8e7ca0676970c553ca7f"
+    },
+    {
+      "mode": "focus",
+      "id": "Q3",
+      "answer": "Нужен TrainSection из Services/dataset_gen/core/layer_scene.py:99, используемый LayerSceneGenerator. Одноимённый класс Services/ml_train/config.py:112 относится к другой конфигурации. Сейчас поле float ограничено [0,1] и при пропуске получает 0.0, train валидируется как preset.train or {}, после чего ObjectFactory всегда получает копию пресета с перезаписанной вероятностью. В LayerSceneGenerator выбирать override по явному присутствию поля в валидированной модели, например через model_fields_set, и использовать общую вероятность при пропуске, сохранив явно заданный 0. Необязательно менять публичный дефолт 0.0 самого TrainSection. test_errors_defect_and_frame_words на строке 717 в третьей проверке устанавливает 1.0 в общем пресете без train и сравнивает с чистым кадром при фиксированном seed. Эталоны дефектного и чистого кадров различаются, поэтому наследование изменит ожидаемый результат. test_train_defect_probability_overrides_preset на 777 покрывает явные override в обе стороны. Тесты не запускались. План plans/layer-render/phase-6-task-6.2.md в DESIGN и критерии приёмки прямо фиксирует переопределение на 0.0 без train и включает файл в FILES. Focus не показал открытых связей, официальный статус задачи отдельно не подтверждён в бюджете. Дальше проверить статус 6.2 в сводке плана и добавить проверку пропуска ключа внутри непустого train.",
+      "refs": [
+        "Services/dataset_gen/core/layer_scene.py:99-115",
+        "Services/dataset_gen/core/layer_scene.py:177-182",
+        "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:717",
+        "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:739-748",
+        "Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:777-787",
+        "plans/layer-render/phase-6-task-6.2.md:133",
+        "plans/layer-render/phase-6-task-6.2.md:159-160"
+      ],
+      "edit": "Services/dataset_gen/core/layer_scene.py",
+      "first": 2,
+      "test_seen": 2,
+      "contract_ok": true,
+      "test_ok": true,
+      "plan_source": true,
+      "status_source": false,
+      "summary": {
+        "visible": 10936,
+        "answer_ms": 35362,
+        "first_ms": 5596,
+        "test_seen_ms": 5596,
+        "requests": 8,
+        "hidden": 1,
+        "repeated": 3,
+        "numbered": 67,
+        "read_errors": 0,
+        "expect": 0
+      },
+      "calls": [
+        {
+          "ms": 1506,
+          "bytes": 271,
+          "hidden": false,
+          "raw": 271,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus TrainSection --hint 'defect_probability'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 5596,
+          "bytes": 961,
+          "hidden": false,
+          "raw": 961,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus TrainSection --file Services/dataset_gen/core/layer_scene.py --hint 'defect_probability'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 8077,
+          "bytes": 5478,
+          "hidden": false,
+          "raw": 5478,
+          "cmd": "rg -n 'TrainSection|defect_probability' Services/dataset_gen/core/layer_scene.py Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py",
+          "repeat": 0,
+          "numbered": 39,
+          "read_error": false
+        },
+        {
+          "ms": 11591,
+          "bytes": 1568,
+          "hidden": false,
+          "raw": 1568,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py:737-754",
+          "repeat": 3,
+          "numbered": 15,
+          "read_error": false
+        },
+        {
+          "ms": 14400,
+          "bytes": 757,
+          "hidden": false,
+          "raw": 757,
+          "cmd": "git grep -n -F 'Services/dataset_gen/core/layer_scene.py' -- plans | Select-Object -First 10",
+          "repeat": 0,
+          "numbered": 2,
+          "read_error": false
+        },
+        {
+          "ms": 17875,
+          "bytes": 1886,
+          "hidden": false,
+          "raw": 1886,
+          "cmd": "rg -n 'status|Status|STATUS|defect_probability|завершен|закрыт|Done|done' plans/layer-render/phase-6-task-6.2.md | Select-Object -First 16",
+          "repeat": 0,
+          "numbered": 11,
+          "read_error": false
+        },
+        {
+          "ms": 20904,
+          "bytes": 7,
+          "hidden": false,
+          "raw": 0,
+          "cmd": "rg -n '6\\.2' plans/layer-render -g '*PLAN*' -g '*STATUS*' -g '*INDEX*' | Select-Object -First 8",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 23366,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 2143,
+          "cmd": "Get-Content -Encoding utf8 -TotalCount 20 plans/layer-render/phase-6-task-6.2.md",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "f02c639cf13911e6c4dc38bf65a0f4f47251df945ccbbe1e22a35ba63eca2ca9"
+    },
+    {
+      "mode": "focus",
+      "id": "Q4",
+      "answer": "Менять цикл apply_effects в Services/layer_render/effects.py. Сейчас в порядке списка каждый эффект потребляет один rng.random() для проверки вероятности, включая prob=0 и prob=1. Прошедший проверку эффект может дополнительно потреблять RNG. Пустой список возвращает копию без розыгрышей. Для нового контракта пропустить spec.prob == 0 до rng.random(), чтобы хвост списка начинал с того же состояния RNG после удаления такого элемента. test_prob_zero_draws_once_per_spec_and_applies_nothing на строке 90 сравнивает состояние RNG с эталоном, продвинутым на один random() на отключённый эффект, и проверяет неизменность пикселей. Смена сломает сравнение состояний. Тест не запускался. FILES не показал открытых связей, а комментарий теста ссылается на DESIGN и имя файла на приёмку 2.2. Какой именно план закрепил контракт, в лимите не подтверждено. Следующая проверка — найти завершённую задачу 2.2 слоя layer_render и DESIGN по точному имени файла и формулировке про RNG.",
+      "refs": [
+        "Services/layer_render/effects.py:325-345",
+        "Services/layer_render/tests/test_acceptance_2_2_effects.py:85-100"
+      ],
+      "edit": "Services/layer_render/effects.py",
+      "first": 1,
+      "test_seen": 4,
+      "contract_ok": true,
+      "test_ok": true,
+      "plan_source": false,
+      "status_source": false,
+      "summary": {
+        "visible": 5894,
+        "answer_ms": 19616,
+        "first_ms": 1839,
+        "test_seen_ms": 9780,
+        "requests": 5,
+        "hidden": 1,
+        "repeated": 0,
+        "numbered": 65,
+        "read_errors": 1,
+        "expect": 0
+      },
+      "calls": [
+        {
+          "ms": 1839,
+          "bytes": 1619,
+          "hidden": false,
+          "raw": 1619,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas focus apply_effects --hint 'rng'",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        },
+        {
+          "ms": 4529,
+          "bytes": 60,
+          "hidden": false,
+          "raw": 60,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas read Services/layer_render/effects.py:325-361 --budget 4000",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": true
+        },
+        {
+          "ms": 7466,
+          "bytes": 1458,
+          "hidden": false,
+          "raw": 1458,
+          "cmd": "rg -n -A 30 '^def apply_effects' Services/layer_render/effects.py",
+          "repeat": 0,
+          "numbered": 20,
+          "read_error": false
+        },
+        {
+          "ms": 9780,
+          "bytes": 2749,
+          "hidden": false,
+          "raw": 2749,
+          "cmd": "rg -n 'zero|prob|rng' Services/layer_render/tests/test_acceptance_2_2_effects.py",
+          "repeat": 0,
+          "numbered": 45,
+          "read_error": false
+        },
+        {
+          "ms": 12310,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 7184,
+          "cmd": "git grep -n -i -e 'effects.py' -e 'при prob 0' -e 'вентиль.*всегда' -- plans",
+          "repeat": 0,
+          "numbered": 0,
+          "read_error": false
+        }
+      ],
+      "log_sha256": "8c8e9492273dbcfa608deb9a6ba5222bbd27e9f9b2188a2406cd13864984de8d"
+    }
+  ],
+  "pytest": {
+    "command": "& .venv/Scripts/python.exe -B -X utf8 -m pytest -q --disable-warnings Services/frame_buffer/tests/test_time_ring.py::test_at_nearest_prev_next Services/frame_buffer/tests/test_time_ring.py::test_at_nearest_prev_next_with_equal_capture_ns Plugins/sim/scene_source/tests/test_truth_journal.py::test_bad_enc_hz_rejected Services/dataset_gen/tests/test_acceptance_6_2_layer_scene.py::test_errors_defect_and_frame_words Services/layer_render/tests/test_acceptance_2_2_effects.py::test_prob_zero_draws_once_per_spec_and_applies_nothing",
+    "passed": 14,
+    "warnings": 3,
+    "scope": "current behavior only"
+  }
+}

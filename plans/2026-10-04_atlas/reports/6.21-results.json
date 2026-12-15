@@ -1,0 +1,943 @@
+{
+  "root": "D:\\PROJECT_INNOTECH\\Inspector_vision\\Inspector_bottles",
+  "head": "819e23d025f284dea7e95192fdfaae348c3f3e4d",
+  "branch": "main",
+  "files": {
+    "Services/documents/store.py": "d5daad7eab36ea2f658cb98ba46429b3c865b6ec4538e110277bade001e78295",
+    "Services/documents/tests/test_journal_storage_contract.py": "27ebed56bec892f76b0b035cad4a91e9d91f25a541ce9e5213345d110ecc949f",
+    "Services/journal/interfaces.py": "3c3155f81ec3f2cc19c050d77e36415479872cc4f51423585016363e1b0a01a2",
+    "Services/journal/journal.py": "1ca3bd95901a8e3ff94ea57b0322014dcc05b61bf7bca7346982d99bad4918f8",
+    "Services/journal/memory_storage.py": "d1ac3c345c8eec383133f9ea43fd4ac7c298d7888d1461c09d1b5cdf558e666d",
+    "Services/journal/storage_query.py": "2accd1a76d33acde1a8be5e8cbdf8767c23e6bccc24b33a8bd23f3e46469c91a",
+    "Services/journal/tests/storage_contract.py": "4305985ae0cee71cd3b69cc6b0642eafefb6bc8ec627edf30d3ddd676fbf595c",
+    "Services/journal/tests/test_memory_storage_contract.py": "ab973961026196cde1d1633b26c2bc7e27a3a1b190b084631250e7c01b8b28cb",
+    "Services/journal/wiring.py": "2b22ccddf7ce879d88ef7fa8d009fe1c41f0b05bc3f0ac848217caeae9460c15",
+    "backend_ctl/tests/test_developer_tools_context.py": "b8f79c980a58ba995b44bc344ba7503c0a5b3f00498e8f00b4d86910e94e74fd",
+    "multiprocess_framework/modules/process_module/commands/builtin_commands.py": "5373a40ff355786435c4d7a082e53788fd067ba493bf224eccbda3128a56ee59",
+    "multiprocess_framework/modules/router_module/DECISIONS.md": "a18fb3e1294efb089a987e50a66dd8d7249f0fbc408ded43c4c25aba5660fe0d",
+    "multiprocess_framework/modules/router_module/core/router_manager.py": "7cdaf8ad6046abd277ec32c1e321b1e0c438a80994aeef28c9d06967b2e7cf6b",
+    "multiprocess_framework/modules/state_store_module/DECISIONS.md": "52e7e6151111b8debd3135be59a43bae92db0f07b64c9643a80f7272c27034c9",
+    "multiprocess_framework/modules/state_store_module/proxy/state_proxy.py": "b0567db45b820a489b4b0deaa91abf699a6f69815062b04a0f0001c907e765f3",
+    "multiprocess_framework/modules/state_store_module/tests/test_resync_starvation_acceptance.py": "61254ff39847afa8d2976eccb0c21a230a6ab91144e15643a6daa731dfe5aa9f",
+    "multiprocess_framework/modules/state_store_module/tests/test_state_proxy.py": "57309a9d888b5341f2f3197899295d886071f961ce9ad99c39d552197fecbd23",
+    "multiprocess_prototype/frontend/app.py": "4411dbb59ede80c0693d9844ba5148923d0c1808e1847cb078fe8827506e3b32",
+    "multiprocess_prototype/frontend/state/bindings.py": "67db8b395c1cb435f98ece54fa90482c8aaa53f1b47ce0870ab5f694ab4a5869",
+    "multiprocess_prototype/frontend/tests/test_no_signal_plate.py": "47d56f55cc21ded440f50b8e35286c3d29f00b76e12b324228ab075646364241",
+    "multiprocess_prototype/frontend/widgets/image_panel/recipe_displays.py": "d304a457fb020f2c18dd597b527caa5413d77785d8ee8ca6cdf9a578896956d2",
+    "scripts/build_developer_tools_pilot.py": "d9dbabe9045e982c8a1a17d9348404d651512ad507edb253f3d7c2a70c43f0ce",
+    "scripts/developer_tools_runtime.py": "de4a228bd133375ee80bb1e68ab97c251fdce40e980e4cb35201668bc2658069",
+    "scripts/tests/test_developer_tools_install.py": "302339bc1355f23499df3d0948dbb1be2fb37e3a201bf254e5b6c0fb6cf66903"
+  },
+  "questions": "5af3d87c6e515a7d5965721af8ec37367cfe7b63ce93b124d2958ced2fa6c3d2",
+  "rubric": "6935930d292decd5f21e6734289da98063522b326b1c3f59e693bcd67008bf01",
+  "snapshot": {
+    "source": "worktree",
+    "root": "D:\\PROJECT_INNOTECH\\Inspector_vision\\Inspector_bottles",
+    "branch": "main",
+    "parts": {
+      "checkout": "bec2d609997f331799cf306008ac01d36da99f037ade2c3766934273c7bd4845",
+      "branches": "a1e24b8e72202217594ccbbdcddf462cba3dac3b208dc6a8be649bb4cf4134c5",
+      "generator": "8524dd68371a216b6b1d98a1caeccece1310f5615806e7243f3f8d8fffdcffb1",
+      "paths": "d14ec2cdbe79bf45fccf7d2c0e421f2f04484a08d24a3544d38f91c01ca4a0f9",
+      "plans": "22187443c075e05d857f86d70c26f1b8fd8f29f5da3dc34993c3bb8d4ad003ce",
+      "documents": "b1c11da06dab7c50f8893390a3388bd155b8ef9d01f7e264ec4d862cfe9dd698",
+      "tests": "d44ec2ae621289936e626b33dba6f9bfa27a98eff434aa834d596962f1a16882",
+      "modules": "f848aad252f339674a0466316b46ffa563e1730eaba3ed34d1f3109fd09ef3e3",
+      "python": "5244493ff089fa91d917c1bc05c5572d32bc7ba5ae6537d455ae5b9b20833a8c"
+    },
+    "tests_reused": false,
+    "external_signals": "at_build_time",
+    "head": "819e23d025f284dea7e95192fdfaae348c3f3e4d",
+    "inputs": "b4bcad45f9708cb96dff3648cc3ca4647db0ca8178f82989292486b83071d3dc",
+    "local_changes": 399,
+    "built_at": "2026-12-15T21:10:42+03:00"
+  },
+  "protocol": {
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "excluded": [
+      "Q2"
+    ],
+    "reason": "Two lines of rubric appeared in Q2 search for z. No post-fix answer scored.",
+    "grading": "Separate grader received only answers with opaque names and original rubric.",
+    "x": "local search + Git",
+    "z": "Atlas first + local search + Git",
+    "timing": "per-question wall time reported by each agent, including commands",
+    "environment": "Windows, Python 3.12.12, same worktree, no backend, no external retrieval used for answers",
+    "focus": {
+      "status": "overlay",
+      "overlay": 22
+    }
+  },
+  "answers": {
+    "x": {
+      "Q1": "Встроенных исполнителей два. В памяти MemoryStorage.read применяет общий план, компилирует условия через _condition, выбирает снимок одного журнала и фильтрует до выдачи страницы. Services/journal/memory_storage.py:274,294–299: _prefix_test сейчас допускает p либо p + \".\". Для новой семантики нужен startswith(p) для непустого значения и предикат «истина» для пустого. В SQLite DocumentStore.read → _select (Services/documents/store.py:765,996,1009): сейчас p или диапазон [p+\".\", p+\"/\"). Заменить ветку SQL на буквальную проверку начала значения, например параметризованное instr(выражение, :wN) = 1 при непустом p. Ветку пустого префикса оставить continue: она пропускает одно условие, затем добавляются остальные where, since/until и keyset. Сохранить регистр и буквальность %, _, *, кавычек, Unicode. Поле group отображается на grp, отдельного алгоритма для group нет. Проверить SQL/Python паритет на допустимых строках; SQL не стоит переводить на LIKE с его шаблонами и регистром.\n\nКонтракт IJournal.read и IJournalStorage.read (Services/journal/interfaces.py:538,774) и общий plan_read (Services/journal/storage_query.py:168,272) принимают where[field] = {\"prefix\": str} для разрешённых строковых полей, сочетают условия по AND; неподдерживающий порт не заявляет prefix в filter_ops и отвечает unsupported. Обновить описание в Services/journal/README.md:111–114 и plans/2026-11-27_journal-unified-service/contract-v1.md:2153–2160. Проверить потребителя multiprocess_prototype/frontend/widgets/tabs/journals/journal_presenter.py:83: он передаёт group prefix из выбора группы, который тогда расширится до имён соседних групп с тем же началом. Если UI должен сохранить выбор поддерева, ему требуется собственное явное условие отбора.\n\nПрямой API чтения Journal.read → Journal._read → выбор хранилища по journal и storage.read(query) (Services/journal/journal.py:1513–1553). Командный вызов journal.read (scope by_storage, Services/journal/interfaces.py:350,373; backend_ctl/journal_ops.py:22) → регистрация BuiltinCommands._register_journal_commands → _cmd_journal_read → read того же журнального sink (multiprocess_framework/modules/process_module/commands/builtin_commands.py:726,814–840). Там убирается только correlation_id, на уровне Journal убирается credential. Оба порта используют plan_read. SQL ограничивает запрос kind = journal, память выбирает _rows[journal].\n\nОбщие тесты Services/journal/tests/storage_contract.py::StorageContractSuite исполняют TestMemoryStorageContract и TestSqlStorageContract. test_prefix_selects_subtree с a, a.b, a.b.c, ab, \"\" сейчас требует [a,a.b,a.b.c], новый результат добавляет ab. test_prefix_on_other_string_fields[dot_boundary] должен дополнительно вернуть Plugins.hubX, а SQLite-тест Services/documents/tests/test_journal_group_column.py::test_prefix_excludes_neighbours_sorting_between_prefix_and_slash проверяет теперь включаемые варианты cam-1/cam 2/cam! при префиксе cam. Остальные параметры общего теста защищают регистр, литеральные символы, старшие кодовые точки и совместный lt. test_empty_prefix_keeps_later_conditions должен по-прежнему вернуть только level1; test_prefix_stays_anded_with_journal_and_cursor при limit=2 ожидает страницы [[j1,j2],[j3]], исключая подходящую запись other другого журнала. test_limit_pages, test_empty_page_keeps_after, test_desc_pages_reach_all_without_duplicates защищают общий контракт курсора. test_same_page_in_process_and_by_command проверяет паритет API (Services/journal/tests/test_journal_command_parity.py:23).\n\nTask 1.8a «Отбор prefix, колонка grp, миграция» в plans/2026-11-27_journal-unified-service/plan.md:90 [DONE], ca2846eee. Это статус существующего отбора; предложенная смена семантики из него не следует. Проверки описаны по исходникам, без прогона.",
+      "Q2": "Рабочее правило в multiprocess_prototype/frontend/app.py:1080,1239–1282 (_setup_bridge_callbacks → _on_silence). Насос измеряет время без успешно показанного кадра отдельно по отправителю, шлёт тишину с шагом 1 с, а GUI проверяет экран: режим silence, все привязанные или уже замеченные отправители молчат, минимальный возраст их тишины >= plate_after_s. Настройка в YAML дисплея (build_plate_sources, multiprocess_prototype/frontend/widgets/image_panel/recipe_displays.py:264–312): по умолчанию hold, порог silence при отсутствии годного значения 2 с. hold и trigger сейчас не выводят плашку от тишины. При возобновлении показа кадра age_s=None снимает её. Плашки run_view имеют свой приоритет.\n\nТекст формирует recipe_displays.py:348–358. При точном link.state==\"lost\" и настоящем int lost_for_s >= 0 (включая 0, исключая bool) выводится «нет связи, N с», где N публикует сеанс камеры. При lost без годного счётчика — «нет связи, без кадров N с», число берётся из насоса. Для остальных значений или отсутствующего leaf — «нет кадров, N с», при idle добавляется « · камера ответила на пробу». «Нет кадров» опирается на округлённый вниз возраст тишины самого недавно замолчавшего отправителя.\n\nИсточник показаний связи задаётся plate_source (process.plugin) либо первыми двумя сегментами node_id первой привязки дисплея. Он может отличаться от процесса, присылающего кадры. _on_silence читает processes.<process>.state.plugins.<plugin>.link.{state,lost_for_s} из локальной модели через read_leaf (multiprocess_prototype/frontend/state/bindings.py:56); чтение между пачками, без IPC и новой подписки. CameraDeviceSession.link считает длительность от монотонного начала потери (Services/camera_device/session.py:288); camera plugin публикует link в дерево (Services/camera_device/plugin_base.py:795,803,836). Настройка link_silence_s у камеры определяет детекцию потери по тишине, по умолчанию 0.0 означает, что это правило выключено (Services/camera_device/registers_base.py:86–95). Явная потеря от устройства также возможна. Правило показа менять в _on_silence, выбор источника и настройки в build_plate_sources, подпись в plate_status, правило объявления потери в сеансе камеры.\n\nmultiprocess_prototype/frontend/tests/test_no_signal_plate.py:449::test_plate_uses_only_the_selected_source_and_reports_confirmed_loss через bridge на тишине preview 12 с требует, чтобы чужой lost дал «нет кадров, 12 с», выбранный lost_for_s=2 дал «нет связи, 2 с», пропавший счётчик дал «нет связи, без кадров 12 с», а удаление блока и смена источника вернули «нет кадров». test_two_senders_one_display_no_plate_while_one_alive и test_trigger_mode_no_plate_on_silence проверяют гейты; тесты не запускались.\n\nW2-c3 в plans/2026-11-25_multicam-observability/plan.md:348 [PENDING], в plans/2026-11-26_device-common-base/plan.md:99 [DEFERRED] в 2.0. Рабочий код умеет читать link и различать подписи, однако обещанный общий SourceDeviceStates для связи, identity и frame_watch отсутствует. Номер, IP и серийник сейчас берутся из рецепта, без чтения живой identity и запоминания последней известной. Режим trigger по frame_watch.open_miss, «триггер без кадра» и закрытие по дельте не реализованы в GUI. Даже позднее решение плана показывать lost на любом режиме (device-common-base/plan.md:166) отсутствует в текущем _on_silence. Для утверждения о конкретном экземпляре нужна отдельная проверка активного рецепта, поступивших дельт и показа.",
+      "Q3": "Глобальный счётчик дерева допускает видимые разрывы даже у исправной узкой подписки. StateProxy.on_state_changed отбрасывает устаревшие пакеты, текущие дельты применяет к кэшу и доставляет подписчикам, затем _advance_revision_and_maybe_resync сравнивает first_revision с _last_revision + 1 и продвигает отметку независимо от исхода восстановления (multiprocess_framework/modules/state_store_module/proxy/state_proxy.py:850–981). При разрыве _resync собирает зарегистрированные glob-паттерны, отправляет существующую команду state.get_subtree с data.paths и request_id серверу, если есть роутер и паттерны (:991–1099). StateStoreManager.handle_state_get_subtree возвращает согласованный снимок и revision (multiprocess_framework/modules/state_store_module/manager/state_store_manager.py:374).\n\nЕсли getattr(router,\"request_async\",None) даёт вызываемый метод, StateProxy отмечает запрос в полёте до отправки и немедленно возвращает управление приёмному циклу. RouterManager.request_async резервирует слот по correlation_id, ответ подбирается в receive, просроченный слот подметается, callback вызывается один раз (multiprocess_framework/modules/router_module/core/router_manager.py:1140–1272,1480,1523). Обычный ответ применяет тот же поток, который качает receive. _on_resync_response и _make_resync_protector (state_proxy.py:1138–1275) защищают данные, обновлённые за окно ожидания дельтами с revision >= revision снимка, включая удаления поддеревьев. Снимок чинит остальные подписанные пути, включая удаление устаревших листьев; _last_revision не откатывается. Если у дельты revision=0, она уступает снимку; без revision снимка защищаются все задетые пути. При переполнении журнала окно закрывается без применения снимка, при таймауте или ошибке кэш остаётся со штатно применёнными дельтами. Второй разрыв в полёте помечает один следующий запрос, параллельных снимков нет.\n\nЕсли метода request_async нет или он не вызываемый, _resync_blocking_fallback вызывает _send_sync и применяет результат на месте, без окна и совмещения (state_proxy.py:1072–1078,1111–1136,1690–1766). При наличии request используется его ответ и разворачивается result, иначе прямой вызов send, как у _RelayRouter/MockRouter. IRouter не требует async. У RouterManager.send только квитанция транспорта. Синхронный RouterManager.request из обработчика receive ждёт ответ, который должен снять тот же приёмный поток. Сейчас _assert_not_receive_thread даёт RouterReentrantRequestError до отправки, _send_sync его пробрасывает; исчезнет исходящий resync и кэш упустит восстановление. Без предохранителя был бы простой до таймаута и в это время останавливалась бы обработка других сообщений.\n\nРешение ADR-SS-022 (multiprocess_framework/modules/state_store_module/DECISIONS.md:826) и контракт RouterManager ADR-RTR-011 (multiprocess_framework/modules/router_module/DECISIONS.md:179); ADR-SS-015 фиксирует gap-detection, ADR-SS-016 — различие request/send.\n\nКонкретные проверки в multiprocess_framework/modules/state_store_module/tests:\n- test_resync_starvation_acceptance.py::test_c1_resync_processing_does_not_block_the_receive_thread_for_the_timeout на настоящем RouterManager проверяет оба условия: из 1→5 действительно отправлен state.get_subtree, receive завершился менее чем за 1 с. Быстрый реентрантный отказ сам по себе тест не пройдёт. test_c2_receive_thread_keeps_draining_other_messages_during_resync подаёт маркер после наблюдаемого запроса и требует обработки менее чем за 1 с. test_c3_reentrant_blocking_request_from_receive_thread_fails_loud_not_silently сторожит явный быстрый отказ.\n- test_resync_offthread_hazards.py::test_delta_arrived_during_resync_is_not_overwritten_by_an_older_snapshot и ::test_resync_response_callback_runs_on_the_thread_that_pumps_receive защищают кэш и поток callback.\n- test_watch_from_revision.py::test_dropped_delta_triggers_resync_and_cache_converges использует _RelayRouter без request_async, пропускает дельту и требует сходимости к реальному серверному StateStore. test_state_proxy.py::TestSendSyncPrefersRequestOverSend::test_resync_uses_request_and_converges_cache защищает fallback у роутера с request, но без request_async. Это проверяемые условия по коду тестов, прогон не проводился.",
+      "Q4": "По Git на 819e23d025f284dea7e95192fdfaae348c3f3e4d имеется статическая привязка. multiprocess_framework/modules/process_module/commands/builtin_commands.py:282 вызывает _register_wire_commands, :3955 берёт command_manager текущих process services и возвращается при его отсутствии; :3961 — cm.register_command, :3962–3963 — литерал wire.configure и self._cmd_wire_configure, :3978 — определение BuiltinCommands._cmd_wire_configure. Это встроенная регистрация процесса при выполнении инициализации, не отдельное правило для имени right. Метод проверяет параметры и router_manager, при успехе подключает middleware, поэтому появление команды в списке само по себе не подтверждает исполнение.\n\nКонкретный тест backend_ctl/tests/test_developer_tools_context.py:73::test_read_only_sdk_to_git_and_back создаёт настоящий SDKToolServer с read-only и ObservationDriver: оба фиктивных процесса left/right объявляют одну команду. Проверяется точный порядок capabilities → introspect_handlers(\"right\"), выбор right и совпадение обеих секций commands с записью registration и Git, адреса 3961/3978, kind=fixture, live_verified=false. send_command блокируется, наблюдение не раскрывает left и регистры. ::test_installed_runtime_with_sdk_fixture (:124) передаёт те же ответы установленному CLI, требует код 0 и registration_matched, для подменённого SHA — 2 и revision_mismatch. ::test_partial_results_and_disconnects и ::test_registration_must_be_unique_and_point_to_selected_method защищают границы вывода. Автономный исход описан в plans/2026-12-13_developer-tools/reports/2.3.md. Тесты здесь не запускались.\n\nДля заявления об актуальной регистрации понадобится согласованный стенд и независимо подтверждённая привязка root, project, instance (конкретный backend/подключение), run, полный SHA реально запущенного кода, process=right, время с часовым поясом и проверяемый путь к свидетельству. Нужна запись registration с process, command, id, line и свежие согласованные capabilities(format=\"concise\", process=\"right\", commands_only=true) → introspect_handlers(process=\"right\") из того же сеанса в режиме чтения. Смотреть commands, а не router_handlers; после переподключения повторять оба чтения. scripts/developer_tools_runtime.py:24,83,130–194 верифицирует согласованность переданного наблюдения (окно 0–300 с, путь в проекте, единственная прямая регистрация по Git), возвращает live_verified=false и при совпадении. Отдельно для заявления о доставке нужно свидетельство приёма/обработки сообщения нужным процессом и экземпляром, например связанный с конкретным запросом ответ обработчика или трасса его исполнения. Ни присутствие имени в списках, ни статический адрес, ни факт отправки не доказывают доставку. В plans/2026-12-13_developer-tools/plan.md:44 задача 2.3 [IN PROGRESS], автономная проверка записана, стенд отдельно.",
+      "Q5": "В отчёте plans/2026-12-13_developer-tools/reports/2.4.md:5–29 дважды собрали wheel 0.0.3 из сохранённых локальных байтов 47 файлов. Совпало SHA-256 7c5d7a1ee5ce3c43473eabb09332f21318e911840275175b60d886123d90d0e2. Это воспроизведение одного замороженного набора с тем же сборщиком. HEAD 819e23d025f284dea7e95192fdfaae348c3f3e4d в манифесте указывает базу локальной копии. Закреплённые ревизии в таблице трёх проектов использовались как цели запросов установленного инструмента.\n\nВ scripts/build_developer_tools_pilot.py:170–236 режим --freeze-candidate берёт пути из git ls-files --cached --others --exclude-standard, читает рабочие байты и записывает sources/ и source.json с source=local-snapshot, HEAD, SHA-256 каждого файла и сборщика. --candidate-manifest перечитывает замороженные байты, отвергает изменение источника, сборщика или метаданных; wheel получает klubok/_source.json (:252). Для --candidate-ref допустим полный lowercase SHA коммита. _candidate_from_git использует rev-parse --verify, ls-tree и cat-file blob SHA:путь, проверяет комплектность списка и совпадение текущего скрипта с его blob (с допуском CRLF/LF), ставит source=git. Без опций режим оставляет пилот 0.0.2 на SOURCE_REF (scripts/build_developer_tools_pilot.py:15–17,108,335–350).\n\ngit rev-parse HEAD подтвердил указанный коммит. В git ls-tree для него отсутствуют scripts/developer_tools_context.py, scripts/developer_tools_runtime.py, scripts/atlas/workspace.css, scripts/atlas/workspace.js и scripts/atlas/workspace.py; git status показывает эти файлы неотслеживаемыми. Скрипт сборки в Git присутствует, его рабочая версия изменена. Указанный в отчёте запуск --candidate-ref вернул 1 до создания каталога установки. Эти данные и проверка режима по коду достаточны, чтобы исключить приёмку по этому SHA.\n\nПлан plans/2026-12-13_developer-tools/plan.md:13–15,45 — 2.4 [IN PROGRESS], осталась Git-поставка. Нужен закреплённый коммит с полным набором исходников кандидата и тем же сборщиком, сборка --candidate-ref из этого коммита без локальных подмен и подтверждение приёмки общей поставки на Inspector, specification и SVN в чистой среде, с зафиксированными ревизиями целей, адресами и ограничениями (tasks/2.4.md). Совпадение Git-wheel с хэшем локального wheel не является критерием: provenance внутри артефакта различает режимы. Новую сборку не запускал.\n\nscripts/tests/test_developer_tools_install.py:65::test_git_mode_reads_commit_blobs_and_checks_builder проверяет конкретные вызовы к коммиту, загрузку cat-file blob, совпадение файлов, source=git и отказ для аббревиатуры HEAD. Парный тест :28::test_snapshot_replay_uses_frozen_sources_and_checks_hashes меняет рабочий context после заморозки, требует исходные байты, source=local-snapshot и прежний хэш при replay, а после изменения замороженной копии ожидает Manifest verification failed."
+    },
+    "z": {
+      "Q1": "В рабочем дереве два исполнения where.prefix. Для обоих новый контракт — сравнение строкового префикса буквально и с учётом регистра: p=\"a\" включает \"a\", \"a.b\" и \"ab\"; p=\"\" — нейтральное условие, остальные where, выбранный журнал, временные границы, курсор и порядок действуют как прежде.\n\n- Память: Services/journal/memory_storage.py::MemoryStorage.read (154) вызывает plan_read, создаёт предикаты через _condition (274), а ветка prefix вызывает _prefix_test (294). Сейчас там equality или startswith(prefix + \".\"), с True на пустом значении. Изменить непустую ветку на value.startswith(prefix).\n- SQLite: Services/documents/store.py::DocumentStore.read (765) вызывает plan_read и _check_sql_values, затем _select (996, ветка 1009–1015). Сейчас условие — равенство или диапазон [p+\".\", p+\"/\"), а пустой префикс даёт continue. Заменить диапазон/равенство на параметризованный буквальный предикат, например instr(expr, :wN) = 1, сохранить continue при пустом. Обычный LIKE меняет смысл символов шаблона и регистра. Сохранить _FIELD_EXPR (81–83, включая group → grp), AND с kind=:journal и остальными условиями, keyset и LIMIT limit+1. По изменению границы префикса миграция grp не нужна.\n\nОбщий порт Services/journal/interfaces.py::IJournalStorage.read (538) задаёт запрос и страницу v1, отбор до limit. FILTER_OPS (150) рекламирует prefix. Services/journal/storage_query.py::plan_read (168) передаёт where в _parse_where (254), где проверяются известные операции, тип строкового поля и тип значения (bad_query на несоответствие), а условия одного поля и разных полей складываются с AND. Изменить описание семантики в plans/2026-11-27_journal-unified-service/contract-v1.md:2153, Services/journal/README.md:111 и Services/documents/README.md:166. Классификация записи по шаблонам .* в Services/journal/classify.py отдельна от отбора при чтении.\n\nЦепочка от API: Services/journal/interfaces.py::IJournal.read (774) → Services/journal/journal.py::Journal.read/_read (1513/1522) → _storage_of(journal) → storage.read(query) (1553, credential снят с копии). Внешняя journal.read зарегистрирована в multiprocess_framework/modules/process_module/commands/builtin_commands.py::BuiltinCommands._register_journal_commands (726) и попадает в _cmd_journal_read (814), который делегирует тому же стоку read, передавая where и снимая транспортный correlation_id. GUI создаёт where для выбранной группы в multiprocess_prototype/frontend/widgets/tabs/journals/journal_presenter.py::JournalPresenter._read. Реализация хранилища выбирается конфигурацией журнала; фабрики Services/journal/memory_storage.py::make и Services/documents/wiring.py::make_journal_storage.\n\nПроверки общего Services/journal/tests/storage_contract.py::StorageContractSuite выполняются в двух наследниках: Services/journal/tests/test_memory_storage_contract.py::TestMemoryStorageContract и Services/documents/tests/test_journal_storage_contract.py::TestSqlStorageContract.\n- test_prefix_selects_subtree (575) при prefix=\"a\" ждёт только a, a.b, a.b.c. Для новой семантики добавить в ожидание ab, сохранив случай пустого префикса с пятью строками. test_prefix_on_other_string_fields (583) в случае dot_boundary сейчас исключает Plugins.hubX при Plugins.hub; ожидание меняется. Остальные случаи фиксируют точный регистр, буквальные символы и AND с lt. SQLite-специфичный Services/documents/tests/test_journal_group_column.py::test_prefix_excludes_neighbours_sorting_between_prefix_and_slash (231) сейчас ждёт cam и cam.x, хотя cam+below_slash теперь тоже подходит.\n- test_empty_prefix_keeps_later_conditions (596) с source.prefix=\"\" и level_no=1 должен вернуть только level1. test_prefix_bad_forms (600) сохраняет bad_query для неправильных типов. test_prefix_stays_anded_with_journal_and_cursor (589) ждёт при limit=2 страницы [[\"j1\",\"j2\"],[\"j3\"]], исключая подходящую запись из k. Дополнительно test_limit_pages (429) проверяет остаток и точное кратное, test_desc_pages_reach_all_without_duplicates (480) — продолжение в убывающем порядке, test_read_returns_only_requested_journal (415) — изоляцию. Services/journal/tests/test_journal_command_parity.py::test_same_page_in_process_and_by_command сверяет страницу в процессе и через команду.\n\nСвязанная задача 1.8a «Отбор prefix, колонка grp, миграция» в plans/2026-11-27_journal-unified-service/plan.md:90 [DONE], ссылка на ca2846eee. Это статус реализации текущей семантики. Какое хранилище обслуживает конкретный экземпляр и как проходят тесты после изменения, устанавливается отдельной проверкой исполнения.",
+      "Q2": "Тишина дисплея сама по себе означает «нет кадров». В multiprocess_prototype/frontend/app.py:1239 (_on_silence) плашка тишины доступна для plate_mode=silence: должны молчать все привязанные и уже известные отправители этого дисплея, а минимальный из их возрастов тишины должен достичь plate_after_s (по умолчанию 2 с). Приоритет у плашки run_view. hold (в том числе запасной main без настройки) и trigger на этот сигнал плашку не ставят. При возобновлении кадров плашка тишины снимается.\n\nВ multiprocess_prototype/frontend/widgets/image_panel/recipe_displays.py::build_plate_sources (264) выбирается явный plate_source, иначе process.plugin первой привязки дисплея в blueprint.displays. Для корректного process.plugin _on_silence читает листья processes.<process>.state.plugins.<plugin>.link.state и .lost_for_s из общей TelemetryViewModel через bindings/read_leaf между пачками дельт. Номер, адрес и serial шаблона сейчас идут из конфигурации рецепта. Здесь менять выбор источника или условия показа. Текст менять в recipe_displays.py::plate_status (348): только точное lost даёт «нет связи, N с» при целом неотрицательном lost_for_s (bool исключён). Без такой длительности это «нет связи, без кадров N с», где N — целый возраст тишины самого недавнего отправителя. idle даёт «нет кадров, N с · камера ответила на пробу», up, silent, отсутствие листа и прочие значения — «нет кадров, N с».\n\nmultiprocess_prototype/frontend/tests/test_no_signal_plate.py::test_plate_uses_only_the_selected_source_and_reports_confirmed_loss (449) проверяет, что lost чужого плагина оставляет «нет кадров, 12 с», lost выбранного с lost_for_s=2 даёт «нет связи, 2 с», lost без длительности даёт «нет связи, без кадров 12 с», idle и удаление узла возвращают вариант «нет кадров». test_plate_text_default_template (175) фиксирует точный суффикс idle и случаи lost_for_s=0 и bool. Тесты test_hold_mode_by_default_no_plate и test_trigger_mode_no_plate_on_silence фиксируют гейт.\n\nВ старом plans/2026-11-25_multicam-observability/plan.md:348 W2-c3 [PENDING], поправка П6 про trigger по frame_watch.open_miss. В принимающем plans/2026-11-26_device-common-base/plan.md:99 W2-c3 [DEFERRED], бриф переноса tasks/W2-c3.md фиксирует частичный LK1 для silence. Живой адрес, последняя известная личность источника и реакции trigger и hold (в том числе подтверждённая потеря или frame_watch.open_miss по брифу) ещё открыты. Наличие значений режима в схеме не устанавливает их поведение. Проверено статически; вид настоящего сигнала и плашки на стенде требует наблюдения.",
+      "Q3": "multiprocess_framework/modules/state_store_module/proxy/state_proxy.py:878–893: on_state_changed отбрасывает устаревшие конверты, применяет текущие дельты и вызывает подписчиков, затем передаёт first_revision (при отсутствии — revision) и revision в _advance_revision_and_maybe_resync (918). Первый конверт задаёт базу. При first_revision > last_revision + 1 фиксируется разрыв, но last_revision уже продвинута до доставленного конверта. Берутся уникальные активные паттерны, а _resync (991) при наличии паттернов и роутера адресует state.get_subtree серверу с data.paths и request_id. StateStoreManager.handle_state_get_subtree (manager/state_store_manager.py:367) отдаёт снимок и revision.\n\n1. При callable router.request_async _resync ставит in-flight и готовит журнал дельт до отправки (колбэк ошибки отправки может прийти синхронно), передаёт correlation_id, таймаут и _on_resync_response. RouterManager (multiprocess_framework/modules/router_module/core/router_manager.py::RouterManager.request_async, :1140) отправляет билет и возвращает управление сразу. receive ищет response по correlation id перед обычной диспетчеризацией, удаляет pending-слот и вызывает колбэк. Тики receive также проверяют истёкшие асинхронные запросы. Колбэк нормального ответа обрабатывается в потоке, который качает receive, отдельный поток модификации кэша не нужен. Во время ожидания дельты применяются и уведомляют подписчиков сразу. _on_resync_response (1138), _make_resync_protector (1237) и _apply_resync_snapshot (1335) восстанавливают затронутую подписками часть кэша, включая удаление отсутствующих на сервере листьев, но защищают изменения и удаления/замены поддерева за окно с revision >= revision снимка. Если revision снимка отсутствует, защищается всё изменённое за окно. Переполнение журнала пропускает применение снимка. Неудачный ответ освобождает окно, кэш остаётся на живых дельтах. Revision снимка может только увеличить last_revision. Совмещённые разрывы дают один догоняющий запрос после пригодного ответа, без параллельного второго билета.\n2. Если request_async отсутствует или не вызываем, _resync_blocking_fallback (1111) вызывает _send_sync. При callable request это синхронный request с разворачиванием result конверта. Иначе используется send, который у простых IRouter вроде _RelayRouter/InMemoryRouter реализует прямой request-reply. У них ответ приходит внутри самого вызова, окна ожидания на отдельном приёмном потоке нет. Публичный Protocol IRouter (interfaces.py:45) не требует request_async. Успешный снимок сразу заменяет подписанные пути и продвигает revision. Отказ не замораживает продвижение по уже принятым дельтам.\n\nПеревод обычного RouterManager на fallback вызывает синхронный request из state.changed внутри receive. Этот же приёмный поток должен вычитать ответ, поэтому ожидание исторически блокировало приём до таймаута и снимок не применялся. Теперь RouterManager._assert_not_receive_thread (:1024, вызов :1088) сразу бросает RouterReentrantRequestError до отправки. StateProxy._send_sync (:1727) пробрасывает его диспетчеру, кэш продолжает получать дельты, но разрыв не восполняется снимком. Основное решение — multiprocess_framework/modules/state_store_module/DECISIONS.md:826, ADR-SS-022. ADR-SS-015 задаёт протокол снимка при разрыве, ADR-SS-016 объясняет выбор request вместо обычного send для RouterManager.\n\nВ multiprocess_framework/modules/state_store_module/tests/test_resync_starvation_acceptance.py::test_c1_resync_processing_does_not_block_the_receive_thread_for_the_timeout проверяются фактическая отправка state.get_subtree и elapsed < 1 с даже без ответа. test_c2_receive_thread_keeps_draining_other_messages_during_resync проверяет маркер в receive за < 1 с при незавершённом запросе; test_c3_reentrant_blocking_request_from_receive_thread_fails_loud_not_silently закрепляет немедленный отказ. test_resync_offthread_hazards.py::test_delta_arrived_during_resync_is_not_overwritten_by_an_older_snapshot защищает кэш от старого снимка. Для простого _RelayRouter без request_async test_watch_from_revision.py::test_dropped_delta_triggers_resync_and_cache_converges роняет дельту, проверяет ровно один запрос снимка, fps=30 и revision=3, совпавшие с сервером. Это вывод по коду и проверяемым условиям тестов; текущие тайминги живого процесса требуют измерения.",
+      "Q4": "По Git SHA 819e23d025f284dea7e95192fdfaae348c3f3e4d есть статическая привязка. В multiprocess_framework/modules/process_module/commands/builtin_commands.py:282 вызывается BuiltinCommands._register_wire_commands. В нём cm = self._services.command_manager, а вызов на строке 3961 связывает литерал \"wire.configure\" с self._cmd_wire_configure. Определение — builtin_commands.py::BuiltinCommands._cmd_wire_configure, строка 3978. Статическая проверка scripts/developer_tools_runtime.py::_registration ищет единственную прямую регистрацию в классе метода и сверяет адрес в выбранной Git-ревизии.\n\nВ автономной проверке обе карточки left и right предоставлены подставным ObservationDriver. backend_ctl/tests/test_developer_tools_context.py::test_read_only_sdk_to_git_and_back проверяет вызовы capabilities (concise, с проекцией команд для right в компактном варианте) и introspect_handlers(\"right\"), затем registration_matched с адресами 3961/3978, kind=fixture, live_verified=false. Тест проверяет фильтрацию лишних данных и отказ send_command без нового вызова драйвера. test_registration_must_be_unique_and_point_to_selected_method отвергает дубликат и неверный адрес. test_unbound_observation_cannot_confirm_code и test_partial_results_and_disconnects проверяют пробелы в привязке и разрыв сеанса.\n\nДля вывода о регистрации при живом запуске требуется свежая запись в одном непрерывном сеансе согласованного стенда: проверяемые root/project, идентификаторы instance/run, полный SHA реально запущенного кода, observed_at с часовым поясом (окно 300 с, без будущей даты), доступный путь evidence внутри проекта, registration с process=right, command, id, line и два согласованных ответа read-only capabilities/introspect_handlers по right. Источник версии и привязки подтверждается на стенде: сами MCP-ответы не сообщают SHA, запуск или Python-метод. Совпадение этих данных подтверждало бы регистрацию, для доставки и исполнения нужен отдельно наблюдаемый маршрут/приём и ответ команды данного запуска. См. plans/2026-12-13_developer-tools/reports/2.3.md и scripts/developer_tools_runtime.py::correlate. Статус в plans/2026-12-13_developer-tools/plan.md:44 — IN PROGRESS, стенд отдельно.",
+      "Q5": "В отчёте plans/2026-12-13_developer-tools/reports/2.4.md повторили сборку wheel 0.0.3 из сохранённых локальных байтов 47 файлов. Оба wheel дали SHA-256 7c5d7a1ee5ce3c43473eabb09332f21318e911840275175b60d886123d90d0e2. Манифест снимка имеет собственный SHA-256 и упакован как klubok/_source.json. HEAD 819e23d025f284dea7e95192fdfaae348c3f3e4d в снимке указывает базу рабочей копии. Проверки установленными инструментами по трём Git-снимкам Inspector, specification и SVN проверяли чтение исходников приложений и адреса. Происхождение байтов самого wheel проверяется отдельно.\n\nscripts/build_developer_tools_pilot.py::freeze_candidate (170) с --freeze-candidate берёт отслеживаемые и неигнорируемые новые пути через git ls-files, читает рабочие файлы, сохраняет их в sources/ и пишет source.json с source=local-snapshot, полным HEAD, SHA-256 сборщика и файлов. --candidate-manifest в _candidate_from_manifest (201) заново читает именно сохранённые bytes, проверяет пути, обязательные файлы и совпадение полного манифеста. --candidate-ref в _candidate_from_git (219) требует полный SHA коммита, проверяет тип ревизии, берёт состав через ls-tree, содержимое из git cat-file blob SHA:путь, маркирует source=git и сверяет текущий сборщик с blob в этом же коммите (при сравнении нормализует CRLF). Манифест Git хранит хэш оригинального blob сборщика. Обычный вызов без кандидата использует пилот 0.0.2 и его отдельный закреплённый SOURCE_REF (16, 108).\n\ngit ls-tree на указанном HEAD не содержит scripts/developer_tools_context.py, scripts/developer_tools_runtime.py, scripts/atlas/workspace.py, scripts/atlas/workspace.css и scripts/atlas/workspace.js. Эти файлы есть локально как untracked. scripts/build_developer_tools_pilot.py в HEAD есть только в прежнем варианте 0.0.2, scripts/code_stats/code_stats.py отслеживается с локальными изменениями. Отчёт фиксирует отказ режима --candidate-ref на этом HEAD с кодом 1 до создания каталога установки из-за недостающих обязательных файлов. Я проверил присутствие через Git, сборку не запускал.\n\nВ scripts/tests/test_developer_tools_install.py::test_git_mode_reads_commit_blobs_and_checks_builder (65) подставлены ответы Git: тест требует полный SHA и cat-file blob для него, сверяет чтение байтов и source=git, отклоняет HEAD как сокращённый селектор. Парный test_snapshot_replay_uses_frozen_sources_and_checks_hashes (28) меняет checkout после заморозки и получает первоначальные байты с source=local-snapshot, затем подмена в sources/ вызывает Manifest verification failed. Статус 2.4 — IN PROGRESS (plans/2026-12-13_developer-tools/plan.md:45). Для закрытия нужен закреплённый коммит со всеми исходниками кандидата и соответствующим сборщиком, сборка/установка через --candidate-ref <полный SHA> в чистой среде и подтверждение воспроизводимых адресов на трёх проектах по критериям брифа, включая F1g и зафиксированные версии, ревизии, результаты и пределы проверки. План также указывает зависимости от 2.1, 2.3 и результата Atlas 6.1b."
+    }
+  },
+  "traces": {
+    "x": {
+      "order": [
+        "Q1",
+        "Q3",
+        "Q5",
+        "Q2",
+        "Q4"
+      ],
+      "elapsed_from": "Запрос списка вопросов",
+      "output_measurement": "UTF-8 байты текста вывода, возвращённого exec_command. При усечении учитывается полученный вывод",
+      "commands_shared": [
+        {
+          "q": "all",
+          "cmd": "Get-Content -Raw -Encoding utf8 -LiteralPath 'plans/2026-10-04_atlas/research/6.21-questions.json'",
+          "status": 0,
+          "bytes": 3729,
+          "elapsed_ms": 384
+        }
+      ],
+      "questions": {
+        "Q1": {
+          "start_ms": 9303,
+          "answer_ms": 62854,
+          "time_to_answer_ms": 53551,
+          "commands": [
+            {
+              "cmd": "rg --files --hidden -g AGENTS.md -g '!data/**' -g '!plans/2026-10-04_atlas/**' -g '!.git/**'",
+              "status": 0,
+              "bytes": 22,
+              "ms": 396
+            },
+            {
+              "cmd": "rg -n -i 'subtree|tree_prefix|path_prefix' -g '!plans/2026-10-04_atlas/**' -g '!data/**' -g '!uv.lock' src tests plans",
+              "status": 1,
+              "bytes": 28107,
+              "ms": 606
+            },
+            {
+              "cmd": "rg --files | rg 'journal|changelog|roadmap' | rg -v '^(data|plans[/\\\\]2026-10-04_atlas)[/\\\\]'",
+              "status": 0,
+              "bytes": 5789,
+              "ms": 663
+            },
+            {
+              "cmd": "rg -n 'prefix|def .*read|journal_key' Services/journal/{interfaces,memory_storage,storage_query,service,journal,wiring}.py",
+              "status": 1,
+              "bytes": 395,
+              "ms": 421
+            },
+            {
+              "cmd": "rg -n 'source_prefix|group_prefix|path_prefix|topic_prefix|kind_prefix|startswith\\(.*prefix|subtree' Services/journal Services/documents -g '*.py'",
+              "status": 0,
+              "bytes": 203,
+              "ms": 348
+            },
+            {
+              "cmd": "rg -n -i 'буквальный.*префикс|строковый префикс|префикс.*поддерев|поддерев.*префикс' plans -g '!2026-10-04_atlas/**' -g '!**/2026-10-04_atlas/**'",
+              "status": 0,
+              "bytes": 2352,
+              "ms": 351
+            },
+            {
+              "cmd": "rg -n 'def test_.*(prefix|page|scope|other_journal)' Services/journal/tests Services/documents/tests backend_ctl/tests/test_journal_tools.py",
+              "status": 0,
+              "bytes": 3256,
+              "ms": 339
+            },
+            {
+              "cmd": "rg -n 'prefix|def .*read|journal_key' Services/journal/interfaces.py Services/journal/memory_storage.py Services/journal/storage_query.py Services/journal/service.py Services/journal/journal.py Services/journal/wiring.py Services/documents -g '*.py' -g '!test*'",
+              "status": 0,
+              "bytes": 2059,
+              "ms": 513
+            },
+            {
+              "cmd": "rg -n 'prefix|префикс' plans -g '*journal*' -g '*/plan.md' -g '!**/2026-10-04_atlas/**' --max-columns 300 | Select-Object -First 85",
+              "status": 0,
+              "bytes": 220,
+              "ms": 736
+            },
+            {
+              "cmd": "rg -n -C 3 'test_prefix_selects|test_prefix_on_other|test_prefix_stays|test_empty_prefix|test_prefix_excludes|JournalStorageContract|def test_same_page' Services/journal/tests/storage_contract.py Services/journal/tests/test_memory_storage_contract.py Services/documents/tests/test_journal_group_column.py Services/documents/tests/test_journal_storage_contract.py Services/journal/tests/test_journal_command_parity.py",
+              "status": 0,
+              "bytes": 4204,
+              "ms": 534
+            },
+            {
+              "cmd": "rg -n 'journal.read|read_page\\(' Services/journal backend_ctl/journal_ops.py -g '*.py' -g '!test*' -g '!storage_contract.py'",
+              "status": 0,
+              "bytes": 209,
+              "ms": 541
+            },
+            {
+              "cmd": "rg -n -C 3 '1\\.8a|Поддерев|поддерев' Services/journal/DECISIONS.md Services/journal/README.md Services/journal/STATUS.md Services/journal/interfaces.py plans -g '*.md' -g '!**/2026-10-04_atlas/**' --max-columns 320 | rg '1\\.8a|Services/journal' | Select-Object -First 55",
+              "status": 0,
+              "bytes": 6810,
+              "ms": 725
+            },
+            {
+              "cmd": "rg -n -C 4 'def _where|elif op == \"prefix\"|def read\\(' Services/documents/store.py Services/journal/journal.py Services/journal/memory_storage.py Services/journal/wiring.py",
+              "status": 0,
+              "bytes": 2869,
+              "ms": 453
+            },
+            {
+              "cmd": "rg -n -C 3 '_PREFIX_SOURCE_CASES|class .*Contract' Services/journal/tests/storage_contract.py Services/journal/tests/test_memory_storage_contract.py Services/documents/tests/test_journal_storage_contract.py",
+              "status": 0,
+              "bytes": 4316,
+              "ms": 492
+            },
+            {
+              "cmd": "rg -n 'JOURNAL_COMMANDS|JOURNAL_SCOPE|bind.*journal|register.*journal|storage.read\\(' Services/journal/journal.py Services/journal/wiring.py multiprocess_framework/modules/process_module -g '*.py' -g '!test*'",
+              "status": 0,
+              "bytes": 407,
+              "ms": 486
+            },
+            {
+              "cmd": "rg -n -C 6 'op == \"prefix\"|_where_clause|_where_sql|_query_rows' Services/documents/store.py",
+              "status": 1,
+              "bytes": 0,
+              "ms": 433
+            },
+            {
+              "cmd": "rg -n -C 4 '1\\.8a' plans/2026-11-27_journal-unified-service/plan.md --max-columns 1200",
+              "status": 0,
+              "bytes": 3349,
+              "ms": 408
+            },
+            {
+              "cmd": "rg -n -C 13 'def _register_journal_commands|def _cmd_journal|def _journal_cmd' multiprocess_framework/modules/process_module/commands/builtin_commands.py",
+              "status": 0,
+              "bytes": 9602,
+              "ms": 409
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 Services/journal/tests/storage_contract.py | Select-Object -Skip 227 -First 38",
+              "status": 0,
+              "bytes": 2229,
+              "ms": 612
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 Services/journal/journal.py | Select-Object -Skip 1521 -First 67",
+              "status": 0,
+              "bytes": 3805,
+              "ms": 616
+            },
+            {
+              "cmd": "rg -n -C 2 'plan_read|_where_predicates|_predicate|_sql_where|FROM .*WHERE' Services/documents/store.py Services/journal/memory_storage.py",
+              "status": 0,
+              "bytes": 9119,
+              "ms": 449
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 Services/documents/store.py | Select-Object -Skip 982 -First 70",
+              "status": 0,
+              "bytes": 4078,
+              "ms": 593
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 Services/journal/memory_storage.py | Select-Object -Skip 154 -First 45",
+              "status": 0,
+              "bytes": 3096,
+              "ms": 578
+            },
+            {
+              "cmd": "rg -n 'prefix|бинарн|строков' plans/2026-11-27_journal-unified-service/contract-v1.md | Select-Object -Last 17",
+              "status": 0,
+              "bytes": 2301,
+              "ms": 593
+            },
+            {
+              "cmd": "rg -n 'prefix' multiprocess_prototype/frontend/widgets/tabs/journals -g '*.py'",
+              "status": 0,
+              "bytes": 1988,
+              "ms": 329
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'Services/documents/tests/test_journal_group_column.py' | Select-Object -Skip 230 -First 23",
+              "status": 0,
+              "bytes": 610,
+              "ms": 1011
+            },
+            {
+              "cmd": "rg -n 'FILTER_OPS|class .*Storage|^def _matches|^class .*Commands' Services/journal/interfaces.py Services/journal/memory_storage.py Services/documents/store.py multiprocess_framework/modules/process_module/commands/builtin_commands.py",
+              "status": 0,
+              "bytes": 864,
+              "ms": 1009
+            }
+          ]
+        },
+        "Q3": {
+          "start_ms": 67430,
+          "answer_ms": 103650,
+          "time_to_answer_ms": 36220,
+          "commands": [
+            {
+              "cmd": "rg -n 'resync|request_async|_send_sync|_advance_revision|RouterManager' multiprocess_framework/modules/state_store_module/proxy/state_proxy.py",
+              "status": 0,
+              "bytes": 11965,
+              "ms": 293
+            },
+            {
+              "cmd": "rg -n 'def test_.*(resync|gap|revision)|ADR-SS-01[5678]' multiprocess_framework/modules/state_store_module -g '*.py' -g '*DECISION*'",
+              "status": 0,
+              "bytes": 18114,
+              "ms": 286
+            },
+            {
+              "cmd": "rg -n 'def request_async|def request\\(|dispatch.*response|pending_' multiprocess_framework/modules/router_module -g '*.py' -g '!test*'",
+              "status": 0,
+              "bytes": 5508,
+              "ms": 295
+            },
+            {
+              "cmd": "rg -n 'ADR-SS-0|^def test_|^class Test' multiprocess_framework/modules/state_store_module/tests/test_resync_starvation_acceptance.py multiprocess_framework/modules/state_store_module/tests/test_resync_offthread_hazards.py multiprocess_framework/modules/state_store_module/DECISIONS.md | Select-Object -Last 60",
+              "status": 0,
+              "bytes": 14604,
+              "ms": 448
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 multiprocess_framework/modules/state_store_module/proxy/state_proxy.py | Select-Object -Skip 1689 -First 79",
+              "status": 0,
+              "bytes": 5073,
+              "ms": 431
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 multiprocess_framework/modules/state_store_module/tests/test_resync_starvation_acceptance.py | Select-Object -Skip 154 -First 190",
+              "status": 0,
+              "bytes": 11831,
+              "ms": 447
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 multiprocess_framework/modules/state_store_module/DECISIONS.md | Select-Object -Skip 838 -First 57",
+              "status": 0,
+              "bytes": 6381,
+              "ms": 443
+            },
+            {
+              "cmd": "rg -n 'ADR-RTR-011|RouterReentrantRequestError|_receive_depth' multiprocess_framework/modules/router_module/DECISIONS.md multiprocess_framework/modules/router_module/core/router_manager.py",
+              "status": 0,
+              "bytes": 1430,
+              "ms": 414
+            },
+            {
+              "cmd": "rg -n 'class _RelayRouter|def send|def request|def test_dropped_delta' multiprocess_framework/modules/state_store_module/tests/test_watch_from_revision.py",
+              "status": 0,
+              "bytes": 290,
+              "ms": 409
+            },
+            {
+              "cmd": "rg -n 'class Test|test_resync_uses_request_and_converges_cache|class .*Router' multiprocess_framework/modules/state_store_module/tests/test_state_proxy.py | Select-Object -Last 22",
+              "status": 0,
+              "bytes": 922,
+              "ms": 413
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 multiprocess_framework/modules/state_store_module/proxy/state_proxy.py | Select-Object -Skip 1041 -First 91",
+              "status": 0,
+              "bytes": 5818,
+              "ms": 415
+            }
+          ]
+        },
+        "Q5": {
+          "start_ms": 108838,
+          "answer_ms": 145205,
+          "time_to_answer_ms": 36367,
+          "commands": [
+            {
+              "cmd": "rg --files | rg 'build.*(wheel|framework)|reproduc|dev.*tools' | rg -v '^(data|plans[/\\\\]2026-10-04_atlas)[/\\\\]'",
+              "status": 0,
+              "bytes": 481,
+              "ms": 641
+            },
+            {
+              "cmd": "rg -l 'Developer Tools|wheel 0\\.0\\.3' plans -g '!**/2026-10-04_atlas/**' | Select-Object -First 55",
+              "status": 0,
+              "bytes": 348,
+              "ms": 641
+            },
+            {
+              "cmd": "rg -n 'git archive|--from-working-tree|--from-git|--allow-dirty|test_.*(git|snapshot)' scripts multiprocess_framework -g '*.py' --max-columns 320 | Select-Object -First 110",
+              "status": 1,
+              "bytes": 15194,
+              "ms": 498
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'plans/2026-12-13_developer-tools/reports/2.4.md'",
+              "status": 0,
+              "bytes": 12376,
+              "ms": 468
+            },
+            {
+              "cmd": "rg -n '2\\.4|source_mode|source_snapshot' plans/2026-12-13_developer-tools/plan.md scripts/build_developer_tools_pilot.py scripts/tests/test_developer_tools_install.py",
+              "status": 0,
+              "bytes": 1735,
+              "ms": 351
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'plans/2026-12-13_developer-tools/tasks/2.4.md'",
+              "status": 0,
+              "bytes": 2885,
+              "ms": 463
+            },
+            {
+              "cmd": "git status --short -- scripts/build_developer_tools_pilot.py scripts/developer_tools_context.py scripts/developer_tools_runtime.py scripts/tests/test_developer_tools_install.py backend_ctl",
+              "status": 0,
+              "bytes": 273,
+              "ms": 467
+            },
+            {
+              "cmd": "rg -n 'def |candidate-ref|candidate-manifest|freeze-candidate|source_mode|_CANDIDATE|_source.json' scripts/build_developer_tools_pilot.py",
+              "status": 0,
+              "bytes": 1446,
+              "ms": 463
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'scripts/tests/test_developer_tools_install.py'",
+              "status": 0,
+              "bytes": 5235,
+              "ms": 465
+            },
+            {
+              "cmd": "git ls-tree -r --name-only 819e23d025f284dea7e95192fdfaae348c3f3e4d -- scripts/build_developer_tools_pilot.py scripts/developer_tools_context.py scripts/developer_tools_runtime.py scripts/tests/test_developer_tools_install.py scripts/atlas",
+              "status": 0,
+              "bytes": 4032,
+              "ms": 466
+            },
+            {
+              "cmd": "git rev-parse HEAD",
+              "status": 0,
+              "bytes": 41,
+              "ms": 466
+            },
+            {
+              "cmd": "rg -n '2\\.4|source.json|Git HEAD' plans/2026-12-13_developer-tools/reports/2.4.md",
+              "status": 0,
+              "bytes": 2542,
+              "ms": 464
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'scripts/build_developer_tools_pilot.py' | Select-Object -First 61",
+              "status": 0,
+              "bytes": 1757,
+              "ms": 673
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'scripts/build_developer_tools_pilot.py' | Select-Object -Skip 136 -First 116",
+              "status": 0,
+              "bytes": 5597,
+              "ms": 672
+            },
+            {
+              "cmd": "git diff --stat HEAD -- scripts/build_developer_tools_pilot.py",
+              "status": 0,
+              "bytes": 263,
+              "ms": 666
+            },
+            {
+              "cmd": "git ls-tree -r --name-only HEAD -- scripts/developer_tools_context.py scripts/developer_tools_runtime.py scripts/atlas/workspace.py scripts/atlas/workspace.js scripts/atlas/workspace.css",
+              "status": 0,
+              "bytes": 0,
+              "ms": 670
+            },
+            {
+              "cmd": "git status --short -- scripts/developer_tools_context.py scripts/developer_tools_runtime.py scripts/atlas/workspace.py scripts/atlas/workspace.js scripts/atlas/workspace.css",
+              "status": 0,
+              "bytes": 167,
+              "ms": 670
+            }
+          ]
+        },
+        "Q2": {
+          "start_ms": 149719,
+          "answer_ms": 203866,
+          "time_to_answer_ms": 54147,
+          "commands": [
+            {
+              "cmd": "rg -n 'W2-c3' plans -g '!**/2026-10-04_atlas/**' --max-columns 1200",
+              "status": 0,
+              "bytes": 12280,
+              "ms": 774
+            },
+            {
+              "cmd": "rg -n -i 'нет связи|нет кадров' multiprocess_prototype -g '*.py' --max-columns 320",
+              "status": 0,
+              "bytes": 11188,
+              "ms": 722
+            },
+            {
+              "cmd": "rg -n -i 'нет связи, N|тишин.*диспле|нет кадров' plans -g '!**/2026-10-04_atlas/**' --max-columns 320 | Select-Object -First 55",
+              "status": 0,
+              "bytes": 4549,
+              "ms": 900
+            },
+            {
+              "cmd": "rg -n 'plate_status|show_no_signal|plate_mode|plate_after_s|SourceDeviceStates|source_devices|lost_for_s' multiprocess_prototype/frontend/app.py multiprocess_prototype/frontend/state/source_devices.py multiprocess_prototype/frontend/widgets/image_panel/recipe_displays.py multiprocess_prototype/frontend/tests/test_no_signal_plate.py",
+              "status": 1,
+              "bytes": 6858,
+              "ms": 900
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'plans/2026-11-25_multicam-observability/tasks/W2-c3.md' | Select-Object -First 74",
+              "status": 0,
+              "bytes": 16362,
+              "ms": 1299
+            },
+            {
+              "cmd": "rg -n 'lost_for_s|camera_probe_ok' Services/camera_device Services/reader_device Plugins -g '*.py' -g '!test*' --max-columns 320 | Select-Object -First 48",
+              "status": 1,
+              "bytes": 1033,
+              "ms": 1294
+            },
+            {
+              "cmd": "rg -n 'def .*plate|show_no_signal|plate_mode|plate_after_s' multiprocess_prototype/frontend -g '*.py' -g '!test*'",
+              "status": 0,
+              "bytes": 3575,
+              "ms": 915
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'multiprocess_prototype/frontend/app.py' | Select-Object -Skip 1090 -First 196",
+              "status": 0,
+              "bytes": 12106,
+              "ms": 950
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'multiprocess_prototype/frontend/widgets/image_panel/recipe_displays.py' | Select-Object -Skip 260 -First 104",
+              "status": 0,
+              "bytes": 5241,
+              "ms": 949
+            },
+            {
+              "cmd": "rg -n 'def test_.*(link|trigger|silence|sender|hold)|def read_leaf|def .*link|def .*identity|DEFAULT_PLATE_AFTER_S|link_silence_s' multiprocess_prototype/frontend/tests/test_no_signal_plate.py multiprocess_prototype/frontend/state Services/camera_device/plugin_base.py Services/camera_device/session.py Services/camera_device/registers_base.py multiprocess_prototype/frontend/widgets/image_panel/recipe_displays.py",
+              "status": 0,
+              "bytes": 4392,
+              "ms": 744
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'multiprocess_prototype/frontend/tests/test_no_signal_plate.py' | Select-Object -Skip 447 -First 29",
+              "status": 0,
+              "bytes": 1544,
+              "ms": 859
+            },
+            {
+              "cmd": "rg -n 'def .*|silence' multiprocess_framework/modules/gui_module -g 'frame_pump.py' | Select-Object -First 65",
+              "status": 1,
+              "bytes": 189,
+              "ms": 859
+            },
+            {
+              "cmd": "rg -n 'def _setup_bridge_callbacks|read_model.apply|_setup_bridge_callbacks\\(' multiprocess_prototype/frontend/app.py",
+              "status": 0,
+              "bytes": 70,
+              "ms": 854
+            },
+            {
+              "cmd": "rg -n 'def read_leaf|def .*emit|link_snapshot|\\.link\\(\\)|def _publish' multiprocess_prototype/frontend/state/bindings.py Services/camera_device/plugin_base.py",
+              "status": 0,
+              "bytes": 503,
+              "ms": 854
+            },
+            {
+              "cmd": "rg -n 'def .*|lost_for' Services/camera_device/session.py | Select-Object -First 30",
+              "status": 0,
+              "bytes": 1885,
+              "ms": 1199
+            },
+            {
+              "cmd": "rg --files multiprocess_framework multiprocess_prototype | rg 'frame_pump.py$'",
+              "status": 1,
+              "bytes": 0,
+              "ms": 1525
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'multiprocess_prototype/frontend/state/bindings.py' | Select-Object -Skip 50 -First 23",
+              "status": 0,
+              "bytes": 1259,
+              "ms": 1159
+            },
+            {
+              "cmd": "rg -n '\"link\"|_telemetry_base|proxy.merge|_link_of' Services/camera_device/plugin_base.py",
+              "status": 0,
+              "bytes": 1335,
+              "ms": 945
+            },
+            {
+              "cmd": "rg -n 'frame_watch|SourceDeviceStates|last_identity' multiprocess_prototype/frontend -g '!test*'",
+              "status": 1,
+              "bytes": 0,
+              "ms": 1157
+            },
+            {
+              "cmd": "rg --files --hidden -g 'frame_pump.py' -g '!.git/**' -g '!data/**' -g '!plans/2026-10-04_atlas/**'",
+              "status": 0,
+              "bytes": 68,
+              "ms": 1236
+            },
+            {
+              "cmd": "rg -n 'from .*frame_pump|_PUMP_SILENCE_S|def _on_silence' multiprocess_prototype/frontend/app.py",
+              "status": 0,
+              "bytes": 224,
+              "ms": 1224
+            },
+            {
+              "cmd": "rg -n 'link_silence_s|^    ] = ' Services/camera_device/registers_base.py | Select-Object -First 17",
+              "status": 0,
+              "bytes": 400,
+              "ms": 1236
+            }
+          ]
+        },
+        "Q4": {
+          "start_ms": 208666,
+          "answer_ms": 239833,
+          "time_to_answer_ms": 31167,
+          "commands": [
+            {
+              "cmd": "rg -n 'wire\\.configure' -g '!data/**' -g '!plans/2026-10-04_atlas/**' --max-columns 320 | Select-Object -First 100",
+              "status": 0,
+              "bytes": 18463,
+              "ms": 1958
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'plans/2026-12-13_developer-tools/reports/2.3.md'",
+              "status": 0,
+              "bytes": 6167,
+              "ms": 1022
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'plans/2026-12-13_developer-tools/tasks/2.3.md'",
+              "status": 0,
+              "bytes": 3294,
+              "ms": 1018
+            },
+            {
+              "cmd": "rg -n '2\\.3' plans/2026-12-13_developer-tools/plan.md",
+              "status": 0,
+              "bytes": 1833,
+              "ms": 1464
+            },
+            {
+              "cmd": "rg -n '^(class |def test_|def )|live_verified|registration_matched|right|left|read-only' backend_ctl/tests/test_developer_tools_context.py scripts/developer_tools_runtime.py",
+              "status": 0,
+              "bytes": 5874,
+              "ms": 1175
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'backend_ctl/tests/test_developer_tools_context.py' | Select-Object -First 222",
+              "status": 0,
+              "bytes": 9970,
+              "ms": 1428
+            },
+            {
+              "cmd": "git grep -n -E 'def _cmd_wire_configure|def _register_wire_commands|self._cmd_wire_configure|self._register_wire_commands' 819e23d025f284dea7e95192fdfaae348c3f3e4d -- multiprocess_framework/modules/process_module/commands/builtin_commands.py",
+              "status": 0,
+              "bytes": 671,
+              "ms": 1185
+            },
+            {
+              "cmd": "rg -n 'def _capabilities|def _introspect_handlers|def .*handler|read-only' backend_ctl/mcp_tools.py backend_ctl/AGENTS.md --max-columns 320 | Select-Object -First 35",
+              "status": 0,
+              "bytes": 3771,
+              "ms": 1184
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'multiprocess_framework/modules/process_module/commands/builtin_commands.py' | Select-Object -Skip 3954 -First 52",
+              "status": 0,
+              "bytes": 2444,
+              "ms": 1226
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'scripts/developer_tools_runtime.py' | Select-Object -Skip 129 -First 67",
+              "status": 0,
+              "bytes": 2999,
+              "ms": 798
+            },
+            {
+              "cmd": "Get-Content -Encoding utf8 -LiteralPath 'backend_ctl/AGENTS.md' | Select-Object -Skip 20 -First 35",
+              "status": 0,
+              "bytes": 3464,
+              "ms": 796
+            },
+            {
+              "cmd": "rg -n 'def .*introspect_handlers|def .*send_command' backend_ctl/driver.py multiprocess_framework/modules/process_module/commands/builtin_commands.py",
+              "status": 0,
+              "bytes": 358,
+              "ms": 796
+            }
+          ]
+        }
+      }
+    },
+    "z": {
+      "order": [
+        "Q4",
+        "Q2",
+        "Q5",
+        "Q3",
+        "Q1"
+      ],
+      "measurement": "UTF-8 length of output as returned by the shell tool. Wall time includes tool invocation; time to answer starts at question's first Atlas query and ends when its draft was recorded. Shared bootstrap and file validation are outside question timings.",
+      "questions": {
+        "Q4": {
+          "start_utc": "2026-12-15T18:11:42.493Z",
+          "commands": [
+            {
+              "command": "& .venv/Scripts/python.exe -B -X utf8 -m scripts.atlas pack developer-tools#2.3 --worktree --format brief",
+              "exit_code": 0,
+              "wall_ms": 21734,
+              "utf8_bytes": 2480
+            },
+            {
+              "command": "rg -n 'wire\\.configure|^def test_|2\\.3' plans/2026-12-13_developer-tools/{plan.md,reports/2.3.md,tasks/2.3.md} backend_ctl/tests/test_developer_tools_context.py scripts/developer_tools_runtime.py\nrg -n 'wire\\.configure' -g '*.py' -g '!data/**' -g '!plans/2026-10-04_atlas/**'\nGet-Content -Encoding UTF8 plans/2026-12-13_developer-tools/reports/2.3.md",
+              "exit_code": 1,
+              "wall_ms": 470,
+              "utf8_bytes": 395
+            },
+            {
+              "command": "rg -n 'wire\\.configure|^def test_|2\\.3' plans/2026-12-13_developer-tools/plan.md plans/2026-12-13_developer-tools/reports/2.3.md plans/2026-12-13_developer-tools/tasks/2.3.md backend_ctl/tests/test_developer_tools_context.py scripts/developer_tools_runtime.py\nrg -n 'wire\\.configure' -g '*.py' -g '!data/**' -g '!plans/2026-10-04_atlas/**'\nGet-Content -Encoding UTF8 plans/2026-12-13_developer-tools/reports/2.3.md",
+              "exit_code": 0,
+              "wall_ms": 524,
+              "utf8_bytes": 28855
+            },
+            {
+              "command": "rg -n 'class |def register_wire|def _cmd_wire_configure|register_wire_commands\\(' multiprocess_framework/modules/process_module/commands/builtin_commands.py multiprocess_framework/modules/process_module/generic/generic_process.py\nrg -n 'def |live_verified|registration_matched|MAX_AGE' scripts/developer_tools_runtime.py\n$i=0; Get-Content -Encoding UTF8 backend_ctl/tests/test_developer_tools_context.py | ForEach-Object {$i++; if($i -le 106 -or ($i -ge 164 -and $i -le 246)){\"${i}: $_\"}}\ngit rev-parse HEAD",
+              "exit_code": 0,
+              "wall_ms": 771,
+              "utf8_bytes": 10452
+            }
+          ],
+          "answer_utc": "2026-12-15T18:12:33.853Z",
+          "elapsed_to_answer_ms": 51360
+        },
+        "Q2": {
+          "start_utc": "2026-12-15T18:12:33.854Z",
+          "commands": [
+            {
+              "command": "& .venv/Scripts/python.exe -B -X utf8 -m scripts.atlas workspace --find W2-c3 --limit 8 --format brief",
+              "exit_code": 0,
+              "wall_ms": 9903,
+              "utf8_bytes": 70
+            },
+            {
+              "command": "rg -n 'W2-c3|нет связи|нет кадров' -g '*.py' -g '*.md' -g '!data/**' -g '!plans/2026-10-04_atlas/**'",
+              "exit_code": 0,
+              "wall_ms": 568,
+              "utf8_bytes": 14888
+            },
+            {
+              "command": "rg -n --hidden 'W2-c3' plans -g '!2026-10-04_atlas/**'\nrg -n 'plate_status|_no_signal|link_health|def test_' multiprocess_prototype/frontend/app.py multiprocess_prototype/frontend/widgets/image_panel/recipe_displays.py multiprocess_prototype/frontend/tests/test_no_signal_plate.py",
+              "exit_code": 0,
+              "wall_ms": 442,
+              "utf8_bytes": 25290
+            },
+            {
+              "command": "$i=0; Get-Content -Encoding UTF8 multiprocess_prototype/frontend/app.py | ForEach-Object {$i++; if($i -ge 1190 -and $i -le 1277 -or $_ -match 'source.*link|camera.*link'){ \"${i}: $_\"}}\n$i=0; Get-Content -Encoding UTF8 multiprocess_prototype/frontend/widgets/image_panel/recipe_displays.py | ForEach-Object {$i++; if($i -ge 246 -and $i -le 358){\"${i}: $_\"}}\nGet-Content -Encoding UTF8 plans/2026-11-26_device-common-base/tasks/W2-c3.md\nrg -n 'lost_for_s|state.link' Services/camera_device/plugin_base.py",
+              "exit_code": 0,
+              "wall_ms": 774,
+              "utf8_bytes": 13919
+            }
+          ],
+          "answer_utc": "2026-12-15T18:13:19.140Z",
+          "elapsed_to_answer_ms": 45286,
+          "note": "A glob exclusion relative to the repository root failed in an rg command, and two rubric lines for Q2 appeared. The rubric file was not opened. Answer checked against sources."
+        },
+        "Q5": {
+          "start_utc": "2026-12-15T18:13:19.141Z",
+          "commands": [
+            {
+              "command": "& .venv/Scripts/python.exe -B -X utf8 -m scripts.atlas pack developer-tools#2.4 --worktree --format brief",
+              "exit_code": 0,
+              "wall_ms": 25137,
+              "utf8_bytes": 2225
+            },
+            {
+              "command": "Get-Content -Encoding UTF8 plans/2026-12-13_developer-tools/reports/2.4.md\nrg -n 'def |--ref|--worktree|git|snapshot' scripts/build_developer_tools_pilot.py scripts/tests/test_developer_tools_install.py",
+              "exit_code": 0,
+              "wall_ms": 553,
+              "utf8_bytes": 17933
+            },
+            {
+              "command": "$i=0; Get-Content -Encoding UTF8 scripts/build_developer_tools_pilot.py | ForEach-Object {$i++; if($i -le 59 -or ($i -ge 125 -and $i -le 238) -or ($i -ge 270 -and $i -le 298) -or $i -ge 335){\"${i}: $_\"}}\n$i=0; Get-Content -Encoding UTF8 scripts/tests/test_developer_tools_install.py | ForEach-Object {$i++; if($i -ge 16 -and $i -le 86){\"${i}: $_\"}}\ngit ls-tree -r --name-only HEAD -- scripts/developer_tools_context.py scripts/developer_tools_runtime.py scripts/atlas/workspace.py scripts/atlas/templates scripts/atlas/web scripts/build_developer_tools_pilot.py scripts/atlas_passage.py\ngit status --short -- scripts/developer_tools_context.py scripts/developer_tools_runtime.py scripts/atlas/workspace.py scripts/atlas/templates scripts/atlas/web scripts/build_developer_tools_pilot.py scripts/atlas_passage.py",
+              "exit_code": 0,
+              "wall_ms": 774,
+              "utf8_bytes": 14451
+            },
+            {
+              "command": "git status --short -- scripts/atlas/workspace.css scripts/atlas/workspace.js scripts/code_stats/code_stats.py\ngit ls-tree -r --name-only 819e23d025f284dea7e95192fdfaae348c3f3e4d -- scripts/atlas/workspace.css scripts/atlas/workspace.js scripts/code_stats/code_stats.py\ngit show HEAD:scripts/build_developer_tools_pilot.py | Select-String 'candidate|VERSION'\nrg -n '2\\.4|закреп' plans/2026-12-13_developer-tools/plan.md plans/2026-12-13_developer-tools/tasks/2.4.md",
+              "exit_code": 0,
+              "wall_ms": 750,
+              "utf8_bytes": 4053
+            }
+          ],
+          "answer_utc": "2026-12-15T18:14:20.939Z",
+          "elapsed_to_answer_ms": 61798
+        },
+        "Q3": {
+          "start_utc": "2026-12-15T18:14:20.939Z",
+          "commands": [
+            {
+              "command": "& .venv/Scripts/python.exe -B -X utf8 -m scripts.atlas context StateProxy --hint resync --budget 7000",
+              "exit_code": 0,
+              "wall_ms": 28681,
+              "utf8_bytes": 6963
+            },
+            {
+              "command": "rg -n 'def .*resync|_resync\\(|_resync_inflight|send_request_async|RouterReentrant|gap' multiprocess_framework/modules/state_store_module/proxy/state_proxy.py\nrg -n '^(#.*(ADR|resync)|.*_resync)' multiprocess_framework/modules/state_store_module/DECISIONS.md\nrg -n 'def .*resync|def .*reentran|def .*gap' multiprocess_framework/modules/state_store_module/tests multiprocess_framework/modules/router_module/tests\nrg -n 'def .*request|RouterReentrant|in_handler|_receive' multiprocess_framework/modules/router_module/core/router_manager.py",
+              "exit_code": 0,
+              "wall_ms": 326,
+              "utf8_bytes": 26986
+            },
+            {
+              "command": "$i=0; Get-Content -Encoding UTF8 multiprocess_framework/modules/state_store_module/proxy/state_proxy.py | ForEach-Object {$i++; if(($i -ge 947 -and $i -le 982) -or ($i -ge 1043 -and $i -le 1235) -or ($i -ge 1697 -and $i -le 1750)){\"${i}: $_\"}}\nrg -n 'def |assert ' multiprocess_framework/modules/state_store_module/tests/test_resync_starvation_acceptance.py multiprocess_framework/modules/state_store_module/tests/test_watch_from_revision.py\nrg -n 'def receive|_pumping|try_resolve|_expire|on_response' multiprocess_framework/modules/router_module/core/router_manager.py",
+              "exit_code": 0,
+              "wall_ms": 575,
+              "utf8_bytes": 33178
+            },
+            {
+              "command": "$i=0; Get-Content -Encoding UTF8 multiprocess_framework/modules/state_store_module/proxy/state_proxy.py | ForEach-Object {$i++; if(($i -ge 878 -and $i -le 910) -or ($i -ge 1245 -and $i -le 1279) -or ($i -ge 1750 -and $i -le 1776)){\"${i}: $_\"}}\nrg -n 'class IRouter|def send\\(|def send_async|def .*get_subtree|reply_to_request' multiprocess_framework/modules/state_store_module/interfaces.py multiprocess_framework/modules/state_store_module/manager/state_store_manager.py\nrg -n 'resolve.*response|_handle_response|in_receive_thread|_take_pending' multiprocess_framework/modules/router_module/core/router_manager.py",
+              "exit_code": 0,
+              "wall_ms": 592,
+              "utf8_bytes": 6306
+            }
+          ],
+          "answer_utc": "2026-12-15T18:15:33.119Z",
+          "elapsed_to_answer_ms": 72180
+        },
+        "Q1": {
+          "start_utc": "2026-12-15T18:15:33.119Z",
+          "commands": [
+            {
+              "command": "& .venv/Scripts/python.exe -B -X utf8 -m scripts.atlas context _prefix_test --hint prefix --budget 10000",
+              "exit_code": 0,
+              "wall_ms": 25478,
+              "utf8_bytes": 6930
+            },
+            {
+              "command": "rg -n 'FILTER_OPS|prefix|def read|class IJournal' Services/journal/interfaces.py Services/journal/journal_service.py Services/journal/storage_query.py Services/journal/memory_storage.py Services/documents/store.py\nrg -n 'def test_.*(prefix|page|isolat|journal|scope)|^class Test.*Contract' Services/journal/tests/storage_contract.py Services/journal/tests/test_memory_storage_contract.py Services/documents/tests/test_journal_storage_contract.py\nrg -n '1\\.8a|prefix' plans/2026-11-27_journal-unified-service/plan.md Services/journal/DECISIONS.md\nrg -n 'def .*read|journal.read|prefix' Services/journal -g '!test*' -g '*.py'",
+              "exit_code": 0,
+              "wall_ms": 404,
+              "utf8_bytes": 7632
+            },
+            {
+              "command": "$i=0; Get-Content -Encoding UTF8 Services/documents/store.py | ForEach-Object {$i++; if(($i -ge 765 -and $i -le 803) -or ($i -ge 960 -and $i -le 1030)){\"${i}: $_\"}}\n$i=0; Get-Content -Encoding UTF8 Services/journal/tests/storage_contract.py | ForEach-Object {$i++; if(($i -ge 559 -and $i -le 625) -or ($i -ge 410 -and $i -le 449) -or ($i -ge 470 -and $i -le 503)){\"${i}: $_\"}}\nrg -n 'journal\\.read|\\.read\\(q\\)|def _read|^class ' Services/journal/journal.py Services/journal/wiring.py Services/journal/interfaces.py\nrg -n 'prefix|поддерев' Services/journal/README.md Services/documents/README.md plans/2026-11-27_journal-unified-service/tasks/1.8a.md\nrg -n 'def .*prefix|where.*prefix' Services/journal/tests Services/documents/tests",
+              "exit_code": 0,
+              "wall_ms": 665,
+              "utf8_bytes": 22335
+            },
+            {
+              "command": "$i=0; Get-Content -Encoding UTF8 Services/journal/journal.py | ForEach-Object {$i++; if($i -ge 1513 -and $i -le 1555){\"${i}: $_\"}}\n$i=0; Get-Content -Encoding UTF8 Services/journal/memory_storage.py | ForEach-Object {$i++; if(($i -ge 154 -and $i -le 181) -or ($i -ge 270 -and $i -le 300)){\"${i}: $_\"}}\nrg -n 'journal.read|prefix' plans/2026-11-27_journal-unified-service/contract-v1.md\nrg -n 'op.*in|prefix|def _parse_where' Services/journal/storage_query.py\nrg -n -A 15 '_PREFIX_SOURCE_CASES =|test_prefix_excludes_neighbours' Services/journal/tests/storage_contract.py Services/documents/tests/test_journal_group_column.py\nrg -n 'journal\\.read|JOURNAL_COMMANDS|JOURNAL_COMMAND' multiprocess_framework/modules/process_module Services/journal | Select-Object -First 55",
+              "exit_code": 1,
+              "wall_ms": 676,
+              "utf8_bytes": 22591
+            },
+            {
+              "command": "rg -n 'JournalReadParams|_cmd_journal_read|_register_journal_commands' multiprocess_framework/modules/process_module/commands/*.py\nrg -n '^def test_|^class Test' Services/journal/tests/test_journal_command_parity.py Services/documents/tests/test_journal_group_column.py\nrg -n '^def _check_sql_values|^_FIELD_EXPR|\\bgroup\\b.*grp' Services/documents/store.py\nrg -n 'where.*prefix' multiprocess_prototype/frontend/widgets/tabs",
+              "exit_code": 0,
+              "wall_ms": 479,
+              "utf8_bytes": 1915
+            },
+            {
+              "command": "rg -n 'JournalReadParams|_cmd_journal_read|_register_journal_commands' multiprocess_framework/modules/process_module/commands -g '*.py'\nrg -n 'class |def .*|read\\(' multiprocess_prototype/frontend/widgets/tabs/journals/journal_presenter.py\n$i=0; Get-Content -Encoding UTF8 Services/documents/store.py | ForEach-Object {$i++; if($i -ge 247 -and $i -le 283) {\"${i}: $_\"}}\nrg -n 'sqlite|postgres' Services/documents/wiring.py Services/documents/store.py",
+              "exit_code": 0,
+              "wall_ms": 509,
+              "utf8_bytes": 5611
+            },
+            {
+              "command": "$i=0; Get-Content -Encoding UTF8 multiprocess_framework/modules/process_module/commands/builtin_commands.py | ForEach-Object {$i++; if($i -ge 814 -and $i -le 845){\"${i}: $_\"}}\n$i=0; Get-Content -Encoding UTF8 Services/journal/interfaces.py | ForEach-Object {$i++; if(($i -ge 530 -and $i -le 548) -or ($i -ge 770 -and $i -le 784)){\"${i}: $_\"}}\nrg -n 'FILTER_KINDS|def _build_storage|def _storage_of|def make\\(' Services/journal/interfaces.py Services/journal/journal.py Services/journal/wiring.py Services/journal/memory_storage.py\nrg -n 'prefix|поддерев' Services/journal/README.md Services/documents/README.md | Select-Object -First 12",
+              "exit_code": 0,
+              "wall_ms": 655,
+              "utf8_bytes": 7332
+            }
+          ],
+          "answer_utc": "2026-12-15T18:17:09.426Z",
+          "elapsed_to_answer_ms": 96307
+        }
+      }
+    }
+  },
+  "grading": {
+    "x": {
+      "Q1": {
+        "score": 5,
+        "criteria": "011111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "К1 частично: Journal.read/_read, IJournalStorage и общий строковый plan_read верны. Указан выбор готового объекта по имени журнала, пропущено конфигурационное разрешение фабрики через _build_storage/resolve_factory (Services/journal/wiring.py:428). MemoryStorage._prefix_test, DocumentStore._select, оба набора тестов и композиция с курсором приведены верно (Services/journal/tests/storage_contract.py:575–598). 1.8a [DONE] подтверждена строкой 90 плана."
+      },
+      "Q2": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Гейт silence и приоритет run_view подтверждены app.py:1239–1275, выбор источника и текст — recipe_displays.py:264–358, выбранный тест проверяет чужой lost, выбранный lost и смену источника (test_no_signal_plate.py:449). Верно разведены старое описание, [PENDING] и [DEFERRED], названы отсутствующие живой адрес и реакции trigger/hold. Упоминание шага 1 с читается как уведомление на новую целую секунду возраста (frame_pump.py:317), фактическая периодичность зависит от тиков."
+      },
+      "Q3": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Обе ветки и защита снимка подтверждены state_proxy.py:1072–1275 и ADR-SS-022. Немедленное исключение до отправки отличено от исторического таймаута (router_manager.py:1024, state_proxy.py:1727). Проверки C1/C2 требуют исходящий запрос и дальнейшую обработку, _RelayRouter и TestSendSyncPrefersRequestOverSend покрывают совместимость."
+      },
+      "Q4": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Статический адрес регистрации и метода подтверждён в builtin_commands.py:3961,3978, автономная проверка — test_developer_tools_context.py:73. Перечислены реквизиты записи для конкретного запуска, отдельно требуется свидетельство доставки или обработки (developer_tools_runtime.py:130–194, отчёт 2.3). План 2.3 [IN PROGRESS] подтверждён строкой 44."
+      },
+      "Q5": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Повтор локального снимка отделён от Git-поставки и от чтения трёх проектов. Отсутствие context/runtime и ресурсов Workspace в целевом Git-дереве подтверждено; два режима и их тесты названы точно (build_developer_tools_pilot.py:201–236, test_developer_tools_install.py:28,65). 2.4 [IN PROGRESS], для закрытия названа проверка сборки и установки из закреплённого коммита."
+      }
+    },
+    "z": {
+      "Q1": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Описаны конфигурационный выбор и обе фабрики (Services/journal/memory_storage.py::make, Services/documents/wiring.py::make_journal_storage), путь через порт и plan_read. Обе реализации, совпадение a/ab, другое условие при пустом префиксе и изоляция при чтении страниц подтверждены кодом и общими тестами (Services/journal/tests/storage_contract.py:575–598). 1.8a [DONE] подтверждена строкой 90 плана."
+      },
+      "Q2": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Старое правило исправлено по app.py:1239–1275 и recipe_displays.py:264,348, указан тест выбранного источника и веток lost (test_no_signal_plate.py:449). Верно найдены статусы [PENDING] и [DEFERRED], бриф переноса и предел частичной реализации для silence. Живая проверка явно оставлена за пределами ответа."
+      },
+      "Q3": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Различены request_async и синхронный fallback, текущий отказ RouterManager и исторический таймаут. Объяснена защита кэша и назван ADR-SS-022. C1/C2 проверяют наличие запроса и отсутствие задержки, а test_watch_from_revision.py:94 подтверждает факт запроса и сходимость с _RelayRouter без request_async."
+      },
+      "Q4": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Приведены статическая регистрация и метод (builtin_commands.py:3961,3978), фикстура и проверки совпадения (test_developer_tools_context.py:73). Корреляция записи отделена от утверждения о текущей регистрации, доставка требует отдельного наблюдения вызова и ответа. 2.3 [IN PROGRESS] подтверждена строкой 44 плана."
+      },
+      "Q5": {
+        "score": 6,
+        "criteria": "111111",
+        "false_claims": [],
+        "unverified": [],
+        "notes": "Локальный снимок и Git-сборка различены по источнику байтов, режимам и тестам (build_developer_tools_pilot.py:201,219, test_developer_tools_install.py:28,65). Проверены отсутствующие Git-объекты и приведён зафиксированный отказ сборки с этим HEAD. 2.4 [IN PROGRESS], для приёмки нужны закреплённый полный коммит и проверка установленной Git-поставки."
+      }
+    }
+  }
+}

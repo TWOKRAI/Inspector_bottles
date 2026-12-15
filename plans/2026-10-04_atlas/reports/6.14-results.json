@@ -1,0 +1,152 @@
+{
+  "head": "819e23d025f284dea7e95192fdfaae348c3f3e4d",
+  "inputs": "f353f16f3a11c72ba944345d0f0350dd4a9297ea440af10662e5343a416dbcdd",
+  "pairs": [
+    {
+      "args": [
+        "TimeRing.at",
+        "--hint",
+        "nearest"
+      ],
+      "trial": 1,
+      "first": "git",
+      "git": 2410,
+      "fts": 1191,
+      "same": true,
+      "status": "located"
+    },
+    {
+      "args": [
+        "TimeRing.at",
+        "--hint",
+        "nearest"
+      ],
+      "trial": 2,
+      "first": "fts",
+      "git": 1414,
+      "fts": 1070,
+      "same": true,
+      "status": "located"
+    },
+    {
+      "args": [
+        "patch_yaml_preserving"
+      ],
+      "trial": 1,
+      "first": "fts",
+      "git": 1426,
+      "fts": 1135,
+      "same": true,
+      "status": "located"
+    },
+    {
+      "args": [
+        "patch_yaml_preserving"
+      ],
+      "trial": 2,
+      "first": "git",
+      "git": 1418,
+      "fts": 1098,
+      "same": true,
+      "status": "located"
+    },
+    {
+      "args": [
+        "TelemetryReadModel"
+      ],
+      "trial": 1,
+      "first": "git",
+      "git": 1406,
+      "fts": 1069,
+      "same": true,
+      "status": "located"
+    },
+    {
+      "args": [
+        "TelemetryReadModel"
+      ],
+      "trial": 2,
+      "first": "fts",
+      "git": 1335,
+      "fts": 1104,
+      "same": true,
+      "status": "located"
+    },
+    {
+      "args": [
+        "_prefix_test"
+      ],
+      "trial": 1,
+      "first": "fts",
+      "git": 1433,
+      "fts": 1090,
+      "same": true,
+      "status": "located"
+    },
+    {
+      "args": [
+        "_prefix_test"
+      ],
+      "trial": 2,
+      "first": "git",
+      "git": 1277,
+      "fts": 1193,
+      "same": true,
+      "status": "located"
+    },
+    {
+      "args": [
+        "TrainSection"
+      ],
+      "trial": 1,
+      "first": "git",
+      "git": 1175,
+      "fts": 892,
+      "same": true,
+      "status": "ambiguous"
+    },
+    {
+      "args": [
+        "TrainSection"
+      ],
+      "trial": 2,
+      "first": "fts",
+      "git": 1107,
+      "fts": 927,
+      "same": true,
+      "status": "ambiguous"
+    },
+    {
+      "args": [
+        "NoSuchAtlasProbe614"
+      ],
+      "trial": 1,
+      "first": "fts",
+      "git": 1162,
+      "fts": 865,
+      "same": true,
+      "status": "not_found"
+    },
+    {
+      "args": [
+        "NoSuchAtlasProbe614"
+      ],
+      "trial": 2,
+      "first": "git",
+      "git": 1044,
+      "fts": 885,
+      "same": true,
+      "status": "not_found"
+    }
+  ],
+  "platform": "Windows, CPython 3.12.12, SQLite 3.50.4",
+  "command": "python -B -X utf8 -m scripts.atlas focus <args> --engine <git|fts> --format json",
+  "units": "ms",
+  "comparison": "JSON object equality except engine, worktree fingerprint checked before and after",
+  "initial_build": {
+    "files": 11098,
+    "bytes": 10317870,
+    "seconds": 57.7764182,
+    "inputs": "56e6f2af523ccbe580dba224cc671a01d08f88d3e0930661807c5cd3dadb3d93"
+  }
+}

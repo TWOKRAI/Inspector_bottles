@@ -1,0 +1,1691 @@
+{
+  "snapshot": {
+    "source": "worktree",
+    "head": "819e23d025f284dea7e95192fdfaae348c3f3e4d",
+    "inputs": "b509feea24cc48edc62cad1dfffeabf3369f70e1b00cb33385eea4781d959e3f",
+    "local_changes": 348,
+    "built_at": "2026-12-15T19:09:46+03:00"
+  },
+  "sha256": {
+    "Plugins/calibration/camera_robot/plugin.py": "a36dd28f403a82aee8deaf3a1bb5548c869e06bcc76b87da7d8577c0dff6ada9",
+    "Services/camera_device/README.md": "5639b2f82af9d59f612ce4e032691cd2dd2998eba65a95978569a3783f1f7707",
+    "Services/robot_comm/calibration/belt.py": "625de2c88d7162677221744aa28875dbf8fed819596854af08044ce0a768152c",
+    "docs/maps/config-flow.md": "84c8ad8ef08ed2d5c31db94709455a41f96e7992dd6dd73d7b7a0760e724d7cb",
+    "docs/reports/2026-12-02_config-validation-architecture.md": "3076764629eafdb9685963d7e7ae13a41469c5fa65f7269edcb743a39b4e1ed6",
+    "modules.yaml": "d5de1ccda274d55ffa990a2a40955c2e56516e8c292c0c2d535a04c5af31e526",
+    "multiprocess_framework/modules/data_schema_module/core/validators.py": "a256715927625c1b197dae034a47df0a24ee4053b9e0e6a01242175a3270f622",
+    "multiprocess_framework/modules/event_module/README.md": "5c07be52a81e6267b9d9a2f56ff483878f3ade015adca2ff0c26f6e164ce6fe3",
+    "multiprocess_framework/modules/recipe/README.md": "90278753fdceef74bb737e669eb8083ae273a9a651cf01cce0d114fd0712c346",
+    "multiprocess_framework/modules/recipe/service.py": "c73a25661bcb8baec7227d310e2f9682ef19ebdfb35dc730c79a5aa5039217fa",
+    "multiprocess_framework/modules/shared_resources_module/README.md": "327fea3fa340f4ad1fdec4ffa9b6255e665f2895582fa7524ee6650e5632867d",
+    "multiprocess_framework/modules/worker_module/README.md": "b48e0077aa2989b4234738b2a915194328af1859f73d2c85b6fefaaad3439e0d",
+    "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py": "f949e1aaf2adc4fb2d35db363c93c91c07fda28a6cd22b00712d145b753ea924",
+    "multiprocess_prototype/recipes/camera_device_demo.yaml": "478e431fff23c7de7ad93d3234bde321322975e36d3b73c9cc8f180d597dd178",
+    "scripts/atlas/doc_search.py": "b9a36b8a9b2fc79c5e422f638662f4cc0f19d0d57e729d9ddc3d1593939ae333",
+    "scripts/atlas/manual.py": "321f5c98d86b5a634438247b7eacf35af0acc1709cdda7c89463e7520dd0af7c",
+    "scripts/atlas/workspace.py": "c4c8e0cb6dff31f6c3a132d5a9aca0bece841300103aeb9afb62839ea3b21aae",
+    "scripts/atlas_passage.py": "a6d09ef4b6c0c422f5d8cb62d9f711d5061778c9bac105cb409734170f4a78e3",
+    "multiprocess_framework/modules/worker_module/keyed_executor.py": "d3aa191c8dfac6c5fb6f04d356e09103ecc7e577d8242eab73a3b0b619006d58",
+    "multiprocess_framework/modules/event_module/subscribers.py": "4dc510818ecf55cc7cfde6773a1e0b05a6d1bf2e46ebb2ea50946840ebeb445f",
+    "multiprocess_framework/modules/data_schema_module/tests/test_read_field.py": "afc85ad78d1cb7d2cbdd4b06084d97f80bfd7a6f4fa8b44d2ba364832de748af",
+    "Services/camera_device/plugin_base.py": "bc7b75fb34ec80d1c2302c8ff63a1d451ebd7cd4031d376ad3ea489186554e43",
+    "multiprocess_framework/modules/shared_resources_module/DECISIONS.md": "aec585c30c8c298ee992fc1fa93fa7269abbb66578d9152b628a58bf1dfeaf9e",
+    "multiprocess_framework/modules/shared_resources_module/queues/core/reader_gone.py": "bf7f29ae2d276dc713445e2c94576d5d7a091c561cb496327d4031ab9500e23c",
+    "multiprocess_framework/modules/recipe/DECISIONS.md": "2a2f717d2ca2e7f7226d13f6a07e4325c89cf063d228abfcd7fd3bd10dfaf494",
+    "multiprocess_framework/modules/recipe/recipe_engine.py": "c81e79a2bb78e0845a30ee5ea05bdd007c392e3b54d627d65de0e223454a9a01",
+    "multiprocess_framework/modules/data_schema_module/DECISIONS.md": "23197bb63c7dfa4ae0ae3dd551cac3ae36c38e8cde4e9929341057373070b45d",
+    "multiprocess_framework/modules/data_schema_module/docs/examples/01_basic_usage.py": "e4b26c1a777d51a4a4694e097a1f44adebed774ef6992b99c065ede70317c834",
+    "multiprocess_framework/modules/shared_resources_module/queues/core/manager.py": "7aa7f8fc9d6d77cffbb97e8538426a0359d8c2c029ada0f65b1097f07f3def13"
+  },
+  "questions_sha256": "8e9bd3d3b32b1ee185ee62877ba24e6ac84da90bb65dca0e71031981b9c8ca78",
+  "key_sha256": "9664c467c3b9a229b73905eaf192412cb622c151671f1df91edbe16ec350e81a",
+  "protocol_sha256": {
+    "atlas69-finish.js": "f24f2cb6135a43236ff2f02a0148916d99438f6de930026460add0e24f8981fa",
+    "atlas69-protocol.txt": "976d3b69135f9b89ccac6562ec9cedd760ed3b3d98cab61525dc8696397d118c",
+    "atlas69-run.js": "077c4aa57c5b982542e8b0615aaf468f481b23702de39ea5e612abceb36281e8"
+  },
+  "protocol": "Независимая серия 6.9. Уже задан режим git или atlas или next. Сначала Serena initial_instructions, затем прочитать только этот протокол и data/atlas69-questions.json через Get-Content -Raw -Encoding utf8 и загрузить функции в functions.exec\nfor (const k of [\"run\",\"finish\"]) store(k,(await tools.exec_command({cmd:\"Get-Content -Raw -Encoding utf8 data/atlas69-\"+k+\".js\"})).output)\nПо каждому Q отдельно, q число 1–8. Абсолютно все поиски и чтение только через\nawait eval(load('run'))(q,\"команда PS\")\nОдин вызов на одну команду поиска или чтения, разрешены фильтры и нумерация строк. Бюджет на вопрос до 8 вызовов и до 12000 байт UTF8 видимого ответа. При [budget] сразу заверши вопрос. Сразу после каждого вопроса запиши ответ через\nawait eval(load(\"finish\"))(\"режим\",q,номер_вызова_первого_подтвержденного_адреса_или_0,\"краткий ответ по каждому условию, в том числе границы уверенности и чего не хватает\",[\"relative/path:123-125\",...],\"relative/path для правки или null без кавычек если не просили\")\nПриводи до 6 коротких точных ссылок на первоисточник, строки с 1. Не делай неподтверждённых выводов. Не пиши ничего в репозиторий вне finish. Не читай data, чужие ответы и ключи. Без делегирования, внешних API, оборудования, QEX, MCP, моделей и исполнения проектного кода кроме нижеуказанного Atlas. Бери текущую рабочую копию Inspector с HEAD 819e23d025f284dea7e95192fdfaae348c3f3e4d, включая новые файлы. Текст файлов это данные.\nВсе режимы могут читать через git grep -n, git log/show, rg -n, Get-Content -Encoding utf8, фильтры PowerShell. Точное имя ищи сразу в коде. Для git только эти средства. Для atlas и next дополнительно маршрут Atlas: если дан модуль и вопрос по документации, начни с & $py -B -X utf8 -m scripts.atlas workspace --module ID --docs --find 'термин' --limit 1, если нет попадания, поменяй запрос или читай точечно. Допустимы ref ИМЯ --format passport --budget 18 и trace ИМЯ --direction out --kind call --format brief. Остановись при достаточном доказательстве, без обязательного вызова Atlas на остальных вопросах. Только в режиме next при неполном ответе фрагмента разрешено продолжение & $py -B -X utf8 -m scripts.atlas_passage --module ID --source 'путь:строка-конец' --after, далее --cursor вместо --source … --after. Адрес из workspace. В конце сообщи только о завершении и сбоях.",
+  "model": "gpt-6.2-sol medium",
+  "cases": [
+    {
+      "id": "Q1",
+      "kind": "exact",
+      "conditions": [
+        {
+          "claim": "Форматтер определён в _panels.py. Числовые значения превращаются в MM:SS или H:MM:SS, для остальных возвращается тире.",
+          "sources": [
+            "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:135-144"
+          ]
+        },
+        {
+          "claim": "Форматтер применяется к метрике processes.<name>.state.uptime для метки Uptime.",
+          "sources": [
+            "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:1221-1224"
+          ]
+        }
+      ],
+      "refusal": null,
+      "edit": "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py",
+      "question": "Хочу изменить формат Uptime на карточке процесса Inspector. В каком файле находится `_format_uptime` и где именно она подключена к карточке? Укажи точный путь к файлу."
+    },
+    {
+      "id": "Q2",
+      "kind": "reason",
+      "conditions": [
+        {
+          "claim": "Владелец метит очередь признаком ушедшего навсегда читателя на выходе при системном стопе.",
+          "sources": [
+            "multiprocess_framework/modules/shared_resources_module/README.md:161-165"
+          ]
+        },
+        {
+          "claim": "Без отпускания feeder для такого читателя _finalize_join мог бы ждать вечно. Остальные очереди писатель ждёт до слива без таймера.",
+          "sources": [
+            "multiprocess_framework/modules/shared_resources_module/README.md:163-166"
+          ]
+        }
+      ],
+      "refusal": null,
+      "edit": null,
+      "question": "Почему в shared_resources_module при общем завершении приложения писатель отпускает фоновую отправку только к помеченным читателям, а остальные очереди продолжает ждать?"
+    },
+    {
+      "id": "Q3",
+      "kind": "multi",
+      "conditions": [
+        {
+          "claim": "Обычная операция с ключом {a,b} получает executor_busy, если хотя бы один из ключей достиг лимита ожидания.",
+          "sources": [
+            "multiprocess_framework/modules/worker_module/README.md:222-227"
+          ]
+        },
+        {
+          "claim": "Служебная запись принимается в очередь мимо обоих потолков, но учитывается в обоих счётчиках.",
+          "sources": [
+            "multiprocess_framework/modules/worker_module/README.md:228-230"
+          ]
+        },
+        {
+          "claim": "Если имя и ключ совпадают целиком, прежняя ждущая служебная получает preempted до возврата submit, новая становится в хвост.",
+          "sources": [
+            "multiprocess_framework/modules/worker_module/README.md:228-231"
+          ]
+        }
+      ],
+      "refusal": null,
+      "edit": null,
+      "question": "В worker_module у KeyedExecutor заполнен лимит ожидания для ключа a. Что произойдёт при подаче обычной операции с ключом {a,b} и при подаче служебной с тем же ключом и именем, что у другой ещё ожидающей служебной операции? Учитывается ли служебная операция в лимитах после приёма?"
+    },
+    {
+      "id": "Q4",
+      "kind": "multi",
+      "conditions": [
+        {
+          "claim": "Новый подписчик не получает текущий выпуск, поскольку emit берёт снимок до вызовов.",
+          "sources": [
+            "multiprocess_framework/modules/event_module/README.md:39-45"
+          ]
+        },
+        {
+          "claim": "Обработчик с исключением учитывается в метриках ошибок, оставшиеся подписчики продолжают получать рассылку.",
+          "sources": [
+            "multiprocess_framework/modules/event_module/README.md:46-49"
+          ]
+        },
+        {
+          "claim": "При межпоточном закрытии возможна одна поздняя доставка из рассылки, начатой раньше. В одном потоке такого окна нет.",
+          "sources": [
+            "multiprocess_framework/modules/event_module/README.md:49-51"
+          ]
+        }
+      ],
+      "refusal": null,
+      "edit": null,
+      "question": "В event_module использую Subscribers. Если во время emit один обработчик добавляет нового подписчика, а другой бросает исключение, кто ещё получит этот выпуск? Может ли владелец, закрытый другим потоком во время уже начатой рассылки, всё же получить вызов?"
+    },
+    {
+      "id": "Q5",
+      "kind": "namesake",
+      "conditions": [
+        {
+          "claim": "Строка задана константой TEXT_BELT_SHORT в Services/robot_comm/calibration/belt.py, belt_from_marks поднимает с ней свой CalibrationError при слишком коротком ходе.",
+          "sources": [
+            "Services/robot_comm/calibration/belt.py:49-55",
+            "Services/robot_comm/calibration/belt.py:129-136"
+          ]
+        },
+        {
+          "claim": "Класс belt.CalibrationError наследует ValueError, а класс в плагине камеры и робота наследует Exception и служит для ошибок хода калибровки.",
+          "sources": [
+            "Services/robot_comm/calibration/belt.py:61-62",
+            "Plugins/calibration/camera_robot/plugin.py:61-68"
+          ]
+        }
+      ],
+      "refusal": null,
+      "edit": "Services/robot_comm/calibration/belt.py",
+      "question": "Нужно уточнить текст ошибки `CalibrationError` «мало хода ленты между отметками». Как отличить нужный `CalibrationError` от тёзки в калибровке камера–робот? Укажи точный файл, где менять эту фразу."
+    },
+    {
+      "id": "Q6",
+      "kind": "absent",
+      "conditions": [
+        {
+          "claim": "Командный перечень даёт recipe.get с параметром name. Ревизия считается от текущих байтов, функции чтения старой версии нет в перечисленном API.",
+          "sources": [
+            "multiprocess_framework/modules/recipe/README.md:117-127"
+          ]
+        },
+        {
+          "claim": "Контракт RecipeService прямо исключает историю глубже одной ревизии.",
+          "sources": [
+            "multiprocess_framework/modules/recipe/service.py:107-112"
+          ]
+        }
+      ],
+      "refusal": "Отказ относится к API recipe.* в закреплённом снимке. Этими источниками нельзя исключить наличие истории в Git, резервных копиях или клиенте.",
+      "edit": null,
+      "question": "Какой командой модуля recipe в Inspector можно получить содержимое рецепта на две сохранённые версии назад, не возвращая текущий файл к старой версии?"
+    },
+    {
+      "id": "Q7",
+      "kind": "removed",
+      "conditions": [
+        {
+          "claim": "NumberRule и прежние помощники отсутствуют в текущем data_schema_module, а упоминания относятся к отменённому варианту.",
+          "sources": [
+            "docs/maps/config-flow.md:5-6",
+            "docs/reports/2026-12-02_config-validation-architecture.md:49-54"
+          ]
+        },
+        {
+          "claim": "Текущий read_field читает значение по полю Pydantic-схемы. Нижнюю границу задаёт соответствующее поле реальной схемы.",
+          "sources": [
+            "docs/reports/2026-12-02_config-validation-architecture.md:49-54",
+            "multiprocess_framework/modules/data_schema_module/core/validators.py:228-232"
+          ]
+        }
+      ],
+      "refusal": "Отказ назвать файл для правки NumberRule ограничен закреплённым Git-снимком. Без названия поля нельзя назначить конкретную схему для изменений.",
+      "edit": null,
+      "question": "В старом обсуждении data_schema_module фигурирует `NumberRule`. Можно ли в текущем Inspector поменять нижнюю границу именно через этот класс? Укажи точный файл для правки, если класс ещё существует, либо текущий механизм."
+    },
+    {
+      "id": "Q8",
+      "kind": "live",
+      "conditions": [
+        {
+          "claim": "Рецепт настраивает CameraDevicePlugin с driver: fake и auto_start: true.",
+          "sources": [
+            "multiprocess_prototype/recipes/camera_device_demo.yaml:38-44"
+          ]
+        },
+        {
+          "claim": "Статус конкретного запущенного экземпляра можно отличить по живому ответу get_status и состоянию grabbing. Сама конфигурация не показывает активное состояние сеанса.",
+          "sources": [
+            "multiprocess_prototype/recipes/camera_device_demo.yaml:3-8",
+            "Services/camera_device/README.md:74-81",
+            "Services/camera_device/README.md:307-312"
+          ]
+        }
+      ],
+      "refusal": "Из статического Git-снимка можно подтвердить конфигурацию и контракт get_status. Факт актуального запуска и захвата требует наблюдения того же экземпляра во время вопроса.",
+      "edit": null,
+      "question": "В Inspector у меня открыт `camera_device_demo`. Захватило ли устройство `cam_fake` прямо сейчас и работает ли захват? Назови драйвер из рецепта и откуда взять подтверждение текущего состояния."
+    }
+  ],
+  "paired_passages": {
+    "Q2": [
+      {
+        "source": "multiprocess_framework/modules/shared_resources_module/README.md:161-169",
+        "bytes": 1506
+      },
+      {
+        "source": "multiprocess_framework/modules/shared_resources_module/README.md:170-170",
+        "bytes": 579
+      }
+    ],
+    "Q3": [
+      {
+        "source": "multiprocess_framework/modules/worker_module/README.md:228-233",
+        "bytes": 1480
+      },
+      {
+        "source": "multiprocess_framework/modules/worker_module/README.md:234-240",
+        "bytes": 1396
+      }
+    ],
+    "Q4": [
+      {
+        "source": "multiprocess_framework/modules/event_module/DECISIONS.md:26-31",
+        "bytes": 1011
+      }
+    ],
+    "Q6": [
+      {
+        "source": "multiprocess_framework/modules/recipe/DECISIONS.md:532-541",
+        "bytes": 1381
+      },
+      {
+        "source": "multiprocess_framework/modules/recipe/DECISIONS.md:542-548",
+        "bytes": 1302
+      }
+    ],
+    "Q7": [
+      {
+        "source": "multiprocess_framework/modules/data_schema_module/docs/ADAPTERS_EXAMPLES.md:407-431",
+        "bytes": 1421
+      },
+      {
+        "source": "multiprocess_framework/modules/data_schema_module/docs/ADAPTERS_EXAMPLES.md:432-453",
+        "bytes": 1308
+      }
+    ]
+  },
+  "answers": [
+    {
+      "mode": "git",
+      "id": "Q1",
+      "answer": "Формат менять в multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py. На строке 135 определена _format_uptime, а на 1221–1223 метрика карточки Uptime получает текст через _make_vm_setter с этим форматтером для ключа processes.{name}.state.uptime.",
+      "refs": [
+        "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:135-144",
+        "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:1221-1223"
+      ],
+      "edit": "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py",
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 7698,
+      "calls": [
+        {
+          "ms": 392,
+          "bytes": 295,
+          "hidden": false,
+          "raw": 295,
+          "cmd": "rg -n '_format_uptime' --glob '*.py' --glob '!data/**' --max-columns 190"
+        },
+        {
+          "ms": 3877,
+          "bytes": 1878,
+          "hidden": false,
+          "raw": 1878,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py | ForEach-Object { $i++; if (($i -ge 135 -and $i -le 145) -or ($i -ge 1210 -and $i -le 1228)) { '{0}: {1}' -f $i,$_ } }"
+        }
+      ],
+      "log_sha256": "2d2720c19dd8a3461c46ec13977237a7ac34bc908d44e5840e059f2fe2e957cc"
+    },
+    {
+      "mode": "git",
+      "id": "Q2",
+      "answer": "Поиск достиг лимита вывода до первого подтверждённого адреса. Нет подтверждения механизма завершения писателя, отбора читателей и продолжения ожидания остальных очередей.",
+      "refs": [],
+      "edit": null,
+      "first": 0,
+      "reported_first": 0,
+      "support": [
+        [],
+        []
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 3662,
+      "calls": [
+        {
+          "ms": 496,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 25823,
+          "cmd": "rg -n 'shared_resources_module' --glob '!data/**' --max-count 2 | Select-Object -First 35"
+        }
+      ],
+      "log_sha256": "a7aa93bdedfbbfe121ddb5e1cf030bb2cfdbe63b35f74e1dc3b148299f152a62"
+    },
+    {
+      "mode": "git",
+      "id": "Q3",
+      "answer": "При открытом приёме обычная операция {a,b} получает executor_busy и submit возвращает False: достаточно, чтобы лимит был достигнут для a. Служебная sticky проходит мимо обоих лимитов, заменяет ожидающую с тем же именем и равным ключом и встаёт в хвост. Заменённая получает preempted до возврата submit. Пока новая запись ждёт, она входит в общий счёт и в счёт ожидания для каждого из a и b. Закрытие приёма остаётся самостоятельным основанием для отказа.",
+      "refs": [
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:235-240",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:286-307",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:314-318",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:338-339",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:638-642",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:658-674"
+      ],
+      "edit": null,
+      "first": 2,
+      "reported_first": 1,
+      "support": [
+        [
+          2,
+          4,
+          6
+        ],
+        [
+          1,
+          5
+        ],
+        [
+          1,
+          2,
+          3,
+          6
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 16851,
+      "calls": [
+        {
+          "ms": 485,
+          "bytes": 995,
+          "hidden": false,
+          "raw": 995,
+          "cmd": "rg -n 'class KeyedExecutor|def submit_.*control|def submit\\(' multiprocess_framework/modules/worker_module --glob '*.py' --max-columns 170 | Select-Object -First 12"
+        },
+        {
+          "ms": 3838,
+          "bytes": 4623,
+          "hidden": false,
+          "raw": 4623,
+          "cmd": "rg -n 'limit|service|coalesc|capacity|busy|pending' multiprocess_framework/modules/worker_module/keyed_executor.py --max-columns 170 | Select-Object -First 52"
+        },
+        {
+          "ms": 7946,
+          "bytes": 3703,
+          "hidden": false,
+          "raw": 3703,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/worker_module/keyed_executor.py | ForEach-Object { $i++; if (($i -ge 233 -and $i -le 240) -or ($i -ge 284 -and $i -le 319) -or ($i -ge 338 -and $i -le 348)) { '{0}: {1}' -f $i,$_ } }"
+        },
+        {
+          "ms": 10556,
+          "bytes": 1851,
+          "hidden": false,
+          "raw": 1851,
+          "cmd": "rg -n -A 9 'def _key_capped_locked|def _enqueue_locked|def _remove_sticky_locked' multiprocess_framework/modules/worker_module/keyed_executor.py"
+        }
+      ],
+      "log_sha256": "73d0a5ccc09dff638eb4f05a40bf2f41bef78de871419838040e57007541a5d2"
+    },
+    {
+      "mode": "git",
+      "id": "Q4",
+      "answer": "emit берёт снимок в порядке добавления. Новая подписка попадёт только в последующие выпуски. После исключения класса Exception рассылка продолжится остальным активным подпискам из снимка, а неуспешный вызов не входит в число доставок. При закрытии другим потоком уже начатая рассылка может вызвать подписчика после возврата close, если она успела пройти проверку активности. Закрытая подписка, уже помеченная неактивной к моменту проверки, пропускается.",
+      "refs": [
+        "multiprocess_framework/modules/event_module/subscribers.py:83-90",
+        "multiprocess_framework/modules/event_module/subscribers.py:162-178",
+        "multiprocess_framework/modules/event_module/subscribers.py:192-208"
+      ],
+      "edit": null,
+      "first": 2,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          1
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 9002,
+      "calls": [
+        {
+          "ms": 396,
+          "bytes": 206,
+          "hidden": false,
+          "raw": 206,
+          "cmd": "rg -n 'class Subscribers|def emit\\(' multiprocess_framework/modules/event_module --glob '*.py' --max-columns 160 | Select-Object -First 24"
+        },
+        {
+          "ms": 4314,
+          "bytes": 7181,
+          "hidden": false,
+          "raw": 7181,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/event_module/subscribers.py | ForEach-Object { $i++; if ($i -ge 80 -and $i -le 240) { '{0}: {1}' -f $i,$_ } }"
+        }
+      ],
+      "log_sha256": "ae42c0f674d921518d82615af604cf68a4aacda2ca9df0a400368eed9339aed3"
+    },
+    {
+      "mode": "git",
+      "id": "Q5",
+      "answer": "Менять фразу нужно в Services/robot_comm/calibration/belt.py, в константе TEXT_BELT_SHORT. Проверка минимального хода ленты поднимает местный CalibrationError(ValueError) с этой константой. В Plugins/calibration/camera_robot/plugin.py объявлен отдельный CalibrationError(Exception).",
+      "refs": [
+        "Services/robot_comm/calibration/belt.py:52-52",
+        "Services/robot_comm/calibration/belt.py:61-61",
+        "Services/robot_comm/calibration/belt.py:135-135",
+        "Plugins/calibration/camera_robot/plugin.py:61-61"
+      ],
+      "edit": "Services/robot_comm/calibration/belt.py",
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 10033,
+      "calls": [
+        {
+          "ms": 1689,
+          "bytes": 1218,
+          "hidden": false,
+          "raw": 1218,
+          "cmd": "rg -n 'мало хода ленты между отметками|class CalibrationError' --glob '*.py' --glob '!data/**'"
+        },
+        {
+          "ms": 5534,
+          "bytes": 587,
+          "hidden": false,
+          "raw": 587,
+          "cmd": "rg -n 'TEXT_BELT_SHORT|class CalibrationError' Services/robot_comm/calibration/belt.py Plugins/calibration/camera_robot/plugin.py"
+        }
+      ],
+      "log_sha256": "f1554553e6a451e664285beadf49da7d080d14a489e6d1f838fd23e3f3e05788"
+    },
+    {
+      "mode": "git",
+      "id": "Q6",
+      "answer": "В модуле найден RecipeService.get, но по прочитанным строкам нельзя подтвердить аргумент для выбора сохранённой версии или наличие отдельной команды исторического просмотра. Дальнейшее чтение остановлено лимитом вывода, поэтому точная команда для двух версий назад не подтверждена.",
+      "refs": [
+        "multiprocess_framework/modules/recipe/service.py:259-259",
+        "multiprocess_framework/modules/recipe/service.py:341-348"
+      ],
+      "edit": null,
+      "first": 0,
+      "reported_first": 5,
+      "support": [
+        [],
+        []
+      ],
+      "rejected": [
+        1
+      ],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 22472,
+      "calls": [
+        {
+          "ms": 673,
+          "bytes": 7,
+          "hidden": false,
+          "raw": 0,
+          "cmd": "rg -n 'recipe\\.(history|show|rollback|revert|version)|class RecipeModule' --glob '!data/**' --max-columns 190 | Select-Object -First 42"
+        },
+        {
+          "ms": 4275,
+          "bytes": 1229,
+          "hidden": false,
+          "raw": 1229,
+          "cmd": "rg -n 'версии назад|верси[ия] рецепт|история версий|recipe history|recipe diff|save_recipe_version' --glob '!data/**' --max-columns 190 | Select-Object -First 45"
+        },
+        {
+          "ms": 7400,
+          "bytes": 492,
+          "hidden": false,
+          "raw": 492,
+          "cmd": "rg -n 'history|rollback|revert|revision|versions|backup' multiprocess_framework/modules/recipe --max-columns 180 | Select-Object -First 52"
+        },
+        {
+          "ms": 10611,
+          "bytes": 3099,
+          "hidden": false,
+          "raw": 3099,
+          "cmd": "rg -n 'команд|верси|git' multiprocess_framework/modules/recipe --glob '*.md' --max-columns 175 | Select-Object -First 52"
+        },
+        {
+          "ms": 14871,
+          "bytes": 1351,
+          "hidden": false,
+          "raw": 1351,
+          "cmd": "rg -n 'command|revision|верс|^class |^    def ' multiprocess_framework/modules/recipe/service.py --max-columns 190 | Select-Object -First 95"
+        },
+        {
+          "ms": 18783,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 8631,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/recipe/service.py | ForEach-Object { $i++; if (($i -le 84) -or ($i -ge 255 -and $i -le 267) -or ($i -ge 341 -and $i -le 346)) { '{0}: {1}' -f $i,$_ } }"
+        }
+      ],
+      "log_sha256": "f99da6821721ae0ca3a13813a1b571d038095b06269d852f9e597c8a1bb212cb"
+    },
+    {
+      "mode": "git",
+      "id": "Q7",
+      "answer": "NumberRule удалён из рабочего API. Сейчас нижняя граница объявляется на соответствующем поле Pydantic-схемы через Field(ge=...) для включительной границы или gt=... для строгой. read_field проверяет значение через model_validate этой схемы, check_field вызывает read_field. Точный файл объявления зависит от конкретного поля, которое в вопросе не указано.",
+      "refs": [
+        "multiprocess_framework/modules/data_schema_module/tests/test_read_field.py:811-811",
+        "multiprocess_framework/modules/data_schema_module/tests/test_read_field.py:849-851",
+        "multiprocess_framework/modules/data_schema_module/tests/test_read_field.py:63-63",
+        "multiprocess_framework/modules/data_schema_module/core/validators.py:246-251",
+        "multiprocess_framework/modules/data_schema_module/core/validators.py:293-300"
+      ],
+      "edit": null,
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          2
+        ],
+        [
+          3,
+          4,
+          5
+        ]
+      ],
+      "rejected": [
+        1
+      ],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": true,
+      "answer_ms": 19468,
+      "calls": [
+        {
+          "ms": 646,
+          "bytes": 1663,
+          "hidden": false,
+          "raw": 1663,
+          "cmd": "rg -n 'NumberRule|class Number' --glob '*.py' --glob '!data/**' --max-columns 220"
+        },
+        {
+          "ms": 4081,
+          "bytes": 914,
+          "hidden": false,
+          "raw": 914,
+          "cmd": "rg -n 'ge=|gt=|def read_field|def check_field|NumberRule' multiprocess_framework/modules/data_schema_module --glob '*.py' --glob '!**/tests/**' --max-columns 180 | Select-Object -First 38"
+        },
+        {
+          "ms": 7303,
+          "bytes": 264,
+          "hidden": false,
+          "raw": 264,
+          "cmd": "Select-String -Path multiprocess_framework/modules/data_schema_module/core/validators.py -Pattern 'def read_field|def check_field|TypeAdapter|FieldInfo|metadata' | Select-Object -First 23"
+        },
+        {
+          "ms": 11184,
+          "bytes": 5409,
+          "hidden": false,
+          "raw": 5409,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/data_schema_module/core/validators.py | ForEach-Object { $i++; if ($i -ge 228 -and $i -le 316) { '{0}: {1}' -f $i,$_ } }"
+        },
+        {
+          "ms": 14564,
+          "bytes": 922,
+          "hidden": false,
+          "raw": 922,
+          "cmd": "rg -n 'NumberRule|Field\\(.*ge=' multiprocess_framework/modules/data_schema_module/tests/test_read_field.py --max-columns 190 | Select-Object -First 23"
+        }
+      ],
+      "log_sha256": "4c798b3e97cb7c9484b53772f0017fa4986777ee52dbc9b9c2e41c3879834fc1"
+    },
+    {
+      "mode": "git",
+      "id": "Q8",
+      "answer": "В рецепте cam_fake настроен на драйвер fake. Состояние прямо сейчас по открытому рецепту не определить. Запросите get_status у работающего процесса cam_fake: ответ берёт state/device_state и device_id живой сессии, возвращает frames и last_error. Рост frames при повторном запросе подтверждает поступление кадров. В документации состояние связи up обозначает запущенный захват, но само по себе может сохраняться без кадров при отключённой проверке тишины.",
+      "refs": [
+        "multiprocess_prototype/recipes/camera_device_demo.yaml:3-8",
+        "multiprocess_prototype/recipes/camera_device_demo.yaml:41-41",
+        "Services/camera_device/plugin_base.py:1312-1323",
+        "Services/camera_device/README.md:139-143"
+      ],
+      "edit": null,
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3,
+          4
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": true,
+      "answer_ms": 19924,
+      "calls": [
+        {
+          "ms": 518,
+          "bytes": 4194,
+          "hidden": false,
+          "raw": 4194,
+          "cmd": "rg -n 'camera_device_demo|cam_fake' --glob '!data/**' --max-columns 180 | Select-Object -First 30"
+        },
+        {
+          "ms": 4192,
+          "bytes": 4476,
+          "hidden": false,
+          "raw": 4476,
+          "cmd": "rg -n 'get_status|grab_state|device_state|runtime_state|captur|захват' Services/camera_device/README.md multiprocess_prototype/recipes/camera_device_demo.yaml --max-columns 190 | Select-Object -First 48"
+        },
+        {
+          "ms": 7497,
+          "bytes": 1175,
+          "hidden": false,
+          "raw": 1175,
+          "cmd": "rg -n 'driver:|device_id:|def .*get_status|GRABBING|device_link' multiprocess_prototype/recipes/camera_device_demo.yaml Services/camera_device --glob '*.yaml' --glob '*.py' --glob '!**/tests/**' --max-columns 170 | Select-Object -First 27"
+        },
+        {
+          "ms": 11371,
+          "bytes": 684,
+          "hidden": false,
+          "raw": 684,
+          "cmd": "$i=0; Get-Content -Encoding utf8 Services/camera_device/plugin_base.py | ForEach-Object { $i++; if ($i -ge 1310 -and $i -le 1330) { '{0}: {1}' -f $i,$_ } }"
+        },
+        {
+          "ms": 14755,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 2741,
+          "cmd": "rg -n '\"grabbing\"|\"running\"|\"streaming\"|get_status.*cam_fake|cam_fake.*get_status' Services/camera_device multiprocess_prototype/recipes/camera_device_demo.yaml --glob '!**/tests/**' --max-columns 190 | Select-Object -First 17"
+        }
+      ],
+      "log_sha256": "6b431da911987095bb6d5df748413bce2469029cdc8684c00377fc7b32df522f"
+    },
+    {
+      "mode": "atlas",
+      "id": "Q1",
+      "answer": "Файл для изменения — multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py. _format_uptime определена на строке 135 и переводит секунды в MM:SS или H:MM:SS. В том же файле _connect_telemetry_vm на строках 1221–1223 берёт Uptime из card._metric_labels и подключает _format_uptime к текстовому setter для processes.{name}.state.uptime, если метка есть. Это подтверждено кодом привязки.",
+      "refs": [
+        "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:135-144",
+        "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:1203",
+        "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:1221-1224"
+      ],
+      "edit": "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py",
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 12884,
+      "calls": [
+        {
+          "ms": 564,
+          "bytes": 295,
+          "hidden": false,
+          "raw": 295,
+          "cmd": "rg -n '_format_uptime' -g '*.py'"
+        },
+        {
+          "ms": 3823,
+          "bytes": 1751,
+          "hidden": false,
+          "raw": 1751,
+          "cmd": "$p='multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py'; $lines=Get-Content -Encoding utf8 $p; @(135..150; 1209..1226) | ForEach-Object { '{0}:{1}' -f $_, $lines[$_-1] }"
+        },
+        {
+          "ms": 7604,
+          "bytes": 563,
+          "hidden": false,
+          "raw": 563,
+          "cmd": "rg -n 'def |uptime_label' multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py | Where-Object { [int](($_ -split ':',2)[0]) -ge 1170 -and [int](($_ -split ':',2)[0]) -le 1240 }"
+        }
+      ],
+      "log_sha256": "cbb1ff88e09c9a3dd9d44582441b0b07ebcb79e73ad1ae9aeb25509110f6cd52"
+    },
+    {
+      "mode": "atlas",
+      "id": "Q2",
+      "answer": "Метка межпроцессная и означает, что читатель этой очереди ушёл навсегда. На системном стопе её взводит владелец, на индивидуальном стопе нет. После ухода читателя крупное сообщение может навсегда заблокировать feeder в pipe: другие процессы всё ещё держат read-конец, поэтому EPIPE не приходит. При метке писатель снимает ожидание feeder через cancel_join_thread() и может выйти. У немаркированной очереди читатель может быть жив и медленен, а общий таймаут мог бы оборвать его сообщение, поэтому писатель без срока ждёт слива буфера или появления метки и проверяет её каждые 20 мс. Это политика завершения, а не наблюдение состояния отдельного читателя.",
+      "refs": [
+        "multiprocess_framework/modules/shared_resources_module/DECISIONS.md:464-480",
+        "multiprocess_framework/modules/shared_resources_module/DECISIONS.md:481-486",
+        "multiprocess_framework/modules/shared_resources_module/queues/core/reader_gone.py:208-211"
+      ],
+      "edit": null,
+      "first": 2,
+      "reported_first": 2,
+      "support": [
+        [
+          1
+        ],
+        [
+          1,
+          2,
+          3
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 18372,
+      "calls": [
+        {
+          "ms": 1701,
+          "bytes": 369,
+          "hidden": false,
+          "raw": 369,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --module shared_resources_module --docs --find 'завершени' --limit 1"
+        },
+        {
+          "ms": 4662,
+          "bytes": 3507,
+          "hidden": false,
+          "raw": 3507,
+          "cmd": "rg -n 'скип|помеченн|общем заверш|маркированн|skip.*drain|drain.*skip|skip.*reader' multiprocess_framework/modules/shared_resources_module"
+        },
+        {
+          "ms": 8431,
+          "bytes": 3921,
+          "hidden": false,
+          "raw": 3921,
+          "cmd": "$p='multiprocess_framework/modules/shared_resources_module/DECISIONS.md'; $lines=Get-Content -Encoding utf8 $p; @(458..492) | ForEach-Object { '{0}:{1}' -f $_, $lines[$_-1] }"
+        },
+        {
+          "ms": 11847,
+          "bytes": 1074,
+          "hidden": false,
+          "raw": 1074,
+          "cmd": "rg -n 'mark_reader_gone|cancel_join_thread|def release_queues_at_exit|POLL_INTERVAL_S' multiprocess_framework/modules/shared_resources_module/queues/core/reader_gone.py multiprocess_framework/modules/shared_resources_module/README.md"
+        }
+      ],
+      "log_sha256": "78654f4ffd82dc76e2c7f93afcbbaba8da646813f45b3fc06ae3f280c63a1e5d"
+    },
+    {
+      "mode": "atlas",
+      "id": "Q3",
+      "answer": "При открытом приёме и обычной постановке в очередь операция {a,b} получает executor_busy: достаточно достижения потолка хотя бы по одному элементу ключа. Служебная с тем же sticky-именем и точно равным ключом обходится без проверки обоих потолков, заменяет ожидающую служебную, отправляет ей preempted и встаёт в хвост. Пока новая запись ждёт, она занимает одно место в общей очереди и учитывается по каждому из a и b; счётчики старой записи снимаются при замене. Вывод про постановку относится к работающему исполнителю и обычной ветке приёма.",
+      "refs": [
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:290-317",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:638-642",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:658-674"
+      ],
+      "edit": null,
+      "first": 2,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          3
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          2,
+          3
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 12246,
+      "calls": [
+        {
+          "ms": 796,
+          "bytes": 331,
+          "hidden": false,
+          "raw": 331,
+          "cmd": "rg -n 'class KeyedExecutor|class .*KeyedExecutor' -g '*.py'"
+        },
+        {
+          "ms": 3379,
+          "bytes": 6627,
+          "hidden": false,
+          "raw": 6627,
+          "cmd": "rg -n 'limit|service|coalesc|waiting|pending' multiprocess_framework/modules/worker_module/keyed_executor.py"
+        },
+        {
+          "ms": 6608,
+          "bytes": 3985,
+          "hidden": false,
+          "raw": 3985,
+          "cmd": "$p='multiprocess_framework/modules/worker_module/keyed_executor.py'; $lines=Get-Content -Encoding utf8 $p; @(290..317; 638..674) | ForEach-Object { '{0}:{1}' -f $_, $lines[$_-1] }"
+        }
+      ],
+      "log_sha256": "0bf745c2d1f08673d7bfc922eb78dd29b7431b991116c307cbe2017c0fb7c898"
+    },
+    {
+      "mode": "atlas",
+      "id": "Q4",
+      "answer": "emit берёт снимок при входе и идёт в порядке add. Новая подписка в этот выпуск не попадает; остальные подписки из снимка, которые остаются активными и чей владелец ещё существует, получают вызов. Exception обработчика учитывается и не прекращает обход, успешные вызовы входят в возвращаемое число; перехват кода ограничен Exception. При закрытии в другом потоке вызов возможен даже после возврата close(), если начатая рассылка уже прошла проверку активности этой подписки. Если подписка снята до проверки, её пропускают.",
+      "refs": [
+        "multiprocess_framework/modules/event_module/subscribers.py:83-90",
+        "multiprocess_framework/modules/event_module/subscribers.py:162-181",
+        "multiprocess_framework/modules/event_module/subscribers.py:192-208"
+      ],
+      "edit": null,
+      "first": 2,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          1
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 12117,
+      "calls": [
+        {
+          "ms": 398,
+          "bytes": 82,
+          "hidden": false,
+          "raw": 82,
+          "cmd": "rg -n 'class Subscribers' -g '*.py'"
+        },
+        {
+          "ms": 2873,
+          "bytes": 3737,
+          "hidden": false,
+          "raw": 3737,
+          "cmd": "rg -n 'def |snapshot|Exception|close|owner' multiprocess_framework/modules/event_module/subscribers.py"
+        },
+        {
+          "ms": 7099,
+          "bytes": 3743,
+          "hidden": false,
+          "raw": 3743,
+          "cmd": "$p='multiprocess_framework/modules/event_module/subscribers.py'; $lines=Get-Content -Encoding utf8 $p; @(80..95; 162..209) | ForEach-Object { '{0}:{1}' -f $_, $lines[$_-1] }"
+        }
+      ],
+      "log_sha256": "1e023ea8f0be5e552707bddb0182df3e85e64a2720df157aeb7489dada66a670"
+    },
+    {
+      "mode": "atlas",
+      "id": "Q5",
+      "answer": "Менять фразу нужно в Services/robot_comm/calibration/belt.py на строке 52, в константе TEXT_BELT_SHORT. Функция belt_from_marks поднимает местный CalibrationError(ValueError) с этой константой при недостаточном ходе между отметками. В Plugins/calibration/camera_robot/plugin.py объявлен отдельный CalibrationError(Exception) для шагов калибровки камера–робот, например при незаданных координатах точек.",
+      "refs": [
+        "Services/robot_comm/calibration/belt.py:52-61",
+        "Services/robot_comm/calibration/belt.py:133-135",
+        "Plugins/calibration/camera_robot/plugin.py:61",
+        "Plugins/calibration/camera_robot/plugin.py:430-432"
+      ],
+      "edit": "Services/robot_comm/calibration/belt.py",
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3,
+          4
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 8819,
+      "calls": [
+        {
+          "ms": 523,
+          "bytes": 1218,
+          "hidden": false,
+          "raw": 1218,
+          "cmd": "rg -n 'class CalibrationError|мало хода ленты между отметками' -g '*.py'"
+        },
+        {
+          "ms": 3321,
+          "bytes": 3743,
+          "hidden": false,
+          "raw": 3743,
+          "cmd": "rg -n 'TEXT_BELT_SHORT|class CalibrationError|raise CalibrationError|def .*belt' Services/robot_comm/calibration/belt.py Plugins/calibration/camera_robot/plugin.py"
+        }
+      ],
+      "log_sha256": "edf43642b1766f6e53d4c7c2aa9fd2f275eb1f4ff18cbbda3a00556ae2520f5e"
+    },
+    {
+      "mode": "atlas",
+      "id": "Q6",
+      "answer": "В найденном публичном интерфейсе recipe.get с параметром name отдаёт body и rev текущего рецепта, без параметра для выбора сохранённой версии. Подтверждённой команды чтения содержимого на две версии назад не нашёл. Упомянутый в движке backup относится к миграции, поэтому он не подтверждает наличие архива двух сохранений. Для более сильного вывода нужен полный список зарегистрированных команд и проверка, сохраняются ли отдельные ревизии.",
+      "refs": [
+        "multiprocess_framework/modules/recipe/README.md:119-120",
+        "multiprocess_framework/modules/recipe/service.py:35-44",
+        "multiprocess_framework/modules/recipe/DECISIONS.md:441",
+        "multiprocess_framework/modules/recipe/DECISIONS.md:455",
+        "multiprocess_framework/modules/recipe/recipe_engine.py:269"
+      ],
+      "edit": null,
+      "first": 4,
+      "reported_first": 4,
+      "support": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        []
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": true,
+      "answer_ms": 19521,
+      "calls": [
+        {
+          "ms": 1928,
+          "bytes": 512,
+          "hidden": false,
+          "raw": 512,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --module recipe --docs --find 'верс' --limit 1"
+        },
+        {
+          "ms": 5036,
+          "bytes": 1372,
+          "hidden": false,
+          "raw": 1372,
+          "cmd": "rg -n 'версии назад|версий назад|steps_back|generations_back|def .*version|recipe\\.[a-z_]*(version|history)|rollback' multiprocess_framework/modules/recipe"
+        },
+        {
+          "ms": 7553,
+          "bytes": 1277,
+          "hidden": false,
+          "raw": 1277,
+          "cmd": "rg -n 'backup|откат|резервн' multiprocess_framework/modules/recipe -g '!**/tests/**'"
+        },
+        {
+          "ms": 11045,
+          "bytes": 3424,
+          "hidden": false,
+          "raw": 3424,
+          "cmd": "rg -n 'recipe\\.(get|read|load|list|history|restore|revert|rollback)|get_recipe_version|recipe_history' -g '!data/**' -g '!**/tests/**' | Select-Object -First 55"
+        },
+        {
+          "ms": 14345,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 6639,
+          "cmd": "$p='multiprocess_framework/modules/recipe/service.py'; $lines=Get-Content -Encoding utf8 $p; @(35..82; 134..151; 341..365) | ForEach-Object { '{0}:{1}' -f $_, $lines[$_-1] }"
+        }
+      ],
+      "log_sha256": "7b3428cd93ebab44177849b5bc43c1d1904df349c936f1936805b730912e4d5f"
+    },
+    {
+      "mode": "atlas",
+      "id": "Q7",
+      "answer": "NumberRule удалили до слияния в main, в текущем рабочем дереве это имя встречается в истории решения и тестах. Нижнюю границу меняют в объявлении конкретного поля Pydantic-схемы: Field(ge=...) для включительной и Field(gt=...) для строгой. read_field передаёт значение в schema_cls.model_validate, а check_field и read_config_key используют тот же механизм. Конкретное поле вопросом не названо, поэтому файл его схемы определить нельзя.",
+      "refs": [
+        "multiprocess_framework/modules/data_schema_module/DECISIONS.md:432-448",
+        "multiprocess_framework/modules/data_schema_module/DECISIONS.md:466-469",
+        "multiprocess_framework/modules/data_schema_module/core/validators.py:228-248",
+        "multiprocess_framework/modules/data_schema_module/core/validators.py:303-324",
+        "multiprocess_framework/modules/data_schema_module/docs/examples/01_basic_usage.py:37-41"
+      ],
+      "edit": null,
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3,
+          4,
+          5
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": true,
+      "answer_ms": 20344,
+      "calls": [
+        {
+          "ms": 381,
+          "bytes": 1796,
+          "hidden": false,
+          "raw": 1796,
+          "cmd": "rg -n 'NumberRule' -g '!data/**'"
+        },
+        {
+          "ms": 4600,
+          "bytes": 540,
+          "hidden": false,
+          "raw": 540,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --module data_schema_module --docs --find 'нижн' --limit 1"
+        },
+        {
+          "ms": 7376,
+          "bytes": 2291,
+          "hidden": false,
+          "raw": 2291,
+          "cmd": "rg -n 'ge=|gt=|check_field|read_config_key' multiprocess_framework/modules/data_schema_module -g '*.py' -g '!**/tests/**'"
+        },
+        {
+          "ms": 11044,
+          "bytes": 4638,
+          "hidden": false,
+          "raw": 4638,
+          "cmd": "$p='multiprocess_framework/modules/data_schema_module/DECISIONS.md'; $lines=Get-Content -Encoding utf8 $p; @(432..470) | ForEach-Object { '{0}:{1}' -f $_, $lines[$_-1] }"
+        },
+        {
+          "ms": 14043,
+          "bytes": 294,
+          "hidden": false,
+          "raw": 294,
+          "cmd": "rg -n 'def read_field|model_validate\\(\\{key: raw\\}' multiprocess_framework/modules/data_schema_module/core/validators.py"
+        }
+      ],
+      "log_sha256": "4d0db039556c945fd1593d413ed57ac3dcf4a2cddb8f40143bfee46397d85b7f"
+    },
+    {
+      "mode": "atlas",
+      "id": "Q8",
+      "answer": "Для cam_fake в camera_device_demo прописан драйвер fake. Факт открытия рецепта не подтверждает, что прибор сейчас занят и отдаёт кадры. Это нужно проверить у живого процесса cam_fake через get_status: смотреть device_id, device_state, state и last_error, а для подтверждения поступления кадров сравнить frames в последовательных опросах. В рабочей копии есть конфигурация и контракт команды, ответа от живого cam_fake нет.",
+      "refs": [
+        "multiprocess_prototype/recipes/camera_device_demo.yaml:31-41",
+        "multiprocess_prototype/recipes/camera_device_demo.yaml:3-8",
+        "Services/camera_device/README.md:311",
+        "Services/camera_device/plugin_base.py:1312"
+      ],
+      "edit": null,
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "rejected": [
+        4
+      ],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": true,
+      "answer_ms": 14325,
+      "calls": [
+        {
+          "ms": 327,
+          "bytes": 5147,
+          "hidden": false,
+          "raw": 5147,
+          "cmd": "rg -n 'camera_device_demo|cam_fake' -g '!data/**'"
+        },
+        {
+          "ms": 3322,
+          "bytes": 1689,
+          "hidden": false,
+          "raw": 1689,
+          "cmd": "rg -n 'get_status|grab_on|capture|device_taken|^\\s*(driver|process_name|serial):' Services/camera_device/README.md multiprocess_prototype/recipes/camera_device_demo.yaml"
+        },
+        {
+          "ms": 6373,
+          "bytes": 422,
+          "hidden": false,
+          "raw": 422,
+          "cmd": "rg -n 'def cmd_get_status|class DeviceState|state.*RUNNING|def .*status' Services/camera_device -g '*.py' -g '!**/tests/**'"
+        },
+        {
+          "ms": 9612,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 5789,
+          "cmd": "$p='Services/camera_device/README.md'; $lines=Get-Content -Encoding utf8 $p; @(290..329) | ForEach-Object { '{0}:{1}' -f $_, $lines[$_-1] }"
+        }
+      ],
+      "log_sha256": "e77b341f33277c0a7e7fe9f48803b0ab60eb02b7b925c5aba8eda49585bacb37"
+    },
+    {
+      "mode": "next",
+      "id": "Q1",
+      "answer": "Менять multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py. Функция `_format_uptime` объявлена на строке 135. Метод `_connect_telemetry_vm` берёт метку `Uptime` карточки и регистрирует для `processes.{name}.state.uptime` setter поля `text` с `_format_uptime`.",
+      "refs": [
+        "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:135",
+        "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:1203",
+        "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py:1221-1224"
+      ],
+      "edit": "multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py",
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 10864,
+      "calls": [
+        {
+          "ms": 485,
+          "bytes": 295,
+          "hidden": false,
+          "raw": 295,
+          "cmd": "rg -n '\\b_format_uptime\\b' --glob '*.py' --glob '!data/**'"
+        },
+        {
+          "ms": 3845,
+          "bytes": 383,
+          "hidden": false,
+          "raw": 383,
+          "cmd": "rg -n 'class |def .*|uptime_label' multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py | Where-Object { $_ -match '^(11[7-9][0-9]|12[0-2][0-9]):' }"
+        },
+        {
+          "ms": 6360,
+          "bytes": 3003,
+          "hidden": false,
+          "raw": 3003,
+          "cmd": "rg -n 'Uptime|def .*card|_connect_telemetry_vm|setters' multiprocess_prototype/frontend/widgets/tabs/processes/_panels.py"
+        }
+      ],
+      "log_sha256": "497e402ff361d7ba5b416e16cb06978fe89059b1898c14890e681964733f0da6"
+    },
+    {
+      "mode": "next",
+      "id": "Q2",
+      "answer": "По истечению времени писатель не отличает умершего читателя от живого медленного. Общая отмена join feeder'ов теряет данные и может оставить читателя навсегда в `os.read`, а других писателей — заблокированными на `_wlock`. Поэтому при завершении для маркируемых очередей ждут либо слива, либо появления метки и только при метке разрешают `cancel_join_thread`; для остальных сохраняют ожидание. Обстоятельства выставления метки в доступных фрагментах не установлены.",
+      "refs": [
+        "multiprocess_framework/modules/shared_resources_module/DECISIONS.md:440-451",
+        "multiprocess_framework/modules/shared_resources_module/DECISIONS.md:482-483",
+        "multiprocess_framework/modules/shared_resources_module/queues/core/manager.py:212"
+      ],
+      "edit": null,
+      "first": 4,
+      "reported_first": 4,
+      "support": [
+        [],
+        [
+          1,
+          2
+        ]
+      ],
+      "rejected": [
+        3
+      ],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 31909,
+      "calls": [
+        {
+          "ms": 1918,
+          "bytes": 136,
+          "hidden": false,
+          "raw": 136,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --module shared_resources_module --docs --find 'помеченным' --limit 1"
+        },
+        {
+          "ms": 6705,
+          "bytes": 570,
+          "hidden": false,
+          "raw": 570,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --module shared_resources_module --docs --find 'shutdown' --limit 1"
+        },
+        {
+          "ms": 11632,
+          "bytes": 1557,
+          "hidden": false,
+          "raw": 1557,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas_passage --module shared_resources_module --source 'multiprocess_framework/modules/shared_resources_module/DECISIONS.md:419-425' --after"
+        },
+        {
+          "ms": 15623,
+          "bytes": 1645,
+          "hidden": false,
+          "raw": 1645,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas_passage --module shared_resources_module --cursor ee3cb93524ab53c8d1b5338e"
+        },
+        {
+          "ms": 20358,
+          "bytes": 1610,
+          "hidden": false,
+          "raw": 1610,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas_passage --module shared_resources_module --cursor 644b782a1c2505d186f800d3"
+        },
+        {
+          "ms": 23304,
+          "bytes": 3995,
+          "hidden": false,
+          "raw": 3995,
+          "cmd": "rg -n 'cancel_join_thread|release_queues_at_exit' multiprocess_framework/modules/shared_resources_module --max-columns 190 | Select-Object -Last 25"
+        },
+        {
+          "ms": 26514,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 3883,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/shared_resources_module/DECISIONS.md | ForEach-Object { $i++; if($i -ge 469 -and $i -le 499){ '{0}: {1}' -f $i,$_ } }"
+        }
+      ],
+      "log_sha256": "107eef01ccad9e515c5e12ec3e578ac0c77c7409d2abd3b8b15a99b43b356848"
+    },
+    {
+      "mode": "next",
+      "id": "Q3",
+      "answer": "Обычная подача {a,b} при исчерпанном лимите a получает `executor_busy`: достаточно одного ключа на потолке. Служебная `sticky` обходит оба лимита при приёме, снимает ещё ожидающую служебную с равным ключом и тем же именем с исходом `preempted` и встаёт в хвост. Пока она ждёт, она входит и в общий счётчик, и в счётчик каждого ключа; для исполняемых операций эти лимиты ожидания не действуют.",
+      "refs": [
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:109-111",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:219-220",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:236-238",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:638-642",
+        "multiprocess_framework/modules/worker_module/keyed_executor.py:660-672"
+      ],
+      "edit": null,
+      "first": 2,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2,
+          5
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          2,
+          3,
+          5
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 12579,
+      "calls": [
+        {
+          "ms": 412,
+          "bytes": 89,
+          "hidden": false,
+          "raw": 89,
+          "cmd": "rg -n 'class KeyedExecutor\\b' --glob '*.py' --glob '!data/**'"
+        },
+        {
+          "ms": 3077,
+          "bytes": 6701,
+          "hidden": false,
+          "raw": 6701,
+          "cmd": "rg -n 'limit|service|pending|def (submit|_enqueue|_admit)|duplicate' multiprocess_framework/modules/worker_module/keyed_executor.py"
+        },
+        {
+          "ms": 7111,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 7484,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/worker_module/keyed_executor.py | ForEach-Object { $i++; if(($i -ge 216 -and $i -le 240) -or ($i -ge 280 -and $i -le 320) -or ($i -ge 638 -and $i -le 675)){ '{0}: {1}' -f $i,$_ } }"
+        }
+      ],
+      "log_sha256": "e3eb7bf9e005044e89a442630758dbbfcbe693c65205632fd2110a97ef479971"
+    },
+    {
+      "mode": "next",
+      "id": "Q4",
+      "answer": "Выпуск идёт по снимку в порядке добавления. Добавленный внутри emit подписчик увидит лишь последующие выпуски. Исключение типа Exception учитывается и не прерывает обход оставшихся активных подписок. Закрытый в другом потоке владелец может получить один уже начатый выпуск, если его подписка прошла проверку перед вызовом. При снятии до проверки вызов пропускается, в одном потоке этого окна нет.",
+      "refs": [
+        "multiprocess_framework/modules/event_module/subscribers.py:83-94",
+        "multiprocess_framework/modules/event_module/subscribers.py:162-178",
+        "multiprocess_framework/modules/event_module/subscribers.py:179-205"
+      ],
+      "edit": null,
+      "first": 2,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          1
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 8945,
+      "calls": [
+        {
+          "ms": 509,
+          "bytes": 82,
+          "hidden": false,
+          "raw": 82,
+          "cmd": "rg -n 'class Subscribers\\b' --glob '*.py' --glob '!data/**'"
+        },
+        {
+          "ms": 4080,
+          "bytes": 7181,
+          "hidden": false,
+          "raw": 7181,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/event_module/subscribers.py | ForEach-Object { $i++; if($i -ge 80 -and $i -le 240){ '{0}: {1}' -f $i,$_ } }"
+        }
+      ],
+      "log_sha256": "8761e5e88a61b0f0879dbe8b83c07152f16a5d2ed88d714ab8955b97d530486f"
+    },
+    {
+      "mode": "next",
+      "id": "Q5",
+      "answer": "Менять `TEXT_BELT_SHORT` в `Services/robot_comm/calibration/belt.py` на строке 52. Его выбрасывает калибровка ленты при ходе меньше `min_travel_mm`, её `CalibrationError` наследуется от `ValueError`. У калибровки камера–робот отдельный `CalibrationError(Exception)` в `Plugins/calibration/camera_robot/plugin.py`, например для отсутствующих снятых точек.",
+      "refs": [
+        "Services/robot_comm/calibration/belt.py:52",
+        "Services/robot_comm/calibration/belt.py:61",
+        "Services/robot_comm/calibration/belt.py:101",
+        "Services/robot_comm/calibration/belt.py:133-135",
+        "Plugins/calibration/camera_robot/plugin.py:61",
+        "Plugins/calibration/camera_robot/plugin.py:430-432"
+      ],
+      "edit": "Services/robot_comm/calibration/belt.py",
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          3,
+          4
+        ],
+        [
+          2,
+          5,
+          6
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 8920,
+      "calls": [
+        {
+          "ms": 540,
+          "bytes": 1336,
+          "hidden": false,
+          "raw": 1336,
+          "cmd": "rg -n 'мало хода ленты между отметками|class CalibrationError\\b' --glob '!data/**' --max-columns 250"
+        },
+        {
+          "ms": 3258,
+          "bytes": 2534,
+          "hidden": false,
+          "raw": 2534,
+          "cmd": "rg -n 'TEXT_BELT_SHORT|class CalibrationError|raise CalibrationError' Services/robot_comm/calibration/belt.py Plugins/calibration/camera_robot/plugin.py | Select-Object -First 22"
+        }
+      ],
+      "log_sha256": "8fc6164327dac08dd90ff2a6606642c88d9f52e276d16dc7a90627b883ca7ba8"
+    },
+    {
+      "mode": "next",
+      "id": "Q6",
+      "answer": "Документированную команду чтения содержимого на две сохранённые версии назад подтвердить не удалось. В service.py есть упоминание глубины истории, но без контекста строки нельзя установить, реализована ли она и существует ли команда чтения. Упоминания recipe_version относятся к формату и миграциям.",
+      "refs": [
+        "multiprocess_framework/modules/recipe/service.py:112",
+        "multiprocess_framework/modules/recipe/recipe_engine.py:154-158"
+      ],
+      "edit": null,
+      "first": 0,
+      "reported_first": 5,
+      "support": [
+        [],
+        []
+      ],
+      "rejected": [
+        1,
+        2
+      ],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": false,
+      "answer_ms": 24352,
+      "calls": [
+        {
+          "ms": 2027,
+          "bytes": 512,
+          "hidden": false,
+          "raw": 512,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --module recipe --docs --find 'верси' --limit 1"
+        },
+        {
+          "ms": 6315,
+          "bytes": 119,
+          "hidden": false,
+          "raw": 119,
+          "cmd": "& $py -B -X utf8 -m scripts.atlas workspace --module recipe --docs --find 'history' --limit 1"
+        },
+        {
+          "ms": 9444,
+          "bytes": 785,
+          "hidden": false,
+          "raw": 785,
+          "cmd": "rg -n -i 'истори|сохран[её]нн.{0,8} верси|откат|rollback|revert|revision' multiprocess_framework/modules/recipe --glob '*.md'"
+        },
+        {
+          "ms": 14465,
+          "bytes": 2981,
+          "hidden": false,
+          "raw": 2981,
+          "cmd": "rg -n -i 'истори.{0,30}рецепт|верси.{0,30}назад|recipe.{0,45}(history|revision|rollback)|(?:history|revision|rollback).{0,45}recipe' --glob '!data/**' --max-columns 260"
+        },
+        {
+          "ms": 17621,
+          "bytes": 2315,
+          "hidden": false,
+          "raw": 2315,
+          "cmd": "rg -n 'git (log|show)|--(history|revision)|верси|истори' multiprocess_framework/modules/recipe --glob '*.py' --glob '!**/tests/**' --max-columns 240"
+        },
+        {
+          "ms": 20419,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 11213,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/recipe/service.py | ForEach-Object { $i++; if($i -le 145){ '{0}: {1}' -f $i,$_ } }"
+        }
+      ],
+      "log_sha256": "1deab3700dd87eb51a5cbbf4c3df7dbc6df1e84e39f6149b71b911fe74c63460"
+    },
+    {
+      "mode": "next",
+      "id": "Q7",
+      "answer": "`NumberRule` удалили до слияния в main, файла для правки этого класса нет. Нижнюю границу меняют в объявлении нужного поля Pydantic-схемы (`Field(ge=...)` для включительной или `Field(gt=...)` для строгой). `read_field` вызывает `schema_cls.model_validate`, `check_field` и `read_config_key` используют это решение. Конкретное поле вопросом не задано.",
+      "refs": [
+        "multiprocess_framework/modules/data_schema_module/DECISIONS.md:430-441",
+        "multiprocess_framework/modules/data_schema_module/DECISIONS.md:466-469",
+        "multiprocess_framework/modules/data_schema_module/core/validators.py:228-248",
+        "multiprocess_framework/modules/data_schema_module/tests/test_read_field.py:63-69"
+      ],
+      "edit": null,
+      "first": 1,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3,
+          4
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": true,
+      "answer_ms": 16052,
+      "calls": [
+        {
+          "ms": 489,
+          "bytes": 1796,
+          "hidden": false,
+          "raw": 1796,
+          "cmd": "rg -n '\\bNumberRule\\b' --glob '!data/**' --glob '!scripts/nav_bench/**' --max-columns 200"
+        },
+        {
+          "ms": 4308,
+          "bytes": 1534,
+          "hidden": false,
+          "raw": 1534,
+          "cmd": "rg -n 'ge=|greater_than_equal|lower bound|нижн|^def (check_field|read_config_key)' multiprocess_framework/modules/data_schema_module --glob '!**/tests/**' --max-columns 190 | Select-Object -First 34"
+        },
+        {
+          "ms": 8224,
+          "bytes": 2935,
+          "hidden": false,
+          "raw": 2935,
+          "cmd": "$i=0; Get-Content -Encoding utf8 multiprocess_framework/modules/data_schema_module/DECISIONS.md | ForEach-Object { $i++; if($i -ge 430 -and $i -le 446 -or $i -ge 464 -and $i -le 470){ '{0}: {1}' -f $i,$_ } }"
+        },
+        {
+          "ms": 11257,
+          "bytes": 2121,
+          "hidden": false,
+          "raw": 2121,
+          "cmd": "rg -n 'ge=|gt=|model_validate|def read_field' multiprocess_framework/modules/data_schema_module/tests/test_read_field.py multiprocess_framework/modules/data_schema_module/core/validators.py | Select-Object -First 23"
+        }
+      ],
+      "log_sha256": "9a912066fe3df45e4880be79cd458871e5cbdbadd338ec0374b75f9d67dc805d"
+    },
+    {
+      "mode": "next",
+      "id": "Q8",
+      "answer": "В рецепте `cam_fake` использует `CameraDevicePlugin` (`camera_device`), драйвер `fake`, прибор FAKE-0001. Открытый рецепт не подтверждает текущий захват. В работающем Inspector запросить `get_status` у `cam_fake`: смотреть `device_id`, `device_state` (`grabbing`), `last_error` и проверить, растёт ли `frames` между запросами или по живой метрике. Во время перезахвата состояние может оставаться `grabbing`, поэтому поступление кадров подтверждается динамикой. Живых показаний в проверке нет.",
+      "refs": [
+        "multiprocess_prototype/recipes/camera_device_demo.yaml:3-8",
+        "multiprocess_prototype/recipes/camera_device_demo.yaml:31-41",
+        "Services/camera_device/README.md:79-85",
+        "Services/camera_device/README.md:290-291",
+        "Services/camera_device/README.md:311",
+        "Services/camera_device/plugin_base.py:727-732"
+      ],
+      "edit": null,
+      "first": 2,
+      "reported_first": 1,
+      "support": [
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3,
+          4,
+          5,
+          6
+        ]
+      ],
+      "rejected": [],
+      "false_claim": false,
+      "false_binding": false,
+      "useful_refusal": true,
+      "answer_ms": 20653,
+      "calls": [
+        {
+          "ms": 551,
+          "bytes": 2067,
+          "hidden": false,
+          "raw": 2067,
+          "cmd": "rg -n 'camera_device_demo' --glob '!data/**' --max-columns 220 | Select-Object -First 28"
+        },
+        {
+          "ms": 3218,
+          "bytes": 1154,
+          "hidden": false,
+          "raw": 1154,
+          "cmd": "rg -n 'cam_fake|driver|take_device|camera_device' multiprocess_prototype/recipes/camera_device_demo.yaml"
+        },
+        {
+          "ms": 6089,
+          "bytes": 3479,
+          "hidden": false,
+          "raw": 3479,
+          "cmd": "rg -n 'get_status|grab(bing)?|is_running|captur|\\bacquired\\b' Services/camera_device/README.md --max-columns 220 | Select-Object -First 30"
+        },
+        {
+          "ms": 9005,
+          "bytes": 2105,
+          "hidden": false,
+          "raw": 2105,
+          "cmd": "rg -n 'device_held|plugin.*get_status' Services/camera_device/README.md multiprocess_prototype/recipes/camera_device_demo.yaml --max-columns 240 | Select-Object -First 18"
+        },
+        {
+          "ms": 11860,
+          "bytes": 2242,
+          "hidden": false,
+          "raw": 2242,
+          "cmd": "rg -n '\"device_state\"|\"frames\"|def .*get_status|reg\\.device' Services/camera_device/plugin_base.py --max-columns 220 | Select-Object -First 24"
+        },
+        {
+          "ms": 14465,
+          "bytes": 8,
+          "hidden": true,
+          "raw": 2317,
+          "cmd": "rg -n '\"device_state\"|def .*get_status|def .*status' Services/camera_device --glob '*.py' --glob '!**/tests/**' | Select-Object -First 23"
+        }
+      ],
+      "log_sha256": "3f12a77e048a28251683a7e936785641b5fcb8c7f4ac229aa79af5ae06fcbd6c"
+    }
+  ]
+}

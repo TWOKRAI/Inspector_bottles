@@ -87,7 +87,7 @@
 | 6.6 | [2026-11-30_device-signal-foundation](../2026-11-30_device-signal-foundation/plan.md) | F8 | 1.0 «желательно» (`hub-signals/12` §5): типы аргументов 7 операций. При нехватке срока режется после F5. **Модель `robot_enqueue_job` обязана содержать `job_id` из P5a** |
 | 6.7 | [release-1.0](../release-1.0/plan.md) | 3.1 | 1.0 · итог «1.0 готово» |
 | 27a | [2026-11-11_draw-universal](../2026-11-11_draw-universal/plan.md) | 0.1 | **2.0 ниже этой строки.** 2.0 (первая строка 2.0; владелец поставил в очередь 2026-11-11) · группа [`group-draw-dataset.md`](group-draw-dataset.md): универсальный рисовальщик Ф0–Ф3 (+Ф4 по желанию, 5.1 последней); APPROVED 2026-11-11, 0/12 (ревью плана и вопросы В1–В4); выше `layer-render` 3.1 — тот пересматривается после Ф1; DS-1 (плана нет, `backlog.md`) — следом, после Task 1.4 |
-| 27b | [2026-10-04_atlas](../2026-10-04_atlas/plan.md) | Task 6.0 | **Атлас — один вход** (2026-12-08, владелец: «в очередь добавь самое главное»; место — лида, не решено владельцем): 6.0 три вопроса владельца (без кода, можно в любой момент) → 6.1 «кто использует» считает неверно → 6.2 одна страница «Система + Планы». Вердикт Fable ещё не принят (`docs/reports/2026-12-08_atlas-system-verdict.md`) |
+| 27b | [2026-10-04_atlas](../2026-10-04_atlas/plan.md) | Task 6.0 | **Atlas для агентов Inspector** · [Оценка 6.21](../2026-10-04_atlas/reports/6.21-evaluation.md) · [Контекст и актуальность](../2026-10-04_atlas/reports/6.16-worktree.md) · [Ускорение поиска 6.14](../2026-10-04_atlas/reports/6.14-search.md) · [остаток задач](../2026-10-04_atlas/system.md#remaining) · [задачи аналогов](../2026-10-04_atlas/research/2026-12-15-agent-systems.md#от-внешней-задачи-к-проверке-inspector) · [Короткий маршрут](../../docs/atlas/WORKSPACE.md#агенту) · [владельцы и идеи](../2026-10-04_atlas/system.md#priorities) · [кандидат Developer Tools](../2026-12-13_developer-tools/reports/2.4.md). Для интерфейса [проба владельца 6.0](../2026-10-04_atlas/tasks/6.0.md) → [страница 6.2](../../data/atlas.html) → [карта 6.2a](../2026-10-04_atlas/system.md#canvas) |
 | 28 | [line-sim](../line-sim/plan.md) | Task 6.4 | Один экран симуляторов на `pult_web`; затем 4.1, 4.2, 4.3 |
 | 29 | [2026-11-26_device-common-base](../2026-11-26_device-common-base/plan.md) |  | (2026-11-26: бывшие 3.1–3.3, 6.4 -> 1.1–1.5; хаб-зеркало, W7–W9 -> C4.6a–C6.6, фазы 4–5; `mapping.md`.) 2.0: ID3013 на ядре (3.1, 3.2 — если не взяты в строке 20; 3.3, 6.4), затем W6 хаб-зеркало (4.6a–4.6d, 5.1), W7 (5.2, 5.3, 1.2), W8 (6.5, 6.6), W9 P2 (3.4, 4.5, 5.4) |
 | 30 | [robot-calibration](../robot-calibration.md) | F4 | ~~F4~~ **SUPERSEDED (решение 25)** — поглощена `pixel_to_robot` + `word_layout` + строка 10; F5 (две камеры, автомиграция) — 2.0 Хвост: в `plans/robot-calibration.md:429` F4 всё ещё `[PENDING]` — пометить SUPERSEDED при следующем касании плана. |
@@ -379,7 +379,7 @@ line-sim Ф0–Ф3 и Ф5 закрыты (5.5 DEFERRED), Ф6: 6.1 и 6.2 зак�
 | [qr-code-reader](../qr-code-reader.md) | — | Шаг 0 (ingest мануалов) DONE; правка по документам закрыта. Вне полос §2 — новое железо | Ф0 на стенде: IDMVS → ModBus Mode, три Space/Offset/Size, версия прошивки |
 | [2026-10-02_plans-progress-dashboard](../2026-10-02_plans-progress-dashboard/plan.md) | М | ACTIVE; Фазы 1–2, 3.1, 3.2, 3.5, 3.6, 5.1, 5.2 в `main` (`01656f382`); 5.3 — спека в `docs/task-5-3-spec` | 5.3 → 5.5 → 5.6 → 3.3, 3.4, 5.4 |
 | [2026-10-03_commit-mechanism](../2026-10-03_commit-mechanism/plan.md) | М | IN PROGRESS; фазы 1–2 в `main` (`30f8335c9`, 10-05) | 3.2 замер до 10-12; 3.1 — решение владельца |
-| [2026-10-04_atlas](../2026-10-04_atlas/plan.md) | М | IN PROGRESS; ревизия CTO 2026-10-11: путь до K0b, 8 задач FREEZE, K1.1 — +21 день от слияния memory-rules-delivery 2.1 (`amendments.md` п. 20) | 1.9c → 1.9f → K0b на трёх продуктовых брифах (очередь владельца) |
+| [2026-10-04_atlas](../2026-10-04_atlas/plan.md) | М | IN PROGRESS · [Единый Атлас проекта](../2026-10-04_atlas/system.md) · приоритеты 27b и 38 разделены | 27b — бэкенд для агентов, [фаза 6](../2026-10-04_atlas/plan.md#atlas-6). Проба 6.0 относится к интерфейсу. Остаток прежней ревизии — 38 |
 | [2026-10-11_memory-rules-delivery](../2026-10-11_memory-rules-delivery/plan.md) | М | FREEZE 2026-10-11 (Gate 0: M = 1; вердикт CTO); дочерний к atlas (ответ на kill №6) | пересчёт 2026-11-10 → разморозка или нет |
 
 ### 4.2 Ждут триггера — не трогать до условия
@@ -517,7 +517,7 @@ Worktree 81 (с главным деревом). Удаление — тольк�
 - qr-code-reader — 3 из 9 · 33%
 - 2026-10-02_plans-progress-dashboard — 25 из 34 · 74%
 - 2026-10-03_commit-mechanism — 9 из 11 · 82%
-- 2026-10-04_atlas — 28 из 37 · 76%
+- 2026-10-04_atlas — 53 из 62 · 85%
 - 2026-10-11_memory-rules-delivery — 1 из 2 · 50%
 - 2026-10-20_gui-graceful-close — 9 из 9 · 100% · без статуса 6
 - pult-control-panel-phase6 — 0 из 0

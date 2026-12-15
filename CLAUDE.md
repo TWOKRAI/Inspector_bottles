@@ -19,6 +19,8 @@
 
 ## Ключевые пути
 
+[Atlas для агента](docs/atlas/WORKSPACE.md#агенту) · `python -m scripts.atlas focus Имя` показывает определение Python, связанные планы и возможные тесты. Для проверки кода и версии есть `python -m scripts.atlas read путь.py:строка`, для планов — `workspace --file`, для документации модуля — `workspace --module ID --docs --find`.
+
 | Что | Путь |
 |-----|------|
 | **АКТИВНЫЙ прототип** | `multiprocess_prototype/` ← **только сюда вносить app-specific изменения** |

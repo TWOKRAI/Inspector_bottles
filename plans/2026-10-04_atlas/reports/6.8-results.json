@@ -1,0 +1,583 @@
+{
+  "code": {
+    "evaluate_atlas_search.py": "d5de6a86898fc09a5d43f9de969394246868b35ecb47e269b8fa096caf8e8fe4",
+    "doc_search.py": "b9a36b8a9b2fc79c5e422f638662f4cc0f19d0d57e729d9ddc3d1593939ae333",
+    "manual.py": "321f5c98d86b5a634438247b7eacf35af0acc1709cdda7c89463e7520dd0af7c"
+  },
+  "head": "819e23d025f284dea7e95192fdfaae348c3f3e4d",
+  "questions_sha256": "5b576991802af222bb762b485751f86f7b2f235fcc45a6b4aaa2f85d60b153f5",
+  "documents": {
+    "multiprocess_framework/modules/process_module/ARCHITECTURE.md": "0205d1e663cac3c549bb2b44dea24a7ec15e19d01314f31e5fb56202d290b4d8",
+    "multiprocess_framework/modules/process_module/DECISIONS.md": "890ea4866f597e2656a368a8f445409c57d5eeef17e3c98da31e4f60a7265014",
+    "multiprocess_framework/modules/process_module/README.md": "813a054ea52cec728345e31606e550112be37dd1e42044c6f6606dad9fe4132f",
+    "multiprocess_framework/modules/process_module/STATUS.md": "bda1998fe4893c3729c1c6e40eaddaf469a2d959a76e5daef2afc6c33e2fb081",
+    "multiprocess_framework/modules/process_module/docs/COMMUNICATION.md": "5d843bc3c4adeca7aa541e8128d6dd81422be0aa4ccbe2e4c32219a009fc31c4",
+    "multiprocess_framework/modules/process_module/health/README.md": "65cca89811329b044a3438c7b75159a9285f79e2e64175386736d5271b8cd122",
+    "multiprocess_framework/modules/router_module/DECISIONS.md": "a18fb3e1294efb089a987e50a66dd8d7249f0fbc408ded43c4c25aba5660fe0d",
+    "multiprocess_framework/modules/router_module/README.md": "fbe2617ce60e7ae7ea4ce37f02218e87fbf43c9573335799edc4cf15d88baae6",
+    "multiprocess_framework/modules/router_module/STATUS.md": "03a457d649c869bb2da18ac56e8c1b1938b131cd2b39e373feb1205c2b080c0b",
+    "multiprocess_framework/modules/state_store_module/DECISIONS.md": "52e7e6151111b8debd3135be59a43bae92db0f07b64c9643a80f7272c27034c9",
+    "multiprocess_framework/modules/state_store_module/README.md": "1c01edd89745a75e3b6bdfef531510d667f62cf8907e78f01cb3deca81363904",
+    "multiprocess_framework/modules/state_store_module/STATUS.md": "ca654f6207e6f5f24a79f436d195922b89752cac7d094a6398d969857fd4a069",
+    "multiprocess_framework/modules/state_store_module/recipes/migrations/README.md": "703614f8442d1783f90093651280dbdace4904cf5a1856e981927fb0c920da03",
+    "multiprocess_framework/modules/state_store_module/testing/README.md": "dfa62db9be6d36a0c371730999eb57328a9ce70eb297311189894f2c0e9ef696"
+  },
+  "experiments": [
+    {
+      "model": null,
+      "digest": null,
+      "rows": [
+        {
+          "id": "router-exact",
+          "kind": "exact",
+          "rank": 1,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:133-142",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:155-162",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:163-173"
+          ],
+          "matches": [
+            "exact",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2470,
+          "seconds": 0.038
+        },
+        {
+          "id": "router-paraphrase",
+          "kind": "paraphrase",
+          "rank": null,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:442-450",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:231-239",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:255-265"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2685,
+          "seconds": 0.037,
+          "following": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:451-457"
+          ]
+        },
+        {
+          "id": "router-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:405-411",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:442-450",
+            "multiprocess_framework/modules/router_module/README.md:437-449"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2388,
+          "seconds": 0.04,
+          "following": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:412-419"
+          ]
+        },
+        {
+          "id": "state-store-exact",
+          "kind": "exact",
+          "rank": 2,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:640-642",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:643-644",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:645-651"
+          ],
+          "matches": [
+            "exact",
+            "exact",
+            "exact"
+          ],
+          "page_bytes": 2001,
+          "seconds": 0.05
+        },
+        {
+          "id": "state-store-paraphrase",
+          "kind": "paraphrase",
+          "rank": 3,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:505-511",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1009-1018",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1027-1034"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2765,
+          "seconds": 0.054,
+          "following": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:512-526"
+          ]
+        },
+        {
+          "id": "state-store-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:711-713",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1019-1026",
+            "multiprocess_framework/modules/state_store_module/README.md:1-7"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2375,
+          "seconds": 0.071,
+          "following": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:715-717"
+          ]
+        },
+        {
+          "id": "process-exact",
+          "kind": "exact",
+          "rank": 3,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4590-4599",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4600-4609",
+            "multiprocess_framework/modules/process_module/README.md:1189-1197"
+          ],
+          "matches": [
+            "exact",
+            "exact",
+            "exact"
+          ],
+          "page_bytes": 2260,
+          "seconds": 0.25
+        },
+        {
+          "id": "process-paraphrase",
+          "kind": "paraphrase",
+          "rank": null,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4044-4051",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4276-4280",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4293-4299"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2683,
+          "seconds": 0.267,
+          "following": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4052-4057"
+          ]
+        },
+        {
+          "id": "process-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4116-4123",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4890-4894",
+            "multiprocess_framework/modules/process_module/STATUS.md:407-413"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2420,
+          "seconds": 0.265,
+          "following": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4124-4130"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "qwen3-embedding:0.6b",
+      "digest": "ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d",
+      "rows": [
+        {
+          "id": "router-exact",
+          "kind": "exact",
+          "rank": 1,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:133-142",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:155-162",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:163-173"
+          ],
+          "matches": [
+            "exact",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2470,
+          "seconds": 13.598
+        },
+        {
+          "id": "router-paraphrase",
+          "kind": "paraphrase",
+          "rank": null,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:190-198",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:405-411",
+            "multiprocess_framework/modules/router_module/README.md:163-166"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2332,
+          "seconds": 0.262,
+          "following": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:200-207"
+          ]
+        },
+        {
+          "id": "router-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:442-450",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:451-457",
+            "multiprocess_framework/modules/router_module/STATUS.md:16-18"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "semantic_candidate"
+          ],
+          "page_bytes": 2053,
+          "seconds": 0.19,
+          "following": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:451-457"
+          ]
+        },
+        {
+          "id": "state-store-exact",
+          "kind": "exact",
+          "rank": 2,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:640-642",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:645-651",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:643-644"
+          ],
+          "matches": [
+            "exact",
+            "exact",
+            "exact"
+          ],
+          "page_bytes": 2001,
+          "seconds": 14.313
+        },
+        {
+          "id": "state-store-paraphrase",
+          "kind": "paraphrase",
+          "rank": null,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1009-1018",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:775-785",
+            "multiprocess_framework/modules/state_store_module/README.md:433-438"
+          ],
+          "matches": [
+            "terms",
+            "semantic_candidate",
+            "terms"
+          ],
+          "page_bytes": 2466,
+          "seconds": 0.267,
+          "following": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1019-1026"
+          ]
+        },
+        {
+          "id": "state-store-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/README.md:1-7",
+            "multiprocess_framework/modules/state_store_module/README.md:16-20",
+            "multiprocess_framework/modules/state_store_module/STATUS.md:1-7"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 1675,
+          "seconds": 0.288,
+          "following": [
+            "multiprocess_framework/modules/state_store_module/README.md:8-8"
+          ]
+        },
+        {
+          "id": "process-exact",
+          "kind": "exact",
+          "rank": 1,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/process_module/README.md:1189-1197",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4590-4599",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4600-4609"
+          ],
+          "matches": [
+            "exact",
+            "exact",
+            "exact"
+          ],
+          "page_bytes": 2260,
+          "seconds": 33.791
+        },
+        {
+          "id": "process-paraphrase",
+          "kind": "paraphrase",
+          "rank": null,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4257-4263",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4276-4280",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4941-4945"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2611,
+          "seconds": 0.748,
+          "following": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4265-4269"
+          ]
+        },
+        {
+          "id": "process-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/process_module/README.md:1165-1173",
+            "multiprocess_framework/modules/process_module/README.md:999-1007",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4362-4370"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "semantic_candidate"
+          ],
+          "page_bytes": 2233,
+          "seconds": 0.674,
+          "following": [
+            "multiprocess_framework/modules/process_module/README.md:1174-1179"
+          ]
+        }
+      ]
+    },
+    {
+      "model": "bge-m3:latest",
+      "digest": "7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab",
+      "rows": [
+        {
+          "id": "router-exact",
+          "kind": "exact",
+          "rank": 1,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:133-142",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:155-162",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:174-177"
+          ],
+          "matches": [
+            "exact",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2341,
+          "seconds": 11.784
+        },
+        {
+          "id": "router-paraphrase",
+          "kind": "paraphrase",
+          "rank": null,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:366-373",
+            "multiprocess_framework/modules/router_module/README.md:163-166",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:405-411"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2241,
+          "seconds": 0.223,
+          "following": [
+            "multiprocess_framework/modules/router_module/DECISIONS.md:374-380"
+          ]
+        },
+        {
+          "id": "router-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/router_module/README.md:417-432",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:405-411",
+            "multiprocess_framework/modules/router_module/DECISIONS.md:442-450"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2370,
+          "seconds": 0.268,
+          "following": [
+            "multiprocess_framework/modules/router_module/README.md:433-435"
+          ]
+        },
+        {
+          "id": "state-store-exact",
+          "kind": "exact",
+          "rank": 2,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:640-642",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:645-651",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:643-644"
+          ],
+          "matches": [
+            "exact",
+            "exact",
+            "exact"
+          ],
+          "page_bytes": 2001,
+          "seconds": 8.452
+        },
+        {
+          "id": "state-store-paraphrase",
+          "kind": "paraphrase",
+          "rank": 3,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1009-1018",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1035-1044",
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1019-1026"
+          ],
+          "matches": [
+            "terms",
+            "semantic_candidate",
+            "semantic_candidate"
+          ],
+          "page_bytes": 2872,
+          "seconds": 0.206,
+          "following": [
+            "multiprocess_framework/modules/state_store_module/DECISIONS.md:1019-1026"
+          ]
+        },
+        {
+          "id": "state-store-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/state_store_module/README.md:531-538",
+            "multiprocess_framework/modules/state_store_module/STATUS.md:106-115",
+            "multiprocess_framework/modules/state_store_module/README.md:263-281"
+          ],
+          "matches": [
+            "terms",
+            "semantic_candidate",
+            "semantic_candidate"
+          ],
+          "page_bytes": 1729,
+          "seconds": 0.214,
+          "following": []
+        },
+        {
+          "id": "process-exact",
+          "kind": "exact",
+          "rank": 1,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/process_module/README.md:1189-1197",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4600-4609",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4590-4599"
+          ],
+          "matches": [
+            "exact",
+            "exact",
+            "exact"
+          ],
+          "page_bytes": 2260,
+          "seconds": 32.165
+        },
+        {
+          "id": "process-paraphrase",
+          "kind": "paraphrase",
+          "rank": null,
+          "negative_with_candidates": false,
+          "sources": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4257-4263",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4270-4275",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4276-4280"
+          ],
+          "matches": [
+            "terms",
+            "terms",
+            "terms"
+          ],
+          "page_bytes": 2580,
+          "seconds": 0.713,
+          "following": [
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4265-4269"
+          ]
+        },
+        {
+          "id": "process-absent",
+          "kind": "absent",
+          "rank": null,
+          "negative_with_candidates": true,
+          "sources": [
+            "multiprocess_framework/modules/process_module/README.md:7-9",
+            "multiprocess_framework/modules/process_module/ARCHITECTURE.md:292-305",
+            "multiprocess_framework/modules/process_module/DECISIONS.md:4590-4599"
+          ],
+          "matches": [
+            "terms",
+            "semantic_candidate",
+            "terms"
+          ],
+          "page_bytes": 2036,
+          "seconds": 0.756,
+          "following": [
+            "multiprocess_framework/modules/process_module/README.md:11-15"
+          ]
+        }
+      ]
+    }
+  ]
+}
