@@ -9,6 +9,7 @@ import time
 
 from Services.device_hub.kinds import validate_operation_bindings
 from Services.device_hub.operation_gate import OperationGate
+from .clearance import Clearance
 
 
 class OperationPublisher:
@@ -37,16 +38,26 @@ class OperationPublisher:
         self._driver = None
         # Участник запуска остаётся обязательным и после обрыва, отзыва или замены в реестре.
         self._participant = None
+        self.audit = None
+        self.reconfirm_stop = None
+        self._await_connection = False
+        self._clearance = None
         self._paused = False
         self._closed = False
         self._generation = 0
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._until = 0.0
+        self._migration = ""
+        self._await_arm = ""
 
     def stop(self, *, permanent=False):
         with self._lock:
             self._closed |= permanent
+            self._await_connection = False
+            self._clearance = None
+            self._migration = ""
+            self._await_arm = ""
             self._paused = True
             self._generation += 1
             self._gate.close()
@@ -54,12 +65,104 @@ class OperationPublisher:
                 self._driver.close_operations("operation.shutdown" if permanent else "operation.pause")
         self._wake.set()
 
+    def pause_migration(self, change_id):
+        """Локальный запрет после опустошения, без очистки очереди, сброса epoch и замены издателя."""
+        with self._lock:
+            driver = self._driver
+            if (
+                self._closed
+                or self._paused
+                or not change_id
+                or self._migration
+                or driver is None
+                or self._participant is not driver
+                or not self._gate.valid(time.time())
+            ):
+                return False
+            writer = driver.operations
+            with writer.lock:
+                if not writer.current or not writer.ledger.drained() or not writer.ledger.draining:
+                    return False
+                writer.close("operation.migration")
+            self._migration = change_id
+            self._participant = None
+            self._generation += 1
+            self._gate.close()
+            self._paused = True
+        self._wake.set()
+        return True
+
+    def rebind(self, change, driver):
+        """Подтвердить только штатную замену. Старое чтение IPC не откроет новый экземпляр."""
+        with self._lock:
+            if (
+                self._closed
+                or not self._paused
+                or self._participant is not None
+                or (self._driver is not change.previous and self._driver is not driver)
+                or change.subject != self.route["subject"]
+                or self._manager.get_driver(change.subject) is not driver
+                or driver.operations.ledger is not change.previous.operations.ledger
+            ):
+                return False
+            self._driver = driver
+            # Нужна свежая публикация пустого уровня уже на новом соединении.
+            self._gate.close()
+            self._generation += 1
+        self._wake.set()
+        return True
+
+    def _empty_level(self, change_id):
+        gate = self._gate
+        return bool(
+            change_id
+            and self._migration == change_id
+            and not gate.blocked
+            and not gate.arm
+            and not gate.token
+            and 0 <= time.time() - gate.seen_at <= 0.4
+        )
+
+    def migration_ready(self, change_id):
+        with self._lock:
+            return self._empty_level(change_id)
+
+    def resume_migration(self, change_id):
+        with self._lock:
+            if not self._empty_level(change_id):
+                return False
+            # До нового arm раскладка по-прежнему проверяет пустое окно именно этой смены.
+            self._await_arm = change_id
+            self._migration = ""
+            self._paused = False
+            self._generation += 1
+        self._wake.set()
+        return True
+
     def resume(self):
         with self._lock:
-            if self._paused and not self._closed and self._participant is None:
+            self._clearance = None
+            if self._paused and not self._closed and self._participant is None and not self._migration:
                 self._generation += 1
                 self._paused = False
         self._wake.set()
+
+    def confirm_group(self, drivers, results, deadline):
+        with self._lock:
+            if self._paused and not self._closed and self._participant is None and time.monotonic() <= deadline:
+                self._clearance = Clearance.stopped(drivers, results, self.audit)
+                results = Clearance.group_results(drivers, results)
+                self._await_connection = bool(
+                    self._clearance is None
+                    and set(drivers) == set(results)
+                    and any(
+                        r.get("status") == "skipped" and r.get("reason") == "not_connected" for r in results.values()
+                    )
+                    and all(
+                        r.get("status") == "ok" or (r.get("status") == "skipped" and r.get("reason") == "not_connected")
+                        for r in results.values()
+                    )
+                )
 
     def confirm_pause(self, result, deadline):
         """Проверить того же исполнителя. Физическое прекращение движения проверяется отдельно."""
@@ -153,9 +256,84 @@ class OperationPublisher:
             if driver is None:
                 return
             now = time.time()
+            binding = ""
+            if (
+                self._paused
+                and not self._migration
+                and isinstance(value, list)
+                and len(value) == 1
+                and isinstance(value[0], dict)
+                and type(value[0].get("recovery_binding")) is str
+                and value[0]["recovery_binding"]
+                and not self._closed
+            ):
+                candidate = OperationGate()
+                candidate.observe(value, now, paused=True)
+                if candidate.owner and not candidate.blocked:
+                    binding = value[0]["recovery_binding"]
+                    if gate.owner and candidate.owner != gate.owner and driver.operations_quiescent():
+                        # Никакой выдачи новому владельцу до подтверждения площадки.
+                        with driver.operations.lock:
+                            if driver.operations.current:
+                                driver.operations.ledger.hold("operation.owner_changed")
+                        self._gate = gate = candidate
             self._sync_admission(driver, connected, value, now)
             if not gate.owner:
                 return
+            proof = self._clearance
+            reconfirm = (
+                binding
+                and not proof
+                and self.reconfirm_stop
+                and self._await_connection
+                and self._participant is None
+                and not gate.blocked
+                and gate.rev == value[0].get("rev")
+            )
+            request = None
+            if (
+                proof
+                and self._paused
+                and not self._migration
+                and not gate.blocked
+                and value
+                and gate.rev == value[0].get("rev")
+                and gate.owner == value[0].get("owner")
+                and not gate.arm
+                and not gate.token
+                and 0 <= now - gate.seen_at <= 0.4
+            ):
+                request = value[0].get("clearance")
+        evidence = {}
+        if reconfirm:
+            group = self.reconfirm_stop()
+            if group:
+                drivers, results, deadline = group
+                with self._lock:
+                    if generation != self._generation or not self._paused or self._closed:
+                        return
+                    self._await_connection = False
+                    if time.monotonic() <= deadline and drivers.get(self.route["subject"]) is driver:
+                        self._clearance = Clearance.stopped(drivers, results, self.audit)
+        if proof and isinstance(request, dict) and request.get("probe") and request.get("owner") == gate.owner:
+            try:
+                sample = proof.sample(self, request, driver)
+                with self._lock:
+                    if (
+                        generation == self._generation
+                        and self._clearance is proof
+                        and time.time() - gate.seen_at <= 0.4
+                    ):
+                        evidence = proof.finish_locked(self, driver, request, sample)
+            except Exception as exc:
+                proof.offer = None
+                self._ctx.health.report_error(exc, context="device_hub.clearance", device_id=self.route["subject"])
+        elif proof:
+            proof.offer = None
+        with self._lock:
+            if self._closed or generation != self._generation:
+                return
+            now = time.time()
             snapshot = driver.operation_snapshot(now)
             if snapshot is None:
                 raise RuntimeError("Устройство не объявило отложенные операции")
@@ -163,6 +341,13 @@ class OperationPublisher:
             header = snapshot[0]
             # Пустая очередь на отключённом драйвере ещё не подтверждает границу паузы.
             header["pause_ready"] = not gate.blocked and not gate.arm and self._participant is None
+            if binding and not gate.blocked:
+                header["recovery_binding"] = binding
+            header.update(evidence)
+            if gate.arm:
+                self._await_arm = ""
+            if self._migration or self._await_arm:
+                header.update(migration_id=self._migration or self._await_arm, migration_phase="paused")
             if not gate.accepting:
                 header.update(owner=gate.owner, arm=gate.arm, run_token=gate.token, accepting=False)
             if self._manager.get_driver(self.route["subject"]) is not driver:

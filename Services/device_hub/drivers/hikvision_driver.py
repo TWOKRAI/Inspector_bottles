@@ -66,7 +66,7 @@ class HikvisionDriver(BaseDeviceDriver):
 
     def connect(self) -> bool:
         """Открыть камеру по serial."""
-        if not self._sdk_available:
+        if not self._sdk_available or not self.matches_identity(self.entry.params):
             self._last_quality = "bad"
             return False
         try:
@@ -74,7 +74,9 @@ class HikvisionDriver(BaseDeviceDriver):
 
             if self._camera is None:
                 self._camera = HikvisionCamera()
-            self._camera.open(self._serial)
+            if not self._camera.open(serial=self._serial):
+                self._last_quality = "bad"
+                return False
             self._last_quality = "good"
             return True
         except Exception:
@@ -128,11 +130,19 @@ class HikvisionDriver(BaseDeviceDriver):
             "devices": [{"serial": d.serial_number, "model": d.model_name, "ip": d.ip_address} for d in devices],
         }
 
+    def matches_identity(self, params: dict) -> bool:
+        return bool(
+            isinstance(self._serial, str)
+            and self._serial.strip()
+            and self._serial == self.entry.params.get("serial") == params.get("serial")
+        )
+
     def _op_open(self, args: dict) -> dict:
         serial = args.get("serial", self._serial)
         if not serial:
             return {"status": "error", "message": "не указан serial"}
-        self._serial = serial
+        if not self.matches_identity({"serial": serial}):
+            return {"status": "error", "message": "Серийный номер не совпадает с реестром"}
         ok = self.connect()
         return {"status": "ok" if ok else "error"}
 

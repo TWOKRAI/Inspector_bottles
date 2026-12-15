@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from unittest.mock import MagicMock
 
 import pytest
@@ -387,6 +388,63 @@ class TestPlannerProtectedConflictsB2:
             current_provider=lambda: set(),
             protected_config_provider=lambda name: live_configs.get(name),
         )
+
+    def test_protected_device_metadata_and_plugin_settings_are_distinct(self):
+        def config(origin, port):
+            return {
+                "config": {
+                    "plugins": [{"plugin_name": "device_hub", "config": {"recipe_origin": origin, "port": port}}]
+                }
+            }
+
+        desired = {"station": config("recipe:B", 1234)}
+        planner = self._make_planner_with_live(desired, {"station"}, {"station": config("recipe:A", 1234)})
+        planner.commands({"has_changes": True}, {})
+        assert planner.last_protected_conflicts == ["station"]
+        assert planner.last_device_settings_only == {"station"}
+        desired["station"] = config("recipe:B", 9999)
+        planner.commands({"has_changes": True}, {})
+        assert planner.last_protected_conflicts == ["station"]
+        assert not planner.last_device_settings_only
+
+    @pytest.mark.parametrize("change", ["settings", "sender", "address", "removed", "scalar", "endpoint", "hub"])
+    def test_protected_route_cannot_outlive_its_owner(self, change):
+        routes = [dict(subject=name, sender=f"owner_{name}", execution=f"state.{name}") for name in ("a", "b")]
+        hub = dict(plugin_name="device_hub", config=dict(operation_routes=routes, recipe_devices=[]))
+        live = {
+            "station": dict(protected=True, config=dict(plugins=[hub])),
+            "owner_a": dict(config=dict(rate=1)),
+            "owner_b": dict(config=dict(rate=2)),
+            "observer": dict(config=dict(rate=3)),
+        }
+        desired = deepcopy(live)
+        settings = desired["station"]["config"]["plugins"][0]["config"]
+        settings["recipe_devices"] = [{"id": "a"}, {"id": "b"}]
+        if change == "sender":
+            settings["operation_routes"][0]["sender"] = "observer"
+        elif change == "address":
+            settings["operation_routes"][1]["execution"] = "state.wrong"
+        elif change == "removed":
+            del desired["owner_a"]
+        elif change == "scalar":
+            desired["owner_a"]["config"]["rate"] = True
+        elif change == "endpoint":
+            desired["owner_b"]["config"]["rate"] = 2.0
+        elif change == "hub":
+            del desired["station"]
+        planner = FullReplacePlanner(
+            proc_dicts_fn=lambda _: desired,
+            protected_provider=lambda: {"station"},
+            current_provider=lambda: set(live) - {"station"},
+            protected_config_provider=live.get,
+        )
+        if change != "settings":
+            with pytest.raises(BlueprintInvalid, match="перезапуск"):
+                planner.commands({"has_changes": True}, {})
+        else:
+            commands = planner.commands({"has_changes": True}, {})
+            assert commands[0] == {"cmd": "process.stop_all", "process_names": ["observer"]}
+            assert [cmd["process_name"] for cmd in commands[1:]] == ["observer"] * 4
 
     def test_divergent_protected_config_recorded(self) -> None:
         """protected 'devices' с ИНЫМ конфигом в новом рецепте → конфликт зафиксирован."""

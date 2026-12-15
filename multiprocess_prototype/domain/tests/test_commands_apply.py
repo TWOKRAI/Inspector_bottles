@@ -752,6 +752,24 @@ def test_activate_recipe_ok() -> None:
     assert events[1].slug == "demo"
 
 
+def test_activate_recipe_respects_checked_revision() -> None:
+    recipe = Recipe(
+        meta=RecipeMeta(name="demo", created_at="2026-01-01T00:00:00"),
+        blueprint=Topology(processes=(Process(process_name="r_proc"),)),
+    )
+    store = FakeRecipeStore({"demo": recipe})
+    project = _empty_project()
+    context = ApplyContext(recipes=store)
+    rev = store.read_canonical("demo")[1]
+    command = ActivateRecipe("demo", expected_rev=rev)
+    _, events = project.apply(command, catalogs=context)
+    assert events[-1].recipe_rev == rev
+    store.delete("demo")
+    store.write("demo", recipe)
+    with pytest.raises(DomainError):
+        project.apply(command, catalogs=context)
+
+
 def test_activate_recipe_no_store_raises() -> None:
     """Активация рецепта без RecipeStore вызывает DomainError."""
     project = _empty_project()

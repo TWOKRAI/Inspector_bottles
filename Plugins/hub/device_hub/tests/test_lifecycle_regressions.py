@@ -204,11 +204,15 @@ class TestRecipeDevicesAutoConnect:
         plugin, ctx = _make_plugin(tmp_path, recipe_devices=recipe)
 
         # Проверяем что robot_recipe в connect-очереди
-        queued_ops: list[tuple[str, str]] = []
+        queued_ops: list[tuple[str, str, int]] = []
         while not plugin._conn_queue.empty():
             queued_ops.append(plugin._conn_queue.get_nowait())
 
-        ids_to_connect = [dev_id for op, dev_id in queued_ops if op == "connect"]
+        ids_to_connect = [
+            dev_id
+            for op, dev_id, gen in queued_ops
+            if op == "connect" and gen == plugin._manager.route_generation(dev_id)
+        ]
         assert "robot_recipe" in ids_to_connect
         # НР-1: desired=True проставлено для recipe-устройств
         assert plugin._desired_connected.get("robot_recipe") is True
@@ -226,11 +230,15 @@ class TestRecipeDevicesAutoConnect:
         ]
         plugin, ctx = _make_plugin(tmp_path, recipe_devices=recipe)
 
-        queued_ops: list[tuple[str, str]] = []
+        queued_ops: list[tuple[str, str, int]] = []
         while not plugin._conn_queue.empty():
             queued_ops.append(plugin._conn_queue.get_nowait())
 
-        ids_to_connect = [dev_id for op, dev_id in queued_ops if op == "connect"]
+        ids_to_connect = [
+            dev_id
+            for op, dev_id, gen in queued_ops
+            if op == "connect" and gen == plugin._manager.route_generation(dev_id)
+        ]
         assert "vfd_r" in ids_to_connect
 
 

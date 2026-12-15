@@ -2632,7 +2632,9 @@ class ProcessManagerProcess(ProcessModule):
             # описывать то, что на самом деле крутится.
             self._retarget_recipe_address(previous)
             raise
-        if not result.get("success"):
+        # После подтверждённого switch прикладная фаза может потребовать сверки.
+        # Адрес остаётся у реально применённой топологии вплоть до её собственного отката.
+        if not result.get("success") and result.get("topology_applied") is not True:
             self._retarget_recipe_address(previous)
         return result
 

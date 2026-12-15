@@ -7,7 +7,7 @@ __all__ = ["OperationAudit"]
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from multiprocess_framework.modules.process_module.health.codes import is_valid_code
 from Services.device_hub.spi import OperationReceipt
@@ -55,6 +55,7 @@ class _Entry:
     reported: bool = False
     request_id: str = ""
     synchronous: bool = False
+    confirm: Callable | None = None
 
 
 class OperationAudit:
@@ -66,6 +67,7 @@ class OperationAudit:
         self.ctx = ctx
         self._lock = threading.Lock()
         self._pending: dict[OperationReceipt, _Entry] = {}
+        self._finishing = 0
         self._closing = False
         self.errors = 0
         self._boot_cache = (None, "")
@@ -291,7 +293,7 @@ class OperationAudit:
         entry.seq = self._record(entry, "admit", data=details)
         return entry
 
-    def run(self, driver, spec, args, envelope, call):
+    def run(self, driver, spec, args, envelope, call, *, before_issue=None):
         key = args[spec.result_key]
         subject = driver.entry.id
         self.drain()
@@ -300,7 +302,17 @@ class OperationAudit:
                 if receipt.prior.get("duplicate"):
                     return receipt.prior
                 return self.refuse(subject, spec.name, key, envelope, receipt.prior)
+            try:
+                confirm = before_issue(driver, spec, args) if before_issue else None
+            except Exception:  # no-health: необратимый запрет выдачи и явный ответ владельцу
+                ledger = driver.operations.ledger
+                with ledger.lock:
+                    ledger.hold("operation.checkpoint")
+                return dict(
+                    status="error", stage="unknown", reason_code="operation.checkpoint", **{spec.result_key: key}
+                )
             entry = self._admit(driver, spec, args, envelope)
+            entry.confirm = confirm
             # Драйвер может завершить операцию или остановиться до возврата из call.
             # Право записать исход получает только тот, кто забрал квитанцию.
             with self._lock:
@@ -317,13 +329,25 @@ class OperationAudit:
             reply = dict(reply, **{spec.result_key: key})
             with self._lock:
                 owned = self._pending.pop(receipt, None)
-            if closing or owned is not None:
-                self._finish(entry, reply)
+                finishing = closing or owned is not None
+                if finishing:
+                    self._finishing += 1
+            if finishing:
+                try:
+                    self._finish(entry, reply)
+                finally:
+                    with self._lock:
+                        self._finishing -= 1
         else:
             self.drain()
         return self._reply(entry, reply)
 
     def _finish(self, entry, record):
+        if entry.confirm:
+            try:
+                entry.confirm(record)
+            except Exception as exc:
+                self._failed(entry, f"checkpoint: {exc}")
         stage = record["stage"]
         data = {"stage": stage}
         if "cmd_seq" in record:
@@ -339,6 +363,21 @@ class OperationAudit:
             data=data,
         )
 
+    def idle(self):
+        with self._lock:
+            return not self._pending and not self._finishing and not self._closing
+
+    def record_clearance(self, subject, recovery_id, reason):
+        # Записывается факт подтверждения оператором. Исполнение сверки подтверждает только ledger.
+        entry = self._entry(
+            subject, "confirm_clearance", recovery_id, {"origin": "operator", "request_id": recovery_id}
+        )
+        entry.seq = self._record(entry, "admit", data={"previous_reason": reason})
+        return bool(
+            entry.seq
+            and self._record(entry, "outcome", ref_seq=entry.seq, outcome="done", data={"stage": "clearance_confirmed"})
+        )
+
     def drain(self, *, closing=False):
         with self._lock:
             if closing:
@@ -346,5 +385,10 @@ class OperationAudit:
             ready = [
                 (self._pending.pop(r), r.terminal) for r in tuple(self._pending) if r.terminal is not None or closing
             ]
-        for entry, terminal in ready:
-            self._finish(entry, terminal or dict(stage="unknown", reason_code="hub.closed"))
+            self._finishing += len(ready)
+        try:
+            for entry, terminal in ready:
+                self._finish(entry, terminal or dict(stage="unknown", reason_code="hub.closed"))
+        finally:
+            with self._lock:
+                self._finishing -= len(ready)

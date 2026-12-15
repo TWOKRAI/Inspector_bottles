@@ -12,8 +12,13 @@
 
 from __future__ import annotations
 
+import math
+import os
 import threading
 import time
+from uuid import uuid4
+
+from multiprocess_framework.modules.message_module import build_system_command_message
 
 from multiprocess_framework.modules.process_module.plugins import (
     ExecutionMode,
@@ -27,10 +32,33 @@ from multiprocess_framework.modules.process_module.plugins import (
 from . import geometry
 from .assembler import Slot, WordAssembler
 from .registers import WordLayoutRegisters
-from .outcomes import JobProgress
+from .outcomes import JOB_CODES, JobProgress
 
 # Период публикации прогресса в state, сек.
 _PUBLISH_PERIOD_S = 1.0
+
+
+def _permits_release(plan, key, revision, subject, owner, address) -> bool:
+    """Подтвердить разрешение именно для этого владельца и живого поколения."""
+    if not isinstance(plan, dict) or plan.get("release_authorized") is not True:
+        return False
+    expected = dict(phase="release", decision="commit", change_id=key, revision=revision)
+    if any(plan.get(field) != value for field, value in expected.items()):
+        return False
+    try:
+        pid = plan["generations"][address]["pid"]
+        deadline = plan["deadline"]
+        return (
+            plan["owners"][subject] == owner
+            and plan["routes"][subject] == address
+            and type(pid) is int
+            and pid == os.getpid()
+            and type(deadline) in (int, float)
+            and math.isfinite(deadline)
+            and time.monotonic() < deadline
+        )
+    except (KeyError, TypeError, OverflowError):
+        return False
 
 
 def _fmt1(v: float) -> str:
@@ -52,6 +80,8 @@ class WordLayoutPlugin(ProcessModulePlugin):
     """predictions → потоковый жадный матчинг → robot_job по слотам слова."""
 
     name = "word_layout"
+    _RESULT_WORKER = "layout_results"
+    ipc_cleanup_workers = (_RESULT_WORKER,)
     category = "processing"
     thread_safe = False
 
@@ -73,6 +103,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
         Port(name="return_trigger", dtype="any", optional=True, description="Сигнал «вернуть всё на ленту» (пульт)"),
     ]
     outputs = [
+        Port(name="return_intent", dtype="dict", optional=True, description="Фронт возврата с исходными позами"),
         Port(name="robot_job", dtype="dict", optional=True, description="Поза укладки {pick_*, place_*, e_capture}"),
         Port(
             name="robot_return_jobs",
@@ -101,7 +132,15 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._reg: WordLayoutRegisters = self._init_register(ctx)
         self._state_proxy = ctx.state_proxy
         self._lock = threading.Lock()
-        self._progress = JobProgress(self._reg.device_id)
+        self._reading_results = False
+        self._progress = JobProgress(
+            self._reg.device_id,
+            {
+                "enqueue_job": (self._reg.placement_queue_timeout_s, self._reg.placement_outcome_timeout_s),
+                "return_job": (self._reg.return_queue_timeout_s, self._reg.return_outcome_timeout_s),
+            },
+        )
+        self._release = None
         self._route = ctx.config.get("operation_route", {})
         self._reported_fault = False
         self._dirty = False
@@ -111,6 +150,11 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._unconfirmed: set[str] = set()
 
         self._assembler: WordAssembler | None = None
+        self._requested_sig = None
+        self._needs_clearance = False
+        self._recovery_id = ""
+        self._recovery_version = None
+        self._blocked_trigger = False
         self._sig: tuple | None = None  # подпись (слово+геометрия) — пересборка при смене
         # Одно хранилище слова — регистр target_word. Слово с порта пишется в него же;
         # действует последнее пришедшее (оператор или порт). _own_word — слово, которое
@@ -137,6 +181,8 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._logged_skip_key: tuple | None = None
         # Возврат: фронт сигнала «вернуть на ленту» (срабатывает раз на нажатие).
         self._return_armed = True
+        self._return_id = 0
+        self._return_intent = None
         # Once-флаг предупреждения «нет калибровки/pick» (не флудить лог).
         self._warned_no_pick = False
         self._last_publish = time.monotonic()
@@ -149,7 +195,10 @@ class WordLayoutPlugin(ProcessModulePlugin):
 
     def start(self, ctx: PluginContext) -> None:
         ctx.worker_manager.create_worker(
-            "layout_results", self._result_loop, ThreadConfig(execution_mode=ExecutionMode.LOOP), auto_start=True
+            self._RESULT_WORKER,
+            self._result_loop,
+            ThreadConfig(execution_mode=ExecutionMode.LOOP),
+            auto_start=True,
         )
 
     def _result_loop(self, stop_event, pause_event) -> None:
@@ -194,8 +243,8 @@ class WordLayoutPlugin(ProcessModulePlugin):
             self._read_results(stop_event, paths, self._route.get("owner", f"{prefix}.word_layout.owner"))
         except Exception as exc:
             with self._lock:
-                self._progress.block("window.unavailable")
-                self._dirty = True
+                self._progress.reader_failed(self._assembler, "window.unavailable")
+                self._sync_progress()
             self._report_fault(exc)
         finally:
             with self._lock:
@@ -208,26 +257,56 @@ class WordLayoutPlugin(ProcessModulePlugin):
         proxy = self._state_proxy
         while not stop_event.is_set() and not self._closed:
             self._wake.clear()
-            next_tick = time.monotonic() + 0.2
-            for role, path in paths.items():
-                if self._closed or stop_event.is_set():
-                    return
-                value = proxy.get(path, None, refresh=True, timeout=0.08)
-                with self._lock:
+            with self._lock:
+                self._reading_results = True
+                next_tick = time.monotonic() + 0.2
+            try:
+                for role, path in paths.items():
                     if self._closed or stop_event.is_set():
                         return
-                    changed = self._progress.source_changed(role)
-                if value is not None or changed:
-                    self.receive_outcomes(role, value)
+                    value = proxy.get(path, None, refresh=True, timeout=0.08)
+                    with self._lock:
+                        if self._closed or stop_event.is_set():
+                            return
+                        changed = self._progress.source_changed(role)
+                    if value is not None or changed:
+                        self.receive_outcomes(role, value)
+            finally:
+                with self._lock:
+                    self._reading_results = False
+                    self._expire_pending()
+                    if not self._closed and not stop_event.is_set():
+                        self._refresh_request()
+                        self._refresh_clearance()
+            self._observe_release()
             with self._lock:
                 if self._closed or stop_event.is_set():
                     return
-                if self._progress.expire(self._assembler, time.monotonic()):
+                pending = len(self._progress.pending)
+                level = self._progress.level(time.time(), self._assembler)
+                if pending != len(self._progress.pending):
                     self._sync_progress()
-                level = self._progress.level(time.time())
             proxy.set(owner_path, level)
             self._publish_state()
             self._wake.wait(max(0.0, next_tick - time.monotonic()))
+
+    def _observe_release(self):
+        """После местного подтверждения все владельцы читают одно решение, без повторной выдачи."""
+        with self._lock:
+            pending = self._progress.migration
+            if not pending or pending.phase != "committed" or not pending.revision or self._closed:
+                return
+            key, subject, owner = pending.change_id, self._progress.subject, self._progress.owner
+        ctx = self._ctx
+        msg = build_system_command_message({"cmd": "device_change.get", "change_id": key}, sender=ctx.process_name)
+        try:
+            reply = ctx.router_manager.request(msg, timeout=0.08)
+        except (OSError, EOFError, RuntimeError):
+            # Потеря связи сохраняет запрет выдачи. Пульс и наблюдение исходов продолжаются.
+            return
+        plan = reply.get("result") if isinstance(reply, dict) and reply.get("success") is True else None
+        if ctx.run_requested and _permits_release(plan, key, pending.revision, subject, owner, ctx.process_name):
+            self.commit_migration(key)
 
     def _unsubscribe_results(self, proxy) -> None:
         # Повторяется только снятие того же id, в пределах общего срока закрытия.
@@ -257,12 +336,17 @@ class WordLayoutPlugin(ProcessModulePlugin):
         with self._lock:
             p = self._progress
             if p.fault:
+                reason = p.fault_detail or p.fault
+                if p.condition_code in JOB_CODES:
+                    reason = f"{JOB_CODES[p.condition_code]} ({p.fault})"
+                    if p.fault_detail:
+                        reason += f" — {p.fault_detail}"
                 return [
                     dict(
                         severity="failure",
                         subject=p.subject,
-                        code=p.fault,
-                        reason=f"Раскладка остановлена: {p.fault} {p.fault_job}".strip(),
+                        code=p.condition_code,
+                        reason=f"Раскладка остановлена: {reason} {p.fault_job}".strip(),
                     )
                 ]
             if self._route and p.paused and not p.can_start(time.time()):
@@ -280,28 +364,194 @@ class WordLayoutPlugin(ProcessModulePlugin):
         super().pause(ctx)
         with self._lock:
             self._progress.pause()
+            self._cancel_intent()
+            self._release = None
         self._wake.set()
 
     def resume(self, ctx: PluginContext) -> None:
         super().resume(ctx)
         with self._lock:
+            if self._progress.clearance:
+                self._progress.block("operation.interrupted")
+            self._invalidate_clearance()
             self._progress.resume(time.time())
         self._wake.set()
+
+    def _expire_pending(self) -> bool:
+        """Под общим замком. До конца чтения не обгонять финал из текущего такта."""
+        now = time.monotonic()
+        if self._reading_results:
+            return any(now >= p.deadline for p in self._progress.pending.values())
+        if self._progress.expire(self._assembler, now):
+            self._sync_progress()
+        return False
+
+    def begin_migration(self, change_id: str) -> dict | None:
+        """Локальный вызов стенда, без внешнего обработчика команды."""
+        with self._lock:
+            if self._closed or self._return_intent or self._route.get("subject") != self._progress.subject:
+                return None
+            if self._expire_pending():
+                return None
+            request = self._progress.begin_migration(change_id, time.time())
+        self._wake.set()
+        return request
+
+    def migration_status(self, change_id: str) -> dict:
+        with self._lock:
+            self._expire_pending()
+            return self._progress.migration_status(change_id, time.time())
+
+    def _advance_migration(self, change_id: str, phase: str, *, revision: str = "") -> bool:
+        with self._lock:
+            pending = self._progress.migration
+            changed = not self._closed and self._progress.advance_migration(
+                change_id, phase, time.time(), revision=revision
+            )
+            if changed and phase == "committed" and pending and pending.revision:
+                self._release = (change_id, pending.revision, self._progress.arm)
+        if changed:
+            self._wake.set()
+        return changed
+
+    def pause_migration(self, change_id: str) -> bool:
+        return self._advance_migration(change_id, "paused")
+
+    def resume_migration(self, change_id: str) -> bool:
+        return self._advance_migration(change_id, "rearming")
+
+    def seal_migration(self, change_id: str, revision: str = "") -> bool:
+        """Подтвердить готовность к общему открытию, сохранив запрет выдачи."""
+        return self._advance_migration(change_id, "sealed", revision=revision)
+
+    def commit_migration(self, change_id: str) -> bool:
+        return self._advance_migration(change_id, "committed")
 
     def receive_outcomes(self, role: str, value: list | None) -> None:
         with self._lock:
             if self._closed:
                 return
-            before = len(self._progress.pending), self._progress.last_outcome
-            self._progress.expire(self._assembler, time.monotonic())
+            progress = self._progress
+            before = len(progress.pending), progress.last_outcome, progress.late_outcome_rev
+            # Оба окна текущего такта разбираются до проверки сроков, наступивших за время чтения.
+            self._expire_pending()
+            # Сначала заметить ввод оператора, затем применить факт по старому ключу.
+            self._refresh_request()
+            occupied = self._assembler.filled_count if self._assembler else 0
             self._progress.receive(role, value, self._assembler, time.time())
-            if self._assembler is not None and before != (len(self._progress.pending), self._progress.last_outcome):
+            self._advance_return()
+            checkpoint = self._return_intent and self._return_intent.pop("checkpoint", None)
+            if self._reg.pending_word and self._assembler and self._assembler.filled_count > occupied:
+                self._needs_clearance = True
+            self._refresh_request()
+            self._refresh_clearance()
+            if self._assembler is not None and before != (
+                len(progress.pending),
+                progress.last_outcome,
+                progress.late_outcome_rev,
+            ):
                 self._sync_progress()
+        if checkpoint:
+            release, batch = checkpoint
+            jobs = [dict(key=j["job_id"], op="return_job", result_key="job_id") for j in batch["jobs"]]
+            if self._save_reservations(release, jobs):
+                with self._lock:
+                    intent = self._return_intent
+                    if intent and intent["intent_id"] == batch["intent_id"] and not self._closed:
+                        self._progress.return_batch = batch
         self._publish_state()
+
+    def _invalidate_clearance(self):
+        if self._progress.clearance:
+            self._dirty = True
+        self._recovery_id = ""
+        self._progress.clearance = None
+        self._recovery_version = None
+
+    def _refresh_clearance(self):
+        p = self._progress
+        if (
+            self._closed
+            or not p.paused
+            or p.migration
+            or not (p.fault or self._needs_clearance)
+            or not p.idle_sources(time.time())
+            or any(p.source_changed(role) for role in p.cursors)
+        ):
+            self._invalidate_clearance()
+            return
+        version = (
+            self._reg.generation,
+            self._reg.request_id,
+            p.late_outcome_rev,
+            tuple((c.epoch, c.last) for c in p.cursors.values()),
+        )
+        if self._recovery_version != version:
+            self._invalidate_clearance()
+            self._recovery_version = version
+            p.clearance = dict(owner=p.owner, probe=uuid4().hex, transfer_epoch=p.cursors["transfer"].epoch)
+        request = p.clearance
+        execution = p.headers["execution"]
+        agreed = all(header["probe"] == request["probe"] for header in p.headers.values())
+        recovery_id = execution["recovery_id"] if agreed else ""
+        if request.get("confirm"):
+            if agreed and execution["last_recovery_id"] == request["confirm"]:
+                self._apply_clearance(request["confirm"])
+            elif execution["probe"] == request["probe"] and recovery_id != request["confirm"]:
+                self._invalidate_clearance()
+            return
+        if self._recovery_id != recovery_id:
+            self._recovery_id = recovery_id or ""
+            self._dirty = True
+
+    def _apply_clearance(self, recovery_id):
+        p = self._progress
+        self._invalidate_clearance()
+        self._cancel_intent()
+        self._needs_clearance = False
+        self._reported_fault = False
+        p.last_recovery_id = recovery_id
+        p.recovery_binding = ""
+        p.blocked = False
+        p.fault = p.fault_job = p.fault_detail = ""
+        p.conflict = []
+        p.headers.clear()
+        self._sig = None
+        self._assembler = None
+        self._ensure_assembler(self._own_word, self._word_src)
+        self._sync_progress()
 
     def cmd_reset(self, _data: dict) -> dict:
         with self._lock:
-            if self._progress.blocked or (self._assembler is not None and self._assembler.busy):
+            if _data.get("recovery_id") or "cleared" in _data:
+                self._refresh_request()
+                self._refresh_clearance()
+                p = self._progress
+                if (
+                    not self._recovery_id
+                    or not p.clearance
+                    or not p.paused
+                    or p.clearance.get("confirm")
+                    or _data.get("cleared") is not True
+                    or _data.get("owner") != p.owner
+                    or _data.get("recovery_id") != self._recovery_id
+                    or type(_data.get("generation")) is not int
+                    or _data["generation"] != self._reg.generation
+                    or type(_data.get("request_id")) is not int
+                    or _data["request_id"] != self._reg.request_id
+                ):
+                    return {"status": "error", "message": "Нет актуального подтверждения остановки и очистки"}
+                p.clearance["confirm"] = self._recovery_id
+                self._recovery_id = ""
+                self._dirty = True
+                self._wake.set()
+                return {"status": "pending", "recovery_id": p.clearance["confirm"]}
+            if (
+                self._progress.migration
+                or self._progress.blocked
+                or self._needs_clearance
+                or (self._assembler is not None and self._assembler.busy)
+            ):
                 return {"status": "error", "message": "есть незакрытые задания"}
             result = self._reset()
         self._publish_state()
@@ -328,29 +578,102 @@ class WordLayoutPlugin(ProcessModulePlugin):
     def process(self, items: list[dict]) -> list[dict]:
         out: list[dict] = []
         with self._lock:
-            if self._progress.expire(self._assembler, time.monotonic()):
-                self._sync_progress()
+            waiting = self._expire_pending()
+            release = self._release
+            before = set(self._progress.pending) if release else set()
             for item in items:
-                out.append(self._handle_item(item))
+                if waiting:
+                    self._note_skip_guarded(item, "ожидание исхода задания")
+                    out.append(item)
+                else:
+                    out.append(self._handle_item(item))
+            if release:
+                jobs = [
+                    dict(key=k, op=p.op, result_key="job_id")
+                    for k, p in self._progress.pending.items()
+                    if k not in before
+                ]
             now = time.monotonic()
             if now - self._last_publish >= _PUBLISH_PERIOD_S:
                 self._dirty = True
                 self._last_publish = now
+        if release and jobs and not self._save_reservations(release, jobs):
+            out = []
         self._publish_state()
         return out
 
+    def _save_reservations(self, release, jobs):
+        """Весь пакет остаётся у владельца до ответа PM. Во время IPC пульс продолжает идти."""
+        key, revision, arm = release
+        ctx, progress = self._ctx, self._progress
+        request = dict(
+            cmd="device_change.operation",
+            step="reserve",
+            change_id=key,
+            revision=revision,
+            owner=progress.owner,
+            arm=arm,
+            subject=progress.subject,
+            items=jobs,
+        )
+        try:
+            msg = build_system_command_message(request, sender=ctx.process_name)
+            reply = ctx.router_manager.request(msg, timeout=0.4)
+            result = reply.get("result") if reply.get("success") is True else None
+        except Exception:  # no-health: блокировка маршрута публикуется через JobProgress
+            result = None
+        with self._lock:
+            if (
+                self._release == release
+                and progress.arm == arm
+                and ctx.run_requested
+                and not self._closed
+                and progress.can_forward(time.time(), {job["key"] for job in jobs})
+                and isinstance(result, dict)
+                and result.get("status") in ("ok", "closed")
+            ):
+                if result["status"] == "closed":
+                    self._release = None
+                return True
+            progress.block("operation.checkpoint", jobs[0]["key"])
+            self._sync_progress()
+            return False
+
     def _handle_item(self, item: dict) -> dict:
         word = self._resolve_word(item)
+        if self._progress.fault:
+            self._refresh_request()
+            self._note_skip_guarded(item, f"требуется сверка ({self._progress.fault})")
+            return item
+        if self._progress.migration:
+            # Не заменять геометрию даже в промежутке между последним DONE и новым допуском.
+            return item
         if not word.strip():
             self._note_skip_guarded(item, "слово не задано")
             return item
-        if not self._ensure_assembler(word, self._word_src):
+        returning = self._reg.return_trigger_source
+        edge = bool(
+            returning and self._return_armed and item.get(returning) is not None and item.get(returning) is not False
+        )
+        if not self._ensure_assembler(word, self._word_src, return_edge=edge):
+            if (
+                self._assembler
+                and self._progress.ready(time.time())
+                and not any(s.returning for s in self._assembler.slots)
+            ):
+                result = self._maybe_return(item)
+                if result is not None:
+                    return result
+            self._skip_while_waiting(item)
             return item
         assert self._assembler is not None
 
         # ВОЗВРАТ: сигнал с пульта → вернуть ВСЕ выложенные буквы на ленту, затем сброс.
         # Проверяем ДО done-выхода — возврат возможен и после готового слова.
         if not self._progress.ready(time.time()) or any(s.returning for s in self._assembler.slots):
+            return item
+        if self._return_intent:
+            self._skip_while_waiting(item)
             return item
         ret = self._maybe_return(item)
         if ret is not None:
@@ -364,7 +687,9 @@ class WordLayoutPlugin(ProcessModulePlugin):
         # Триггер-режим: сигнал на порту взводит однократный взвод.
         if self._reg.use_trigger and self._reg.trigger_source:
             trig = item.get(self._reg.trigger_source)
-            if trig is not None and trig is not False:
+            if trig is None or trig is False:
+                self._blocked_trigger = False
+            elif not self._blocked_trigger:
                 self._trig_armed = True
 
         pred = self._top_pred(item)
@@ -435,12 +760,12 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._sync_progress()
         pick_txt = f"взять({_fmt1(pick[0])},{_fmt1(pick[1])}) → " if pick else ""
         # Строка P3 относится к назначению ячеек. На табло попадают только подтверждённые слоты.
-        assigned = sum(s.state in ("#", "r") for s in self._assembler.slots)
+        assigned = sum(s.state != "." for s in self._assembler.slots)
         self._log_disk(
             pred,
             f"ячейка {job['slot']}: {pick_txt}положить "
             f"x{_fmt1(pose['place_x_mm'])} y{_fmt1(pose['place_y_mm'])} z{_fmt1(pose['place_z_mm'])} "
-            f"r{_fmt1(pose['place_rz_deg'])}° [{assigned}/{self._reg.slots_total}]",
+            f"r{_fmt1(pose['place_rz_deg'])}° [{assigned}/{self._reg.slots_total}] job={key}",
         )
         self._logged_skip_key = self._disk_key(pred, tid)
         return {**item, self._reg.job_key: pose}
@@ -613,6 +938,8 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._return_armed = False
 
         if self._assembler.busy:
+            if not self._return_intent and not any(s.returning for s in self._assembler.slots):
+                return self._defer_return(item)
             return item
         jobs = self._build_return_jobs()
         if not jobs:
@@ -634,6 +961,81 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._sync_progress()
         return {**item, self._reg.return_jobs_key: jobs}
 
+    def _defer_return(self, item: dict) -> dict:
+        p = self._progress
+        # Ответ об отсутствии позиций действует только до следующего фронта.
+        p.return_batch = None
+        self._return_id += 1
+        candidates = [
+            dict(
+                slot=i,
+                char=s.char,
+                x_mm=s.x_mm,
+                y_mm=s.y_mm,
+                z_mm=self._sig[-1],
+                job_id=p.allocate(),
+                placement=s.job_id,
+            )
+            for i, s in enumerate(self._assembler.slots)
+            if s.state in ("#", "r")
+        ]
+        # От фронта до последнего возможного DONE по профилю укладки.
+        until = time.time() + self._reg.placement_queue_timeout_s + self._reg.placement_outcome_timeout_s
+        intent = dict(
+            owner=p.owner,
+            arm=p.arm,
+            run_token=p.token,
+            generation=self._reg.generation,
+            intent_id=self._return_id,
+            until=until,
+            candidates=candidates,
+        )
+        self._return_intent = intent
+        self._wait_for(self._reg.pending_word, "return")
+        return {**item, "return_intent": dict(intent, candidates=[dict(c) for c in candidates])}
+
+    def _cancel_intent(self) -> None:
+        self._return_intent = None
+        self._progress.return_batch = None
+        if self._reg.pending_action == "return":
+            self._wait_for("", "")
+
+    def _advance_return(self) -> None:
+        intent, p = self._return_intent, self._progress
+        if not intent:
+            return
+        if self._closed or p.blocked or p.paused or time.time() >= intent["until"]:
+            self._cancel_intent()
+            return
+        if p.pending:
+            return
+        if p.return_batch is not None:
+            self._cancel_intent()
+            return
+        if not p.ready(time.time()):
+            return
+        jobs = []
+        for c in intent["candidates"]:
+            if self._assembler.slots[c["slot"]].filled:
+                self._assembler.begin_return(c["slot"], c["job_id"])
+                p.reserve(c["job_id"], "return_job")
+                jobs.append({k: c[k] for k in ("slot", "char", "job_id")})
+        batch = {k: v for k, v in intent.items() if k != "candidates"}
+        batch.update(
+            jobs=jobs,
+            execution_epoch=p.cursors["execution"].epoch,
+            execution_last=p.cursors["execution"].last,
+            transfer_epoch=p.cursors["transfer"].epoch,
+        )
+        if not jobs:
+            self._cancel_intent()
+            p.return_batch = batch
+        elif self._release:
+            intent["checkpoint"] = (self._release, batch)
+        else:
+            p.return_batch = batch
+        self._sync_progress()
+
     def _build_return_jobs(self) -> list[dict]:
         """Позы возврата для всех заполненных слотов: координата слота + Z (откуда забрать)."""
         jobs: list[dict] = []
@@ -643,7 +1045,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
                     {
                         "x_mm": s.x_mm,
                         "y_mm": s.y_mm,
-                        "z_mm": float(self._reg.place_z_mm),
+                        "z_mm": self._sig[-1],
                         "slot": idx,
                         "char": s.char,
                     }
@@ -663,7 +1065,28 @@ class WordLayoutPlugin(ProcessModulePlugin):
         slots = [Slot(ch, x, y) for ch, (x, y) in zip(letters, positions)]
         return WordAssembler(slots), positions
 
-    def _ensure_assembler(self, word: str, src: str = "") -> bool:
+    def _skip_while_waiting(self, item: dict) -> None:
+        pred, tid = self._top_pred(item), self._disk_id(item)
+        if tid is not None:
+            self._taken_track = tid
+        elif pred is not None:
+            self._cur_label = pred["label"]
+            self._armed = False
+        self._trig_armed = False
+        if self._reg.use_trigger:
+            self._blocked_trigger = bool(item.get(self._reg.trigger_source))
+        count = len(self._progress.pending)
+        reason = f"смена слова ждёт завершения заданий ({count})" if count else "требуется освободить площадку"
+        self._note_skip_guarded(item, reason)
+
+    def _refresh_request(self) -> None:
+        changed = self._reg.target_word != self._own_word
+        if (self._assembler is not None or changed) and not self._progress.migration and not self._closed:
+            word = self._resolve_word({})
+            if word.strip():
+                self._ensure_assembler(word, self._word_src)
+
+    def _ensure_assembler(self, word: str, src: str = "", *, return_edge: bool = False) -> bool:
         """Пересобрать матчер при смене слова или геометрии линии. ``src`` — источник слова (журнал)."""
         sig = (
             _norm(word),
@@ -676,18 +1099,41 @@ class WordLayoutPlugin(ProcessModulePlugin):
             self._reg.last_y,
             self._reg.disk_radius_mm,
             self._reg.word_gap_slots,
+            float(self._reg.place_z_mm),
         )
-        if sig == self._sig:
+        if self._requested_sig != sig:
+            self._requested_sig = sig
+            self._reg.request_id += 1
+            self._dirty = True
+        if self._return_intent and not self._progress.blocked:
+            return self._wait_for(sig[0] if sig != self._sig else "", "return")
+        if sig == self._sig and not self._needs_clearance and not self._progress.blocked:
+            if self._reg.pending_action:
+                self._wait_for("", "")
             return True
-        if self._assembler is not None and self._assembler.busy:
-            return False
+        if self._assembler is not None:
+            if self._progress.blocked:
+                return self._wait_for(sig[0], "recovery")
+            occupied = self._assembler.filled_count
+            # При правке геометрии и при запросе возврата сохраняем исходные позы.
+            if not occupied:
+                self._needs_clearance = False
+            elif return_edge or sig[1:] != self._sig[1:] or any(s.returning for s in self._assembler.slots):
+                self._needs_clearance = True
+            if self._assembler.busy:
+                return self._wait_for(sig[0], "jobs")
+            if self._needs_clearance:
+                return self._wait_for(sig[0], "clearance")
+        assembler, positions = self._build_assembler(word)
         # Старые значения — ДО пересборки: нужны для строки журнала о смене слова.
         old_sig = self._sig
         old_norm = self._reg.word_norm
-        old_filled = self._reg.slots_filled
+        old_filled = self._assembler.filled_count if self._assembler else 0
         old_total = self._reg.slots_total
         self._sig = sig
-        self._assembler, positions = self._build_assembler(word)
+        self._assembler = assembler
+        self._reg.generation += 1
+        self._wait_for("", "")
         self._reg.word_norm = "".join(s.char for s in self._assembler.slots)
         self._reg.slots_total = self._assembler.total
         self._reg.slots_filled = 0
@@ -695,10 +1141,8 @@ class WordLayoutPlugin(ProcessModulePlugin):
         self._reg.done = False
         self._reg.spacing_warn = geometry.min_spacing(positions) < 2.0 * float(self._reg.disk_radius_mm)
         self._sync_progress()
-        # Новое слово — взвестись заново.
-        self._armed = True
+        # Смена слова не является новым диском.
         self._settle = 0
-        self._cur_label = ""
         # Первая сборка, смена слова (с источником) и смена геометрии — в журнал.
         if old_sig is None:
             self._ctx.log_info(f"WordLayoutPlugin: слово '{self._reg.word_norm}' (источник: {src})")
@@ -717,6 +1161,12 @@ class WordLayoutPlugin(ProcessModulePlugin):
                 f"({2.0 * self._reg.disk_radius_mm:.0f} мм), диски могут наложиться"
             )
         return True
+
+    def _wait_for(self, word: str, action: str) -> bool:
+        if (word, action) != (self._reg.pending_word, self._reg.pending_action):
+            self._reg.pending_word, self._reg.pending_action = word, action
+            self._dirty = True
+        return False
 
     def _top_pred(self, item: dict) -> dict | None:
         """Топ-1 уверенное предсказание (label/angle_deg/angle_valid) или None."""
@@ -823,6 +1273,9 @@ class WordLayoutPlugin(ProcessModulePlugin):
             self._reg.next_letter = self._assembler.next_letter
             self._reg.cells = "".join(s.state for s in self._assembler.slots)
         self._reg.last_job_outcome = self._progress.last_outcome
+        self._reg.in_flight = len(self._progress.pending)
+        self._reg.hold_reason = self._progress.fault
+        self._reg.recovery_required = bool(self._progress.fault)
         self._reg.assembled = self._mask()
         self._dirty = True
         self._last_publish = time.monotonic()
@@ -834,10 +1287,11 @@ class WordLayoutPlugin(ProcessModulePlugin):
             if fault:
                 self._reported_fault = True
                 key = self._progress.fault_job
-                self._dirty = True
+                detail = self._progress.fault_detail or fault
+                self._sync_progress()
         if fault:
             self._ctx.health.report_error(
-                cause or RuntimeError(f"Раскладка остановлена: {fault}, job={key}"),
+                cause or RuntimeError(f"Раскладка остановлена: {detail}, job={key}"),
                 context="word_layout.outcomes",
                 device_id=self._progress.subject,
                 throttle=0.0,
@@ -873,12 +1327,22 @@ class WordLayoutPlugin(ProcessModulePlugin):
     def _snapshot(self) -> dict:
         return {
             "word": self._reg.word_norm,
-            "pending_jobs": len(self._progress.pending),
+            "generation": self._reg.generation,
+            "recovery_id": self._recovery_id,
+            "last_recovery_id": self._progress.last_recovery_id,
+            "request_id": self._reg.request_id,
+            "pending_word": self._reg.pending_word,
+            "pending_action": self._reg.pending_action,
+            "pending_jobs": self._reg.in_flight,
+            "in_flight": self._reg.in_flight,
+            "hold_reason": self._reg.hold_reason,
+            "recovery_required": self._reg.recovery_required,
             "outcome_fault": self._progress.fault,
             "fault_job_id": self._progress.fault_job,
             "slots_state": self._reg.cells,
             "cells": self._reg.cells,
             "last_job_outcome": self._reg.last_job_outcome,
+            "late_outcomes": list(self._progress.late_outcomes),
             "conflicting_outcomes": list(self._progress.conflict),
             "slots_total": self._reg.slots_total,
             "slots_filled": self._reg.slots_filled,
@@ -895,6 +1359,7 @@ class WordLayoutPlugin(ProcessModulePlugin):
     def request_stop(self, ctx: PluginContext) -> None:
         with self._lock:
             self._closed = True
+            self._cancel_intent()
             self._progress.blocked = True
         self._wake.set()
 

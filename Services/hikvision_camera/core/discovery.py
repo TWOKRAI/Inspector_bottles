@@ -30,10 +30,27 @@ class DeviceInfo:
     model_name: str
     serial: str
     display_name: str
+    serial_number: str = ""
+
+    @property
+    def ip_address(self) -> str:
+        # Исторически поле serial у GigE содержит адрес сетевого интерфейса камеры.
+        return self.serial if self.device_type == "GigE" else ""
 
     def to_dict(self) -> dict:
         """Конвертация в dict (Dict at Boundary)."""
         return asdict(self)
+
+
+def hardware_serial(info: MV_CC_DEVICE_INFO) -> str:
+    """Физический идентификатор из того же снимка SDK, что и дескриптор открытия."""
+    if info.nTLayerType == MV_GIGE_DEVICE:
+        raw = info.SpecialInfo.stGigEInfo.chSerialNumber
+    elif info.nTLayerType == MV_USB_DEVICE:
+        raw = info.SpecialInfo.stUsb3VInfo.chSerialNumber
+    else:
+        return ""
+    return bytes(raw).split(b"\0", 1)[0].decode("ascii")
 
 
 def _parse_gige_device(index: int, mvcc: MV_CC_DEVICE_INFO) -> DeviceInfo:
@@ -64,6 +81,7 @@ def _parse_gige_device(index: int, mvcc: MV_CC_DEVICE_INFO) -> DeviceInfo:
     return DeviceInfo(
         index=index,
         device_type="GigE",
+        serial_number=hardware_serial(mvcc),
         user_name=user_name,
         model_name=model_name,
         serial=serial,
@@ -92,12 +110,13 @@ def _parse_usb_device(index: int, mvcc: MV_CC_DEVICE_INFO) -> DeviceInfo:
     except Exception:
         pass
 
-    serial = "".join(chr(b) for b in mvcc.SpecialInfo.stUsb3VInfo.chSerialNumber if b)
+    serial = hardware_serial(mvcc)
     display_name = f"[{index}] USB: {user_name} {model_name} ({serial})"
 
     return DeviceInfo(
         index=index,
         device_type="USB",
+        serial_number=serial,
         user_name=user_name,
         model_name=model_name,
         serial=serial,

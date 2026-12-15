@@ -345,12 +345,24 @@ def test_several_evictions_in_one_process_call_each_loud() -> None:
 def test_evicted_return_job_is_labelled_with_command_name() -> None:
     """Вытесненное задание возврата: подпись — имя команды."""
     plugin, _ctx, services = _make(maxlen=1)
-    plugin.process([{"robot_return_jobs": [{"x_mm": 1.0, "y_mm": 1.0}, {"x_mm": 2.0, "y_mm": 2.0}]}])
+    plugin.process([{"robot_return_jobs": [{"x_mm": 1.0, "y_mm": 1.0}]}])
+    plugin.process([_job("М", 1, 2.0)])
 
     _assert_loss_records(
         services, _EVICTED_CONTEXT, ["RobotIoPlugin: задание потеряно (robot_return_job): вытеснено из очереди"]
     )
     assert plugin._reg.last_dropped_job == "robot_return_job: вытеснено из очереди"
+
+
+def test_oversize_return_batch_reports_every_rejected_job():
+    plugin, _ctx, services = _make(maxlen=1)
+    plugin.process([{"robot_return_jobs": [{"x_mm": 1.0, "y_mm": 1.0}, {"x_mm": 2.0, "y_mm": 2.0}]}])
+    assert not plugin._deque and plugin._reg.jobs_dropped == 2
+    _assert_loss_records(
+        services,
+        "robot_io.forward.batch",
+        ["RobotIoPlugin: задание потеряно (robot_return_job): партия возврата отклонена"] * 2,
+    )
 
 
 def test_evicted_legacy_job_without_label_uses_command_name() -> None:

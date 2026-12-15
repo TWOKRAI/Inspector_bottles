@@ -692,7 +692,7 @@ def test_s15_supervisor_does_nothing_after_shutdown(tmp_path: Path) -> None:
 
             plugin._ensure_device_workers()
             assert not [n for n in ctx.worker_manager.workers if n.startswith("dev_")], ctx.worker_manager.workers
-            plugin._conn_queue.put(("connect", "r1"))
+            plugin._conn_queue.put(("connect", "r1", plugin._manager.route_generation("r1")))
             plugin._process_conn_queue()
             assert plugin._conn_queue.qsize() == 1, "supervisor разобрал очередь connect после shutdown"
     finally:

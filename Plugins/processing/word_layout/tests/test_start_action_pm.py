@@ -4,6 +4,7 @@
 
 __all__ = []
 
+import os
 import hashlib
 import json
 import multiprocessing
@@ -50,6 +51,18 @@ def _offline(event, data):
         socket.AF_INET6,
     }:
         raise PermissionError("Проба только в памяти")
+
+
+class ObservedLayout(base.WordLayoutPlugin):
+    """Фиксировать результат отписки у клиента до прекращения обмена."""
+
+    def _unsubscribe_results(self, proxy):
+        subscribed = sorted(self._unconfirmed)
+        super()._unsubscribe_results(proxy)
+        if subscribed:
+            directory = Path(os.environ["PAIR_PM_DIR"])
+            record = {"ids": subscribed, "pending": sorted(self._unconfirmed)}
+            (directory / "unsubscribe.json").write_text(json.dumps(record), encoding="utf-8")
 
 
 class SimHub(base.DeviceHubPlugin):
@@ -104,6 +117,7 @@ def _children(tmp_path, auto=False):
         "Plugins.processing.word_layout.plugin.WordLayoutPlugin",
         "Plugins.io.robot_io.plugin.RobotIoPlugin",
     ]
+    children["layout"]["config"]["plugins"][0]["plugin_class"] = f"{__name__}.ObservedLayout"
     dev = children["devices"]["config"]
     (hub,) = dev["plugins"]
     assert hub["plugin_class"] == "Plugins.hub.device_hub.plugin.DeviceHubPlugin"
@@ -188,6 +202,8 @@ def _line(tmp_path, monkeypatch, auto=False):
         assert wait(lambda: not (set(threading.enumerate()) - before), 3)
         assert not forced, forced
         assert stopped and subscriptions_closed, (initial, final)
+        cleanup = json.loads((tmp_path / "unsubscribe.json").read_text(encoding="utf-8"))
+        assert len(set(cleanup["ids"])) == 2 and cleanup["pending"] == [], cleanup
 
 
 def _servo(tmp_path):

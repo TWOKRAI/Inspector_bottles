@@ -51,10 +51,10 @@ class TestIntegrationSmoke:
         )
         assert result["status"] == "ok"
 
-        # 2. Connect (синхронно через менеджер для теста, не через очередь)
+        # 2. Connect через очередь супервизора
         #    Подменяем connect чтобы не лезть в сеть
         with patch.object(plugin._manager, "connect", return_value=True):
-            plugin._conn_queue.put(("connect", "robot_sim"))
+            assert plugin.cmd_device_connect({"device_id": "robot_sim"})["status"] == "ok"
             plugin._process_conn_queue()
 
         # 3. Проверяем что state опубликован (conn — через set, атомарно)

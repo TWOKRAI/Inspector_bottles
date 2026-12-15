@@ -56,6 +56,8 @@ class DeviceEntry:
         """Проверить id/transport.type (синтаксис записи; допустимость kind — у ``DeviceManager``)."""
         if not isinstance(self.id, str) or not _ID_RE.match(self.id):
             raise ValueError(f"DeviceEntry.id должен быть slug [a-z0-9_]+, получено: {self.id!r}")
+        if not isinstance(self.params, dict) or not isinstance(self.transport, dict):
+            raise ValueError(f"{self.id}: поля params и transport должны быть словарями")
         t_type = self.transport.get("type", "")
         if t_type and t_type not in VALID_TRANSPORT_TYPES:
             raise ValueError(f"DeviceEntry.transport.type {t_type!r} не из {sorted(VALID_TRANSPORT_TYPES)}")
@@ -77,6 +79,17 @@ class DeviceEntry:
             "auto_connect": self.auto_connect,
             "origin": self.origin,
         }
+
+    @staticmethod
+    def recipe_settings(raw: dict[str, Any]) -> dict[str, Any]:
+        """Полная запись рецепта сбрасывает отсутствующие настройки. Частичный upsert оставляет их."""
+        for field_name in ("enabled", "auto_connect"):
+            if field_name in raw and type(raw[field_name]) is not bool:
+                raise ValueError(f"{field_name}: ожидается логическое значение")
+        for field_name in ("name", "kind", "protocol"):
+            if field_name in raw and not isinstance(raw[field_name], str):
+                raise ValueError(f"{field_name}: ожидается строка")
+        return {"params": {}, "transport": {}, **raw}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "DeviceEntry":

@@ -35,6 +35,7 @@ from multiprocess_prototype.adapters.recipe_canonical import (
     recipe_to_canonical,
 )
 from multiprocess_prototype.domain.entities.recipe import Recipe
+from multiprocess_prototype.domain.errors import DomainError
 
 if TYPE_CHECKING:
     from multiprocess_prototype.recipes.manager import RecipeManager
@@ -65,7 +66,7 @@ class RecipeStoreFromManager:
         """Вернуть отсортированный tuple slug'ов всех доступных рецептов (RecipeManager.list())."""
         return tuple(self._rm.list())
 
-    def read(self, slug: str) -> Recipe | None:
+    def read(self, slug: str, *, expected_rev: str | None = None) -> Recipe | None:
         """Прочитать рецепт по slug из канонической формы (``read_canonical``, не из raw).
 
         Битый файл (не разбирается, корень не mapping, хук отверг тело) -> ``None`` и ``error`` в лог:
@@ -73,12 +74,14 @@ class RecipeStoreFromManager:
         не знают ``RecipeFormatError``.
         """
         try:
-            doc, _rev = self._rm.read_canonical(slug)
+            doc, rev = self._rm.read_canonical(slug)
         except RecipeFormatError as exc:
             logger.error("RecipeStoreFromManager.read: рецепт '%s' не читается: %s", slug, exc)
             return None
         if doc is None:
             return None
+        if expected_rev is not None and rev != expected_rev:
+            raise DomainError(f"Рецепт '{slug}' изменился после отправки в ProcessManager")
         return recipe_from_canonical(doc)
 
     def write(self, slug: str, recipe: Recipe, *, expected_rev: str | None = None) -> str:

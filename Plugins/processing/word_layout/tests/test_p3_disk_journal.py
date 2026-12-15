@@ -129,10 +129,11 @@ def _set_word(p: WordLayoutPlugin, word: str) -> None:
 def test_taken_disk_line_literal() -> None:
     p, s = _make()
     item = _disc("Е", 1, 30.0)
-    assert _slot(p, item) == 1
+    job = _job(p, item)
+    assert job and job["slot"] == 1
     assert _lines(s) == [
         "WordLayoutPlugin: диск 'Е' 30.0° → ячейка 1: взять(458.2,-343.0) → положить "
-        "x320.0 y-330.0 z-132.0 r-30.0° [1/9]"
+        f"x320.0 y-330.0 z-132.0 r-30.0° [1/9] job={job['job_id']}"
     ]
     _job(p, item)
     _job(p, item)
@@ -225,8 +226,11 @@ def test_skip_no_pick_line() -> None:
     assert _slot(p, _disc("П", 2, 0.0)) == 0
 
     p2, s2 = _make({"require_pick": False})
-    _job(p2, _disc("П", 1, 0.0, pick=False))
-    assert _lines(s2) == ["WordLayoutPlugin: диск 'П' 0.0° → ячейка 0: положить x320.0 y-440.0 z-132.0 r0.0° [1/9]"]
+    job = _job(p2, _disc("П", 1, 0.0, pick=False))
+    assert job
+    assert _lines(s2) == [
+        f"WordLayoutPlugin: диск 'П' 0.0° → ячейка 0: положить x320.0 y-440.0 z-132.0 r0.0° [1/9] job={job['job_id']}"
+    ]
 
 
 # --- RED 7 -------------------------------------------------------------------

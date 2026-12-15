@@ -204,11 +204,12 @@ class AssignTargetProcess:
 
 @dataclass(frozen=True, slots=True)
 class ActivateRecipe:
-    """Активировать Recipe по slug."""
+    """Активировать Recipe по slug. При ответе PM требуется та же ревизия файла."""
 
     command_type: ClassVar[str] = "ActivateRecipe"
 
     slug: str
+    expected_rev: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

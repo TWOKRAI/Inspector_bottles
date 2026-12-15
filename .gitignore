@@ -150,6 +150,8 @@ _archive/
 *.yaml.lock
 *.yaml.tmp.*
 *.state.yaml
+*.state.sha256
+*.state.sha256.tmp.*
 # backend_ctl flight-recorder / аудит-журнал (E.1) — дефолтный runtime-каталог записей
 backend_ctl_records/
 

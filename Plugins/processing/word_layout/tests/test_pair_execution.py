@@ -59,11 +59,12 @@ def test_mir_through_command_manager_and_driver(make_rig, fault):  # noqa: F811
 
     # Две публикации покоя и предложение токена — стенд. Финалы только из реальной очереди драйвера.
     def echo(token):
-        for role, window in (("transfer", transfer), ("execution", driver.operations.window)):
-            snapshot = window.snapshot(
-                time.time(), owner=progress.owner, arm=progress.arm, run_token=token, active=[], accepting=False
-            )
-            layout.receive_outcomes(role, snapshot)
+        now = time.time()
+        header = dict(owner=progress.owner, arm=progress.arm, run_token=token, active=[], accepting=False)
+        layout.receive_outcomes("transfer", transfer.snapshot(now, **header))
+        execution = driver.operation_snapshot(now)
+        execution[0].update(header)
+        layout.receive_outcomes("execution", execution)
 
     echo("")
     layout.resume(layout._ctx)

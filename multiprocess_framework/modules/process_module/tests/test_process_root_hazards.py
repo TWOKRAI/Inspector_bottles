@@ -348,3 +348,40 @@ def test_static_no_subclass_shutdown() -> None:
         assert "shutdown" not in methods, f"{class_name} ({rel}) переопределяет shutdown()"
     if missing:
         pytest.skip(f"нет файлов прототипа: {missing}")
+
+
+def test_ipc_cleanup_precedes_receiver_stop_and_preserves_deadline(monkeypatch):
+    from types import SimpleNamespace
+
+    calls = []
+    clock = [10.0]
+
+    def wait_worker(name, timeout):
+        calls.append((name, timeout))
+        clock[0] += timeout
+        return False
+
+    manager = SimpleNamespace(
+        stop_worker=wait_worker,
+        stop_all_workers=lambda timeout: calls.append(("all", timeout)),
+        list_workers=lambda: ["stalled"],
+        get_worker_status=lambda name: {"is_alive": True},
+    )
+    plugin = SimpleNamespace(ipc_cleanup_workers=("first", "stalled"))
+    process = SimpleNamespace(worker_manager=manager, _orchestrator=SimpleNamespace(plugins=[plugin, plugin]))
+    monkeypatch.setattr(lifecycle, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    assert not lifecycle._WorkersStop(process).join_until(12.0)
+    assert calls == [("first", 1.0), ("stalled", 0.0), ("all", 1.0)]
+
+
+def test_ipc_cleanup_exception_still_signals_all_workers():
+    from types import SimpleNamespace
+
+    manager = Mock()
+    manager.stop_worker.side_effect = RuntimeError("cleanup failed")
+    plugin = SimpleNamespace(ipc_cleanup_workers=("results",))
+    process = SimpleNamespace(worker_manager=manager, _orchestrator=SimpleNamespace(plugins=[plugin]))
+    with pytest.raises(RuntimeError, match="cleanup failed"):
+        lifecycle._WorkersStop(process).join_until(time.monotonic() - 1.0)
+    manager.stop_worker.assert_called_once_with("results", timeout=0.0)
+    manager.stop_all_workers.assert_called_once_with(timeout=0.0)

@@ -31,8 +31,8 @@ class RecipeStore(Protocol):
         """Вернуть список slug'ов всех доступных рецептов."""
         ...
 
-    def read(self, slug: str) -> Recipe | None:
-        """Прочитать рецепт по slug как Recipe entity. Возвращает None если не найден."""
+    def read(self, slug: str, *, expected_rev: str | None = None) -> Recipe | None:
+        """Прочитать Recipe. При другой ревизии того же чтения — DomainError. Нет файла — None."""
         ...
 
     def write(self, slug: str, recipe: Recipe, *, expected_rev: str | None = None) -> str:

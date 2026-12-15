@@ -22,6 +22,74 @@ def _seed(tmp_path: Path) -> Path:
     return p
 
 
+def test_checkpoint_excludes_stale_writer_and_survives_pipeline_change(tmp_path):
+    path = _seed(tmp_path)
+    owner, stale = ManifestStore(path), ManifestStore(path)
+    assert owner.read_checkpoint("change") is None
+    before = {"phase": "before", "keys": ["A", "B"]}
+    owner.write_checkpoint("change", before, expected=None)
+    assert stale.read_checkpoint("change") == before
+    owner.set_pipeline("next.yaml")
+    owner.write_checkpoint("change", {"phase": "commit"}, expected=before)
+    with pytest.raises(RuntimeError):
+        stale.write_checkpoint("change", {"phase": "cancel"}, expected=before)
+    assert stale.read_checkpoint("change") == {"phase": "commit"}
+    assert yaml.safe_load((tmp_path / "app.state.yaml").read_text()) == {"pipeline": "next.yaml"}
+
+
+def test_checkpoint_rejects_damaged_state_and_preserves_last_good_write(tmp_path, monkeypatch):
+    store = ManifestStore(_seed(tmp_path))
+    with pytest.raises(ValueError):
+        store.read_checkpoint("../other")
+    store.write_checkpoint("change", {"phase": "before"}, expected=None)
+    with monkeypatch.context() as fault:
+
+        def fail(_):
+            raise OSError("disk full")
+
+        fault.setattr(os, "fsync", fail)
+        with pytest.raises(OSError):
+            store.write_checkpoint("change", {"phase": "commit"}, expected={"phase": "before"})
+    assert store.read_checkpoint("change") == {"phase": "before"}
+    path = next(tmp_path.glob("*.change.state.yaml"))
+    path.write_text(path.read_text().replace("before", "commit"))
+    with pytest.raises(ValueError):
+        store.read_checkpoint("change")
+    with pytest.raises(ValueError):
+        store.write_checkpoint("change", {}, expected=None)
+
+
+@pytest.mark.parametrize("damage", ["delete", "rollback", "missing_guard", "interrupted"])
+def test_checkpoint_loss_cannot_masquerade_as_first_boot(tmp_path, monkeypatch, damage):
+    store = ManifestStore(_seed(tmp_path))
+    store.write_checkpoint("change", {"phase": "applied"}, expected=None)
+    path = next(tmp_path.glob("*.change.state.yaml"))
+    old = path.read_bytes()
+    if damage == "interrupted":
+        replace = os.replace
+
+        def interrupt(src, dst):
+            if dst == path:
+                raise OSError("disk full")
+            return replace(src, dst)
+
+        monkeypatch.setattr(os, "replace", interrupt)
+        with pytest.raises(OSError):
+            store.write_checkpoint("change", {"phase": "release"}, expected={"phase": "applied"})
+    else:
+        store.write_checkpoint("change", {"phase": "release"}, expected={"phase": "applied"})
+        if damage == "rollback":
+            path.write_bytes(old)
+        elif damage == "delete":
+            path.unlink()
+        else:
+            path.with_suffix(".sha256").unlink()
+    with pytest.raises(ValueError):
+        store.read_checkpoint("change")
+    with pytest.raises(ValueError):
+        store.write_checkpoint("change", {}, expected=None)
+
+
 def _mp_writer(path_str: str, keys: list[tuple[str, int]]) -> None:
     """Top-level (picklable для spawn) writer: свой ManifestStore-инстанс на процесс."""
     store = ManifestStore(path_str)

@@ -6,8 +6,8 @@
 Два пути доставки:
   (a) Boot: ``extract_recipe_devices(raw)`` -> inject в конфиг плагина device_hub
       merged-топологии (``inject_recipe_devices``).
-  (b) Hot-активация GUI: ``device_upsert_many`` + connect ДО replace_blueprint
-      (в презентере рецептов).
+  (b) Смена в паузе: GUI передаёт полный рецепт PM. После успешной топологии
+      PM согласует ``device_sync_set`` с хабом и подтверждает применённую ревизию.
 
 Refs: plans/device-hub.md Фаза 3, Р11
 """
@@ -146,6 +146,8 @@ def _resolve_operation_routes(raw, effective, device_kinds) -> list[tuple[dict, 
     if len(hubs) != 1:
         reject("нужен один получатель device_hub")
     hub_process, hub = hubs[0]
+    for _, participant in [*producers, *receivers, *hubs]:
+        _check_route_readiness(participant, reject)
     nested = hub.get("config", {})
     if not isinstance(nested, dict):
         reject("device_hub.config должен быть словарём")
@@ -183,6 +185,27 @@ def _resolve_operation_routes(raw, effective, device_kinds) -> list[tuple[dict, 
     return routes
 
 
+def _check_route_readiness(plugin, reject):
+    """Отказ участника линии должен немедленно поступать в монитор PM."""
+    from multiprocess_framework.modules.process_module.health.readiness_policy import parse_policy
+    from multiprocess_framework.modules.process_module.health.schema import READINESS_BLOCKING_SEVERITIES
+
+    for config in (plugin, plugin.get("config")):
+        if not isinstance(config, dict) or "readiness" not in config:
+            continue
+        policy = parse_policy(config["readiness"])
+        if (
+            isinstance(policy, str)
+            or policy.hold_s
+            or any(
+                (before == "failure" and after != "failure")
+                or (before in READINESS_BLOCKING_SEVERITIES and after not in READINESS_BLOCKING_SEVERITIES)
+                for before, after in policy.remap
+            )
+        ):
+            reject(f"{plugin['plugin_name']}.readiness: запрещено отложить или смягчить отказ участника линии")
+
+
 def _layout_endpoints(layout, sender, reject):
     def settings(plugin):
         nested = plugin.get("config", {})
@@ -197,7 +220,8 @@ def _layout_endpoints(layout, sender, reject):
         reject("нет однозначного device_id")
     if owner.get("device_id", target) != target:
         reject(f"word_layout.config.device_id не совпадает с robot_io.config.device_id ({target!r})")
-    ports = set()
+    # Служебный порт фронта возврата закреплён за обоими плагинами.
+    ports = {"return_intent"}
     for output, source, default in (
         ("job_key", "job_source", "robot_job"),
         ("return_jobs_key", "return_jobs_source", "robot_return_jobs"),

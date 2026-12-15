@@ -930,7 +930,10 @@ class Project(SchemaBase):
         if catalogs.recipes is None:
             raise DomainError("recipe_store unavailable")
 
-        recipe = catalogs.recipes.read(cmd.slug)
+        if cmd.expected_rev is None:
+            recipe = catalogs.recipes.read(cmd.slug)
+        else:
+            recipe = catalogs.recipes.read(cmd.slug, expected_rev=cmd.expected_rev)
         if recipe is None:
             raise DomainError(f"recipe '{cmd.slug}' not found")
 
@@ -953,7 +956,7 @@ class Project(SchemaBase):
         )
         events: list[ProjectEvent] = [
             TopologyReplaced(reason=f"recipe:{cmd.slug}"),
-            RecipeActivated(slug=cmd.slug),
+            RecipeActivated(slug=cmd.slug, recipe_rev=cmd.expected_rev),
         ]
         return new_project, events
 

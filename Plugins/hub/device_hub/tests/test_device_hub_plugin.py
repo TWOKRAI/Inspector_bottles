@@ -9,6 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+# F7a. В этих тестах проверяется применение уже подтверждённого состава.
+# Отказ на прямой запрос до решения PM проверяет test_device_change_pm.
 import pytest
 
 from Plugins.hub.device_hub import plugin as plugin_mod
@@ -127,21 +129,8 @@ class TestLifecycle:
         plugin = DeviceHubPlugin()
         plugin.configure(ctx)
 
-        # Перехватываем вызовы upsert, чтобы проверить origin
-        upserted_origins: list[str] = []
-        original_upsert = plugin._manager.upsert
-
-        def capturing_upsert(data: dict, origin: str | None = None) -> None:
-            upserted_origins.append(origin or "")
-            return original_upsert(data, origin)
-
-        plugin._manager.upsert = capturing_upsert  # type: ignore[method-assign]
         plugin.start(ctx)
-
-        # Все upsert'ы должны использовать "recipe:robot_demo", а не просто "recipe"
-        assert any(o == "recipe:robot_demo" for o in upserted_origins), (
-            f"Ожидали origin='recipe:robot_demo', получили: {upserted_origins}"
-        )
+        assert plugin._manager.get("robot_demo").origin == "recipe:robot_demo"
 
     def test_start_recipe_origin_fallback(self, tmp_path: Path) -> None:
         """н6: без recipe_origin в конфиге используется fallback 'recipe'."""
@@ -165,19 +154,8 @@ class TestLifecycle:
         plugin = DeviceHubPlugin()
         plugin.configure(ctx)
 
-        upserted_origins: list[str] = []
-        original_upsert = plugin._manager.upsert
-
-        def capturing_upsert(data: dict, origin: str | None = None) -> None:
-            upserted_origins.append(origin or "")
-            return original_upsert(data, origin)
-
-        plugin._manager.upsert = capturing_upsert  # type: ignore[method-assign]
         plugin.start(ctx)
-
-        assert any(o == "recipe" for o in upserted_origins), (
-            f"Ожидали fallback origin='recipe', получили: {upserted_origins}"
-        )
+        assert plugin._manager.get("robot_default").origin == "recipe"
 
     def test_shutdown_disconnects_all(self, tmp_path: Path) -> None:
         """shutdown отключает все устройства."""
@@ -349,9 +327,7 @@ class TestDeviceSyncSet:
     def test_sync_set_upserts_new_devices(self, tmp_path: Path) -> None:
         """sync_set создаёт устройства из набора с recipe-origin."""
         plugin, ctx = _make_plugin(tmp_path)
-        result = plugin.cmd_device_sync_set(
-            {"devices": [self._robot("r1"), self._robot("r2")], "origin": "recipe:demo"}
-        )
+        result = plugin._apply_recipe_set({"devices": [self._robot("r1"), self._robot("r2")], "origin": "recipe:demo"})
         assert result["status"] == "ok"
         assert set(result["upserted"]) == {"r1", "r2"}
         assert plugin._manager.get("r1").origin == "recipe:demo"
@@ -360,11 +336,11 @@ class TestDeviceSyncSet:
         """recipe-устройство из прошлого рецепта, которого нет в новом наборе, удаляется."""
         plugin, ctx = _make_plugin(tmp_path)
         # Прошлый рецепт оставил r_old
-        plugin.cmd_device_sync_set({"devices": [self._robot("r_old")], "origin": "recipe:old"})
+        plugin._apply_recipe_set({"devices": [self._robot("r_old")], "origin": "recipe:old"})
         assert "r_old" in [e["id"] for e in plugin._manager.list_devices()]
 
         # Новый рецепт без r_old → r_old удаляется
-        result = plugin.cmd_device_sync_set({"devices": [self._robot("r_new")], "origin": "recipe:new"})
+        result = plugin._apply_recipe_set({"devices": [self._robot("r_new")], "origin": "recipe:new"})
         ids = [e["id"] for e in plugin._manager.list_devices()]
         assert "r_new" in ids
         assert "r_old" not in ids
@@ -374,7 +350,7 @@ class TestDeviceSyncSet:
         """Manual-устройства (origin != recipe:*) sync_set НЕ трогает."""
         plugin, ctx = _make_plugin(tmp_path)
         plugin.cmd_device_upsert({**self._robot("manual_1"), "origin": "manual"})
-        plugin.cmd_device_sync_set({"devices": [self._robot("r1")], "origin": "recipe:demo"})
+        plugin._apply_recipe_set({"devices": [self._robot("r1")], "origin": "recipe:demo"})
         ids = [e["id"] for e in plugin._manager.list_devices()]
         assert "manual_1" in ids  # не удалён
         assert "r1" in ids
@@ -384,7 +360,7 @@ class TestDeviceSyncSet:
         XFM = "recipe:old"
         plugin, ctx = _make_plugin(tmp_path)
         # Носитель-робот + зависимый bridge-VFD, оба recipe-origin
-        plugin.cmd_device_sync_set(
+        plugin._apply_recipe_set(
             {
                 "devices": [
                     self._robot("rbridge"),
@@ -394,7 +370,7 @@ class TestDeviceSyncSet:
             }
         )
         # Новый рецепт пуст → оба recipe-устройства удаляются, без RegistryIntegrityError
-        result = plugin.cmd_device_sync_set({"devices": [], "origin": "recipe:new"})
+        result = plugin._apply_recipe_set({"devices": [], "origin": "recipe:new"})
         assert result["status"] == "ok"
         assert set(result["removed"]) == {"rbridge", "vfd1"}
         assert plugin._manager.list_devices() == []
@@ -531,7 +507,7 @@ class TestHikvisionCommands:
         plugin, ctx = _make_plugin(tmp_path)
         # SimpleNamespace — чтобы getattr возвращал реальные значения
         fake_dev = SimpleNamespace(
-            serial="SN123",
+            serial="192.168.1.10",
             serial_number="SN123",
             model_name="DS-2CD",
             ip_address="192.168.1.10",
@@ -545,6 +521,7 @@ class TestHikvisionCommands:
         assert result["status"] == "ok"
         assert len(result["devices"]) == 1
         assert result["devices"][0]["serial"] == "SN123"
+        assert result["devices"][0]["ip"] == "192.168.1.10"
 
     def test_hik_enum_sdk_unavailable(self, tmp_path: Path) -> None:
         """hik_enum без SDK → ошибка, не crash."""

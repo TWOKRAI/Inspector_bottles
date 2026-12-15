@@ -185,6 +185,21 @@ def test_list_empty_dir_returns_empty_tuple(store: RecipeStoreFromManager) -> No
 # ---------------------------------------------------------------------------
 
 
+def test_activation_rejects_changed_type_in_file_with_same_slug(store: RecipeStoreFromManager, recipe_dir: Path):
+    """Ревизия связывает ответ PM с байтами рецепта даже при 1 == True."""
+    from multiprocess_prototype.domain.errors import DomainError
+
+    path = recipe_dir / "target.yaml"
+    recipe = {**_minimal_recipe_dict(), "devices": [{"id": "a", "kind": "sorter", "params": {"threshold": 1}}]}
+    _write_yaml(path, recipe)
+    _, revision = store.read_raw_with_rev("target")
+    assert store.read("target", expected_rev=revision) is not None
+    recipe["devices"][0]["params"]["threshold"] = True
+    _write_yaml(path, recipe)
+    with pytest.raises(DomainError, match="изменился"):
+        store.read("target", expected_rev=revision)
+
+
 def test_read_demo_recipe_returns_valid_recipe(
     store: RecipeStoreFromManager,
     recipe_dir: Path,

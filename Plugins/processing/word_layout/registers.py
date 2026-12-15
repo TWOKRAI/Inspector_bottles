@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from pydantic import Field
+
 from multiprocess_framework.modules.process_module.plugins import (
     FieldMeta,
     SchemaBase,
@@ -137,11 +139,40 @@ class WordLayoutRegisters(SchemaBase):
         FieldMeta("Ключ заданий возврата", info="список поз возврата (вяжется к robot_io.return_jobs_source)"),
     ] = "robot_return_jobs"
 
+    # --- Сроки профиля рецепта ---
+    placement_queue_timeout_s: Annotated[
+        float,
+        Field(gt=0, strict=True, allow_inf_nan=False),
+        FieldMeta("Укладка: срок до отправки (с)", apply="restart"),
+    ] = 60.0
+    placement_outcome_timeout_s: Annotated[
+        float,
+        Field(gt=0, strict=True, allow_inf_nan=False),
+        FieldMeta("Укладка: срок от sent до итога (с)", apply="restart"),
+    ] = 32.0
+    return_queue_timeout_s: Annotated[
+        float,
+        Field(gt=0, strict=True, allow_inf_nan=False),
+        FieldMeta("Возврат: срок до отправки (с)", apply="restart"),
+    ] = 60.0
+    return_outcome_timeout_s: Annotated[
+        float,
+        Field(gt=0, strict=True, allow_inf_nan=False),
+        FieldMeta("Возврат: срок от sent до итога (с)", apply="restart"),
+    ] = 36.0
+
     # --- Readonly: прогресс ---
     word_norm: Annotated[str, FieldMeta("Слово (норм.)", readonly=True)] = ""
+    generation: Annotated[int, FieldMeta("Поколение раскладки", readonly=True)] = 0
+    request_id: Annotated[int, FieldMeta("Номер запроса раскладки", readonly=True)] = 0
+    pending_word: Annotated[str, FieldMeta("Ожидающее слово", readonly=True)] = ""
+    pending_action: Annotated[str, FieldMeta("Ожидание смены", readonly=True)] = ""
     slots_total: Annotated[int, FieldMeta("Слотов всего", readonly=True)] = 0
     slots_filled: Annotated[int, FieldMeta("Заполнено", readonly=True)] = 0
     cells: Annotated[str, FieldMeta("Состояния ячеек", readonly=True)] = ""
+    in_flight: Annotated[int, FieldMeta("Заданий в пути", readonly=True)] = 0
+    hold_reason: Annotated[str, FieldMeta("Причина удержания", readonly=True)] = ""
+    recovery_required: Annotated[bool, FieldMeta("Требуется сверка", readonly=True)] = False
     last_job_outcome: Annotated[str, FieldMeta("Последний итог задания", readonly=True)] = ""
     next_letter: Annotated[str, FieldMeta("Следующая буква", readonly=True)] = ""
     assembled: Annotated[

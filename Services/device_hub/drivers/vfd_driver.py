@@ -73,6 +73,7 @@ class VfdDriver(BaseDeviceDriver):
         # Последняя заданная частота клиента: переживает его пересоздание в connect() после disconnect/set_degraded.
         self._last_freq: float | None = None
         self._bridge_alive: bool = False
+        self._handoff_heartbeat: int | None = None
 
         # Параметры из entry.params.
         # Приоритет — всегда робот. ПЧ управляется/читается В ОСНОВНОМ ПО ЗАПРОСУ:
@@ -166,11 +167,28 @@ class VfdDriver(BaseDeviceDriver):
         kwargs["last_freq"] = self._last_freq
 
         self._vfd_client = VfdClient(transport, vfd_config, **kwargs)
+        self._handoff_heartbeat = None
 
         # VFD не имеет собственного connect — делегирует транспорту
         connected = self._vfd_client.is_connected
         self._last_quality = "good" if connected else "bad"
         return connected
+
+    def confirm_handoff(self) -> bool:
+        """Проверить сам ПЧ через новый транспорт даже при выключенном фоновом опросе."""
+        client = self._vfd_client
+        if client is None or not client.is_connected or self.stop_write_pending or self.stop_unconfirmed:
+            return False
+        status = client.poll()
+        self._record_ok()
+        if self._is_bridge():
+            client.ensure_alive()
+            # Первый опрос даёт исходную метку. Перед открытием того же кандидата
+            # нужна смена метки, даже если обычный лимит пропусков ещё не исчерпан.
+            if status.heartbeat is None or status.heartbeat == self._handoff_heartbeat:
+                return False
+            self._handoff_heartbeat = status.heartbeat
+        return client is self._vfd_client and client.is_connected and not status.has_fault
 
     def disconnect(self) -> None:
         """VFD не владеет соединением — просто отпускаем клиента (последняя частота сохраняется в драйвере).
@@ -336,6 +354,15 @@ class VfdDriver(BaseDeviceDriver):
         if ok:
             self._finish_stop(seq, None)  # Д9: удачная запись RUN=0 снимает «стоп ждёт записи»
         return {"status": "ok"}
+
+    def recovery_session(self):
+        return self._vfd_client if self.is_connected else None
+
+    def stationary(self) -> bool:
+        if self._stop_pending or self._is_draw_locked() or self._is_carrier_busy():
+            return False
+        status = self._vfd_client.poll()
+        return status.running is False and status.out_freq_hz == 0 and not self._stop_pending
 
     def _op_get_status(self, _args: dict) -> dict:
         status = self._vfd_client.poll()

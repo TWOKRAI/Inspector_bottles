@@ -44,8 +44,10 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def _queued(rig: Rig) -> list[Any]:
-    """Снимок очереди подключений супервизора (элементы ``(операция, device_id)``)."""
-    return list(rig.plugin._conn_queue.queue)
+    """Проверить поколение и вернуть пары (операция, device_id) в исходном порядке."""
+    snapshot = list(rig.plugin._conn_queue.queue)
+    assert all(generation == rig.plugin._manager.route_generation(dev_id) for _, dev_id, generation in snapshot)
+    return [(op, dev_id) for op, dev_id, _ in snapshot]
 
 
 def test_request_disconnect_runs_under_workers_lock_before_disconnect_is_queued(rig: Rig) -> None:

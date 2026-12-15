@@ -9,6 +9,11 @@
 # Значение true: GUI шлёт START (Task 2.3, S5), headless — через run_autostart (Task 2.7).
 run_gate: true
 
+# Смена устройств в паузе. Общий срок должен покрывать два такта супервизора хаба и два запроса PM.
+device_change:
+  timeout_s: 10.0
+  request_timeout_s: 0.6
+
 # --- Системные параметры ---
 system:
   stop_timeout: 5.0           # таймаут graceful shutdown (сек)

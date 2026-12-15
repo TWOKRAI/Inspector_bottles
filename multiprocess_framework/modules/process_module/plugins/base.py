@@ -1391,6 +1391,9 @@ class ProcessModulePlugin(ABC):
     inputs: list = []  # list[Port]
     outputs: list = []  # list[Port]
 
+    # Воркеры, которым для завершения нужен ответ через штатный приёмник процесса.
+    ipc_cleanup_workers: tuple[str, ...] = ()
+
     # Команды — {command_name: method_name}
     # Автоматически регистрируются в CommandManager при configure
     commands: dict[str, str] = {}

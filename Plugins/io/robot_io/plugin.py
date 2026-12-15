@@ -75,6 +75,7 @@ class RobotIoPlugin(ProcessModulePlugin):
     REQUIRES: tuple[str, ...] = ("manager:worker_manager",)
 
     inputs = [
+        Port(name="return_intent", dtype="dict", optional=True, description="Фронт возврата с исходными позами"),
         Port(name="robot_job", dtype="dict", optional=True, description="Задание {x_mm, y_mm} в forward-deque"),
         Port(
             name="robot_return_jobs",
@@ -124,6 +125,8 @@ class RobotIoPlugin(ProcessModulePlugin):
         self._route = ctx.config.get("operation_route", {})
         self._owner_path = self._route.get("owner", f"processes.{ctx.process_name}.state.word_layout.owner")
         self._transfer = TransferWindow(self._reg.device_id, self._gate)
+        self._return_intent = None
+        self._return_high = 0
         self._transfer_wake = threading.Event()
         self._in_flight: str | None = None
         self._client: DeviceHubClient | None = None
@@ -160,6 +163,8 @@ class RobotIoPlugin(ProcessModulePlugin):
             if self._closed:
                 return
             self._closed = True
+            self._return_intent = None
+            self._transfer.interrupt_migration()
             self._gate.close()
             self._stop_pending = list(self._deque)
             for job in self._stop_pending:
@@ -211,6 +216,8 @@ class RobotIoPlugin(ProcessModulePlugin):
             if not self._paused:
                 self._pause_epoch += 1
             self._paused = True
+            self._return_intent = None
+            self._transfer.interrupt_migration()
             self._gate.close()
             for job in pending:
                 self._transfer.finish(job, "cancelled", "transfer.paused")
@@ -235,6 +242,49 @@ class RobotIoPlugin(ProcessModulePlugin):
         with self._deque_lock:
             self._paused = False
             self._transfer_wake.set()
+
+    def begin_migration(self, request: dict) -> bool:
+        """Локальный вызов стенда. Уже взятые задания и их сроки остаются у форвардера."""
+        with self._deque_lock:
+            if self._closed or self._paused or self._route.get("subject") != self._reg.device_id:
+                return False
+            started = self._transfer.begin_migration(request, time.time())
+            if started:
+                # Для отправленного запроса DONE мог опередить ответ хаба. Здесь только очередь.
+                for job in self._deque:
+                    if job.get("run_token") == self._gate.token and not self._check_reservation(job):
+                        return False
+        if started:
+            self._transfer_wake.set()
+        return started
+
+    def _check_reservation(self, job: dict) -> bool:
+        """Под _deque_lock для уже принятого задания текущего запуска, в том числе перед повтором."""
+        if self._transfer.permits(job):
+            return True
+        # Номер уже учтён отправителем. Продолжение с этим счётчиком может отсечь настоящий резерв.
+        self._transfer.interrupt_migration()
+        self._transfer_wake.set()
+        return False
+
+    def _advance_migration(self, change_id: str, phase: str) -> bool:
+        with self._deque_lock:
+            if self._closed or self._paused:
+                return False
+            busy = bool(self._deque) or self._in_flight is not None
+            changed = self._transfer.advance_migration(change_id, phase, time.time(), busy=busy)
+        if changed:
+            self._transfer_wake.set()
+        return changed
+
+    def pause_migration(self, change_id: str) -> bool:
+        return self._advance_migration(change_id, "paused")
+
+    def resume_migration(self, change_id: str) -> bool:
+        return self._advance_migration(change_id, "rearming")
+
+    def commit_migration(self, change_id: str) -> bool:
+        return self._advance_migration(change_id, "committed")
 
     def _report_cancelled(
         self,
@@ -282,16 +332,130 @@ class RobotIoPlugin(ProcessModulePlugin):
                     self._enqueue(job_data)
                 elif "job_id" in job or "run_token" in job:
                     self._invalid_pose(job)
-            # Возврат: список поз → команды robot_return_job (каждая отдельным заданием).
+            if "return_intent" in item:
+                with self._deque_lock:
+                    self._accept_intent(item["return_intent"])
             ret_jobs = item.get(self._reg.return_jobs_source)
-            if isinstance(ret_jobs, list):
-                for rj in ret_jobs:
-                    rd = self._build_return_data(rj)
-                    if rd is not None:
-                        self._enqueue(rd)
-                    elif isinstance(rj, dict) and ("job_id" in rj or "run_token" in rj):
-                        self._invalid_pose(rj, returning=True)
+            if isinstance(ret_jobs, list) and ret_jobs:
+                batch = [self._build_return_data(rj) for rj in ret_jobs]
+                if None in batch:
+                    for job in ret_jobs:
+                        if isinstance(job, dict) and ("job_id" in job or "run_token" in job):
+                            self._invalid_pose(job, returning=True)
+                elif len(batch) == 1 and "job_id" not in batch[0]:
+                    self._enqueue(batch[0])
+                else:
+                    with self._deque_lock:
+                        rejected = self._enqueue_returns(batch)
+                    self._report_batch(rejected)
         return items
+
+    def _report_batch(self, rejected):
+        for job in rejected or ():
+            self._report_dropped(job, "партия возврата отклонена", "robot_io.forward.batch")
+
+    def _enqueue_returns(self, jobs):
+        """Под _deque_lock. До изменения очереди проверяем все ключи и вместимость."""
+        admitted = []
+        slots = [j["slot"] for j in jobs if "slot" in j]
+        keyed = any("job_id" in j for j in jobs)
+        for job in jobs:
+            if self._transfer.begin(job, returning=True):
+                admitted.append(job)
+        if (
+            self._paused
+            or self._closed
+            or (keyed and len(set(slots)) != len(jobs))
+            or len(admitted) != len(jobs)
+            or len(self._deque) + len(jobs) > self._deque.maxlen
+        ):
+            for job in admitted:
+                self._transfer.finish(job, "dropped", "transfer.batch_rejected")
+            self._reg.jobs_dropped += len(jobs)
+            return jobs
+        self._deque.extend(jobs)
+        self._reg.queue_len = len(self._deque)
+
+    def _accept_intent(self, intent):
+        gate = self._gate
+        now = time.time()
+        if (
+            self._closed
+            or self._paused
+            or not self._transfer.valid(now)
+            or not isinstance(intent, dict)
+            or type(intent.get("intent_id")) is not int
+            or intent["intent_id"] <= self._return_high
+            or type(intent.get("generation")) is not int
+            or intent["generation"] <= 0
+            or type(intent.get("until")) not in (int, float)
+            or not now < intent["until"] < math.inf
+            or intent.get("owner") != gate.owner
+            or intent.get("arm") != gate.arm
+            or intent.get("run_token") != gate.token
+        ):
+            return
+        self._return_high = intent["intent_id"]
+        candidates = intent.get("candidates")
+        if not isinstance(candidates, list) or not 0 < len(candidates) <= 64:
+            return
+        poses = []
+        last_slot, last_number = -1, 0
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                return
+            pose = dict(candidate)
+            old = pose.pop("placement", None)
+            number = ordered_key_number(pose.get("job_id"), gate.owner)
+            if old != "" and not ordered_key_number(old, gate.owner):
+                return
+            data = self._build_return_data(dict(pose, run_token=gate.token))
+            if not data or not number or number <= last_number or data["slot"] <= last_slot:
+                return
+            last_slot, last_number = data["slot"], number
+            poses.append((old, data))
+        self._return_intent = dict(intent, candidates=poses, epoch=self._pause_epoch)
+
+    def _consume_return(self, level, execution, now):
+        """Снимок без исходного фронта не является заданием. Замок очереди уже взят."""
+        intent, transfer = self._return_intent, self._transfer
+        if not intent:
+            return
+        if self._paused or self._closed or self._pause_epoch != intent["epoch"] or now >= intent["until"]:
+            self._return_intent = None
+            return
+        batch = level.get("return_batch")
+        if not isinstance(batch, dict) or not transfer.valid(now) or level.get("ready_for_jobs") is not True:
+            return
+        if any(
+            type(batch.get(k)) is not type(intent[k]) or batch[k] != intent[k]
+            for k in ("owner", "arm", "run_token", "generation", "intent_id", "until")
+        ):
+            return
+        if (
+            level.get("rev") != self._gate.rev
+            or any(level.get(k) != intent[k] for k in ("owner", "arm", "run_token"))
+            or execution.get("epoch") != transfer.execution.epoch
+            or batch.get("execution_epoch") != transfer.execution.epoch
+            or batch.get("transfer_epoch") != transfer.window.epoch
+            or batch.get("execution_last") != transfer.execution.last
+        ):
+            return
+        expected = []
+        for key, data in intent["candidates"]:
+            if key:
+                result = transfer.placement_result(key)
+                if result is None:
+                    return
+                if not result:
+                    continue
+            expected.append(data)
+        if batch.get("jobs") != [{k: d[k] for k in ("slot", "char", "job_id")} for d in expected] or any(
+            type(j["slot"]) is not int for j in batch["jobs"]
+        ):
+            return
+        self._return_intent = None
+        return self._enqueue_returns(expected)
 
     def _invalid_pose(self, job: dict, *, returning=False) -> None:
         # Ошибка производителя не снимает пометку другого задания, уже ушедшего в хаб.
@@ -311,6 +475,7 @@ class RobotIoPlugin(ProcessModulePlugin):
         with self._deque_lock:
             closed = self._closed
             paused = self._paused and not closed
+            migrating = not self._transfer.permits(data)
             duplicate = not self._transfer.begin(data, returning=data.get("_command") == "robot_return_job")
             if duplicate:
                 self._reg.jobs_dropped += 1
@@ -324,7 +489,9 @@ class RobotIoPlugin(ProcessModulePlugin):
                     self._transfer.finish(evicted, "dropped", "transfer.evicted")
                     self._reg.jobs_dropped += 1
                 self._reg.queue_len = len(self._deque)
-        if duplicate:
+        if migrating:
+            self._report_dropped(data, "нет резерва для передачи во время смены настроек", "robot_io.forward.migration")
+        elif duplicate:
             self._report_dropped(data, "повтор активного ключа", "robot_io.forward.duplicate")
         elif closed:
             self._report_dropped(data, "после останова", "robot_io.forward.after_stop")
@@ -510,14 +677,37 @@ class RobotIoPlugin(ProcessModulePlugin):
                 with self._deque_lock:
                     epoch, paused = self._pause_epoch, self._paused
                 level, execution = self._read_transfer_levels(proxy, next_tick, epoch)
+                rejected = None
                 with self._deque_lock:
                     closed = self._closed
                     if not closed:
                         if epoch != self._pause_epoch or paused != self._paused:
                             continue
                         self._transfer.observe(level, execution, time.time(), paused)
+                        if level and execution and self._return_intent and self._transfer.valid(time.time()):
+                            rejected = self._consume_return(level[0], execution[0], time.time())
                     now = time.time()
                     snapshot = self._transfer.snapshot(now)
+                    if (
+                        snapshot
+                        and paused
+                        and not closed
+                        and level
+                        and not self._gate.blocked
+                        and not self._deque
+                        and not self._in_flight
+                        and not self._transfer.active
+                        and not self._return_intent
+                        and self._gate.rev == level[0].get("rev")
+                        and self._gate.owner == level[0].get("owner")
+                        and not self._gate.arm
+                        and not self._gate.token
+                    ):
+                        request = level[0].get("clearance")
+                        if level[0].get("recovery_binding"):
+                            snapshot[0]["recovery_binding"] = level[0]["recovery_binding"]
+                        if isinstance(request, dict) and request.get("transfer_epoch") == self._transfer.window.epoch:
+                            snapshot[0]["clearance_probe"] = request.get("probe")
                     if level is not None and execution is not None and self._transfer.valid(now):
                         # Часы источников нужны только для длительности до ближайшего срока.
                         # При застывшей публикации исключаем непрерывный опрос.
@@ -525,6 +715,7 @@ class RobotIoPlugin(ProcessModulePlugin):
                         next_tick = min(next_tick, time.monotonic() + max(_FORWARDER_POLL_S, delay))
                 if snapshot and not closed:
                     proxy.set(self._route["transfer"], snapshot)
+                self._report_batch(rejected)
                 if closed:
                     break
                 self._transfer_wake.wait(max(0.0, next_tick - time.monotonic()))
@@ -563,12 +754,12 @@ class RobotIoPlugin(ProcessModulePlugin):
                 if self._route
                 else self._gate.observe(value, time.time(), paused=paused)
             )
-            if job is None or not enabled:
+            if job is None or not enabled or job.get("run_token") != self._gate.token:
                 return False
-            return (
-                ordered_key_number(job.get("job_id"), self._gate.owner) is not None
-                and job.get("run_token") == self._gate.token
-                and (not self._route or self._route["subject"] == job.get("device_id"))
+            if self._route and not self._check_reservation(job):
+                return False
+            return ordered_key_number(job.get("job_id"), self._gate.owner) is not None and (
+                not self._route or self._route["subject"] == job.get("device_id")
             )
 
     def _forwarder_loop(self, stop_event: Any, pause_event: Any) -> None:

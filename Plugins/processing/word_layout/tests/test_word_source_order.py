@@ -283,13 +283,13 @@ def test_set_config_write_is_arrival() -> None:
 # --- B15, B16, B18: порядок внутри item и батча -------------------------------
 
 
-def test_return_right_after_word_change_has_nothing() -> None:
+def test_return_on_word_change_uses_previous_slots() -> None:
     p, _, rm = _make({"return_trigger_source": "signal_1"})
     _port(p, "МИР")
     assert _slot(p, _disk("М", 1)) == 0
     _write(rm, "РИМ")
     out = execute(p, [{"signal_1": 1}])[0]
-    assert "robot_return_jobs" not in out
+    assert [(job["char"], job["slot"]) for job in out["robot_return_jobs"]] == [("М", 0)]
     assert p._reg.word_norm == "РИМ"
     assert p._reg.slots_filled == 0
 
@@ -319,4 +319,7 @@ def test_batch_order() -> None:
     complete(q, outs[0])
     assert q._reg.slots_filled == 1
     _port(q, "МИР")
+    assert q._reg.word_norm == "РИМ" and q._reg.pending_action == "clearance"
+    (job,) = execute(q, [{"signal_1": True}])[0]["robot_return_jobs"]
+    assert job["char"] == "Р" and job["slot"] == 0
     assert q._reg.word_norm == "МИР"

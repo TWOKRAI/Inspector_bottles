@@ -10,7 +10,7 @@
 | Файл | Роль |
 |---|---|
 | `manifest.py` | `AppManifest` (`name`/`version`/`extras` + пути + `discovery`), `load_manifest` |
-| `store.py` | `ManifestStore` — сериализованный read/write (flock + atomic), NEW-1; `set_pipeline` пишет `<stem>.state.yaml`, `resolve_active_pipeline` выбирает активный pipeline (ADR-APP-008) |
+| `store.py` | `ManifestStore` сериализует выбор рецепта (ADR-APP-008) и условную замену именованных контрольных точек приложения (ADR-APP-009) |
 | `discovery.py` | `discover()` — единый helper плагины (`plugin.py`) + сервисы (маркер `service.yaml`) |
 | `env.py` | `apply_env_aliases()` — `MULTIPROCESS_*` ↔ `INSPECTOR_*` back-compat |
 | `builder.py` | `SystemBuilder` + `AppSpec` (build-time хуки) + `assemble_proc_dicts` + `GENERIC_ORCHESTRATOR_CLASS_PATH` |

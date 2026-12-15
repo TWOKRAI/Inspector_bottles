@@ -214,7 +214,8 @@ def test_geometry_only_rebuild_no_log() -> None:
     assert _slot(p, _disk("Р", 1)) == 2
     ok, _ = p._reg.update_field("first_y", -440.0)
     assert ok is True
-    assert _slot(p, _disk("Р", 2)) == 2
+    assert _slot(p, _disk("Р", 2)) is None
+    assert p._reg.pending_action == "clearance"
     assert p._reg.slots_filled == 1
     assert _changes(services) == []
 

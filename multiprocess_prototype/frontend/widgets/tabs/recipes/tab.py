@@ -76,14 +76,12 @@ class RecipesTab(BaseListNavTab):
                 None → активация рецепта только меняет state, без применения к backend.
             persist_active_fn: колбэк persist активного рецепта в файл состояния
                 ``<stem>.state.yaml``. None → persist отключён (активация не пишет состояние).
-            command_sender: CommandSender для IPC-вызовов к процессам (device_upsert_many).
-                None → upsert устройств при активации рецепта пропускается.
+            command_sender: параметр совместимости. Вкладка не отправляет команды устройствам.
             parent: родительский виджет.
         """
         self._services = services
         self._pm_proxy = process_manager_proxy
         self._persist_active_fn = persist_active_fn
-        self._command_sender = command_sender
         # RS-4: сессия dirty-контура (для confirm-перед-активацией). None → без guard.
         self._topology_session = topology_session
         self._selected_slug: str | None = None
@@ -118,20 +116,13 @@ class RecipesTab(BaseListNavTab):
             # Task 2.1 topology-switch-hardening: «Загрузить» применяет рецепт через
             # proxy.apply_topology(source, on_result) — async request/response
             # (command-result-bridge): presenter получает РЕАЛЬНЫЙ результат PM
-            # (success/rolled_back/debounced) и откатывает активацию при провале.
-            # Прежний fire-and-forget (optimistic-ack) прятал rollback и debounce.
+            # и переключает редактор после подтверждения.
             # None → graceful: только set_active без перезапуска процессов.
             _apply_fn = (
                 self._pm_proxy.apply_topology
                 if self._pm_proxy is not None and hasattr(self._pm_proxy, "apply_topology")
                 else None
             )
-            # Фаза 3 device-hub: upsert устройств рецепта ДО apply_topology.
-            # send_action_command — fire-and-forget из Qt main-thread (не блокирует UI).
-            # Устройства появятся в devices-процессе асинхронно; robot_io переживёт
-            # первые секунды через forward-deque до появления соединения.
-            _upsert_fn = self._build_upsert_devices_fn() if self._command_sender is not None else None
-
             self._presenter = RecipesPresenter(
                 store=services.recipes,
                 view=self,
@@ -139,7 +130,6 @@ class RecipesTab(BaseListNavTab):
                 commands=services.commands,  # G.6.5: активация → dispatch(ActivateRecipe)
                 topology_store=services.topology,  # Этап 1: «Сохранить» (живой граф → рецепт)
                 persist_active_fn=self._persist_active_fn,  # persist #1: активный slug → <stem>.state.yaml
-                upsert_devices_fn=_upsert_fn,  # Фаза 3 device-hub: upsert устройств рецепта
                 topology_session=self._topology_session,  # RS-4: confirm-перед-активацией
             )
             self._presenter.load()
@@ -158,13 +148,11 @@ class RecipesTab(BaseListNavTab):
 
         Task F.9: принимает AppServices + RuntimeDeps (Q-F1=B).
         Этап 1: process_manager_proxy — применение рецепта к живому backend.
-        Фаза 3 device-hub: command_sender — upsert устройств рецепта в devices.
         """
         return cls(
             services,
             process_manager_proxy=runtime.process_manager_proxy,
             persist_active_fn=runtime.persist_active_recipe,
-            command_sender=runtime.command_sender,
             topology_session=runtime.topology_session,
         )
 
@@ -393,39 +381,6 @@ class RecipesTab(BaseListNavTab):
 
         action_layout.addStretch(1)
         self._tab_layout.set_action_widget(action_widget)
-
-    # ------------------------------------------------------------------ #
-    #  Device upsert helper (Фаза 3 device-hub)                           #
-    # ------------------------------------------------------------------ #
-
-    def _build_upsert_devices_fn(self):
-        """Построить callback для upsert устройств рецепта в процесс devices.
-
-        Вызывается из on_set_active (presenter) в Qt main-thread. Использует
-        send_action_command — fire-and-forget (не блокирует UI). Команда
-        device_sync_set обрабатывается в supervisor-воркере devices-процесса
-        асинхронно; connect произойдёт после разбора очереди supervisor'ом.
-
-        Фаза B device-tree-recipe: рецепт — источник истины, поэтому активация
-        — полная синхронизация (device_sync_set): upsert набора рецепта +
-        remove чужих recipe-устройств от предыдущего рецепта. Manual-устройства
-        не трогаются.
-
-        Returns:
-            Callable[[list[dict], str], None] — upsert_devices_fn.
-        """
-        sender = self._command_sender
-
-        def _upsert(devices: list[dict], slug: str) -> None:
-            if sender is None:
-                return
-            sender.send_action_command(
-                "devices",
-                "device_sync_set",
-                {"devices": devices, "origin": f"recipe:{slug}", "connect": True},
-            )
-
-        return _upsert
 
     # ------------------------------------------------------------------ #
     #  Button handlers                                                     #
