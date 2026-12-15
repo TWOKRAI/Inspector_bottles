@@ -1,0 +1,140 @@
+{
+  "profile": "after",
+  "routes": 8,
+  "scenario": "steady",
+  "sources": {
+    "multiprocess_framework/modules/state_store_module/interfaces.py": "d204e51e61807c7264aeebee9878b77e4c643a4939e7bfd3295241b040a97831",
+    "multiprocess_framework/modules/state_store_module/proxy/state_proxy.py": "4936d77f9f911b4defe11a9932d28b0ade751b2106c26fc56f945ca2059e5c3a",
+    "Plugins/hub/device_hub/operation_publisher.py": "b4f59d1e3cc6c21e18d0c3850254720e14bda9be579e807ae856b04e751669b8",
+    "Plugins/io/robot_io/plugin.py": "ec9dfce024130be18fe4a1484ad8e6a8bcc6e18a0a7c80758a94d77041baad84",
+    "Plugins/processing/word_layout/outcomes.py": "a4085a727a1d24143fe80b36a320e696b2dbf4e4e0714ee96c10ac913b89c979",
+    "Plugins/processing/word_layout/plugin.py": "f82eba0e5307c9869236412918790d2050ffe4dc3561ec406dbd4311633bf25c"
+  },
+  "python": "3.12.12",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "idle_confirmed": true,
+  "all_admitted": true,
+  "admitted_at_start": 8,
+  "admitted_at_end": 8,
+  "seconds": 20.001,
+  "consumers": {
+    "layout": {
+      "ipc_requests": {
+        "state.get_subtree": 1280
+      },
+      "completed_cycles": 1280,
+      "requests_per_cycle": {
+        "1": 1280
+      },
+      "read_rtt_ms": {
+        "p50": 22.857,
+        "p95": 44.662,
+        "p99": 55.063,
+        "max": 67.345
+      },
+      "cycle_ms": {
+        "p50": 23.09,
+        "p95": 44.883,
+        "p99": 55.228,
+        "max": 67.548
+      },
+      "read_source_age_ms": {
+        "p50": 100.314,
+        "p95": 176.254,
+        "p99": 197.761,
+        "max": 217.392
+      },
+      "publication_gap_ms": {
+        "p50": 122.806,
+        "p95": 153.288,
+        "p99": 171.716,
+        "max": 217.504
+      },
+      "publications": 1283,
+      "timeouts": 0,
+      "missing_values": 0,
+      "revocations": 0
+    },
+    "sender": {
+      "ipc_requests": {
+        "state.get_subtree": 1312
+      },
+      "completed_cycles": 1311,
+      "requests_per_cycle": {
+        "1": 1311
+      },
+      "read_rtt_ms": {
+        "p50": 16.536,
+        "p95": 39.199,
+        "p99": 47.508,
+        "max": 62.24
+      },
+      "cycle_ms": {
+        "p50": 16.838,
+        "p95": 39.508,
+        "p99": 47.866,
+        "max": 62.494
+      },
+      "read_source_age_ms": {
+        "p50": 87.113,
+        "p95": 168.883,
+        "p99": 188.683,
+        "max": 217.93
+      },
+      "publication_gap_ms": {
+        "p50": 122.465,
+        "p95": 152.125,
+        "p99": 163.648,
+        "max": 190.92
+      },
+      "publications": 1311,
+      "timeouts": 2,
+      "missing_values": 4,
+      "revocations": 0
+    },
+    "hub": {
+      "ipc_requests": {
+        "state.get": 1000
+      },
+      "completed_cycles": 999,
+      "requests_per_cycle": {
+        "1": 999
+      },
+      "read_rtt_ms": {
+        "p50": 13.915,
+        "p95": 23.961,
+        "p99": 32.66,
+        "max": 54.655
+      },
+      "cycle_ms": {
+        "p50": 14.137,
+        "p95": 24.391,
+        "p99": 32.901,
+        "max": 54.955
+      },
+      "read_source_age_ms": {
+        "p50": 72.94,
+        "p95": 141.516,
+        "p99": 165.874,
+        "max": 176.372
+      },
+      "publication_gap_ms": {
+        "p50": 158.552,
+        "p95": 179.611,
+        "p99": 187.16,
+        "max": 198.046
+      },
+      "publications": 1000,
+      "timeouts": 0,
+      "missing_values": 0,
+      "revocations": 0
+    }
+  },
+  "background": {
+    "ipc_requests": {
+      "state.get_subtree": 10
+    },
+    "requested_paths": 160
+  },
+  "problems": []
+}
