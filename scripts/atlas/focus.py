@@ -12,6 +12,7 @@ from pathlib import Path
 
 from scripts.atlas.adapters.plans import prose_lines
 from scripts.atlas.contracts import find_contracts
+from scripts.atlas.criteria import examples
 from scripts.atlas.focus_index import _raw, lookup
 from scripts.atlas.modules import OTHER, load_modules, norm_path
 from scripts.atlas.modules import resolve as module_for
@@ -42,6 +43,7 @@ class _Sources:
         self.versions = {}
         self.checks = {}
         self.relations = {}
+        self.criteria = []
 
     def address(self, source):
         path = source.rsplit(":", 1)[0]
@@ -286,9 +288,26 @@ def _scan(root, args, head, inputs, files, index, search):
     docs = []
     if unit != OTHER:
         for p in paths:
-            if not p.endswith(".md") or module_for(p, modules) != unit:
+            if not p.endswith(".md"):
+                continue
+            same_module = module_for(p, modules) == unit
+            inspect_examples = (
+                getattr(args, "runs", None)
+                and Path(p).name in ("README.md", "DECISIONS.md")
+                and (same_module or Path(p).parent in Path(path).parents)
+            )
+            if not same_module and not inspect_examples:
                 continue
             text = files.hint_lines(p, skipped_hints)
+            if inspect_examples and any(name + "(" in line for line in text):
+                for i, line in enumerate(prose_lines("\n".join(text)), 1):
+                    for example in examples(line, name):
+                        source = f"{p}:{i}"
+                        files.criteria.append(
+                            dict(kind="criterion?", origin="doc", source=source, read=files.address(source), **example)
+                        )
+            if not same_module:
+                continue
             for i, line in enumerate(text, 1):
                 if not token.search(line):
                     continue

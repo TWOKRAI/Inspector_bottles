@@ -100,6 +100,23 @@ def test_line_trace_refuses_pytest_cov_before_reset(repo, monkeypatch):
     assert (repo.path / ".coverage").read_bytes() == b"untouched"
 
 
+def test_nested_pytest_config_keeps_local_options_and_repository_addresses(repo, monkeypatch):
+    path = "src/service/test_nested.py"
+    repo.write("src/pytest.ini", "[pytest]\naddopts = -k allowed\n")
+    repo.write(path, "def test_allowed(): assert True\ndef test_forbidden(): assert False\n")
+    repo.commit("nested pytest settings")
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[3]))
+    run = _run_fixture(repo, "nested.json", [path])
+    assert run["config_file"] == "src/pytest.ini" and run["command"] == ["pytest", "--rootdir=.", path]
+    [case] = run["tests"]
+    assert case["nodeid"] == path + "::test_allowed" and case["result"] == "passed"
+    assert case["test"] == case["nodeid"] and path in case["lines"]
+    wrong = _run_fixture(repo, "wrong.json", [path, "--rootdir=src"], code=4)
+    assert not wrong["tests"]
+
+
 def test_measured_context_joins_external_test_without_symbol_and_ignores_stale(repo, atlas, monkeypatch):
     repo.write("modules.yaml", _MODULES)
     repo.write(".gitignore", "data/\n")
@@ -164,7 +181,7 @@ def test_measured_context_joins_external_test_without_symbol_and_ignores_stale(r
     assert stale["runs"]["linked_cases"] == 0 and "line_hit" not in stale["counts"]
 
 
-def test_measured_source_separates_parameters_and_excludes_helpers(repo, atlas, monkeypatch):
+def test_measured_source_separates_parameters_and_helper_lines(repo, atlas, monkeypatch):
     repo.write("modules.yaml", _MODULES)
     repo.write(".gitignore", "data/\n")
     repo.write("src/service/app.py", "def evaluate(v):\n    return v + 1\n")
@@ -195,7 +212,11 @@ class Common:
     assert {r["parameter_id"]: r["test_lines"] for r in hits} == {"0": [8, 9, 12], "1": [8, 9, 10]}
     assert {r["parameter_id"]: r["check_lines"] for r in hits} == {"0": [12], "1": [10]}
     assert all(r["signal"] == "body_with_check" and not r["assert_calls"] for r in hits)
-    assert all(not r["result_checks"] and not r["result_review"] for r in hits)
+    for row in hits:
+        [link] = row["result_checks"]
+        assert link["helper"] == {"name": "helper", "definition": 3, "lines": [4]}
+        assert link["call"] == 8 and link["check"] == row["check_lines"][0]
+        assert not row["result_review"]
     [tests] = [r for r in data["shown"] if r["kind"] == "test_code"]
     [target] = [r for r in data["shown"] if r["kind"] == "target_code"]
     assert target["rows"] == [{"line": 2, "cases": 2, "text": "    return v + 1"}]
@@ -204,6 +225,55 @@ class Common:
         assert atlas(repo, "read", row["read"]).code == 0
     brief = atlas(repo, *args)
     assert "test_lines=[8, 9, 12]" in brief.out and "8 ×2 |" in brief.out and "actual = helper" in brief.out
+
+
+def test_criteria_match_the_same_arguments_and_property_with_versioned_sources(repo, atlas, monkeypatch):
+    repo.write("modules.yaml", _MODULES)
+    repo.write(".gitignore", "data/\n")
+    repo.write("src/service/app.py", "def build(values):\n    return (min(values), 2)\n")
+    doc = "src/DECISIONS.md"
+    repo.write(doc, "# API\n\n`build([8,12]) == (8,2)`\n```\n`build([8]) == 9`\n```\n")
+    repo.write("src/worker/README.md", "`build([8]) == 10`\n")
+    repo.write("plans/live/plan.md", "# Plan\n\n## Порядок выполнения\n\n- Task 1.1: First [PENDING]\n")
+    brief = "plans/live/tasks/1.1.md"
+    repo.write(
+        brief,
+        "FILES:\n1. src/service/app.py\n\nACCEPTANCE:\n`build([8,12]) == (9,2)`\n"
+        "`build([12,8]) == (8,2)`\n`build([8,12])[0] == 8`\n\nREDS: `build([8]) == 8`\n",
+    )
+    repo.write(
+        "src/service/test_build.py",
+        "def wrap(*args, **kw):\n    from src.service.app import build\n    return build(*args, **kw)\n"
+        "def test_budget():\n    result = wrap([8, 12])\n    assert result == (8, 2)\n",
+    )
+    repo.write("test_example.py", "from src.service.test_build import test_budget\n")
+    _record(repo, monkeypatch, trace=True)
+    args = ("context", "build", "--project", "pilot", "--runs", "runs.json", "--task", "live#1.1")
+
+    def ask():
+        response = atlas(repo, *args, "--format", "json", "--budget", "32000")
+        assert response.code == 0, response
+        return json.loads(response.out)
+
+    data = ask()
+    pairs = {r["status"]: r for r in data["shown"] if r["kind"] == "criterion?"}
+    assert data["runs"]["criteria"] == dict(
+        same_expectation=1, different_expectation=1, other_property=1, other_inputs=1
+    )
+    assert "check_read" not in pairs["other_inputs"]
+    pair = pairs["same_expectation"]
+    assert pair["origin"] == "doc" and pair["read"].startswith(doc + ":3@")
+    assert pair["helper"]["lines"] == [2, 3] and pair["result"] == "passed"
+    assert ":5@" in pair["call_read"] and ":6@" in pair["check_read"]
+    for key in ("read", "call_read", "check_read", "target_read"):
+        assert atlas(repo, "read", pair[key]).code == 0
+    assert pairs["different_expectation"]["read"].startswith(brief + ":5@")
+    assert "different_expectation" in atlas(repo, *args, "--budget", "32000").out
+    repo.write(doc, "# API\n\n`build([8,12]) == (7,2)`\n")
+    assert atlas(repo, "read", pair["read"]).code != 0
+    assert ask()["runs"]["criteria"]["different_expectation"] == 2
+    repo.write("src/service/app.py", "def build(values):\n    return (0, 0)\n")
+    assert ask()["runs"]["criteria"] == {"no_body": 4}
 
 
 def test_inherited_cases_versions_and_parameters(repo, atlas, monkeypatch):

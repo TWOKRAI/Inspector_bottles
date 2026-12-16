@@ -102,12 +102,19 @@ class _Recorder:
         self.phases = defaultdict(dict)
         self.config = None
 
+    def pytest_configure(self, config):
+        import pytest
+
+        root = Path.cwd()
+        if config.rootpath != root or config.getoption("numprocesses", default=None):
+            raise pytest.UsageError("atlas record-pytest requires --rootdir=. and single-process pytest")
+        if config.inipath:
+            if not config.inipath.is_relative_to(root):
+                raise pytest.UsageError("atlas record-pytest requires a configuration inside the repository")
+            self.config = config.inipath.relative_to(root).as_posix()
+
     def pytest_collection_finish(self, session):
         root = Path.cwd()
-        if session.config.rootpath != root or session.config.getoption("numprocesses", default=None):
-            raise AtlasError("expected single-process pytest at repository root")
-        if session.config.inipath:
-            self.config = session.config.inipath.relative_to(root).as_posix()
         for item in session.items:
             location, line, _ = item.location
             source = Path(location).as_posix()
@@ -154,12 +161,19 @@ def record(root: Path, project: str, output: Path, args: list[str], *, trace_lin
         plugins.append(tracer)
     import pytest
 
+    # Keep pytest's own config discovery, including nested pytest.ini. Case IDs
+    # and item.location must still use the same root as the Atlas test catalog.
+    command = args[1:]
+    if not any(a.partition("=")[0] == "--rootdir" for a in command):
+        command = ["--rootdir=.", *command]
+
     # -B отключает запись, но старый pyc мог сохраниться при правке той же длины.
     prefix = sys.pycache_prefix
     with tempfile.TemporaryDirectory() as directory:
         try:
             sys.pycache_prefix = directory
-            code = int(pytest.main(args[1:], plugins=plugins))
+            # pytest can prepend options from its config or environment in place.
+            code = int(pytest.main(command.copy(), plugins=plugins))
         finally:
             sys.pycache_prefix = prefix
     run = {
@@ -168,7 +182,7 @@ def record(root: Path, project: str, output: Path, args: list[str], *, trace_lin
         "id": uuid.uuid4().hex,
         "project": project,
         "started": started,
-        "command": ["pytest", *args[1:]],
+        "command": ["pytest", *command],
         "config_file": recorder.config,
         "exitcode": code,
         "changed": [key for key, value in snapshot(root).items() if before[key] != value],

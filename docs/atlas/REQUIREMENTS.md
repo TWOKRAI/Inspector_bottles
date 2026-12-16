@@ -23,6 +23,8 @@ $tests = 'Services/journal/tests/test_memory_storage_contract.py', 'Services/doc
 
 Команда `record-pytest` **запускает тесты**. Выполняй её из корня доверенного проекта с явным путём к первому Python-файлу после `--`. Одна команда на процесс, один процесс pytest без xdist. Передавай только безопасные для локального отчёта аргументы и идентификаторы параметров. Для каждого запуска нужен новый файл.
 
+Для сопоставления с каталогом Atlas по умолчанию передаёт pytest `--rootdir=.`. Выбор конфигурации остаётся за pytest, включая вложенный `pytest.ini`. Проверь `config_file` и `command` отчёта. Явный другой корень и конфигурация за пределами проекта отклоняются. [Опыт с вложенным пакетом](../../plans/2026-10-04_atlas/reports/6.51-criteria.md).
+
 ```powershell
 $py = '.venv/Scripts/python.exe'
 $report = 'data/atlas-prefix-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json'

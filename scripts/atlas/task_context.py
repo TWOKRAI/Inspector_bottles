@@ -88,14 +88,14 @@ def task_context(root: Path, task: str, ref: str = "HEAD", *, worktree: bool = F
 def workspace_task(root, task, data):
     """For context readers that already verify the same snapshot before and after the query."""
     snapshot = data["snapshot"]
-    result = _assemble(root, task, snapshot["head"], snapshot["inputs"], None)
+    result = _assemble(root, task, snapshot["head"], snapshot["inputs"], None, acceptance_lines=True)
     item = result["task"]
     if any(i["source"] == item["plan"] and i.get("task") == item["id"] for i in data["issues"]):
         item["group"] = "conflict"
     return result
 
 
-def _assemble(root, task, sha, stamp, base):
+def _assemble(root, task, sha, stamp, base, *, acceptance_lines=False):
     worktree = stamp is not None
     tree = Tree(root, sha)
     if worktree:
@@ -132,7 +132,9 @@ def _assemble(root, task, sha, stamp, base):
             markers[path] = marker
             if not sha.startswith(marker) and "facts_different_revision" not in gaps:
                 gaps.append("facts_different_revision")
-        fields.extend({"path": path, **field} for field in brief.context_fields(text))
+        fields.extend(
+            {"path": path, **field} for field in brief.context_fields(text, acceptance_lines=acceptance_lines)
+        )
         declared.update(views._listed_paths(text, by_name))
     if not sources:
         gaps.append("missing_brief")

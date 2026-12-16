@@ -6,6 +6,7 @@ import ast
 from collections import defaultdict
 
 from scripts.atlas.contracts import _possible_bindings, _resolve
+from scripts.atlas.criteria import expectation, inputs
 from scripts.atlas.test_catalog import _short_list
 
 
@@ -39,12 +40,15 @@ def _kind(test, expr):
 
 
 class _Flow:
-    def __init__(self, sites, measured):
+    def __init__(self, sites, measured, file_lines):
         self.sites = sites
         self.measured = measured
         self.values = {}
         self.assigned = []
         self.links = []
+        self.helpers = {k: v for k, v in sites.helpers.items() if set(v["lines"]).issubset(file_lines)}
+        self.calls = {}
+        self.forwarded = {}
 
     def mutations(self, node):
         """Stop following aliases at visible writes and potentially mutating calls."""
@@ -79,7 +83,13 @@ class _Flow:
         if isinstance(expr, ast.Name):
             return self.values.get(expr.id)
         call = target_call(expr, self.sites.names, self.sites.target)
-        if call in self.measured:
+        if isinstance(expr, ast.Call) and isinstance(expr.func, ast.Name) and expr.func.id in self.helpers:
+            if expr.keywords and not self.sites.keyword_passthrough[expr.func.id]:
+                return None
+            call = expr.lineno
+            self.forwarded[call] = self.helpers[expr.func.id]
+        if call in self.measured and self.sites.call_counts[call] == 1:
+            self.calls[call] = expr
             return call, ()
         return None
 
@@ -112,6 +122,12 @@ class _Flow:
         for expr in operands(node.test):
             for (call, via), kind, selector in self.uses(node.test, expr):
                 link = dict(call=call, via=list(via), check=node.lineno, kind=kind)
+                if call in self.forwarded:
+                    link["helper"] = self.forwarded[call]
+                if (args := inputs(self.calls[call])) is not None:
+                    link["inputs"] = args
+                    if kind != "predicate" and (expected := expectation(node.test, expr)):
+                        link["expect"] = expected
                 link["expression"] = _short_list([ast.unparse(node.test)])[0]
                 if selector:
                     link["selector"] = _short_list([selector])[0]
@@ -145,8 +161,8 @@ class _Flow:
                 self.forget(stmt)
 
 
-def result_links(sites, measured):
-    flow = _Flow(sites, measured)
+def result_links(sites, measured, file_lines):
+    flow = _Flow(sites, measured, file_lines)
     flow.block(sites.node.body)
     return flow.assigned, flow.links
 

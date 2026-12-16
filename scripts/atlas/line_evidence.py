@@ -68,10 +68,55 @@ def group_lines(roles, numbers):
     return dict(groups)
 
 
+def _forwarders(tree, names, module, is_init, target):
+    """One same-file function, optionally a lazy import, then a transparent return."""
+    bound = Counter(name for stmt in tree.body for name in _possible_bindings(stmt))
+    if "*" in bound:
+        return {}
+    helpers = {}
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef) or node.decorator_list or bound[node.name] != 1:
+            continue
+        args = node.args
+        if args.defaults or args.kwonlyargs or args.posonlyargs:
+            continue
+        body = node.body[1:] if ast.get_docstring(node) is not None else node.body
+        if not body or not isinstance(body[-1], ast.Return):
+            continue
+        call = body[-1].value
+        if not isinstance(call, ast.Call) or not isinstance(call.func, (ast.Name, ast.Attribute)):
+            continue
+        scope = names.copy()
+        params = {a.arg for a in ast.walk(args) if isinstance(a, ast.arg)}
+        for param in params:
+            scope.pop(param, None)
+        if len(body) == 2 and isinstance(body[0], ast.ImportFrom):
+            local = _bindings(ast.Module(body=body[:1], type_ignores=[]), module, is_init)
+            if not local or params.intersection(local):
+                continue
+            scope.update(local)
+        elif len(body) != 1:
+            continue
+        if not target_call(call, scope, target):
+            continue
+        forwarded = [a.arg for a in args.args]
+        if args.vararg:
+            forwarded.append("*" + args.vararg.arg)
+        if args.kwarg:
+            forwarded.append("**" + args.kwarg.arg)
+        if forwarded != [ast.unparse(a) for a in [*call.args, *call.keywords]]:
+            continue
+        helpers[node.name] = (
+            not args.args and args.kwarg is not None,
+            dict(name=node.name, definition=node.lineno, lines=sorted({call.lineno, *(s.lineno for s in body)})),
+        )
+    return helpers
+
+
 class _Checks(_Expressions):
     """Use the catalog's recognition rules, before its display limits."""
 
-    def __init__(self, node, names, target):
+    def __init__(self, node, names, target, helpers):
         super().__init__()
         self.node = node
         self.names = names.copy()
@@ -85,6 +130,27 @@ class _Checks(_Expressions):
         for statement in node.body:
             for name in _possible_bindings(statement):
                 self.names.pop(name, None)
+        self.helpers = {k: v for k, (_, v) in helpers.items() if k in self.names}
+        self.keyword_passthrough = {k: accepts for k, (accepts, _) in helpers.items()}
+        self.call_counts = Counter()
+        targets = {target.rsplit(".", 1)[-1], *self.helpers}
+        for child in ast.walk(node):
+            if (
+                isinstance(child, ast.Attribute)
+                and isinstance(child.ctx, (ast.Store, ast.Del))
+                and child.attr in targets
+            ):
+                self.helpers.clear()
+            if not isinstance(child, ast.Call):
+                continue
+            func = child.func
+            operation = getattr(func, "attr", None) or getattr(func, "id", None)
+            if operation in {"setattr", "delattr", "patch"} or (
+                operation == "object" and isinstance(func, ast.Attribute)
+            ):
+                self.helpers.clear()
+            if target_call(child, self.names, target) or isinstance(func, ast.Name) and func.id in helpers:
+                self.call_counts[child.lineno] += 1
 
     def _expect(self, node):
         if self.starts[node.lineno] > 1:
@@ -99,11 +165,13 @@ class _Checks(_Expressions):
 
 def test_checks(path, code, target, wanted):
     tree = ast.parse(code)
-    names = _bindings(tree, dotted(path), path.endswith("/__init__.py"))
+    module, is_init = dotted(path), path.endswith("/__init__.py")
+    names = _bindings(tree, module, is_init)
+    helpers = _forwarders(tree, names, module, is_init, target)
     result = {}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.lineno in wanted:
-            visitor = _Checks(node, names, target)
+            visitor = _Checks(node, names, target, helpers)
             for statement in node.body:
                 visitor.visit(statement)
             result[node.lineno] = visitor
@@ -127,7 +195,7 @@ def linked_checks(files, path, cards):
     return result
 
 
-def assess(roles, case, checks):
+def assess(roles, case, checks, *, file_lines=()):
     grouped = group_lines(roles, case["lines"])
     measured = set(case["test_lines"])
     check_lines = sorted(checks.checks & measured) if checks else []
@@ -135,7 +203,7 @@ def assess(roles, case, checks):
     assigned, links = [], []
     if "function_body" in grouped:
         if checks:
-            assigned, links = result_links(checks, measured)
+            assigned, links = result_links(checks, measured, file_lines)
         if checks is None:
             signal = "checks_unknown"
         elif assert_calls:

@@ -219,7 +219,7 @@ def brief(
     return [label, f"<!-- atlas:facts {sha[:7]} -->", *body, _CLOSE]
 
 
-def context_fields(text: str) -> list[dict]:
+def context_fields(text: str, *, acceptance_lines: bool = False) -> list[dict]:
     """Адреса и выдержки из авторского брифа. Примеры в блоках кода пропускаем."""
     keep = {"ACCEPTANCE", "REDS", "TESTS", "LITERALS", "OUT OF SCOPE", "CONTRACT", "FILES", "TASK"}
     lines = list(prose_lines(text, legacy_tasks=True))
@@ -237,6 +237,8 @@ def context_fields(text: str) -> list[dict]:
         excerpt = " ".join(" ".join(parts).split())
         if excerpt or label == "FILES":
             fields.append({"field": label, "line": i + 1, "text": excerpt})
+            if acceptance_lines and label == "ACCEPTANCE":
+                fields[-1]["lines"] = parts
     for number, line in enumerate(lines, 1):
         if match := re.match(r"^\s*(?:-\s*)?\**Module contract:\**\s*(.+)", line, re.I):
             fields.append({"field": "CONTRACT", "line": number, "text": match[1]})

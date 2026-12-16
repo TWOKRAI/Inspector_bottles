@@ -7,6 +7,7 @@ import json
 from collections import Counter, defaultdict
 from itertools import zip_longest
 
+from scripts.atlas.criteria import compare, examples
 from scripts.atlas.line_evidence import assess, line_roles, linked_checks
 from scripts.atlas.reading import _escaped
 from scripts.atlas.scan import ImportIndex, collect_imports
@@ -72,6 +73,19 @@ def _task(args, files, stamp, path):
         if field["field"] in ("CONTRACT", "ACCEPTANCE", "TESTS", "REDS", "OUT OF SCOPE"):
             files.text(field["path"])
             source = f"{field['path']}:{field['line']}"
+            if args.runs and field["field"] == "ACCEPTANCE":
+                for number, line in enumerate(field["lines"], field["line"]):
+                    for example in examples(line, files.definition_name):
+                        address = f"{field['path']}:{number}"
+                        files.criteria.append(
+                            dict(
+                                kind="criterion?",
+                                origin="ACCEPTANCE",
+                                source=address,
+                                read=files.address(address),
+                                **example,
+                            )
+                        )
             items.append(
                 dict(
                     kind="brief",
@@ -149,7 +163,8 @@ def _measured(args, files, target):
         first = card["first"]
         counts = Counter()
         for case in card["cases"]:
-            case["test_lines"] = [n for n in case["test_lines"] if first <= n < first + len(code)]
+            file_lines = case["test_lines"]
+            case["test_lines"] = [n for n in file_lines if first <= n < first + len(code)]
             counts.update(case["test_lines"])
             target_counts.update(case["lines"])
             rows.append(
@@ -161,7 +176,7 @@ def _measured(args, files, target):
                     target_read=files.address(f"{target[0]}:{case['lines'][0]}"),
                     module=card["module"],
                     expected=card["expected"],
-                    **assess(roles, case, checks[card["path"]].get(card["line"])),
+                    **assess(roles, case, checks[card["path"]].get(card["line"]), file_lines=file_lines),
                     **case,
                 )
             )
@@ -271,6 +286,9 @@ def render_context(meta, rows, args, files, search):
         raise AtlasError("atlas context: journal selection requires an unambiguous IJournalStorage source")
     if args.task:
         result["task"], groups["brief"] = _task(args, files, meta["inputs"], path)
+    if args.runs and files.criteria:
+        pairs = groups["criterion?"] = list(compare(files.criteria, groups["line_hit"], files))
+        result["runs"]["criteria"] = Counter(item["status"] for item in pairs)
     result["counts"] = dict(Counter({k: len(v) for k, v in groups.items() if v}))
     total = sum(result["counts"].values())
     result["limits"] = [
@@ -287,6 +305,11 @@ def render_context(meta, rows, args, files, search):
         )
     if not groups.get("contract"):
         result["limits"].append("No contract identified. Inspect factories, configuration and structural peers.")
+    if groups["criterion?"]:
+        result["limits"].append(
+            "criterion? compares example syntax only. Verify symbol, scope, outcome and code. "
+            "Different expectations or missing evidence do not establish contradictions or gaps."
+        )
     if isinstance(result["dynamic"], dict):
         if result["dynamic"].get("resolution"):
             result["limits"].append(
@@ -347,6 +370,13 @@ def render_context(meta, rows, args, files, search):
             line = f"{item['kind']} {item.get('read', item['source'])} {item['label']}"
             if item.get("forms"):
                 line += " · forms? " + ", ".join(item["forms"])
+            if item["kind"] == "criterion?":
+                line += f" · {item['origin']} {item['status']}"
+                if "check_read" in item:
+                    line += f" · {item['nodeid']} {item['result']} {item['run']} · {item['expression']}"
+                    line += f" · {item['call_read']} → {item['check_read']} · {item['target_read']}"
+                    if helper := item.get("helper"):
+                        line += f" helper={helper['name']}:{helper['lines']}"
             if item["kind"] == "line_hit":
                 line += f" {item['nodeid']} · {item['result']} · {item['run']} · {item['target_read']}"
                 line += f" · lines={item['lines']} test_lines={item['test_lines']}"
@@ -357,6 +387,8 @@ def render_context(meta, rows, args, files, search):
                 for link in item["result_checks"]:
                     line += f" · result? call={link['call']} via={link['via']} check={link['check']}"
                     line += f" {link['kind']} {link.get('selector', '')} {link['expression']}"
+                    if helper := link.get("helper"):
+                        line += f" helper={helper['name']}:{helper['lines']}"
                 if "repeat" in item:
                     line += f" repeat={item['repeat']}"
                 if item["expected"]:
@@ -379,6 +411,7 @@ def render_context(meta, rows, args, files, search):
     order = (
         "definition",
         "candidate",
+        "criterion?",
         "line_hit",
         "doc?",
         "target_code",

@@ -101,3 +101,77 @@ def test_mutations_invalidate_the_alias_group():
         info = observed(f"out = invoke(1)\ncopy = out\n{mutation}\nassert out == 1")
         assert not info["result_checks"], mutation
         assert info["result_review"] == {"unlinked": [3]}
+
+
+def forwarded(helper, lines, call="wrap(3)", signature=""):
+    code = helper + f"\ndef test_result({signature}):\n    assert {call} == 3"
+    last = len(code.splitlines())
+    checks = collect_checks("test_app.py", code, "app.run", {last - 1})[last - 1]
+    return assess({7: "function_body"}, {"lines": [7], "test_lines": [last]}, checks, file_lines=lines)["result_checks"]
+
+
+def test_forwarder_needs_local_import_and_return_in_the_same_case():
+    helper = "def wrap(*args, **kw):\n    from app import run as invoke\n    return invoke(*args, **kw)"
+    [link] = forwarded(helper, [2, 3])
+    assert link["helper"] == {"name": "wrap", "definition": 1, "lines": [2, 3]}
+    assert link["call"] == link["check"] == 5
+    for marks in ([], [2], [3]):
+        assert not forwarded(helper, marks)
+    assert not forwarded(helper, [2, 3], signature="wrap")
+    assert not forwarded(helper.replace("from app", "from other"), [2, 3])
+
+
+def test_forwarder_rejects_rebinding_decorators_and_transformations():
+    head = "from app import run\n"
+    good = "def wrap(x):\n    return run(x)"
+    assert forwarded(head + good, [3])
+    for body in (
+        "@decorate\n" + good,
+        good + "\nwrap = other",
+        good + "\n" + good,
+        good + " + 1",
+        good.replace("run(x)", "run(x + 1)"),
+        good.replace("wrap(x)", "wrap(run)"),
+        "def wrap(x):\n    return next_one(x)\ndef next_one(x):\n    return run(x)",
+        "def wrap(x):\n    if x:\n        return run(x)",
+    ):
+        assert not forwarded(head + body, range(1, 10)), body
+
+
+def test_ambiguous_line_keyword_remapping_and_visible_patches():
+    helper = "from app import run\ndef wrap(x):\n    return run(x)"
+    assert not forwarded(helper, [3], call="wrap(1) == run(2)")
+    assert not forwarded(helper, [3], call="wrap(x=3)")
+    assert not observed("assert invoke(1) == invoke(2)")["result_checks"]
+    for patch in ("module.run = fake", "monkeypatch.setattr(module, 'run', fake)"):
+        code = helper + f"\ndef test_result():\n    {patch}\n    assert wrap(1) == 3"
+        checks = collect_checks("test_app.py", code, "app.run", {4})[4]
+        assert not assess({7: "function_body"}, {"lines": [7], "test_lines": [5, 6]}, checks, file_lines=[3])[
+            "result_checks"
+        ]
+
+
+def test_example_syntax_is_literal_and_preserves_input_types():
+    from scripts.atlas.criteria import examples
+
+    [a, b] = examples("Check `run(True).flag == 1` and `run(1)['flag'] is None`", "run")
+    assert (a["inputs"], a["selector"], a["expected"]) == ("True", "flag", "== 1")
+    assert (b["inputs"], b["selector"], b["expected"]) == ("1", "['flag']", "is None")
+    for text in ("other(1) == 2", "run(x) == 2", "run(1) == 1 == 2", "run(1) == other()", "run(bad", "run(3) != 4"):
+        assert not list(examples(f"`{text}`", "run"))
+    assert not list(examples("``run(1) == 2``", "run"))
+
+
+def test_presence_is_a_conflict_only_with_explicit_none_for_the_same_result():
+    from types import SimpleNamespace
+
+    from scripts.atlas.criteria import compare, examples
+
+    row = observed("assert invoke(1) is not None")
+    row.update(source="test_app.py:2", target_read="app.py:7", result="passed", nodeid="test", run="abc")
+    criteria = list(examples("`run(1) is None` `run(1).value is None` `run(1) == 3`", "run"))
+    pairs = list(compare(criteria, [row], SimpleNamespace(address=str)))
+    assert [r["status"] for r in pairs] == ["different_expectation", "presence_only", "presence_only"]
+    row.update(observed("assert invoke(value) == 2"))
+    assert {r["status"] for r in compare(criteria, [row], None)} == {"unresolved"}
+    assert {r["status"] for r in compare(criteria, [], None)} == {"no_body"}
