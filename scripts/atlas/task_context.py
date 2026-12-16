@@ -78,8 +78,26 @@ def task_context(root: Path, task: str, ref: str = "HEAD", *, worktree: bool = F
         raise AtlasError("atlas: --worktree cannot select a Git revision")
     root = root.resolve()
     sha = resolve(root, ref)
-    tree = Tree(root, sha)
     stamp = _fingerprint(root, sha) if worktree else None
+    result = _assemble(root, task, sha, stamp, base)
+    if worktree and (resolve(root, "HEAD") != sha or _fingerprint(root, sha) != stamp):
+        raise AtlasError("atlas: inputs changed during pack, retry")
+    return result
+
+
+def workspace_task(root, task, data):
+    """For context readers that already verify the same snapshot before and after the query."""
+    snapshot = data["snapshot"]
+    result = _assemble(root, task, snapshot["head"], snapshot["inputs"], None)
+    item = result["task"]
+    if any(i["source"] == item["plan"] and i.get("task") == item["id"] for i in data["issues"]):
+        item["group"] = "conflict"
+    return result
+
+
+def _assemble(root, task, sha, stamp, base):
+    worktree = stamp is not None
+    tree = Tree(root, sha)
     if worktree:
         plans = list(plan_sources(root).values())
         files = set(git_z(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z"))
@@ -126,8 +144,6 @@ def task_context(root: Path, task: str, ref: str = "HEAD", *, worktree: bool = F
     diff = _scope(root, sha, base, worktree, declared)
     if diff.get("outside"):
         gaps.append("changes_outside_resolved_files")
-    if worktree and (resolve(root, "HEAD") != sha or _fingerprint(root, sha) != stamp):
-        raise AtlasError("atlas: inputs changed during pack, retry")
     return {
         "schema": 1,
         "snapshot": {"source": "worktree" if worktree else "git", "sha": sha, "inputs": stamp},

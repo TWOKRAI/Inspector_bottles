@@ -7,10 +7,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from scripts.atlas.adapters.plans import _references, prose_lines
+from scripts.atlas.consistency import brief_conflict
 from scripts.atlas.modules import OTHER, load_modules, resolve
 from scripts.atlas.tree import AtlasError, git_z
-from scripts.atlas.views import _OPEN, _file_locations, _paths_by_name, _task_group
-from scripts.plans_ledger import _unfenced_lines
+from scripts.atlas.views import _FILES_LABEL, _OPEN, _file_locations, _paths_by_name, _task_group
+from scripts.plans_ledger import _BACKTICK_SPAN_RE, _FIELD_PATTERNS, _unfenced_lines
 from scripts.plans_progress.plans_progress import ID_PATTERN, find_status
 
 __all__ = ["build_plan_index"]
@@ -62,7 +63,10 @@ def _file_note(line: str) -> str:
 
 def _brief_owner(root: Path, path: Path, text: str, plans: dict[str, set[str]], task: str, read=None) -> set[str]:
     owners = set()
-    for line in prose_lines(text):
+    for line in prose_lines(text, legacy_tasks=True):
+        if line.startswith("TASK:"):
+            # Legacy role briefs put PLAN on the same line, after the task title.
+            line = re.sub(r"^TASK:.*?\s+PLAN:", "PLAN:", line)
         if line.startswith("PLAN:"):
             owners.update(_references(root, path, line))
     if owners:
@@ -110,6 +114,29 @@ def _declarations(plan, text):
         )
 
 
+def _brief_gap(root, brief, text, locations, existing, rows):
+    """Keep Files mentions separate from the numbered scope used by pack and focus."""
+    detail = "outside_modules" if locations else "no_files_label"
+    hints = {}
+    for n, line in enumerate(prose_lines(text, legacy_tasks=True), 1):
+        if _FILES_LABEL.match(line):
+            if not locations:
+                detail = "unresolved_files"
+        elif _FIELD_PATTERNS["Files"].match(line):
+            if detail == "no_files_label":
+                detail = "freeform_files"
+            for path in _BACKTICK_SPAN_RE.findall(line):
+                if "/" not in path or path not in existing or resolve(path, rows) == OTHER:
+                    continue
+                file = root / path
+                try:
+                    if file.resolve() == file and file.is_file():
+                        hints.setdefault(path, n)
+                except (OSError, RuntimeError):
+                    continue
+    return dict(path=brief.relative_to(root).as_posix(), detail=detail, hints=hints)
+
+
 def build_plan_index(root: Path, plans: list[dict]) -> dict:
     """Индекс заявленных файлов из плана и его брифов в рабочей копии Git."""
     root = root.resolve()
@@ -118,11 +145,12 @@ def build_plan_index(root: Path, plans: list[dict]) -> dict:
         raise AtlasError("atlas: modules.yaml указывает за пределы корня")
     rows = load_modules(config)
     modules = [{key: row[key] for key in ("id", "purpose", "paths")} for row in sorted(rows, key=lambda row: row["id"])]
-    existing = git_z(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z", skip_undecodable=True)
-    by_name = _paths_by_name(sorted(set(existing)))
+    existing = set(git_z(root, "ls-files", "--cached", "--others", "--exclude-standard", "-z", skip_undecodable=True))
+    by_name = _paths_by_name(sorted(existing))
     plan_tasks = {plan["path"]: {task["id"] for task in plan["tasks"]} for plan in plans}
     links = []
     gaps = []
+    issues = []
     declarations = []
     for plan in plans:
         path = Path(plan["path"])
@@ -135,7 +163,8 @@ def build_plan_index(root: Path, plans: list[dict]) -> dict:
             tid = task["id"]
             group = _task_group(plan, task)
             label = {"plan": plan["plan"], "anchor": plan["anchor"], "task": tid, "title": task["title"]}
-            has_brief = ambiguous = linked = False
+            ambiguous = linked = False
+            briefs = []
             if local and tid == Path(tid).name:
                 for role in _ROLES:
                     brief = root / folder / "tasks" / f"{tid}{role}.md"
@@ -148,13 +177,18 @@ def build_plan_index(root: Path, plans: list[dict]) -> dict:
                         continue
                     if plan["path"] not in owners:
                         continue
-                    has_brief = True
+                    if not role and group != "history" and task["status"] in _OPEN:
+                        if issue := brief_conflict(plan, task, brief.relative_to(root).as_posix(), text):
+                            issues.append(issue)
+                            group = "conflict"
                     by_module = defaultdict(list)
                     locations = _file_locations(text, by_name)
                     lines = text.split("\n")
                     for listed in sorted(locations):
                         if (module := resolve(listed, rows)) != OTHER:
                             by_module[module].append(listed)
+                    if not by_module and group != "history" and task["status"] in _OPEN:
+                        briefs.append(_brief_gap(root, brief, text, locations, existing, rows))
                     for module, files in sorted(by_module.items()):
                         links.append(
                             {
@@ -175,6 +209,6 @@ def build_plan_index(root: Path, plans: list[dict]) -> dict:
                         )
                         linked = True
             if not linked and group != "history" and task["status"] in _OPEN:
-                reason = "ambiguous_brief" if ambiguous else "no_module_files" if has_brief else "missing_brief"
-                gaps.append({**label, "reason": reason})
-    return {"modules": modules, "links": links, "gaps": gaps, "declarations": declarations}
+                reason = "ambiguous_brief" if ambiguous else "no_module_files" if briefs else "missing_brief"
+                gaps.append(dict(**label, reason=reason, group=group, plan_path=plan["path"], briefs=briefs))
+    return {"modules": modules, "links": links, "gaps": gaps, "declarations": declarations, "issues": issues}

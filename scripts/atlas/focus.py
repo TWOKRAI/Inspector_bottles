@@ -18,7 +18,7 @@ from scripts.atlas.modules import resolve as module_for
 from scripts.atlas.reading import _definitions, _escaped, verify_root, version_for
 from scripts.atlas.tree import AtlasError, git_z, resolve, run_git
 from scripts.atlas.views import _file_locations, _paths_by_name
-from scripts.atlas.workspace import SearchInputs, _fingerprint, _preview
+from scripts.atlas.workspace import SearchInputs, _fingerprint, _preview, verified_inputs
 from scripts.plans_progress.plans_progress import find_status
 
 
@@ -216,6 +216,9 @@ def _scan(root, args, head, inputs, files, index, search):
                     ),
                     None,
                 )
+                if not definitions and getattr(args, "runs", None):
+                    files.definition = node
+                    files.definition_name = name
                 definitions.append((path, location, name, title, files.versions[path], match))
         if is_test:
             continue
@@ -247,6 +250,11 @@ def _scan(root, args, head, inputs, files, index, search):
         return meta, rows
     path, number, name, title, version, match = definitions[0]
     meta.update(status="located", version=version)
+    if getattr(args, "runs", None):
+        from scripts.atlas.line_evidence import first_line
+
+        node = files.definition
+        meta["body_span"] = [first_line(node.body[0]), node.end_lineno]
     rows.append(("definition", f"{path}:{number}", f"{name} · {title}"))
     if match:
         rows.append(("hint?", f"{path}:{match[0]}", _preview(match[1].strip(), hint)))
@@ -405,11 +413,13 @@ def render(root, args):
     verify_root(root, args.root)
     if not 512 <= args.budget <= 32000:
         raise AtlasError("atlas focus: --budget 512..32000 bytes")
-    head = resolve(root, "HEAD")
-    search = SearchInputs()
-    inputs = _fingerprint(root, head, search)
-    if getattr(args, "workspace_data", None) and args.workspace_data["snapshot"]["inputs"] != inputs:
-        raise AtlasError("atlas: worktree changed after workspace verification, repeat lookup")
+    if getattr(args, "no_refresh", False):
+        head = resolve(root, "HEAD")
+        search = SearchInputs()
+        inputs = _fingerprint(root, head, search)
+    else:
+        args.workspace_data, args.test_catalog, info, _, search = verified_inputs(root)
+        head, inputs = info["current_head"], info["inputs"]
     try:
         try:
             files = _Sources(root, head)

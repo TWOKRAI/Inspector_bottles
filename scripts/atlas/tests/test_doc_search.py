@@ -73,3 +73,31 @@ def test_heading_and_late_word_mark_the_right_passage(tmp_path):
     assert len(matches) == 1 and matches[0]["line"] == 1
     terms, _ = doc_search.search_docs(tmp_path, docs, "a", "где горит индикатор", None)
     assert terms[0]["match"] == "terms" and "индикатор" in terms[0]["excerpt"]
+
+
+def test_word_forms_are_candidates_and_preserve_line_and_identifier_boundaries(tmp_path):
+    docs = [{"module": "a", "path": "a.md"}, {"module": "b", "path": "b.md"}]
+    (tmp_path / "a.md").write_text(
+        "# Текст\n\nße   цветной\n\nЦвет и суффикс\n\nmy_порог   поле2   еда\n", encoding="utf-8"
+    )
+    (tmp_path / "b.md").write_text("цветом и суффиксом", encoding="utf-8")
+    [hit], meta = doc_search.search_docs(tmp_path, docs, "a", "Цветом и суффиксом", None)
+    assert hit["match_line"] == 5 and hit["match"] == "forms?"
+    assert hit["forms"] == ["цвет", "суффикс"] and not hit["terms"] and meta["lexical_hits"] == 1
+    for query in ("my_порога", "поле2а", "еды", "цветность"):
+        assert not doc_search.search_docs(tmp_path, docs, "a", query, None)[0]
+    [exact], _ = doc_search.search_docs(tmp_path, docs, "a", "цветной цвет", None)
+    assert exact["match"] == "exact" and exact["match_line"] == 3
+
+
+def test_rare_words_outweigh_repetition_and_exact_query_is_first(tmp_path, monkeypatch):
+    docs = [{"module": "a", "path": "a.md"}]
+    (tmp_path / "a.md").write_text(
+        "# Один\n" + "событие " * 25 + "\n# Два\nсобытие\n# Три\nрассинхронизация\n", encoding="utf-8"
+    )
+    ranked, _ = doc_search.search_docs(tmp_path, docs, "a", "событие рассинхронизация", None)
+    assert ranked[0]["terms"] == ["рассинхронизация"] and ranked[0]["match_line"] == 6
+    (tmp_path / "a.md").write_text("# Один\nпорога\n# Два my_порог\nпорог\n", encoding="utf-8")
+    monkeypatch.setattr(doc_search, "_vectors", lambda *args: ([1, -1], "digest"))
+    ranked, _ = doc_search.search_docs(tmp_path, docs, "a", "порог", "bge-m3:latest")
+    assert ranked[0]["match"] == "exact" and ranked[0]["match_line"] == 4

@@ -89,7 +89,6 @@ def _parser() -> argparse.ArgumentParser:
     read.add_argument("--budget", type=int, default=2000, help="верхняя граница ответа в байтах UTF-8")
     read.add_argument("--format", choices=("brief", "json"), default="brief")
     focus = argparse.ArgumentParser(add_help=False)
-    focus.add_argument("symbol", help="имя Python или Class.method")
     focus.add_argument("--file", help="уточнить путь определения")
     focus.add_argument("--hint", help="дополнительный термин для выбора документа и теста")
     focus.add_argument("--engine", choices=("auto", "git", "fts"), default="auto", help="поиск кандидатов для focus")
@@ -97,14 +96,29 @@ def _parser() -> argparse.ArgumentParser:
     focus.add_argument("--budget", type=int, default=None, help="лимит выдачи UTF-8 в байтах")
     focus.add_argument("--format", choices=("brief", "json"), default="brief")
     short = sub.add_parser("focus", parents=[focus], help="быстро найти определение Python, реализации, планы и тесты")
+    short.add_argument("symbol", help="имя Python или Class.method")
     short.add_argument("--no-refresh", action="store_true", help="поиск без пересборки планов")
     context = sub.add_parser(
         "context",
         parents=[focus],
         help="начать правку с символа, контракта, проверок и плана",
-        description="Контекст рабочей копии. Пример: context _prefix_test --hint prefix --format json",
+        description="Контекст рабочей копии по символу, --file ПУТЬ или --changed.",
     )
-    context.add_argument("--task", help="добавить бриф рабочей копии, например atlas#6.16")
+    target = context.add_mutually_exclusive_group()
+    target.add_argument("symbol", nargs="?", help="имя Python или Class.method")
+    target.add_argument("--changed", action="store_true", help="собрать задачи и тесты по правкам от HEAD")
+    context.add_argument("--task", help="добавить бриф рабочей копии, с --changed ограничиться его FILES")
+    context.add_argument("--runs", action="append", help="отчёт record-pytest --trace-lines, можно повторить")
+    context.add_argument("--project", help="ожидаемое имя проекта для --runs")
+    context.add_argument("--line", type=int, help="для --runs оставить наблюдения конкретной строки тела")
+    context.add_argument("--journal-config", help="YAML системы или секции documents для IJournalStorage")
+    context.add_argument(
+        "--journal-resolution",
+        nargs=2,
+        metavar=("RECIPE", "REPORT"),
+        help="YAML рецепта и локальный JSON разрешения поверх --journal-config",
+    )
+    context.add_argument("--observation", type=Path, help="локальный JSON наблюдения хранилища для --journal-config")
     sub.add_parser("build", parents=[common, with_ref], help="собрать реестр")
     check_parser = sub.add_parser("check", parents=[common], help="гейт против merge-base")
     check_parser.add_argument("--base", default=None)
@@ -116,15 +130,22 @@ def _parser() -> argparse.ArgumentParser:
     )
     requirement_parser.add_argument("--project", required=True, metavar="NAME", help="имя проекта")
     requirement_parser.add_argument(
-        "--requirements", action="append", required=True, metavar="DOC", help="документ требований (повторяемый)"
+        "--requirements", action="append", metavar="DOC", help="документ требований Git (повторяемый)"
     )
     requirement_target = requirement_parser.add_mutually_exclusive_group(required=True)
     requirement_target.add_argument("--id", dest="req_id", metavar="ID", help="идентификатор требования")
     requirement_target.add_argument("--symbol", metavar="path.py::name", help="адрес символа реализации")
+    requirement_target.add_argument("--worktree", action="store_true", help="сверить отчёт pytest с рабочими файлами")
+    requirement_parser.add_argument("--test", help="точный nodeid либо путь.py::Класс.метод при --worktree")
     requirement_parser.add_argument("--runs", metavar="FILE", help="локальный JSON-файл с результатами проверок")
     requirement_parser.add_argument(
         "--root", metavar="DIR", help="путь для поиска корня репозитория (по умолчанию cwd)"
     )
+    recorder = sub.add_parser("record-pytest", help="запустить указанные тесты и записать новый локальный отчёт")
+    recorder.add_argument("--project", required=True)
+    recorder.add_argument("--trace-lines", action="store_true", help="измерить строки Python во время каждого call")
+    recorder.add_argument("--output", type=Path, required=True, help="новый файл JSON")
+    recorder.add_argument("pytest_args", nargs=argparse.REMAINDER, help="-- test_file.py [test_file.py ...] [-k ...]")
     sub.add_parser("card", parents=[common, with_ref], help="карточка модуля").add_argument("module")
     pack = sub.add_parser("pack", parents=[common, with_ref], help="бриф задачи <slug|путь плана>#<id>")
     pack.add_argument("task")
@@ -350,29 +371,6 @@ def _impact(root: Path, ref: str, args: argparse.Namespace) -> int:
     return 0
 
 
-def _reject_json_constant(value: str) -> None:
-    raise ValueError(f"invalid JSON constant {value}")
-
-
-def _run_object(pairs: list[tuple[str, object]]) -> dict:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate key in run JSON")
-    return result
-
-
-def _requirement_runs(file: str) -> tuple[dict, ...]:
-    try:
-        runs = json.loads(
-            Path(file).read_text(encoding="utf-8"), parse_constant=_reject_json_constant, object_pairs_hook=_run_object
-        )
-    except (OSError, ValueError, RecursionError) as exc:
-        raise AtlasError(f"atlas requirement: --runs {file!r}: {exc}") from exc
-    if not isinstance(runs, list) or not all(isinstance(run, dict) for run in runs):
-        raise AtlasError(f"atlas requirement: --runs {file!r}: ожидался JSON-массив объектов")
-    return tuple(runs)
-
-
 def _error_block(record: dict, budget: int) -> str:
     """Блок текста ошибочного id: `== id ==`, ошибка, кандидаты. Блок не длиннее `budget` строк, но не короче трёх:
     кандидаты, что не влезли, заменяет `ещё N; уточните путь::имя` (кандидатов `max(budget - 3, 0)`). Влезли все
@@ -430,6 +428,14 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
     ref = getattr(args, "ref", None) or "HEAD"
+    if args.command == "requirement":
+        if args.worktree:
+            if not args.runs or args.requirements or hasattr(args, "ref") or hasattr(args, "main_ref"):
+                print("atlas requirement: --worktree requires --runs and no Git options", file=sys.stderr)
+                return 2
+        elif not args.requirements or args.test is not None:
+            print("atlas requirement: --requirements with --id or --symbol, --test with --worktree", file=sys.stderr)
+            return 2
     # верна ровно одна форма: --json без подкоманды либо подкоманда без --json; `check` не знает --ref
     both = getattr(args, "write", False) and getattr(args, "check", False)  # только у `index` и `brief`
     if (
@@ -466,6 +472,19 @@ def main(argv: list[str] | None = None) -> int:
         root_arg = getattr(args, "root", None)
         start = Path(root_arg) if root_arg is not None else Path.cwd()
         root = Path(git(start, "rev-parse", "--show-toplevel"))
+        if args.command == "record-pytest":
+            from scripts.atlas.pytest_runs import record
+
+            if hasattr(args, "ref") or hasattr(args, "main_ref") or root.resolve() != Path.cwd().resolve():
+                raise AtlasError("atlas record-pytest: run at worktree root without Git options")
+            return record(root.resolve(), args.project, args.output, args.pytest_args, trace_lines=args.trace_lines)
+        if args.command == "requirement" and args.worktree:
+            from scripts.atlas.pytest_runs import load_runs
+            from scripts.atlas.requirements import worktree_observations
+
+            report = worktree_observations(root.resolve(), args.project, load_runs(args.runs), args.test)
+            print(json.dumps(report, ensure_ascii=False))
+            return 0
         if args.command == "doctor":
             from scripts.atlas.workspace import doctor
             from scripts.atlas.reading import verify_root
@@ -482,11 +501,17 @@ def main(argv: list[str] | None = None) -> int:
             if hasattr(args, "ref") or hasattr(args, "main_ref"):
                 raise AtlasError("atlas focus: worktree only, omit --ref and --main-ref")
             from scripts.atlas.reading import verify_root
-            from scripts.atlas.workspace import ensure_workspace
 
             verify_root(root.resolve(), args.root)
-            if not getattr(args, "no_refresh", False):
-                args.workspace_data, _, _, _ = ensure_workspace(root.resolve())
+            if args.command == "context" and bool(args.runs) != bool(args.project and args.project.strip()):
+                raise AtlasError("atlas context: use --project and --runs together")
+            if args.command == "context" and args.symbol is None:
+                from scripts.atlas.changed_context import render_changed
+
+                print(render_changed(root.resolve(), args))
+                return 0
+            if args.command == "context" and args.line is not None and not args.runs:
+                raise AtlasError("atlas context: --line requires --runs")
             print(render(root, args))
             return 0
         if args.command == "read":
@@ -532,7 +557,11 @@ def main(argv: list[str] | None = None) -> int:
             return _ref_passport(root, ref, args)
         if args.command == "map":  # то же: ревизия, без соединения
             return _map_passport(root, ref, args)
-        runs = _requirement_runs(args.runs) if args.command == "requirement" and args.runs is not None else ()
+        runs = ()
+        if args.command == "requirement" and args.runs is not None:
+            from scripts.atlas.pytest_runs import load_runs
+
+            runs = load_runs(args.runs)
         con = store.connect(root / "data" / "atlas.sqlite")
         try:
             if args.command == "check":

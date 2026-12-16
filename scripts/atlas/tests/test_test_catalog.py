@@ -39,6 +39,7 @@ class NumberCase(unittest.TestCase):
         "path": "pkg/nested/numbers_test.py",
         "module": "nested",
         "line": 7,
+        "definition_line": 6,
         "name": "TestNumbers.test_result",
         "description": "Returns a doubled value.",
         "inputs": [
@@ -128,3 +129,127 @@ class TestReply:
         "pytest.mark.xfail(reason='known issue')",
         "pytest.mark.skip(reason='legacy')",
     ]
+
+
+def test_loop_examples_are_static_inputs_and_assertions_keep_their_scope(repo: GitRepo) -> None:
+    repo.write(
+        "pkg/test_loop.py",
+        """async def test_filter(storage):
+    for label, ts in (("a", 30.0), ("b", 10.0)):
+        storage.write(label, ts)
+        assert ts > 0
+    else:
+        assert len(storage) == 2
+    assert storage.purge() == 1
+    if enabled:
+        async for message in stream():
+            assert message == "ok"
+    def hidden():
+        for value in (1, 2): pass
+""",
+    )
+    [card], _, gaps = build_tests(repo.path, _MODULES)
+    assert not gaps
+    assert card["inputs"] == [
+        "storage",
+        "for@2 (label, ts) in (('a', 30.0), ('b', 10.0))",
+        "[if enabled] async for@9 message in stream()",
+    ]
+    assert card["actions"] == [
+        "[for@2 (label, ts)] storage.write(label, ts)",
+        "[for@2 (label, ts) / else] len(storage)",
+        "storage.purge()",
+        "[if enabled] stream()",
+    ]
+    assert [f.get("condition") for f in card["facts"]] == [
+        "for@2 (label, ts) / else",
+        None,
+        "if enabled / async for@9 message",
+    ]
+
+
+def test_shared_suite_keeps_one_card_at_the_definition(repo: GitRepo) -> None:
+    path = "pkg/tests/support.py"
+    repo.write(
+        path,
+        """raise RuntimeError('must never import')
+pytestmark = pytest.mark.skipif(flag)
+class Suite:
+    @pytest.mark.parametrize("value", [1, 2])
+    @pytest.mark.xfail
+    async def test_result(self, value):
+        assert value == 1
+class Other:
+    def test_result(self): pass
+def test_hidden(): pass
+""",
+    )
+    repo.write("pkg/tests/test_one.py", "from .support import Suite as Base\nclass TestOne(Base): pass\n")
+    repo.write("pkg/nested/two_test.py", "import pkg.tests.support as lib\nclass TestTwo(lib.Suite): pass\n")
+    [card], sources, gaps = build_tests(repo.path, _MODULES)
+    assert not gaps
+    assert card["id"] == path + "::Suite::test_result"
+    assert card["module"] == "pkg" and card["shared"] is True
+    assert (card["definition_line"], card["line"]) == (4, 6)
+    assert card["marks"] == ["pytest.mark.skipif(flag)", "pytest.mark.xfail"]
+    assert card["expected"] == ["assert value == 1"]
+    assert sources[card["id"]].startswith("    @pytest.mark.parametrize")
+
+
+def test_only_direct_bases_in_git_visible_test_sources(repo: GitRepo) -> None:
+    repo.write(".gitignore", "ignored.py\n")
+    repo.write("pkg/tests/ignored.py", "invalid Python\n")
+    repo.write("pkg/production.py", "class Suite:\n    def test_endpoint(self): pass\n")
+    repo.write("pkg/tests/support.py", "class Suite:\n    def test_contract(self): pass\n")
+    repo.write("pkg/tests/link.py", "invalid Python\n")
+    blob = repo.git("hash-object", "-w", "pkg/tests/link.py")
+    repo.git("update-index", "--add", "--cacheinfo", f"120000,{blob},pkg/tests/link.py")
+    repo.write(
+        "pkg/tests/test_app.py",
+        """from .ignored import A
+from .link import B
+from .support import Suite
+from pkg.production import Suite as C
+if flag:
+    Suite = replacement
+class TestAdapter(A, B, C, Suite):
+    def test_local(self): pass
+""",
+    )
+    [card], _, gaps = build_tests(repo.path, _MODULES)
+    assert not gaps and "shared" not in card
+    assert card["name"] == "TestAdapter.test_local"
+
+
+def test_shared_base_also_in_a_test_file_does_not_duplicate_a_card(repo: GitRepo) -> None:
+    repo.write(
+        "pkg/test_common.py",
+        "class TestBase:\n    def test_a(self): pass\nclass Suite:\n    def test_b(self): pass\n",
+    )
+    repo.write("pkg/test_use.py", "from .test_common import TestBase, Suite\nclass TestUse(TestBase, Suite): pass\n")
+    cards, _, gaps = build_tests(repo.path, _MODULES)
+    assert not gaps
+    assert [t["name"] for t in cards] == ["TestBase.test_a", "Suite.test_b"]
+    assert all(t["shared"] for t in cards)
+
+
+def test_unresolved_suites_do_not_offer_an_unrelated_definition(repo: GitRepo) -> None:
+    source = "class Suite:\n    def test_contract(self): pass\n"
+    repo.write("pkg/tests/duplicate.py", source * 2)
+    repo.write("pkg/tests/rebound.py", source + "Suite = other\n")
+    repo.write("pkg/tests/ambiguous.py", source)
+    repo.write("pkg/tests/ambiguous/__init__.py", source)
+    repo.write("pkg/tests/broken.py", "class Suite(\n")
+    repo.write("pkg/tests/unrelated.py", "invalid Python\n")
+    repo.write(
+        "pkg/tests/test_claims.py",
+        """from .duplicate import Suite as A
+from .rebound import Suite as B
+from .ambiguous import Suite as C
+from .broken import Suite as D
+class TestAdapter(A, B, C, D): pass
+""",
+    )
+    cards, sources, gaps = build_tests(repo.path, _MODULES)
+    assert not cards and not sources
+    assert gaps == [{"path": "pkg/tests/broken.py", "module": "pkg", "reason": "SyntaxError"}]

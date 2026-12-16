@@ -9,6 +9,38 @@ from scripts.atlas.tests.test_plan_index import _MODULES
 from scripts.atlas.workspace import build_workspace, main
 
 
+def test_file_hint_is_not_a_declared_link_or_a_resolution_of_header_conflict(workspace, capsys):
+    from scripts.atlas.__main__ import main as cli
+
+    repo, _ = workspace
+    repo.write(
+        "plans/old/plan.md",
+        "# Old\n\n- **Статус:** DONE\n\n## Порядок выполнения\n\n"
+        "- Task 4.1: Сверка [IN PROGRESS]\n- Task 4.2: На потом [DEFERRED]\n",
+    )
+    brief = "plans/old/tasks/4.1.md"
+    repo.write(brief, "# 4.1\n\n- **Files:** `src/service/app.py`\nFILES: путь выше\n")
+    args = ["--root", str(repo.path)]
+    target = ["--file", "src/service/app.py"]
+    assert main(args + target) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert len(data["links"]) == 2
+    [hit] = data["file_hints"]
+    assert (hit["source"], hit["task"], hit["group"]) == (brief + ":3", "4.1", "conflict")
+    assert main(args + target + ["--format", "brief"]) == 0
+    text = capsys.readouterr().out
+    assert "files?" in text and brief + ":3" in text and "conflict" in text
+    assert cli(["doctor", *args, "--format", "json"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["coverage"]["plan_gaps"] == 1
+    assert info["plan_gaps"]["by_reason"] == {"no_module_files": 1}
+    assert info["plan_gaps"]["by_group"] == {"conflict": 1}
+    assert info["plan_gaps"]["with_file_hints"] == 1
+    [issue] = info["issues"]
+    assert issue["code"] == "HEADER_STATUS_CONFLICT"
+    assert issue["open_tasks"] == [{"task": "4.1", "status": "in_progress"}]
+
+
 @pytest.fixture
 def workspace(repo):
     repo.write("modules.yaml", _MODULES)
@@ -35,6 +67,100 @@ def workspace(repo):
     repo.write("data/plans_progress.html", "keep")
     data = build_workspace(repo.path)
     return repo, data
+
+
+def test_find_tests_from_an_example_without_module_or_symbol(workspace, capsys, atlas):
+    repo, _ = workspace
+    repo.write(
+        "src/worker/test_filter.py",
+        "@pytest.mark.parametrize('v', ['Сигнал'])\n"
+        "def test_check(v):\n"
+        "    if v:\n"
+        "        assert match(v) == 'Ожидание'\n"
+        "    # Пример ниже пропущен в кратком описании\f\n"
+        "    assert match('a.b.c')\n",
+    )
+    repo.write("src/service/test_http.py", "def test_http():\n    send('Ожидание')\n")
+    args = ["--root", str(repo.path), "--tests", "--find"]
+
+    def find(*query):
+        assert main(args + list(query)) == 0
+        return json.loads(capsys.readouterr().out)
+
+    first = find("ожидание", "--limit", "1")
+    assert first["total"] == 2 and first["next_offset"] == 1
+    [hit] = first["tests"]
+    assert hit["match"]["field"] == "expected" and hit["module"] == "worker"
+    assert "Ожидание" in hit["match"]["excerpt"] and "code" not in hit
+    second = find("Ожидание", "--offset", "1")
+    assert second["next_offset"] is None and second["tests"][0]["match"]["field"] == "actions"
+    assert find("сигнал")["tests"][0]["match"]["field"] == "inputs"
+    assert find("a.b.c", "--module", "service")["total"] == 0
+    assert find("ПРИМЕР НИЖЕ")["tests"][0]["match"]["line"] == 5
+    assert find("assert match('a.b.c')", "--module", "worker")["tests"][0]["match"]["field"] == "expected"
+    assert main(args + ["a.b.c", "--format", "brief"]) == 0
+    text = capsys.readouterr().out
+    assert "test/expected" in text and "a.b.c" in text and "src/worker/test_filter.py:2" in text
+    assert main(args + ["сигнал", "--plan", "one"]) == 2
+    assert main(args[:-1]) == 2
+    capsys.readouterr()
+    [hit] = find("Пример ниже")["tests"]
+    address = hit["read"]
+    assert address.startswith("src/worker/test_filter.py:5@")
+    assert atlas(repo, "read", address).code == 0
+    repo.write("src/worker/test_filter.py", "# changed\n")
+    assert atlas(repo, "read", address).code == 2
+    assert "read" not in find("Пример ниже", "--no-refresh")["tests"][0]
+
+
+def test_new_test_during_build_does_not_publish_an_unversioned_card(repo, monkeypatch):
+    from scripts.atlas import test_catalog
+    from scripts.atlas.tree import AtlasError
+
+    repo.write("modules.yaml", _MODULES)
+    repo.commit("initial")
+    collect = test_catalog.build_tests
+
+    def race(root, modules, **kwargs):
+        repo.write("src/service/test_new.py", "def test_new(): pass\n")
+        return collect(root, modules, **kwargs)
+
+    monkeypatch.setattr(test_catalog, "build_tests", race)
+    with pytest.raises(AtlasError, match="inputs changed"):
+        build_workspace(repo.path)
+    assert not (repo.path / "data/atlas.html").exists()
+
+
+def test_closed_main_brief_flags_a_dispute_but_never_closes_a_plan_task(workspace, capsys):
+    repo, _ = workspace
+    address = "plans/one/tasks/1.1.md"
+    repo.write(address, "# Test\n\n**Статус** DONE 14.12.2026\nFiles: `src/service/app.py`\n")
+    repo.write(
+        "plans/two/tasks/1.1.md",
+        "# Test\n\n~~~\nСтатус: DONE\n~~~\n## Пример\nСтатус: DONE\nFILES (complete list):\n1. src/service/app.py\n",
+    )
+    args = ["--root", str(repo.path)]
+    assert main(args + ["--file", "src/service/app.py"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    [issue] = report["issues"]
+    assert (issue["code"], issue["source"], issue["target"]) == (
+        "BRIEF_STATUS_CONFLICT",
+        "plans/one/plan.md",
+        address + ":3",
+    )
+    assert (issue["task_status"], issue["brief_status"]) == ("pending", "done")
+    assert report["file_hints"][0]["group"] == "conflict"
+    assert report["links"][0]["group"] != "conflict"
+    from scripts.atlas.__main__ import main as cli
+
+    assert cli(["context", "send", *args, "--format", "json"]) == 0
+    shown = json.loads(capsys.readouterr().out)["shown"]
+    assert any(r.get("issue") == issue for r in shown)
+    assert any(r["kind"] == "files?" and r["read"].startswith(address + ":4@") for r in shown)
+    assert main(args + ["--plan", "one", "--find", "1.1", "--format", "json"]) == 0
+    [declaration] = json.loads(capsys.readouterr().out)["results"]
+    assert declaration["group"] == "conflict" and declaration["status"] is None
+    assert declaration["line_status"] == "pending"
 
 
 def test_links_docs_and_test_catalog_share_one_saved_snapshot(workspace, capsys):

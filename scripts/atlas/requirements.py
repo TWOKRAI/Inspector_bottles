@@ -19,7 +19,7 @@ from scripts.atlas.codemap import is_test
 from scripts.atlas.trace import _worktree
 from scripts.atlas.tree import AtlasError, Tree, resolve
 
-__all__ = ["requirement"]
+__all__ = ["requirement", "worktree_observations"]
 
 _RUN_FIELDS = (
     "id",
@@ -36,6 +36,50 @@ _RUN_FIELDS = (
 )
 
 
+def _identity(run, project, counts):
+    if not all(isinstance(run.get(key), str) and run[key].strip() for key in ("project", "sha", "id")):
+        return "incomplete"
+    if run["project"] != project:
+        return "other_project"
+    if counts[run["id"]] != 1:
+        return "duplicate_run"
+    return None
+
+
+def worktree_observations(root: Path, project: str, runs: tuple[dict, ...], test: str | None = None) -> dict:
+    """Без связи с Req наблюдение ограничивается конкретным случаем pytest."""
+    from scripts.atlas.pytest_runs import differences, snapshot, status
+
+    paths = {}
+    limits = {} if any("line_trace" in r for r in runs) else None
+    current = snapshot(root, paths, limits=limits)
+    counts = Counter(r["id"] for r in runs if isinstance(r.get("id"), str))
+    observations = []
+    results = Counter()
+    for run in runs:
+        state = _identity(run, project, counts) or status(run, current, limits=limits)
+        cases = run.get("tests")
+        if not isinstance(cases, list) or not all(isinstance(case, dict) for case in cases):
+            raise AtlasError("atlas requirement: expected record-pytest sessions for --worktree")
+        selected = [c for c in cases if test is None or test in (c.get("nodeid"), c.get("test"))]
+        if state == "matched":
+            results.update(c["result"] for c in selected if c["phases"])
+        diff = {}
+        if state in ("stale", "configuration_changed", "environment_changed", "unstable_run"):
+            diff = differences(run, current, paths)
+        compact = {key: value for key, value in run.items() if key != "source_files"}
+        observations.append({**compact, "status": state, "tests": selected, "differences": diff})
+    return {
+        "schema": 1,
+        "evidence": "pytest_worktree",
+        "snapshot": {"project": project, **current},
+        "runs": observations,
+        "matched_results": dict(results),
+        "reported": "unverified",
+        "gaps": ["no_requirement_link"] + ([] if results else ["no_matching_run"]),
+    }
+
+
 def _observations(runs: tuple[dict, ...], project: str, sha: str, chains: list[dict]) -> list[dict]:
     """Данные передаёт вызывающий. Не исполняем команды и не открываем адреса протоколов."""
     indexed = {chain["id"]: chain for chain in chains}
@@ -45,10 +89,8 @@ def _observations(runs: tuple[dict, ...], project: str, sha: str, chains: list[d
         fields = {key: run.get(key) for key in _RUN_FIELDS}
         if not all(isinstance(v, str) and v.strip() for v in fields.values()) or type(run.get("clean")) is not bool:
             state = "incomplete"
-        elif run["project"] != project:
-            state = "other_project"
-        elif counts[run["id"]] != 1:
-            state = "duplicate_run"
+        elif identity := _identity(run, project, counts):
+            state = identity
         elif run["requirement"] not in indexed:
             state = "other_requirement"
         elif not (criterion := indexed[run["requirement"]]["criterion"]):

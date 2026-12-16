@@ -9,6 +9,7 @@ import math
 import os
 import re
 import sqlite3
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -90,12 +91,48 @@ def _vectors(root: Path, model: str, query: str, passages: list[str]) -> tuple[l
     return similarity, digest
 
 
+def _term(word: str) -> str:
+    # A weak hint for Cyrillic words only. Preserve short words and code identifiers.
+    return re.sub(r"^([а-яё]{4,}?)(ами|ями|ах|ях|ов|ев|ам|ям|ом|ем|ой|ей|[аеиоуыьяю])$", r"\1", word)
+
+
+def _matches(text, words, keys):
+    """Keep the first best spelling per query key, independent of repetition."""
+    found = {}
+    for token in re.finditer(r"\w+", text):
+        word = token.group()
+        key = _term(word)
+        if key in keys:
+            literal = word in words
+            if key not in found or literal and not found[key][0]:
+                found[key] = (literal, word, token.start())
+    return found
+
+
+def _position(chunk, offset):
+    """Map a casefolded, whitespace-normalized position back to Markdown and excerpt."""
+    start = 0
+    for index, line in enumerate(chunk["text"].split("\n"), chunk["line"]):
+        part = " ".join(line.split())
+        if part:
+            size = len(part.casefold())
+            if offset < size:
+                for i, char in enumerate(part):
+                    offset -= len(char.casefold())
+                    if offset < 0:
+                        return index, start + i
+            start += len(part) + 1
+            offset -= size + 1
+    return chunk["line"], 0
+
+
 def search_docs(root: Path, docs: list[dict], module: str, question: str, model: str | None) -> tuple[list[dict], dict]:
     from scripts.atlas.manual import document_chunks
 
     chunks = document_chunks(root, docs, module)
     meta = {"mode": "text", "fallback": None, "module": module, "candidates_only": True, "lexical_hits": 0}
     query = " ".join(question.casefold().split())
+    phrase = re.compile(r"(?<!\w)" + re.escape(query) + r"(?!\w)")
     words = set(re.findall(r"\w{3,}", query)) - {"как", "что", "для", "где", "при", "the", "how", "for", "and"}
     passages = [c["title"] + "\n" + c["text"] for c in chunks]
     scores = [0.0] * len(chunks)
@@ -105,22 +142,38 @@ def search_docs(root: Path, docs: list[dict], module: str, question: str, model:
             meta.update(mode="hybrid", model=model, digest=digest)
         except (OSError, ValueError, TypeError, KeyError, OverflowError, http.client.HTTPException, sqlite3.Error):
             meta["fallback"] = "embedding_unavailable"
+    keys = {_term(word) for word in words}
+    texts = [" ".join(c["text"].split()) for c in chunks]
+    matches = [_matches(text.casefold(), words, keys) for text in texts]
+    has_literal = any(literal for found in matches for literal, _, _ in found.values())
+    frequency = Counter(key for found in matches for key in found)
+    weights = {key: 1 + math.log((1 + len(chunks)) / (1 + frequency[key])) for key in sorted(keys)}
+    scale = sum(weights.values()) or 1
     ranked = []
-    for c, similarity in zip(chunks, scores, strict=True):
-        text = " ".join(c["text"].split())
+    for c, text, found, similarity in zip(chunks, texts, matches, scores, strict=True):
         normalized = text.casefold()
-        overlap = words.intersection(re.findall(r"\w+", normalized))
+        whole = phrase.search(normalized)
         exact = query in normalized
-        if exact or overlap:
+        # A long question can yield hundreds of weak hits from a single ending.
+        # Retain this fallback when there are no literal terms anywhere in the module.
+        if not exact and has_literal and len(keys) > 1 and len(found) == 1 and not next(iter(found.values()))[0]:
+            found = {}
+        if exact or found:
             meta["lexical_hits"] += 1
-        if not exact and not overlap and meta["mode"] == "text":
+        if not exact and not found and meta["mode"] == "text":
             continue
-        at = (
-            normalized.find(query)
-            if exact
-            else next((m.start() for m in re.finditer(r"\w+", normalized) if m.group() in overlap), 0)
-        )
-        offset = max(0, at - 48)
+        values = {key: weights[key] * (1 if literal else 0.7) for key, (literal, _, _) in found.items()}
+        at = 0
+        if whole:
+            at = whole.start()
+        elif exact:
+            at = normalized.find(query)
+        elif found:
+            at = found[max(values, key=values.get)][2]
+        terms = [word for literal, word, _ in found.values() if literal]
+        forms = [word for literal, word, _ in found.values() if not literal]
+        line, offset = _position(c, at)
+        offset = max(0, offset - 48)
         excerpt = ("…" if offset else "") + text[offset : offset + 210] + ("…" if len(text) > offset + 210 else "")
         result = {k: c[k] for k in ("path", "section", "line", "end_line")}
         result.update(
@@ -128,8 +181,12 @@ def search_docs(root: Path, docs: list[dict], module: str, question: str, model:
             source=f"{c['path']}:{c['line']}-{c['end_line']}",
             excerpt=excerpt,
             title=c["title"][:120],
-            match="exact" if exact else "terms" if overlap else "semantic_candidate",
+            match="exact" if exact else "terms" if terms else "forms?" if forms else "semantic_candidate",
+            terms=terms,
+            forms=forms,
         )
-        rank = (exact, similarity + 0.18 * len(overlap) / max(len(words), 1))
+        if exact or found:
+            result["match_line"] = line
+        rank = (bool(whole), exact, similarity + 0.18 * math.fsum(values.values()) / scale)
         ranked.append((rank, result))
     return [result for _, result in sorted(ranked, key=lambda pair: pair[0], reverse=True)], meta

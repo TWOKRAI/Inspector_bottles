@@ -72,6 +72,40 @@ def test_checkout_identity_and_foreign_snapshot(checkout, capsys, tmp_path):
     assert ask(repo, capsys, "doctor", "--repair")["snapshot"]["head"] == repo.head
 
 
+def test_refresh_shares_initial_inspection_but_still_checks_final_inputs(checkout, capsys, monkeypatch):
+    from scripts.atlas import focus, freshness
+
+    original = freshness.inputs
+    captures = []
+
+    def counting(*args):
+        stamp = original(*args)
+        captures.append(stamp)
+        return stamp
+
+    monkeypatch.setattr(freshness, "inputs", counting)
+    data = ask(checkout, capsys, "context", "App")
+    # Before build, before publication, after publication, after rendering.
+    assert captures == [data["inputs"]] * 4
+    for query in (("focus", "App"), ("context", "App"), ("context", "--file", "src/service/app.py")):
+        captures.clear()
+        assert ask(checkout, capsys, *query)["inputs"] == data["inputs"]
+        assert captures == [data["inputs"]] * 2
+
+    scan = focus._scan
+
+    def edit_after_scan(*args):
+        result = scan(*args)
+        # A file outside the result bypasses address-level checks, exercising the final sweep.
+        checkout.write("src/worker/new.py", "class New: pass\n")
+        return result
+
+    monkeypatch.setattr(focus, "_scan", edit_after_scan)
+    assert main(["context", "App", "--root", str(checkout.path)]) == 2
+    result = capsys.readouterr()
+    assert not result.out and "worktree changed" in result.err
+
+
 def test_corrupt_mixed_publication_and_repair(checkout, capsys, monkeypatch):
     repo = checkout
     workspace.build_workspace(repo.path)

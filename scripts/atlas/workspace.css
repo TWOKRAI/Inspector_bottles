@@ -59,6 +59,18 @@ font:inherit;font-size:.88rem;padding:9px 12px;border-radius:8px}
 .test-tools input,.test-tools select{flex:1 1 270px;min-width:0}
 .pager{margin:12px 0;font-size:.86rem;color:var(--muted)}.pager span{margin-right:auto}
 .pager button{cursor:pointer;padding:5px 12px}.pager button:disabled{opacity:.42;cursor:default}
+.doc-tests.pager,#test-panel>.pager{position:sticky;top:60px;z-index:1;background:var(--bg);padding:8px 0;
+border-bottom:1px solid var(--line)}
+.doc-tests.pager button{color:var(--mint)}
+#test-panel{background:var(--bg);color:var(--fg);border:1px solid #43536b;border-radius:14px;
+width:min(960px,94vw);max-height:88vh;overscroll-behavior:contain;padding:0 20px 16px}
+#test-panel::backdrop{background:#050a12b8}
+#test-panel>.pager{top:0;margin:0;padding:14px 0}
+body:has(#test-panel[open]){overflow:hidden}
+#detail:has(.doc-tests) #manual :is(h1,h2,h3,h4,h5,h6){scroll-margin-top:135px}
+#detail:has(.doc-tests) #outline{top:125px;max-height:calc(100vh - 145px)}
+.test-tools label{cursor:pointer;font-size:.88rem;color:var(--muted)}
+.test-tools label input{vertical-align:middle;accent-color:var(--mint)}
 .test-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px}
 .test h3{font-size:1.13rem}.test a{font-size:.82rem}.test p.why{color:var(--fg);white-space:pre-wrap;line-height:1.58}
 #atlas .test h4{margin:12px 0 7px}.test-grid code,.expect code{display:block;color:#cadbf1;
@@ -69,5 +81,6 @@ padding:5px 9px;margin:3px 0;background:#101823;border-radius:6px;white-space:pr
 .source pre{overflow:auto;background:var(--bg);padding:16px;border-radius:8px}.source code{color:#c3daef}
 @media(max-width:1020px){.reading{grid-template-columns:minmax(0,1fr)}#outline{display:none}}
 @media(max-width:740px){body{padding:10px}main:has(#tab-atlas:checked)>#atlas{grid-template-columns:100%;gap:10px}
+.doc-tests span{display:none}
 #rail{position:static}#directory{max-height:160px}#detail{padding-inline:1px}.ticket{padding:12px}
 .switcher{max-width:100%}#manual h1{font-size:1.42rem}}

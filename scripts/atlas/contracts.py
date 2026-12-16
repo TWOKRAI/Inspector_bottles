@@ -375,7 +375,8 @@ def _related(catalog, lookup, contract, matched, terms):
                     target = _resolve(fn.returns, names, catalog.exports)
                     if target in matched or target == contract:
                         label = f"{fn.name} -> {catalog.classes[target].name} · annotation"
-                        factories.append(("factory?", f"{path}:{fn.lineno}", label, "return_annotation"))
+                        details = {"factory": f"{module}:{fn.name}", "returns": target}
+                        factories.append(("factory?", f"{path}:{fn.lineno}", label, "return_annotation", details))
             continue
         if not terms or not any(_resolve(ast.Name(id=n), names, catalog.exports) == contract for n in names):
             continue
@@ -393,7 +394,7 @@ def _related(catalog, lookup, contract, matched, terms):
                     tests.append((rank, cls.name, module, _location(path, fn.lineno, fn.end_lineno), label))
     if tests:
         _, suite, origin, addr, label = min(tests)
-        yield "test?", addr, label, "contract_import_literal"
+        yield "test?", addr, label, "contract_import_literal", {}
         for path in lookup(suite):
             if not path.endswith(".py") or _scope(path) != "test":
                 continue
@@ -405,7 +406,7 @@ def _related(catalog, lookup, contract, matched, terms):
                 if isinstance(cls, ast.ClassDef) and any(
                     _resolve(b, names, catalog.exports) == f"{origin}.{suite}" for b in cls.bases
                 ):
-                    yield "suite?", f"{path}:{cls.lineno}", f"{cls.name} inherits {suite}", "test_subclass"
+                    yield "suite?", f"{path}:{cls.lineno}", f"{cls.name} inherits {suite}", "test_subclass", {}
     yield from factories
 
 
@@ -414,13 +415,29 @@ def find_contracts(path, symbol, hint, files, paths, lookup):
     scope = dict(scope="static, partial", skipped=0)
     if _scope(path) != "prod":
         return scope, []
-    local = _Local(ast.parse("\n".join(files.text(path))))
+    tree = ast.parse("\n".join(files.text(path)))
+    local = _Local(tree)
     owners = list(local.owners(symbol))
-    if not owners:
+    # A standalone factory has no owning class. Follow its declared return
+    # type through the same import index as a method, without calling it.
+    factories = [
+        fn
+        for fn in tree.body
+        if isinstance(fn, _FUNCTION)
+        and fn.name == symbol
+        and fn.returns
+        and any(isinstance(n, ast.Call) and _dotted(n.func) == "resolve_factory" for n in _walk_body(fn))
+    ]
+    if not owners and not factories:
         return scope, []
     catalog = _Catalog(files, paths)
     catalog.locals[path] = local
     selected = {}
+    if len(factories) == 1:
+        names = _bindings(tree, catalog.index.module_name(path) or "", path.endswith("/__init__.py"))
+        key = _resolve(factories[0].returns, names, catalog.exports)
+        if key in catalog.classes and catalog.classes[key].kind:
+            selected[key, ""] = (key, (), catalog.required(key))
     for owner, method, via in owners:
         key = f"{catalog.index.module_name(path)}.{owner}"
         if key not in catalog.classes or catalog.classes[key].path != path:
@@ -481,7 +498,7 @@ def find_contracts(path, symbol, hint, files, paths, lookup):
         for _, addr, label, basis in sorted(branches):
             append("branch?", addr, label, basis)
         test_terms = {t.casefold() for t in terms} | ({hint} if hint else set())
-        for kind, addr, label, basis in _related(catalog, lookup, contract, matched, test_terms):
-            append(kind, addr, label, basis)
+        for kind, addr, label, basis, details in _related(catalog, lookup, contract, matched, test_terms):
+            append(kind, addr, label, basis, **details)
     scope["skipped"] = len(catalog.skipped)
     return scope, rows

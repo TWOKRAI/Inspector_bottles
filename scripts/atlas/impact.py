@@ -52,6 +52,13 @@ def _structure(blob: bytes) -> tuple[str, dict[str, list]]:
     return ast.dump(tree), defs
 
 
+def changed_definitions(defs, other):
+    """Compare bodies by qualified name, ignoring line shifts and formatting."""
+    for name, items in sorted(defs.items()):
+        if [d for _, d in items] != [d for _, d in other.get(name, ())]:
+            yield name, items
+
+
 def _targets(changes: list[dict], trees: dict[str, Tree], gaps: Counter) -> tuple[dict[str, set[str]], list[dict]]:
     targets = {side: set() for side in trees}
     blobs = {}
@@ -97,9 +104,7 @@ def _targets(changes: list[dict], trees: dict[str, Tree], gaps: Counter) -> tupl
         for side, (_, defs) in parsed.items():
             other = parsed.get("before" if side == "after" else "after", (None, {}))[1]
             symbols[side] = []
-            for name, items in sorted(defs.items()):
-                if change["before"] == change["after"] and [d for _, d in items] == [d for _, d in other.get(name, [])]:
-                    continue
+            for name, items in changed_definitions(defs, other if change["before"] == change["after"] else {}):
                 if len(items) > 1:
                     gaps["ambiguous_definition"] += 1
                 symbols[side].extend({"name": name, "line": line} for line, _ in items)

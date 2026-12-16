@@ -6,6 +6,8 @@
 
 **После аудита** изменились [правила свежести и диагностики 6.16–6.19](../../plans/2026-10-04_atlas/reports/6.16-worktree.md), [поиск реализаций](../../plans/2026-10-04_atlas/reports/6.18-contracts.md) и [первый запрос агента](WORKSPACE.md#агенту). Ниже сохранена исходная точка сравнения.
 
+На 16 декабря добавлены [выбор фабрики и границы наблюдения](WORKSPACE.md#какое-хранилище-выбрано-для-журнала), [протокол pytest рабочей копии](REQUIREMENTS.md#результаты-pytest-в-рабочей-копии) и [проверка брифов и пробелов](../../plans/2026-10-04_atlas/reports/6.24-gaps.md). Перед выводом о результате сверяй отпечаток соответствующего вида данных. В Git-снимке и рабочей копии одной ревизии состав файлов может различаться.
+
 ## Единая таблица
 
 Владелец в таблице — роль, которая меняет первичные данные или отвечает за формирование производного представления. Команды Atlas приведены после общего префикса `python -m scripts.atlas`. У снимков Git версия определяется SHA источника, у сохранённых данных рабочей копии — метаданными конкретной сборки. Дата коммита, время создания артефакта, время чтения файла и время исполнения теста означают разные события. Границы доказательств взяты из действующего контракта Atlas и полей текущих ответов. [Контракт чтения](../../plans/2026-10-04_atlas/system.md#контракт-чтения), [схема статических связей](TRACE.md), [проверка требования](REQUIREMENTS.md).
@@ -67,6 +69,59 @@
 ### Контрольный случай для полноты реализаций
 
 Из `IJournalStorage(Protocol)` можно перейти к `make` в `Services/journal/memory_storage.py` и к `make_journal_storage` в `Services/documents/wiring.py`. Обе реализации объявлены в протоколе, а реализация `read` проверяется в `MemoryStorage` и `DocumentStore`. Оба модуля подключают один `StorageContractSuite` через свои тестовые классы, в ней `test_prefix_selects_subtree` различает `a` и `ab`. В эксперименте 6.13 агент с `focus` пропустил файл SQLite при правильном выборе общего теста. Проверка одного метода и импортов недостаточна для структурного соответствия протоколу. Обход фабрик и экземпляров общей suite даёт независимые пути к обеим реализациям, но для вывода об исчерпывающем списке нужны также проверенные области регистрации, конфигурации и потребителей. [Протокол](../../Services/journal/interfaces.py#L511), [память](../../Services/journal/memory_storage.py#L294), [SQL-фабрика](../../Services/documents/wiring.py#L118), [SQL-фильтр](../../Services/documents/store.py#L1009), [общий тест](../../Services/journal/tests/storage_contract.py#L575), [подключение памяти](../../Services/journal/tests/test_memory_storage_contract.py#L19), [подключение SQLite](../../Services/documents/tests/test_journal_storage_contract.py#L63).
+
+## Как проверить разрешённую конфигурацию журнала
+
+К [проверке одного слоя](WORKSPACE.md#какое-хранилище-выбрано-для-журнала) можно добавить `--journal-resolution RECIPE REPORT`. Пути этой пары берутся от текущего каталога. RECIPE содержит YAML секции `documents` рецепта, REPORT — отдельный локальный JSON с результатом [resolve_journal_config](../../Services/journal/policy.py#L77). В `--journal-config` оставь исходный L1. Для содержимого отчёта нужны доверенные входы и защищённое место хранения, в секции могут быть секреты. Команда Atlas не импортирует Inspector и не исполняет пути фабрик.
+
+- `dynamic.resolution.status=reported_match` означает совпадение заявленных проекта, HEAD, группы Python, SHA-256 байтов L1 и рецепта и контрольной суммы секции `resolved`. Формат и способ расчёта показаны ниже. Источник отчёта нужно проверить отдельно. Можно подделать и значения, и их контрольные суммы. `snapshot_mismatch` означает несовпадение отпечатков, `invalid_report` — недоступные или неподходящие данные. В обоих случаях итоговый выбор остаётся неизвестным.
+- `rejected_count` — полное число отказов, `rejected_overrides` — первые восемь записей с именем журнала, полем, слоем и причиной. Поддержан один рецепт поверх L1 с каноническим именем фабрики журнала. В проверяемых секциях ключи должны быть непустыми уникальными строками. Ссылки YAML не поддержаны. Перед возвратом ответа Atlas повторно сверяет прочитанные файлы. Дополнительные слои `companion` и `runtime` требуют отдельной проверки.
+- У строк `storage` есть `branch` со значением `resolved` или `l1_fallback`, адрес секции отчёта и, если удалось, переход к исходнику фабрики. Состояние разбора запасной конфигурации указано в `resolution.fallback`. [Повторная сборка](../../Services/journal/wiring.py#L64) возможна при ошибке основной. Наличие запасного пути не подтверждает откат. Отказ дополнительного хранилища может оставить основную сборку рабочей.
+- Для отдельного `--observation` с таким отчётом укажи также `resolution_sha256` байтов REPORT и `branch` наблюдавшейся попытки. Поле `config_sha256` по-прежнему относится к исходному L1. Старое наблюдение для одного слоя нельзя перенести на результат слияния.
+
+### Изолированная проба
+
+Запусти пример из корня доверенной рабочей копии Inspector через `.venv/Scripts/python.exe -B -X utf8 -` с обычными проверками Python. Пример вызывает политику в том же процессе, передаёт два временных файла в Atlas и не открывает хранилища. Оставь имя фабрики приложения фиксированным, у рецепта здесь нет поля `factory`. Проверка произвольного имени в [is_journal_factory](../../Services/journal/policy.py#L38) может импортировать модуль. На системном файле из `2f6e5c17e` ожидаются два отказа для `verdict.enabled` и `default_storage`. Имя `ram` появится в результате, в запасной секции останутся `main` и `hot`.
+
+```python
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import yaml
+from scripts.atlas.workspace import _capture
+from scripts.atlas.tree import git
+from scripts.atlas.__main__ import main
+from Services.journal.policy import resolve_journal_config
+
+root = Path.cwd()
+system = "multiprocess_prototype/backend/config/system.yaml"
+recipe = b"""config:
+  default_storage: ram
+  storages:
+    ram: {factory: 'Services.journal.memory_storage:make'}
+  journals:
+    verdict: {enabled: false}
+"""
+l1 = Path(system).read_bytes()
+sha = git(root, "rev-parse", "HEAD")
+python = _capture(root, sha)[1].parts["python"]
+section = yaml.safe_load(l1)["observability"]["documents"]
+assert section["factory"] == "Services.journal.wiring:make_journal_sink"
+resolved = resolve_journal_config(section, yaml.safe_load(recipe))
+digest = sha256(json.dumps(resolved, sort_keys=True, allow_nan=False).encode()).hexdigest()
+report = dict(schema="atlas.journal-resolution.v1", project=root.name, sha=sha,
+              python=python, config_sha256=sha256(l1).hexdigest(),
+              recipe_sha256=sha256(recipe).hexdigest(), resolved_sha256=digest, resolved=resolved)
+assert Path(system).read_bytes() == l1 and git(root, "rev-parse", "HEAD") == sha
+assert _capture(root, sha)[1].parts["python"] == python
+with TemporaryDirectory() as tmp:
+    source, result = Path(tmp) / "recipe.yaml", Path(tmp) / "resolved.json"
+    source.write_bytes(recipe)
+    result.write_text(json.dumps(report), encoding="utf-8")
+    raise SystemExit(main(["context", "_build_storage", "--journal-config", system,
+                           "--journal-resolution", str(source), str(result), "--budget", "32000", "--format", "json"]))
+```
 
 ## Риски, воспроизводимые по коду до 6.16
 

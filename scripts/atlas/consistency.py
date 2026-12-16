@@ -7,7 +7,32 @@ import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from scripts.plans_progress.plans_progress import discover
+from scripts.atlas.adapters.plans import prose_lines
+from scripts.atlas.views import _OPEN
+from scripts.plans_progress.plans_progress import discover, find_header_status
+
+
+def brief_conflict(plan, task, path, text):
+    """Compare only an explicit header of the main brief with an open plan task."""
+    for n, line in enumerate(prose_lines(text), 1):
+        if n > 30 or line.startswith("##"):
+            break
+        # Some briefs use bold Статус without the colon. The vocabulary belongs to plans_progress.
+        line = re.sub(r"^\*\*Статус\*\*\s+", "**Статус:** ", line)
+        if status := find_header_status(line):
+            if status in ("done", "superseded", "deferred"):
+                return dict(
+                    code="BRIEF_STATUS_CONFLICT",
+                    source=plan["path"],
+                    target=f"{path}:{n}",
+                    plan=plan["plan"],
+                    task=task["id"],
+                    task_status=task["status"],
+                    brief_status=status,
+                    briefs=[path],
+                )
+            break
+    return None
 
 
 def inspect_links(root, origin, tokens, visible=None):
@@ -71,7 +96,14 @@ def findings(root, links, documents, test_gaps):
         if plan.archived:
             continue
         if plan.header_status == "done" and plan.done < plan.total:
-            rows.append(dict(code="HEADER_STATUS_CONFLICT", source=plan.rel, plan=plan.name))
+            rows.append(
+                dict(
+                    code="HEADER_STATUS_CONFLICT",
+                    source=plan.rel,
+                    plan=plan.name,
+                    open_tasks=[dict(task=t.id, status=t.status) for t in plan.tasks if t.status in _OPEN],
+                )
+            )
         for code, ids in (("DUP_ID", plan.dup_ids), ("STATUS_CONFLICT", plan.conflicts)):
             for tid in sorted(set(ids)):
                 matches = [r for r in links if r["plan_path"] == plan.rel and r["task"] == tid]

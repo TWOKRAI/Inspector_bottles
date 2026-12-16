@@ -10,6 +10,7 @@ from pathlib import Path
 
 from scripts.atlas.adapters.plans import PLANS_PROGRESS
 from scripts.atlas.build import code_fingerprint
+from scripts.atlas.codemap import is_test
 from scripts.atlas.reading import verify_root
 from scripts.atlas.tree import AtlasError, git, git_z, resolve
 
@@ -47,6 +48,7 @@ def inputs(root, head, tracked, entries, search):
     """Hash actual inputs even for skip-worktree, assume-unchanged and same-size edits."""
     verify_root(Path(git(root, "rev-parse", "--show-toplevel")).resolve(), root)
     flags = {entry[2:]: entry[0] for entry in entries}
+    search.changed_paths = set(tracked) | {p for p, flag in flags.items() if flag == "?"}
     stages = git_z(root, "--no-optional-locks", "ls-files", "--stage", "-z")
     links = set()
     for entry in stages:
@@ -98,7 +100,7 @@ def inputs(root, head, tracked, entries, search):
         if rel != "modules.yaml" and not rel.lower().endswith((".md", ".py")):
             continue
         path = root / rel
-        if path.resolve() != path:
+        if rel in links or path.resolve() != path:
             if rel == "modules.yaml" or rel.startswith("plans/"):
                 raise AtlasError(f"atlas: linked input {rel}")
             stamp = "linked"
@@ -110,12 +112,16 @@ def inputs(root, head, tracked, entries, search):
             kind = "modules"
         elif rel.lower().endswith(".md"):
             kind = "plans" if rel.startswith("plans/") else "documents"
-        elif path.name.startswith("test_") or path.name.endswith("_test.py"):
+        elif is_test(rel):
             kind = "tests"
         else:
             kind = "python"
         groups[kind][rel] = (stamp, rel in flags, rel in links)
     search.parts.update({k: _digest(v) for k, v in groups.items()})
+    search.import_paths = {
+        p for p, stamp in search.changes.items() if p.endswith(".py") and stamp not in ("absent", "linked")
+    }
+    search.parts["import_paths"] = _digest(sorted(search.import_paths))
     search.parts["modules"] = _digest([search.parts["modules"], modules])
     return _digest(search.parts)
 

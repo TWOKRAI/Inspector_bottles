@@ -111,3 +111,36 @@ def test_plan_index_assigns_companion_brief_to_its_declared_card(repo: GitRepo) 
         (anchors["plans/name.md"], "1.2"),
         (anchors["plans/name/plan.md"], "1.1"),
     }
+
+
+def test_gap_explains_the_brief_without_guessing_paths_or_owners(repo: GitRepo) -> None:
+    repo.write("modules.yaml", _MODULES)
+    repo.write("src/service/main.py", "")
+    repo.write("src/worker/main.py", "")
+    repo.write("notes/misc.md", "")
+    repo.write(
+        "plans/now/plan.md",
+        "# Now\n\n## Порядок выполнения\n\n" + "".join(f"- Task 1.{i}: A [PENDING]\n" for i in range(1, 8)),
+    )
+    bodies = [
+        "~~~\nFiles: `src/worker/main.py`\n~~~\n"
+        "Файлы: `src/service/main.py`, `main.py`, `notes/misc.md`, `src/worker/not_here.py`\n"
+        "ACCEPTANCE: `src/worker/main.py`",
+        "FILES (complete list):\n1. notes/misc.md",
+        "FILES (complete list):\n1. main.py",
+        "PLAN: plans/other/plan.md\nFiles: `src/worker/main.py`",
+        "Текст `src/service/main.py`",
+        "```\nTASK: 1.6 PLAN: plans/other/plan.md\nFiles: `src/worker/main.py`\n```",
+        "TASK: 1.7 PLAN: plans/other/plan.md\nFiles: `src/worker/main.py`",
+    ]
+    for i, body in enumerate(bodies, 1):
+        repo.write(f"plans/now/tasks/1.{i}.md", f"# Task 1.{i}\n{body}\n")
+    data = build_plan_index(repo.path, _plans(repo))
+    assert not data["links"]
+    gaps = {row["task"]: row for row in data["gaps"]}
+    for tid in ("1.4", "1.6", "1.7"):
+        assert gaps[tid]["briefs"] == []
+        assert gaps[tid]["reason"] == "missing_brief"
+    details = [brief for row in gaps.values() for brief in row["briefs"]]
+    assert [b["detail"] for b in details] == ["freeform_files", "outside_modules", "unresolved_files", "no_files_label"]
+    assert [b["hints"] for b in details] == [{"src/service/main.py": 5}, {}, {}, {}]
