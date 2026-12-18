@@ -101,6 +101,7 @@ def test_run_command_replies(run_gate: bool) -> None:
         "ack_allowed",
         "reasons",
         "last_fault",
+        "products_allowed",
     }, status
     assert status["state"] == "ready"
     assert isinstance(status["since"], float) and status["since"] > 0.0, status["since"]

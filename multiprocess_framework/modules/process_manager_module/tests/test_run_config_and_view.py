@@ -31,6 +31,7 @@ _STATUS_KEYS = {
     "ack_allowed",
     "reasons",
     "last_fault",
+    "products_allowed",
 }
 
 
@@ -73,7 +74,14 @@ def test_run_config_value_numeric(key: str, default: float, raw: object, use_def
 def test_run_config_keys_literal() -> None:
     from multiprocess_framework.modules.process_manager_module.process.run_config import RUN_CONFIG_KEYS
 
-    assert RUN_CONFIG_KEYS == ("run_gate", "run_autostart", "run_stop_timeout_s", "run_restart_grace_s")
+    assert RUN_CONFIG_KEYS == (
+        "run_gate",
+        "run_autostart",
+        "run_stop_timeout_s",
+        "run_restart_grace_s",
+        "run_start_timeout_s",
+        "run_inspection_timeout_s",
+    )
 
 
 def test_run_config_defaults_literal() -> None:
@@ -84,6 +92,8 @@ def test_run_config_defaults_literal() -> None:
         "run_autostart": False,
         "run_stop_timeout_s": 10.0,
         "run_restart_grace_s": 30.0,
+        "run_start_timeout_s": 10.0,
+        "run_inspection_timeout_s": 5.0,
     }
 
 
@@ -137,6 +147,7 @@ def test_run_view_running_literal() -> None:
         "ack_allowed": False,
         "reasons": [],
         "last_fault": None,
+        "products_allowed": False,
     }
     assert view == expected, view
     assert list(view) == [
@@ -148,6 +159,7 @@ def test_run_view_running_literal() -> None:
         "ack_allowed",
         "reasons",
         "last_fault",
+        "products_allowed",
     ], list(view)
 
 

@@ -256,6 +256,7 @@ hikvision.reconnect_interval_s
 hikvision.rest_managed
 hikvision.rest_trigger_mode
 hikvision.rest_trigger_source
+hikvision.sdk_image_nodes
 hikvision.source_queue_frames
 hikvision.timeout_ms
 hikvision.trigger_managed

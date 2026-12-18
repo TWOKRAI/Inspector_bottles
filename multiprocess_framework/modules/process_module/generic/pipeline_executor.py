@@ -17,10 +17,16 @@ from typing import Callable
 from ..plugins.base import ProcessModulePlugin
 from . import frame_trace
 from .cycle_metrics import CycleMetricsRecorder
+from .inspection_progress import InspectionProgress
 from .plugin_operation_step import PipelineStepNode, PluginOperationStep, SuspectTagStep
 from .plugin_runner import PluginRunner
 from ...chain_module import ChainRunnable, RunnableStep
-from ...router_module.middleware.frame_shm_middleware import SHM_VIEWS_KEY, FrameShmMiddleware
+from ...router_module.middleware.frame_shm_middleware import (
+    SHM_VIEWS_KEY,
+    FrameShmMiddleware,
+    loan_release_ticket,
+    send_loan_releases,
+)
 from ...router_module.middleware.not_inspected_marker import build_gap, build_marker, is_marker_collection
 
 
@@ -54,7 +60,11 @@ class PipelineExecutor:
         node_name: str = "",
         plugin_runner: PluginRunner | None = None,
         overflow: str = "latest",
+        progress: InspectionProgress | None = None,
+        validate_targets: Callable[[list[str]], None] | None = None,
     ) -> None:
+        self._inspection_progress = progress
+        self._validate_targets = validate_targets
         self._plugins = plugins
         self._chain_targets = chain_targets
         # Единый шов вызова process() (pre/post-хуки → io-debug, Этап 5). Default —
@@ -68,6 +78,8 @@ class PipelineExecutor:
         # Task 4.7d-2b: входы, замененные маркером stale_exec (только every); маркеры, прошедшие через узел.
         self._not_inspected_stale_exec = 0
         self._not_inspected_handled = 0
+        # Число отказавших вызовов process(), независимо от размера пачки и breaker-счётчика.
+        self._plugin_process_failures = 0
         self._shm = shm_middleware
         self._send = send_fn
         self._max_fails = max_consecutive_fails
@@ -115,6 +127,14 @@ class PipelineExecutor:
         # ChainRunnable — happy-path (нет bypass) = частный случай кэша.
         self._active_runnable: ChainRunnable = ChainRunnable(self._build_active_steps())
         self._steps_dirty: bool = False
+        # A mandatory terminal can have side effects. Keep its call separate
+        # so a preceding detector never commits results from an overwritten view.
+        self._inspection_prefix = None
+        self._inspection_terminal = None
+        if progress is not None and self._runnable_steps:
+            if len(self._runnable_steps) > 1:
+                self._inspection_prefix = ChainRunnable(self._runnable_steps[:-1])
+            self._inspection_terminal = ChainRunnable(self._runnable_steps[-1:])
 
         # Тайминг цикла обработки для телеметрии GUI. Воркер queue-driven:
         # меряем только итерации с реальной работой (получен batch), а не
@@ -175,6 +195,8 @@ class PipelineExecutor:
         metrics["queue_wait_ms"] = round(self._queue_wait_ms, 2)
         # Task 4.7d-2b: ключ есть всегда (ноль — показание); stale_exec — только у узла с политикой every.
         metrics["not_inspected_handled"] = self._not_inspected_handled
+        metrics["paused_bypass_items"] = self._runner.paused_bypass_items
+        metrics["plugin_process_failures"] = self._plugin_process_failures
         if self._overflow == "every":
             metrics["not_inspected_stale_exec"] = self._not_inspected_stale_exec
         return metrics
@@ -192,51 +214,51 @@ class PipelineExecutor:
             stop_event: сигнал остановки
             pause_event: сигнал паузы
         """
-        while not stop_event.is_set():
-            if pause_event.is_set():
-                time.sleep(0.05)
-                continue
+        try:
+            while not stop_event.is_set():
+                if pause_event.is_set():
+                    time.sleep(0.05)
+                    continue
 
-            # Auto-reset circuit breakers
-            self._check_auto_reset()
+                # Auto-reset circuit breakers
+                self._check_auto_reset()
 
-            try:
-                items = chain_queue.get(timeout=0.05)
-            except queue.Empty:
-                # Ф7 G.5 ревью-фикс 6: idle-флаш — не копить release-тикеты, когда работы
-                # нет (иначе при малом трафике/глубоком кольце тикеты голодают, а
-                # владелец не освобождает слоты). Дёшево: no-op, если копить нечего.
-                if self._pending_release_count:
-                    self._flush_releases()
-                continue
+                try:
+                    items = chain_queue.get(timeout=0.05)
+                except queue.Empty:
+                    # Ф7 G.5 ревью-фикс 6: idle-флаш — не копить release-тикеты, когда работы
+                    # нет (иначе при малом трафике/глубоком кольце тикеты голодают, а
+                    # владелец не освобождает слоты). Дёшево: no-op, если копить нечего.
+                    if self._pending_release_count:
+                        self._flush_releases()
+                    continue
 
-            # Task 4.5a: сколько коллекция прождала в очереди (метку ставит DataReceiver).
-            # Маркер-коллекция в EMA не входит (4.7d-2): её ожидание — не ожидание кадра, иначе метрика врёт.
-            enq = getattr(items, "enq_ts", None)
-            if enq is not None and not is_marker_collection(items):
-                wait_ms = (time.perf_counter() - enq) * 1000.0
-                if self._queue_wait_seen:
-                    self._queue_wait_ms += 0.1 * (wait_ms - self._queue_wait_ms)
-                else:
-                    self._queue_wait_ms = wait_ms
-                    self._queue_wait_seen = True
+                # Task 4.5a: сколько коллекция прождала в очереди (метку ставит DataReceiver).
+                # Маркер-коллекция в EMA не входит (4.7d-2): её ожидание — не ожидание кадра, иначе метрика врёт.
+                enq = getattr(items, "enq_ts", None)
+                if enq is not None and not is_marker_collection(items):
+                    wait_ms = (time.perf_counter() - enq) * 1000.0
+                    if self._queue_wait_seen:
+                        self._queue_wait_ms += 0.1 * (wait_ms - self._queue_wait_ms)
+                    else:
+                        self._queue_wait_ms = wait_ms
+                        self._queue_wait_seen = True
 
-            # Тайминг полезной итерации (chain-обработка + send), без учёта
-            # ожидания на пустой очереди. perf_counter (не monotonic): работа
-            # субмиллисекундная, а monotonic на Windows имеет ~15мс гранулярность.
-            t_start = time.perf_counter()
+                # Тайминг полезной итерации (chain-обработка + send), без учёта
+                # ожидания на пустой очереди. perf_counter (не monotonic): работа
+                # субмиллисекундная, а monotonic на Windows имеет ~15мс гранулярность.
+                t_start = time.perf_counter()
 
-            # Ф3.3: ЗДЕСЬ главная точка корреляции. Обработка идёт в СВОЁМ
-            # LOOP-воркере за очередью, то есть в другом потоке, чем приём, —
-            # значит контекст приёмника сюда не долетает (ContextVar по потокам),
-            # и записи плагинов остались бы без следа кадра. Накрываем весь такт,
-            # включая _send_results: отправка результата — часть работы над этим
-            # же кадром.
-            with frame_trace.log_correlation(items):
-                self._run_batch(items, t_start)
-
-        # Ф7 G.5.d-2: не потерять хвост release'ов на остановке воркера.
-        self._flush_releases()
+                # Ф3.3: ЗДЕСЬ главная точка корреляции. Обработка идёт в СВОЁМ
+                # LOOP-воркере за очередью, то есть в другом потоке, чем приём, —
+                # значит контекст приёмника сюда не долетает (ContextVar по потокам),
+                # и записи плагинов остались бы без следа кадра. Накрываем весь такт,
+                # включая _send_results: отправка результата — часть работы над этим
+                # же кадром.
+                with frame_trace.log_correlation(items):
+                    self._run_batch(items, t_start)
+        finally:
+            self._flush_releases()
 
     def _run_batch(self, items: list[dict], t_start: float) -> None:
         """Один такт: цепочка → проверка view → отправка. Выделен ради Ф3.3.
@@ -249,6 +271,8 @@ class PipelineExecutor:
         """
         # Task 4.7d-2b: коллекция из одних маркеров — мимо проверок view и мимо плагинов без accepts_markers.
         if is_marker_collection(items):
+            if self._inspection_progress is not None:
+                self._inspection_progress.fail("not_inspected")
             self._forward_markers(items, t_start)
             return
 
@@ -263,65 +287,97 @@ class PipelineExecutor:
         # плагины его читали, writer мог обернуть кольцо и перезаписать слот).
         view_tickets = self._collect_view_tickets(items)
 
-        # Task 4.7c (C4): поколение входных view — ДО цепочки (чтение gen — микросекунды).
-        # Кадр, порванный уже на входе (слот перезаписан, пока сообщение ждало в очереди), не
-        # должен кормить плагины: цепочка отработала бы на порванных пикселях зря. Единица счёта
-        # здесь — ВХОДНЫЕ сообщения батча: reader уже учёл ОДИН stale-дроп (``all()`` остановился на
-        # первой ссылке), остальные N-1 входов доначисляем. Пост-проверка ниже считает так же (с 4.7d-2b —
-        # по ВХОДАМ, а не по выходам цепочки). Займы освобождаем в любом случае.
-        if view_tickets and not self._frame_views_valid(view_tickets):
-            if n_in > 1:
-                self._shm.note_stale_drops(n_in - 1)
-            self._accumulate_releases(view_tickets)
-            if every:
-                # Каждый вход заменяется маркером; цепочка идёт только для плагинов с accepts_markers.
-                self._not_inspected_stale_exec += n_in
-                self._forward_markers(stale_markers, t_start)
+        try:
+            # Task 4.7c (C4): поколение входных view — ДО цепочки (чтение gen — микросекунды).
+            # Кадр, порванный уже на входе (слот перезаписан, пока сообщение ждало в очереди), не
+            # должен кормить плагины: цепочка отработала бы на порванных пикселях зря. Единица счёта
+            # здесь — ВХОДНЫЕ сообщения батча: reader уже учёл ОДИН stale-дроп (``all()`` остановился на
+            # первой ссылке), остальные N-1 входов доначисляем. Пост-проверка ниже считает так же (с 4.7d-2b —
+            # по ВХОДАМ, а не по выходам цепочки). Займы освобождаем в любом случае.
+            if view_tickets and not self._frame_views_valid(view_tickets):
+                if self._inspection_progress is not None:
+                    self._inspection_progress.fail("stale_input")
+                if n_in > 1:
+                    self._shm.note_stale_drops(n_in - 1)
+                if every:
+                    # Каждый вход заменяется маркером; цепочка идёт только для плагинов с accepts_markers.
+                    self._not_inspected_stale_exec += n_in
+                    self._forward_markers(stale_markers, t_start)
+                    return
+                self._cycle_metrics.record(time.perf_counter() - t_start)
                 return
+
+            progress = self._inspection_progress
+            keys = None
+            if progress is not None:
+                keys = progress.begin(items)
+                if keys is None:
+                    self._cycle_metrics.record(time.perf_counter() - t_start)
+                    return
+                if self._inspection_terminal is None or any(self._bypassed.values()):
+                    progress.fail("invalid_result")
+                    self._cycle_metrics.record(time.perf_counter() - t_start)
+                    return
+                if self._inspection_prefix is not None:
+                    items = self._inspection_prefix.execute(items, None).frame
+                    if progress.begin(items) != keys:
+                        progress.fail("changed_identity")
+                        self._cycle_metrics.record(time.perf_counter() - t_start)
+                        return
+                # A result arriving from upstream is never this terminal's confirmation.
+                for item in items:
+                    item.pop("inspection_result", None)
+                valid = not view_tickets or self._frame_views_valid(view_tickets)
+                if valid:
+                    items = self._inspection_terminal.execute(items, None).frame
+            else:
+                valid = True
+                items = self._execute_chain(items)
+
+            # Ф7 G.5.c (В1-пол): post-use re-check — слот перезаписан под живым view за
+            # время обработки → результат на порванных пикселях. Ф7 G.5.d-2 (В3): consumer
+            # ДОЧИТАЛ входные views → release займов владельцу (батч/async), НЕЗАВИСИМО от
+            # исхода цепочки/re-check (читатель в любом случае закончил с этими слотами).
+            valid = valid and (not view_tickets or self._frame_views_valid(view_tickets))
+
+            # Stale view → ДРОП батча (проверяется РАНЬШЕ пустого выхода: вход потерян, даже если плагин вернул []).
+            # Единица счётчика — ВХОД: reader уже учёл 1 (первая провалившаяся ссылка, ``all()``
+            # останавливается), доначисляем остальные n_in - 1.
+            if not valid:
+                if progress is not None:
+                    progress.fail("stale_result")
+                if n_in > 1:
+                    self._shm.note_stale_drops(n_in - 1)
+                if every:
+                    # Цепочка уже отработала на этих входах — маркеры идут прямо в отправку, минуя её.
+                    # Task 5.3: n_in маркеров уезжают записью о разрыве (⌈n_in/GAP_CHUNK⌉ сообщений), счёт — по входам.
+                    self._not_inspected_stale_exec += n_in
+                    self._not_inspected_handled += n_in
+                    self._send_results(build_gap(stale_markers))
+                self._cycle_metrics.record(time.perf_counter() - t_start)
+                return
+
+            if progress is not None and keys is not None:
+                progress.complete(keys, items)
+            # Если items пустой после chain — ничего не отправляем (но release уже учтён).
+            if not items:
+                self._cycle_metrics.record(time.perf_counter() - t_start)
+                return
+
+            # Дверь отправки проверяет ТОЛЬКО views, что лежат на самом item: плагин, пересобравший dict
+            # (например center_crop), их теряет. Каждый выход получает свои views + билеты входного батча
+            # (без дублей по (name, gen)) в НОВОМ списке — вход не мутируется. Нет билетов — нет работы.
+            if view_tickets:
+                self._attach_batch_views(items, view_tickets)
+
+            # Отправить результаты по IPC
+            self._send_results(items)
+
+            # Полный цикл обработки batch'а (chain + send) → телеметрия.
             self._cycle_metrics.record(time.perf_counter() - t_start)
-            return
-
-        # Прогнать items через chain плагинов
-        items = self._execute_chain(items)
-
-        # Ф7 G.5.c (В1-пол): post-use re-check — слот перезаписан под живым view за
-        # время обработки → результат на порванных пикселях. Ф7 G.5.d-2 (В3): consumer
-        # ДОЧИТАЛ входные views → release займов владельцу (батч/async), НЕЗАВИСИМО от
-        # исхода цепочки/re-check (читатель в любом случае закончил с этими слотами).
-        valid = self._frame_views_valid(view_tickets) if view_tickets else True
-        self._accumulate_releases(view_tickets)
-
-        # Stale view → ДРОП батча (проверяется РАНЬШЕ пустого выхода: вход потерян, даже если плагин вернул []).
-        # Единица счётчика — ВХОД: reader уже учёл 1 (первая провалившаяся ссылка, ``all()``
-        # останавливается), доначисляем остальные n_in - 1.
-        if not valid:
-            if n_in > 1:
-                self._shm.note_stale_drops(n_in - 1)
-            if every:
-                # Цепочка уже отработала на этих входах — маркеры идут прямо в отправку, минуя её.
-                # Task 5.3: n_in маркеров уезжают записью о разрыве (⌈n_in/GAP_CHUNK⌉ сообщений), счёт — по входам.
-                self._not_inspected_stale_exec += n_in
-                self._not_inspected_handled += n_in
-                self._send_results(build_gap(stale_markers))
-            self._cycle_metrics.record(time.perf_counter() - t_start)
-            return
-
-        # Если items пустой после chain — ничего не отправляем (но release уже учтён).
-        if not items:
-            self._cycle_metrics.record(time.perf_counter() - t_start)
-            return
-
-        # Дверь отправки проверяет ТОЛЬКО views, что лежат на самом item: плагин, пересобравший dict
-        # (например center_crop), их теряет. Каждый выход получает свои views + билеты входного батча
-        # (без дублей по (name, gen)) в НОВОМ списке — вход не мутируется. Нет билетов — нет работы.
-        if view_tickets:
-            self._attach_batch_views(items, view_tickets)
-
-        # Отправить результаты по IPC
-        self._send_results(items)
-
-        # Полный цикл обработки batch'а (chain + send) → телеметрия.
-        self._cycle_metrics.record(time.perf_counter() - t_start)
+        finally:
+            # Keep all views leased until the final send has finished reading them.
+            self._accumulate_releases(view_tickets)
 
     def _forward_markers(self, items: list[dict], t_start: float) -> None:
         """Пропустить коллекцию маркеров: без проверок view, цепочка — только для плагинов с accepts_markers.
@@ -432,9 +488,7 @@ class PipelineExecutor:
             owner = ref.get("owner")
             if not owner or ref.get("idx", -1) < 0:
                 continue
-            self._pending_releases.setdefault(owner, []).append(
-                {"slot": ref["slot"], "index": ref["idx"], "generation": ref["gen"], "reader": self._node}
-            )
+            self._pending_releases.setdefault(owner, []).append(loan_release_ticket(ref, self._node))
             self._pending_release_count += 1
         if self._pending_release_count >= self._release_threshold():
             self._flush_releases()
@@ -450,11 +504,7 @@ class PipelineExecutor:
         for owner, releases in self._pending_releases.items():
             if not releases:
                 continue
-            msg = {"target": owner, "type": "shm_release", "queue_type": "system", "data": {"releases": releases}}
-            try:
-                self._send(owner, msg)
-            except Exception as exc:  # noqa: BLE001 — потеря release не критична (В1-страховка + reclaim)
-                self._log_error(f"release flush failed for owner={owner}: {exc}")
+            send_loan_releases(self._send, owner, releases, self._log_error, "release flush")
         self._pending_releases = {}
         self._pending_release_count = 0
 
@@ -486,6 +536,7 @@ class PipelineExecutor:
         Тег ``inspection_status="not_inspected"`` ставит сам ``PluginOperationStep``
         (адаптер); лог фейла — здесь, единым каналом (см. LOW-фикс ревью).
         """
+        self._plugin_process_failures += 1
         self._log_error(f"PipelineExecutor: {plugin_name}.process() error: {exc}")
         fails = self._consecutive_fails.get(plugin_name, 0) + 1
         self._consecutive_fails[plugin_name] = fails
@@ -508,6 +559,8 @@ class PipelineExecutor:
             # Определить targets
             per_item_target = item.pop("target", None)
             targets = [per_item_target] if per_item_target else self._chain_targets
+            if self._validate_targets is not None and "inspection_key" in item:
+                self._validate_targets(targets)
 
             # data_type для корреляции в join-коллекторе: кадровый выход плагина
             # (напр. детектор шлёт frame в overlay_draw) помечаем "frame", если плагин

@@ -171,15 +171,9 @@ class LoanLedger:
         """LIVE-2 (release-on-evict): release тикетов, чьё сообщение ВЫТЕСНЕНО из полной
         очереди раньше, чем потребитель успел его прочитать. Возвращает число освобождённых.
 
-        Отличие от :meth:`release` — БЕЗ generation-guard. Тикет вытеснения поколения не
-        несёт: сообщение никем не читалось, поэтому seqlock-generation с него не снимали
-        (в отличие от штатного тикета потребителя). Guard не нужен И вреден:
-
-        - НЕ нужен — вытеснение всегда относится к ТЕКУЩЕМУ займу слота. Пока refcount>0,
-          писатель этот слот не переиспользует (``acquire`` берёт только refcount==0), значит
-          поколение стабильно = поколению записи. «Прошлого займа» тут быть не может.
-        - вреден — с ``generation=-1`` guard ``gen_reader(idx) != gen`` при seqlock (gen≥0)
-          отверг бы валидный release → займ утёк бы навсегда (ровно баг LIVE-2).
+        Современный тикет несёт поколение, снятое при записи. После повторного
+        использования слота запоздавший release должен быть отброшен.
+        Только для legacy-тикета с ``generation=-1`` поддержан путь без проверки.
 
         Сохранены refcount>0-guard (слот уже свободен → пропуск) и dedup-по-reader (тот же
         потребитель не декрементится дважды — напр. штатный release + вытеснение). Любая
@@ -191,11 +185,14 @@ class LoanLedger:
         for t in tickets:
             try:
                 idx = int(t.get("index", -1))
+                gen = int(t.get("generation", -1))
             except (TypeError, ValueError):
                 continue
             reader = t.get("reader", "")
             if not (0 <= idx < self._depth) or self._refcount[idx] == 0:
                 continue  # уже свободен (потреблён/реклеймлен/сброшен realloc'ом)
+            if gen != -1 and self._gen_reader(idx) != gen:
+                continue  # современный тикет относится к другому поколению
             if reader in self._released[idx]:
                 continue  # dedup: этот reader уже отпустил (штатно или вытеснением)
             self._released[idx].add(reader)

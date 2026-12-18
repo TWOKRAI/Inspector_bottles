@@ -666,6 +666,30 @@ class Journal:
             return False
         return self._submit(name, record, None, from_record=False) > 0
 
+    def can_confirm(self, name: str) -> bool:
+        state = self._states.get(name)
+        if (
+            self._closed
+            or not state
+            or not state.known
+            or not state.passport.enabled
+            or state.delivery != DELIVERY_SYNC
+            or (state.passport.storage and state.passport.storage != state.storage_name)
+        ):
+            return False
+        probe = getattr(state.storage, "can_confirm", None)
+        if callable(probe):
+            return probe() is True
+        return getattr(state.storage, "durable_commit", False) is True
+
+    def append_confirmed(self, record: dict) -> bool:
+        """Require one committed record. Queue admission and collapsed repeats cannot confirm it."""
+        name = _record_name(record)
+        if name is None:
+            self._count_bad_record()
+            return False
+        return self._submit(name, record, None, from_record=False, confirmed=True) > 0
+
     def record(self, journal: str, event: str, /, **fields: Any) -> int:
         journal = _journal_name(journal)
         if not isinstance(journal, str) or not journal:
@@ -948,7 +972,7 @@ class Journal:
             return False
         return lock.acquire(timeout=min(rest, threading.TIMEOUT_MAX))
 
-    def _submit(self, name: str, fields: dict, event: Any, *, from_record: bool) -> int:
+    def _submit(self, name: str, fields: dict, event: Any, *, from_record: bool, confirmed: bool = False) -> int:
         """Ядро ``append`` и ``record``: вернуть ``seq`` принятой записи или 0."""
         if name.startswith(RESERVED_PREFIX):  # раньше close и enabled (CTO §B п. 4)
             self._count_reserved()
@@ -962,7 +986,7 @@ class Journal:
                 state.rejected_closed += 1
             return 0
         try:
-            return self._submit_open(name, fields, event, from_record)
+            return self._submit_open(name, fields, event, from_record, confirmed=confirmed)
         except Exception as exc:  # noqa: BLE001 — ни одна операция не бросает наружу (Д4)
             _log.error("журнал %r: запись не разобрана (%s)", name, type(exc).__name__)  # поправка 23
             self._count_bad_record()
@@ -970,7 +994,7 @@ class Journal:
         finally:
             self._leave()
 
-    def _submit_open(self, name: str, fields: dict, event: Any, from_record: bool) -> int:
+    def _submit_open(self, name: str, fields: dict, event: Any, from_record: bool, *, confirmed: bool = False) -> int:
         start = time.monotonic()  # 1.5i: срок W sync-записи — от входа в вызов
         state = self._state(name)
         passport = state.passport
@@ -980,6 +1004,9 @@ class Journal:
             return 0
         envelope = self._accept(state, fields, event, from_record)  # разбор и verify — вне замка серий
         collapsing = passport.collapse_sec > 0 and envelope["event"] in passport.collapse_events
+        if confirmed and (not self.can_confirm(name) or collapsing or envelope["data"].get("_truncated")):
+            self._count_bad_record()
+            return 0
         deadline = self._deadline(state, start)
         deferred: _Deferred = []
         try:
@@ -1932,6 +1959,34 @@ class Journal:
         return {"written": written, "lost": lost, "pending": max(0, accepted - written - lost)}
 
     # -- процесс и статистика -----------------------------------------------
+
+    def start_document_writers(self):
+        """Create opt-in writers once in the parent and return a per-spawn channel factory."""
+        factories = {}
+        paths = set()
+        for name, storage in self._storages.items():
+            start = getattr(storage, "start_writer", None)
+            if not callable(start):
+                continue
+            path = os.path.normcase(os.path.realpath(self._storage_paths[name]))
+            if path in paths:
+                raise ValueError("duplicate group commit path")
+            paths.add(path)
+            factories[name] = (path, start())
+        if not factories:
+            return None
+
+        def connect():
+            return {name: (path, create()) for name, (path, create) in factories.items()}
+
+        return connect
+
+    def bind_document_writers(self, channels):
+        for name, (path, channel) in channels.items():
+            storage = self._storages.get(name)
+            if storage is None or os.path.normcase(os.path.realpath(self._storage_paths[name])) != path:
+                raise ValueError("group commit storage mismatch")
+            storage.bind_writer(channel)
 
     def bind_process(self, name: str) -> None:
         try:

@@ -25,6 +25,7 @@ from ...message_module import (
 )
 from ..channels.queue_channel import QueueChannel
 from ..interfaces import IMessageChannel
+from ..middleware.frame_shm_middleware import send_loan_releases
 from ..routing import UnknownMessageTypeError, channel_name, resolve_channel_kind
 
 from ._sender import AsyncSender
@@ -835,8 +836,8 @@ class RouterManager(ChannelRoutingManager):
 
         Чиним: достаём координаты слота из вытесненного конверта и шлём владельцу
         ``shm_release`` (та же system-почта, что и штатный release потребителя, тот же
-        owner-handler ``_handle_shm_release`` → ``release_slots``). Флаг ``evicted`` →
-        release без generation-guard (тикет поколения не несёт — сообщение не читалось).
+        owner-handler ``_handle_shm_release`` → ``release_slots``). Флаг ``evicted``
+        сохраняет отдельный счётчик вытеснений; современные ссылки несут имя и поколение.
 
         Почему через почту, а не прямой ``release_slots``: вытеснение идёт на ТРЕДЕ-ПИСАТЕЛЕ
         (send-путь), а штатный release — на треде message_processor владельца. Прямой вызов
@@ -857,8 +858,8 @@ class RouterManager(ChannelRoutingManager):
         if not isinstance(data, dict):
             return
         # Task 4.4: одна ссылка ``{owner, slot, idx, gen, name}`` на КАЖДЫЙ крупный массив (и
-        # ``frame``) — по тикету на ссылку, пачкой на владельца. ``gen`` известен, но при
-        # ``evicted=True`` пул поколением не гардится (сообщение не читалось).
+        # ``frame``) — по тикету на ссылку, пачкой на владельца. Имя различает
+        # переаллокации, поколение — повторное использование внутри одного кольца.
         refs = data.get("_shm_refs")
         by_owner: dict = {}
         for ref in refs.values() if isinstance(refs, dict) else ():
@@ -867,26 +868,29 @@ class RouterManager(ChannelRoutingManager):
             owner = ref.get("owner")
             slot = ref.get("slot")
             idx = ref.get("idx")
-            if not owner or not slot or idx is None:
+            if (
+                not isinstance(owner, str)
+                or not owner
+                or not isinstance(slot, str)
+                or not slot
+                or type(idx) is not int
+                or idx < 0
+            ):
                 continue  # нет SHM-координат — займа нет, релизить нечего
-            by_owner.setdefault(owner, []).append(
-                {"slot": slot, "index": idx, "generation": ref.get("gen", -1), "reader": reader_process}
-            )
+            ticket = {"slot": slot, "index": idx, "generation": ref.get("gen", -1), "reader": reader_process}
+            if "name" in ref:
+                ticket["name"] = ref["name"]
+            by_owner.setdefault(owner, []).append(ticket)
         for owner, releases in by_owner.items():
-            release_msg = {
-                "target": owner,
-                "type": "shm_release",
-                "queue_type": "system",
-                "data": {"evicted": True, "releases": releases},
-            }
-            try:
-                # Прямой put в system-очередь владельца (не router.send) — избегаем ре-энтранта
-                # в _do_send из его же send-пути. system never-drop → без вложенного on_evict.
-                qr.send_to_queue(owner, "system", release_msg)
-            except Exception as exc:  # noqa: BLE001 — потеря release покрыта reclaim/В1, не ронять доставку
-                self._log_debug(
-                    lambda exc=exc, owner=owner: f"_on_frame_evicted: release owner={owner!r} не отправлен: {exc!r}"
-                )
+            # Прямой put в system-очередь владельца — без ре-энтранта в _do_send.
+            send_loan_releases(
+                lambda target, msg: qr.send_to_queue(target, "system", msg),
+                owner,
+                releases,
+                self._log_debug,
+                "_on_frame_evicted: release",
+                evicted=True,
+            )
 
     def _queue_absent(self, process: str, qtype: str) -> bool:
         """True, если у процесса нет очереди `(process, qtype)` в queue_registry.

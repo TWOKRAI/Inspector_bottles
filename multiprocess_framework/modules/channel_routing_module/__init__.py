@@ -39,6 +39,7 @@ from .core.config_normalizer import normalize_config, resolve_build_result
 from .core.config import ChannelRoutingConfig
 from .configs.channel_routing_manager_config import ChannelRoutingManagerConfig
 from .buffers.async_sender_buffer import AsyncSenderBuffer
+from .buffers.confirmed import ConfirmedBuffer
 from .buffers.direct_buffer import DirectBuffer
 from .observability import (
     BoundedChannel,
@@ -62,6 +63,7 @@ __all__ = [
     "resolve_build_result",
     # Буферы
     "AsyncSenderBuffer",
+    "ConfirmedBuffer",
     "DirectBuffer",
     # Observability (Ф5.15) — фасад наблюдаемости модуля
     "ObservabilityHub",

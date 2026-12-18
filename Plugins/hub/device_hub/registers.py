@@ -37,6 +37,9 @@ class DeviceHubRegisters(SchemaBase):
     ] = 0.2
 
     # --- Телеметрия (readonly) ---
+    camera_owners_seen: Annotated[int, FieldMeta("Снимков камер", readonly=True)] = 0
+    mirror_deltas: Annotated[int, FieldMeta("Обновлений камер", readonly=True)] = 0
+    mirror_last_ts: Annotated[float, FieldMeta("Последний снимок камеры", readonly=True)] = 0.0
     devices_total: Annotated[int, FieldMeta("Устройств всего", readonly=True)] = 0
     devices_connected: Annotated[int, FieldMeta("Подключено", readonly=True)] = 0
     commands_ok: Annotated[int, FieldMeta("Команд OK", readonly=True)] = 0

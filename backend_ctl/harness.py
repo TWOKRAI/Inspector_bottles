@@ -37,8 +37,10 @@ from __future__ import annotations
 import os
 import signal
 import sys
+import tempfile
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
@@ -71,6 +73,23 @@ _RUN_START_MIN_INTERVAL_S = 1.0
 # ---------------------------------------------------------------------------
 # Сборка headless-launcher'а
 # ---------------------------------------------------------------------------
+
+
+def _isolated_system_config(source: Path, folder: Path) -> Path:
+    """Keep simulated commands and verdicts out of local deployment databases, including on reload."""
+    import yaml
+
+    raw = yaml.safe_load(source.read_text(encoding="utf-8"))
+    stores = raw["observability"]["documents"]["config"]["storages"]
+    for i, spec in enumerate(stores.values()):
+        spec.clear()
+        spec.update(
+            factory="Services.documents.wiring:make_journal_storage",
+            config={"db_path": str(folder / f"journal_{i}.db")},
+        )
+    target = folder / "system.yaml"
+    target.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    return target
 
 
 def build_headless_launcher(
@@ -125,7 +144,14 @@ def build_headless_launcher(
         base_path = HERE / "backend" / "topology" / "base.yaml"
         blueprint = merge_topologies(load_topology_dict(base_path), blueprint)
 
-    sys_config = load_system_config(CONFIG_PATH)
+    # A default harness must never inherit the station's user_overrides.yaml.
+    # A fixture supplying its own CONFIG_PATH already owns that deployment.
+    config_path = Path(CONFIG_PATH)
+    sandbox = None
+    if config_path.resolve() == (HERE / "backend" / "config" / "system.yaml").resolve():
+        sandbox = tempfile.TemporaryDirectory(prefix="inspector-harness-", ignore_cleanup_errors=True)
+        config_path = _isolated_system_config(config_path, Path(sandbox.name))
+    sys_config = load_system_config(config_path)
     if log_dir is not None:
         # Присваивание полю, а не model_copy(update=...): copy не валидирует, и опечатка
         # в имени поля прошла бы молча, оставив каталог прежним.
@@ -139,9 +165,12 @@ def build_headless_launcher(
         sys_config=sys_config,
         blueprint=blueprint,
         topology_path=bp_path,
-        system_path=CONFIG_PATH,
+        system_path=config_path,
     )
-    return builder.build()
+    launcher = builder.build()
+    if sandbox is not None:
+        weakref.finalize(launcher, sandbox.cleanup)
+    return launcher
 
 
 # ---------------------------------------------------------------------------
@@ -430,8 +459,6 @@ class BackendHarness:
             # вне pytest: PM сессионного стенда исчезает, драйвер получает WinError
             # 10054, и все последующие тесты на сессионной фикстуре падают
             # (11 красных в полном каталоге `backend_ctl/tests`).
-            import tempfile
-
             pid_file = str(Path(tempfile.gettempdir()) / f"inspector_pids_harness_{os.getpid()}_{self._port}.jsonl")
             for key in _PID_FILE_ENV_KEYS:
                 os.environ[key] = pid_file

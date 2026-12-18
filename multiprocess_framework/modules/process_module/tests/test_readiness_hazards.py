@@ -388,12 +388,43 @@ def test_ready_stays_true_after_worker_pause_all() -> None:
         at_before = _snap()["at"]
         assert _wait(lambda: _snap()["at"] > at_before, 5.0), "снимок не обновляется после pause_all"
         assert _snap()["ready"] is True
+        assert _snap()["consumers_ready"] is False
 
         # защёлка, а не членство: статус вне {running, paused} готовность не снимает
         proc._current_process_status = "initializing"
         at_mid = _snap()["at"]
         assert _wait(lambda: _snap()["at"] > at_mid, 5.0)
         assert _snap()["ready"] is True
+    finally:
+        _stop(thread, stop)
+
+
+@pytest.mark.parametrize(
+    ("process_cls", "plugins"),
+    [("PlainProcess", []), ("PluginGenericProcess", [HzRet])],
+)
+def test_process_pause_revokes_capture_admission_before_start(process_cls, plugins) -> None:
+    """Готовность к START и фактическая пауза потока приёма имеют разные последствия для H11."""
+    event = multiprocessing.Event()  # системный START ещё не дан
+    thread, stop, own_ready = _start(process_cls, plugins, event)
+    try:
+        assert own_ready.wait(_JOIN_S)
+        assert _wait(lambda: (_snap() or {}).get("ready") is True, 5.0)
+        proc = SHARED["proc"]
+        assert proc._current_process_status == "running"
+        assert _snap()["paused"] is True
+        assert _snap().get("consumers_ready", _snap()["ready"]) is True
+
+        proc.worker_manager.pause_all_workers(exclude_system=True)
+        proc._current_process_status = "paused"
+        assert _wait(lambda: _snap().get("consumers_ready") is False, 5.0)
+        assert _snap()["ready"] is True
+
+        proc.worker_manager.resume_all_workers(exclude_system=True)
+        proc._current_process_status = "running"
+        assert _wait(lambda: _snap().get("consumers_ready", _snap()["ready"]) is True, 5.0)
+        assert _snap()["ready"] is True
+        assert _snap()["paused"] is True
     finally:
         _stop(thread, stop)
 

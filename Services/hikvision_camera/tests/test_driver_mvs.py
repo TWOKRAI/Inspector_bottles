@@ -120,6 +120,28 @@ def test_open_не_пишет_узлы():
 # --------------------------------------------------------------------------- кадр
 
 
+@pytest.mark.parametrize("rc", [0, 0x80000004])
+def test_sdk_image_nodes_before_grabbing(monkeypatch, rc):
+    cam_cls = make_fake_cam_cls()
+
+    def set_nodes(cam, count):
+        cam._journal("MV_CC_SetImageNodeNum", (count,))
+        return rc
+
+    monkeypatch.setattr(cam_cls, "MV_CC_SetImageNodeNum", set_nodes, raising=False)
+    port = make_port(cam_cls, image_nodes=4)
+    port.open(SN1)
+    if rc:
+        with pytest.raises(PortError):
+            port.start_grabbing()
+        assert "MV_CC_StartGrabbing" not in names(cam_cls)
+    else:
+        port.start_grabbing()
+        port.start_grabbing()
+        assert names(cam_cls)[-2:] == ["MV_CC_SetImageNodeNum", "MV_CC_StartGrabbing"]
+    assert [args for name, args, _ in cam_cls.journal if name == "MV_CC_SetImageNodeNum"] == [(4,)]
+
+
 def test_rgb8_форма():
     cam_cls = make_fake_cam_cls(pixel_type=PixelType.RGB8, data=bytes(range(24)))
     port, _ = opened(cam_cls)
@@ -144,6 +166,23 @@ def test_короткий_кадр_ошибка_и_буфер_освобождё
     with pytest.raises(PortError) as exc_info:
         port.get_frame(100)
     assert exc_info.value.kind == "other"
+    assert names(cam_cls)[-1] == "MV_CC_FreeImageBuffer"
+
+
+def test_null_buffer_released_without_dereference(monkeypatch):
+    cam_cls = make_fake_cam_cls(data=bytes(range(8)))
+    get_buffer = cam_cls.MV_CC_GetImageBuffer
+
+    def null_buffer(cam, out, timeout):
+        rc = get_buffer(cam, out, timeout)
+        out.pBufAddr = None
+        return rc
+
+    monkeypatch.setattr(cam_cls, "MV_CC_GetImageBuffer", null_buffer)
+    port, _ = opened(cam_cls)
+    port.start_grabbing()
+    with pytest.raises(PortError):
+        port.get_frame(100)
     assert names(cam_cls)[-1] == "MV_CC_FreeImageBuffer"
 
 
@@ -296,11 +335,93 @@ def test_sdk_enum_devices():
     ]
 
 
+def test_sdk_enum_device_info_returns_legacy_fields_in_one_enumeration():
+    cam_cls = make_fake_cam_cls(TWO_DEVICES)
+    sdk = MvsSdk(cam_cls)
+    sdk.acquire()
+    try:
+        rows = sdk.enum_device_info()
+        assert [(row["index"], row["serial_number"], row["serial"]) for row in rows] == [
+            (0, "SN1", "192.168.1.1"),
+            (1, "SN2", "192.168.1.2"),
+        ]
+        assert rows[0] == {
+            "index": 0,
+            "device_type": "GigE",
+            "model_name": "FAKE-CAM",
+            "user_name": "",
+            "serial": "192.168.1.1",
+            "serial_number": "SN1",
+            "display_name": "[0] GigE:  FAKE-CAM (192.168.1.1)",
+            "source": "hikvision",
+        }
+        assert names(cam_cls) == ["MV_CC_EnumDevices"]
+    finally:
+        sdk.release()
+
+
 def test_acquire_без_dll_PortError(monkeypatch):
-    monkeypatch.setattr("Services.hikvision_camera.sdk.bindings.SDK_AVAILABLE", False)
+    monkeypatch.setattr("Services.hikvision_camera.sdk.bindings.sdk_available", lambda: False)
     with pytest.raises(PortError) as exc_info:
         make_port().sdk.acquire()
     assert exc_info.value.kind == "other"
+
+
+@pytest.mark.parametrize("failure", [0x80000206, OSError("native call failed")])
+def test_checked_stop_preserves_grabbing_after_sdk_failure(monkeypatch, failure):
+    port, cam_cls = opened()
+    port.start_grabbing()
+    original = cam_cls.MV_CC_StopGrabbing
+
+    def fail_stop(self):
+        self._journal("MV_CC_StopGrabbing", ())
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    monkeypatch.setattr(cam_cls, "MV_CC_StopGrabbing", fail_stop)
+    with pytest.raises(PortError) as caught:
+        port.stop_grabbing_checked()
+    assert caught.value.where == "stop_grabbing"
+    assert caught.value.code == (failure if isinstance(failure, int) else None)
+    # start is idempotent while still grabbing. A failed stop must not allow a second start.
+    port.start_grabbing()
+    assert names(cam_cls).count("MV_CC_StartGrabbing") == 1
+
+    monkeypatch.setattr(cam_cls, "MV_CC_StopGrabbing", original)
+    port.stop_grabbing_checked()
+    port.stop_grabbing_checked()
+    assert names(cam_cls).count("MV_CC_StopGrabbing") == 2
+    with pytest.raises(PortError, match="closed"):
+        port.get_frame(1)
+    port.close()
+    port.close()
+    assert names(cam_cls).count("MV_CC_CloseDevice") == 1
+    assert names(cam_cls).count("MV_CC_DestroyHandle") == 1
+
+
+def test_close_attempts_all_sdk_cleanup_after_checked_stop_failure(monkeypatch):
+    port, cam_cls = opened()
+    port.start_grabbing()
+
+    def failing(name):
+        def call(self):
+            self._journal(name, ())
+            raise OSError("native call failed")
+
+        return call
+
+    for name in ("MV_CC_StopGrabbing", "MV_CC_CloseDevice", "MV_CC_DestroyHandle"):
+        monkeypatch.setattr(cam_cls, name, failing(name))
+    with pytest.raises(PortError):
+        port.stop_grabbing_checked()
+    port.close()
+    port.close()
+    assert names(cam_cls)[-3:] == ["MV_CC_StopGrabbing", "MV_CC_CloseDevice", "MV_CC_DestroyHandle"]
+    assert names(cam_cls).count("MV_CC_StopGrabbing") == 2
+    assert names(cam_cls).count("MV_CC_CloseDevice") == 1
+    assert names(cam_cls).count("MV_CC_DestroyHandle") == 1
+    assert port.device_info is None
 
 
 def test_bindings_набор_ключей():

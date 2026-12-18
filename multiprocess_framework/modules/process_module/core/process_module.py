@@ -1223,7 +1223,17 @@ class ProcessModule(BaseManager, ObservableMixin, IProcessModule):
                 "paused": event is not None and not event.is_set(),
                 "at": time.time(),
             }
-        self._readiness_snapshot = snapshot
+        # H11: worker.pause_all останавливает приём и обработку на уровне
+        # процесса. Защёлка ready сохраняется, а допуск захвата отзывается.
+        # PAUSED отдельных плагинов до START сюда не относится: сам процесс
+        # уже RUNNING и его каналы и системные воркеры готовы.
+        if self._current_process_status == ProcessStatus.PAUSED.value:
+            snapshot["consumers_ready"] = False
+        self._readiness_snapshot = self._readiness_details(snapshot)
+
+    def _readiness_details(self, snapshot: dict) -> dict:
+        """Allow process subclasses to enrich a snapshot before its atomic publication."""
+        return snapshot
 
     def _create_workers_from_config(self, workers_config: dict[str, Any]) -> None:
         """Создать воркеры из config. worker_dict: {class: path, config: {...}, thread: {...}}."""

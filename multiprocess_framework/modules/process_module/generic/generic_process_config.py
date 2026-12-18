@@ -78,6 +78,11 @@ class GenericProcessConfig(ProcessLaunchConfig):
 
     # --- Phase 5: Data Pipeline config ---
 
+    # H12: the recipe declares terminal dependencies. The assembler marks their sources.
+    drain_sources: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    drain_source: bool = Field(default=False, exclude_if=lambda value: not value)
+    drain_targets: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+
     chain_targets: Annotated[
         list[str],
         FieldMeta("Chain targets", info="Default routing targets после pipeline (Q1)."),

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -145,8 +146,27 @@ def test_message_without_frame_opens_miss(make, monkeypatch):
     rig.seen()
     rig.drive(2.0, lambda: rig.block.get("open_miss") is True)
     assert (rig.block["misses"], rig.block["source"], rig.block["deadline_ms"]) == (1, "message", 200)
+    assert rig.plugin.capture_error() == "trigger_missed"
     rig.drive(8.0, lambda: rig.metric() == 1)
     assert len(rig.lines("WARNING", "триггер без кадра: срок 200 мс")) == 1
+
+
+def test_parked_capture_cannot_seal_unmatched_pulse_as_empty(make):
+    from types import SimpleNamespace
+
+    rig = make(take=False)
+    plugin = rig.plugin
+    plugin._run_event = threading.Event()
+    plugin._consumers_ready = threading.Event()
+    plugin._session = SimpleNamespace(state="armed", capture_parked=True)
+    try:
+        assert plugin.capture_watermark() == 0
+        assert not plugin.capture_error()
+        plugin._frame_watch.on_trigger(time.monotonic())
+        assert plugin.capture_watermark() == 0
+        assert plugin.capture_error() == "trigger_pending"
+    finally:
+        plugin._session = None
 
 
 def test_frame_closes_miss(make):

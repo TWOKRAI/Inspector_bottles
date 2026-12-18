@@ -22,7 +22,7 @@ Config:
   - label_font_scale (float, 0.5) — размер шрифта подписей
 
 Зависимости:
-  - opencv-python (cv2)
+  - opencv-contrib-python (cv2)
   - numpy
 
 Справочник v1: multiprocess_prototype/backend/plugins/render/plugin.py

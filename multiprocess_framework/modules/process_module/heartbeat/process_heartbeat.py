@@ -97,7 +97,16 @@ def _readiness_signature(readiness: Any) -> tuple[Any, Any, frozenset] | None:
             for r in reasons
             if isinstance(r, dict)
         )
-    return (readiness.get("paused"), readiness.get("ready"), found)
+    ready = readiness.get("ready")
+    # При отложенном старте источника ready остаётся False до открытия SDK.
+    # Подтверждение готовности его потребителей должно уйти без ожидания очередного heartbeat.
+    if "consumers_ready" in readiness:
+        ready = (ready, readiness["consumers_ready"])
+    if "drain" in readiness:
+        ready = (ready, readiness["drain"])
+    if "inspection" in readiness:
+        ready = (ready, readiness["inspection"])
+    return (readiness.get("paused"), ready, found)
 
 
 class ProcessHeartbeat:

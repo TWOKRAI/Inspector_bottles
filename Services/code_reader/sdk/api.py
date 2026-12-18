@@ -50,11 +50,12 @@ class DeviceEntry:
 class RawFrame:
     """Кадр SDK, скопированный из буферов SDK (они переиспользуются на следующем GetOneFrame).
 
-    ``image`` — сырые байты кадра длины ``nFrameLen`` (JPEG или Mono8, см. ``pixel_type``);
+    ``image`` — принадлежащий кадру изменяемый буфер длины ``nFrameLen`` (JPEG или Mono8, см. ``pixel_type``).
+    Неизменяемые bytes поддерживаются при конструировании сохранённых кадров и фейков;
     ``codes`` — копии записей ``BCR_INFO_EX2``, по одной на ``nCodeNum``.
     """
 
-    image: bytes
+    image: bytes | bytearray
     width: int
     height: int
     pixel_type: int
@@ -200,7 +201,9 @@ class MvCodeReaderApi:
         if rc != MV_OK:
             raise SdkError(rc, _PREFIX + "GetOneFrameTimeoutEx2")
 
-        image = C.string_at(pdata, info.nFrameLen) if pdata and info.nFrameLen else b""
+        image = bytearray(info.nFrameLen if pdata else 0)
+        if image:
+            C.memmove(C.addressof(C.c_ubyte.from_buffer(image)), pdata, len(image))
         codes: tuple[BCR_INFO_EX2, ...] = ()
         no_read = 0
         result_ptr = info.UnparsedBcrList.pstCodeListEx2

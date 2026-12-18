@@ -56,6 +56,10 @@ def create_backend(camera_type: str, **kwargs) -> CameraBackend:
             camera_index=kwargs.get("camera_index", 0),
             target_width=kwargs.get("width", 1920),
             target_height=kwargs.get("height", 1080),
+            workers=kwargs.get("workers"),
+            consumers_ready=kwargs.get("consumers_ready"),
+            run_event=kwargs.get("run_event"),
+            process_paused=kwargs.get("process_paused"),
         )
 
     if camera_type == "file":

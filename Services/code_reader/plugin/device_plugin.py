@@ -48,9 +48,16 @@ class CodeReaderDevicePlugin(CameraDevicePlugin):
         super().configure(ctx)
         self._reader_lock = threading.Lock()
         self._reader_counters = {"ok": 0, "no_code": 0, "bad_code": 0}
+        self._preview_fps = self._reg.code_preview_fps
+        self._preview_window = None
+        self._preview_counts = {"preview_decoded": 0, "preview_skipped": 0, "preview_errors": 0}
         self._overlay_error_logged = False
         for metric in self._reader_counters:
             ctx.declare_metric(metric)
+        if self._preview_fps:
+            for metric in self._preview_counts:
+                ctx.declare_metric(metric)
+                ctx.publish_metric(metric, 0)
 
     def create_port(self) -> DevicePort:
         from Services.code_reader.driver import make_port
@@ -68,7 +75,10 @@ class CodeReaderDevicePlugin(CameraDevicePlugin):
         return decode_image(raw.extras["sdk_frame"])
 
     def _build_item(self, seq: int, ts: float, mono: float, raw: RawFrame, cap_ns: int) -> dict:
-        item = super()._build_item(seq, ts, mono, raw, cap_ns)
+        if self._preview_fps:
+            item = self._frame_metadata(seq, ts, mono, raw, cap_ns)
+        else:
+            item = super()._build_item(seq, ts, mono, raw, cap_ns)
         frame = raw.extras["sdk_frame"]
         code = _first_readable(frame)
         with self._reader_lock:
@@ -95,11 +105,32 @@ class CodeReaderDevicePlugin(CameraDevicePlugin):
                 "trigger_index": frame.trigger_index,
                 "frame_num": frame.frame_num,
                 "no_read_num": frame.no_read_num,
-                "pixel_format": "mono8",
-                "overlay": self._safe_overlay(frame, counters),
             }
         )
+        if self._preview_fps:
+            self._add_preview(item, raw, cap_ns)
+        if "frame" in item:
+            item["pixel_format"] = "mono8"
+            item["overlay"] = self._safe_overlay(frame, counters)
         return item
+
+    def _add_preview(self, item: dict, raw: RawFrame, cap_ns: int) -> None:
+        # Одно изображение на интервал захвата. Длинная пауза не создаёт долг кадров.
+        window = cap_ns * self._preview_fps // 1_000_000_000
+        metric = "preview_skipped"
+        if window != self._preview_window:
+            self._preview_window = window
+            try:
+                item["frame"] = self._frame_array(raw)
+            except Exception as exc:  # noqa: BLE001 — сбой декодера предпросмотра не отменяет чтение SDK
+                metric = "preview_errors"
+                if not self._preview_counts[metric]:
+                    self._ctx.log_error(f"Ошибка декодирования предпросмотра ({type(exc).__name__})")
+            else:
+                metric = "preview_decoded"
+        with self._reader_lock:
+            self._preview_counts[metric] += 1
+            self._ctx.publish_metric(metric, self._preview_counts[metric])
 
     def _safe_overlay(self, frame, counters: tuple[int, int, int]) -> dict[str, Any]:
         try:
@@ -119,6 +150,10 @@ class CodeReaderDevicePlugin(CameraDevicePlugin):
             for key in self._reader_counters:
                 self._reader_counters[key] = 0
                 self._ctx.publish_metric(key, 0)
+            if self._preview_fps:
+                for key in self._preview_counts:
+                    self._preview_counts[key] = 0
+                    self._ctx.publish_metric(key, 0)
             self._reg.last_code = self._reg.last_status = ""
             self._reg.total_reads = self._reg.no_reads = self._reg.bad_reads = 0
         return result

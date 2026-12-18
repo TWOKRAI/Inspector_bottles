@@ -22,7 +22,7 @@ CI-джоба examples-smoke под fork против spawn.
 
     python scripts/start_method_probe.py
 
-Нужны ``numpy``, ``opencv-python``, ``psutil`` и сам пакет ``multiprocess_framework``
+Нужны ``numpy``, ``opencv-contrib-python``, ``psutil`` и сам пакет ``multiprocess_framework``
 (скрипт добавляет корень репозитория в ``sys.path``). Падение метода не роняет весь замер.
 """
 

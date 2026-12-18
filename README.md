@@ -45,7 +45,7 @@ multiprocess_framework → Services → Plugins → multiprocess_prototype
 
 ## Стек
 
-Python 3.12 · PySide6 6.10 · OpenCV 4.13 · NumPy 2.x · SQLite/PostgreSQL · Pydantic v2 ·
+Python 3.12 · PySide6 6.10 · OpenCV 5.1 (`opencv-contrib-python`) · NumPy 2.x · SQLite/PostgreSQL · Pydantic v2 ·
 loguru · pytest + pytest-qt. ML-опция (extras `[ml]`): PyTorch + Ultralytics YOLO + ONNX
 Runtime. Управление зависимостями — [`uv`](https://docs.astral.sh/uv/).
 

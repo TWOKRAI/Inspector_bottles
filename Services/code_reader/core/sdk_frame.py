@@ -80,14 +80,18 @@ class CodeRead:
 
 @dataclass(frozen=True)
 class SdkFrame:
-    """Кадр прибора: метаданные, байты изображения и прочитанные коды."""
+    """Кадр прибора: метаданные, собственный буфер изображения и прочитанные коды.
+
+    Нормализованный SDK-кадр использует bytearray. В mono8 декодированный массив
+    разделяет этот буфер и при изменении массива меняется содержимое кадра.
+    """
 
     trigger_index: int
     frame_num: int
     width: int
     height: int
     pixel_format: str
-    image: bytes
+    image: bytes | bytearray
     codes: tuple[CodeRead, ...]
     no_read_num: int
     status: ReadStatus
@@ -140,7 +144,7 @@ def _code(rec: BCR_INFO_EX2) -> CodeRead:
 
 
 def frame_from_raw(raw: RawFrame) -> SdkFrame:
-    """Перевести сырой кадр SDK в ``SdkFrame``. Чистая функция, DLL не нужна."""
+    """Перевести сырой кадр SDK в ``SdkFrame``, разделяя принадлежащий ему bytearray."""
     codes = tuple(_code(rec) for rec in raw.codes)
     if any(c.status is ReadStatus.OK for c in codes):
         status = ReadStatus.OK
@@ -154,7 +158,7 @@ def frame_from_raw(raw: RawFrame) -> SdkFrame:
         width=int(raw.width),
         height=int(raw.height),
         pixel_format=_pixel_format(int(raw.pixel_type)),
-        image=bytes(raw.image),
+        image=raw.image if isinstance(raw.image, bytearray) else bytearray(raw.image),
         codes=codes,
         no_read_num=int(raw.no_read_num),
         status=status,
@@ -178,6 +182,8 @@ def decode_image(frame: SdkFrame) -> np.ndarray:
             raise ValueError(f"JPEG не декодируется ({len(frame.image)} байт)")
         return img
     if frame.pixel_format == "mono8":
-        # copy(): frombuffer над bytes даёт массив только для чтения — потребитель может рисовать по нему.
-        return np.frombuffer(frame.image, np.uint8).reshape(frame.height, frame.width).copy()
+        # Буфер принадлежит кадру и не зависит от SDK. Для исторических вызовов
+        # с immutable bytes сохраняем записываемый выход через одну копию.
+        image = np.frombuffer(frame.image, np.uint8).reshape(frame.height, frame.width)
+        return image if image.flags.writeable else image.copy()
     raise ValueError(f"формат изображения не поддерживается: {frame.pixel_format}")

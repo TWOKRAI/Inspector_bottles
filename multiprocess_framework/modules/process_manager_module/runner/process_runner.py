@@ -306,6 +306,9 @@ def run_process_function(
     system_ready_event: Optional[Event] = None,
     run_event: Optional[Event] = None,
     run_active: Optional[Event] = None,  # ``Event`` тут — функция multiprocessing: ``Event | None`` падает при импорте
+    consumers_ready_event: Optional[Event] = None,
+    document_channels: Optional[dict] = None,
+    inspection_epochs: Optional[dict] = None,
 ):
     """
     Top-level функция для запуска процесса внутри OS-процесса.
@@ -334,6 +337,8 @@ def run_process_function(
         при снятом событии), взводит и снимает один PM. None (PM спавнится без реестра)
         — атрибут не трогается.
     run_active: флаг запрета команд плагина (Task 2.7d, ADR-PMM-051) — атрибут ``_run_active``; None — не ставится.
+    consumers_ready_event: разрешение запуска SDK по готовности потребителей (H11).
+        Кладётся в ``_consumers_ready_event`` до initialize(), ребёнок только читает.
 
     new_session: POSIX — сделать setsid() (стать лидером новой сессии/группы),
         чтобы ВСЕ потомки этого процесса попали в одну process group. Тогда
@@ -425,6 +430,12 @@ def run_process_function(
         # Task 2.7d (ADR-PMM-051): флаг запрета команд плагина — тем же путём, ДО initialize() (регистрация команд).
         if run_active is not None:
             process_instance._run_active = run_active
+        if consumers_ready_event is not None:
+            process_instance._consumers_ready_event = consumers_ready_event
+        if document_channels:
+            process_instance._document_channels = document_channels
+        if inspection_epochs:
+            process_instance._inspection_epochs = inspection_epochs
 
         if hasattr(process_instance, "initialize"):
             try:

@@ -64,6 +64,7 @@ def test_packet_settings_reach_register(recipe_name: str, frame_rate: float) -> 
         reg = HikvisionCameraPlugin()._init_register(SimpleNamespace(config=cfg, registers=None))
         assert reg.packet_managed is True
         assert reg.packet_size == 1500
+        assert reg.sdk_image_nodes == (4 if recipe_name == "hikvision_id3013_quad.yaml" else 0)
         assert reg.packet_delay == 0
         assert reg.frame_rate_enable is True
         assert reg.frame_rate == frame_rate

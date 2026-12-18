@@ -18,7 +18,9 @@
 from __future__ import annotations
 
 import os
+import re
 import time
+from pathlib import Path
 from typing import Annotated, Any, Dict, Optional
 
 from pydantic import Field
@@ -135,7 +137,75 @@ def make_journal_storage(config: Optional[Dict[str, Any]] = None) -> DocumentSto
     return _open_store({key: cfg[key] for key in _JOURNAL_KEYS if key in cfg}, {})
 
 
-def _open_store(cfg: Dict[str, Any], retention: Dict[str, float]) -> DocumentStore:
+def make_postgres_storage(config: Optional[Dict[str, Any]] = None) -> DocumentStore:
+    """Durable journal using an environment variable or an external DSN file."""
+    from .store import PostgresJournalStore
+
+    cfg = dict(config or {})
+    if set(cfg).difference({"dsn_env", "dsn_file", "schema", "sync_busy_timeout_sec", "config_check"}):
+        raise ValueError("unknown postgres journal option")
+    schema = cfg.get("schema", "inspector_journal")
+    if not isinstance(schema, str) or not re.fullmatch("inspector_[a-z0-9_]{1,48}", schema):
+        raise ValueError("invalid postgres journal schema")
+    if ("dsn_env" in cfg) == ("dsn_file" in cfg):
+        raise ValueError("postgres journal requires exactly one DSN source")
+    if "dsn_file" in cfg:
+        path = cfg["dsn_file"]
+        if not isinstance(path, str) or not Path(path).is_absolute():
+            raise ValueError("postgres journal requires an absolute DSN file path")
+        try:
+            with Path(path).open(encoding="utf-8-sig") as source:
+                dsn = source.read(8193).strip()
+        except (OSError, UnicodeError, ValueError):
+            raise ValueError("cannot read postgres journal DSN file") from None
+        if not dsn or len(dsn) > 8192:
+            raise ValueError("invalid postgres journal DSN file")
+    else:
+        key = cfg["dsn_env"]
+        if not isinstance(key, str) or not key.isidentifier() or not os.environ.get(key):
+            raise ValueError("postgres journal requires an explicit dsn_env")
+        dsn = os.environ[key]
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        params = conninfo_to_dict(dsn)
+    except Exception:
+        raise ValueError("invalid postgres journal DSN") from None
+    if not params.get("dbname") or not params.get("host"):
+        raise ValueError("postgres journal DSN requires dbname and host")
+    wait = _sync_wait(cfg)
+    params.update(
+        connect_timeout=max(2, int(wait)),
+        options=f"-csearch_path={schema},pg_temp -csynchronous_commit=on -cstatement_timeout=10000",
+    )
+    adapter = create_sync_adapter(
+        {
+            "url": "postgresql+psycopg://",
+            "dialect": "postgresql",
+            "connect_args": params,
+            "pool_size": 2,
+            "max_overflow": 1,
+        }
+    )
+    try:
+        adapter.setup()
+        return PostgresJournalStore(adapter, dialect="postgresql", sync_busy_timeout_sec=wait, schema=schema)
+    except Exception as exc:
+        adapter.dispose()
+        raise RuntimeError(f"postgres journal initialization failed ({type(exc).__name__})") from None
+
+
+def make_grouped_storage(config: Optional[Dict[str, Any]] = None) -> DocumentStore:
+    """Opt-in synchronous group commit for a local SQLite journal managed by PM."""
+    from .store import GroupedDocumentStore
+
+    cfg = dict(config or {})
+    if not cfg.get("db_path") or cfg.get("url") or cfg.get("dialect", "sqlite") != "sqlite":
+        raise ValueError("group commit requires an explicit SQLite db_path")
+    return _open_store(cfg, {}, store_class=GroupedDocumentStore)
+
+
+def _open_store(cfg: Dict[str, Any], retention: Dict[str, float], *, store_class=DocumentStore) -> DocumentStore:
     """Открыть файл документов: адаптер, ``auto_vacuum``, WAL, затем ``DocumentStore`` (схема и миграция)."""
     dialect = str(cfg.get("dialect") or "sqlite")
     db_path = str(cfg.get("db_path") or DEFAULT_DB_PATH)
@@ -196,7 +266,7 @@ def _open_store(cfg: Dict[str, Any], retention: Dict[str, float]) -> DocumentSto
         # документы редки (аудит — единицы на инцидент).
 
     try:
-        store = DocumentStore(
+        store = store_class(
             adapter,
             retention_sec=retention,
             dialect=dialect,
@@ -206,6 +276,7 @@ def _open_store(cfg: Dict[str, Any], retention: Dict[str, float]) -> DocumentSto
         adapter.dispose()  # файл не держим: на Windows неотпущенный движок не даёт удалить каталог
         raise
     store.journal_mode = journal_mode  # type: ignore[attr-defined]
+    store.durable_commit = dialect == "sqlite" and not cfg.get("url") and db_path != ":memory:"
     store.auto_vacuum = auto_vacuum  # type: ignore[attr-defined]
     return store
 

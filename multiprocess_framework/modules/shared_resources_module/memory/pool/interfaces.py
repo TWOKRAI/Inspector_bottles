@@ -46,17 +46,19 @@ class LoanTicket(TypedDict):
     """Тикет release от потребителя (pickle-safe dict, Dict at Boundary).
 
     Потребитель, дочитав view слота, шлёт владельцу пачку тикетов. ``generation`` —
-    поколение слота на момент чтения (seqlock); ``-1`` = слот без seqlock (guard-no-op).
+    поколение слота на момент записи (seqlock); ``-1`` = legacy без поколения.
     ``slot`` (Task 4.1, необязательный) — имя SHM-слота кольца, к которому относится
     займ: у владельца одно кольцо на ключ data, транспорт маршрутизирует тикет в пул
     своего кольца. Нет ``slot`` → кольцо кадра (``output_frames``), как до 4.1. Сам пул
-    поле не читает — пул одного кольца.
+    поле не читает — пул одного кольца. ``name`` — фактическое имя сегмента,
+    проверяемое middleware перед release для защиты от смены выделенной области.
     """
 
     index: int
     generation: int
     reader: str
     slot: NotRequired[str]
+    name: NotRequired[str]
 
 
 class PoolStats(TypedDict):
@@ -132,9 +134,8 @@ class FramePool(Protocol):
     def release_evicted(self, tickets: list[LoanTicket]) -> int:
         """LIVE-2: release тикетов, чьё сообщение ВЫТЕСНЕНО из полной очереди до прочтения.
 
-        Как ``release``, но БЕЗ generation-guard (тикет вытеснения поколения не несёт —
-        сообщение не читалось; при этом вытеснение всегда относится к текущему займу, слот
-        под refcount>0 писателем не переиспользуется). refcount>0-guard и dedup-по-reader
+        Как ``release`` с проверкой поколения, кроме старых тикетов с generation=-1.
+        refcount>0-guard и dedup-по-reader
         сохранены; счётчик ``slots_released_on_evict``. Зовёт поток message_processor владельца
         (тот же, что и ``release`` — инвариант single-thread release; см. класс-докстринг).
         Без этого пути займ вытесненного кадра НЕ отпустит НИКТО → free-list утекает до

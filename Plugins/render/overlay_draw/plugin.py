@@ -117,11 +117,11 @@ class OverlayDrawPlugin(ProcessModulePlugin):
         if frame is None:
             return None
         overlay = item.get("overlay") or {}
-        canvas = frame.copy()
-        if canvas.ndim == 3 and canvas.shape[2] == 1:
-            canvas = canvas[..., 0]
-        if canvas.ndim == 2:
-            canvas = cv2.cvtColor(canvas, cv2.COLOR_GRAY2BGR)
+        # cvtColor уже создаёт отдельный выход. Для цветного входа рисуем на копии.
+        if frame.ndim == 2 or (frame.ndim == 3 and frame.shape[2] == 1):
+            canvas = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+        else:
+            canvas = frame.copy()
         h, w = frame.shape[:2]
 
         # vlines: семантика линии → центральная линия + 2 пунктирные границы полосы.

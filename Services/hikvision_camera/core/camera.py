@@ -17,7 +17,7 @@ from typing import Callable
 
 import numpy as np
 
-from Services.hikvision_camera.sdk.bindings import MvCamera, SDK_AVAILABLE
+from Services.hikvision_camera.sdk.bindings import MvCamera, sdk_available
 from Services.hikvision_camera.sdk.structures import (
     MV_CC_DEVICE_INFO,
     MV_CC_DEVICE_INFO_LIST,
@@ -89,7 +89,7 @@ class HikvisionCamera:
     @property
     def sdk_available(self) -> bool:
         """True если Hikvision SDK загружен."""
-        return SDK_AVAILABLE
+        return sdk_available()
 
     @property
     def camera_index(self) -> int:
@@ -110,7 +110,7 @@ class HikvisionCamera:
         bool
             True если камера открыта успешно.
         """
-        if not SDK_AVAILABLE:
+        if not sdk_available():
             self._on_error("Hikvision SDK не доступен")
             return False
 
@@ -278,7 +278,7 @@ class HikvisionCamera:
         bool
             True если захват запущен.
         """
-        if not SDK_AVAILABLE:
+        if not sdk_available():
             self._on_error("Hikvision SDK не доступен")
             return False
 

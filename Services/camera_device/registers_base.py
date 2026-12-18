@@ -208,7 +208,7 @@ class CameraDeviceRegisters(SchemaBase):
         str,
         FieldMeta(
             "Состояние прибора",
-            info="idle | opening | grabbing | stopping | closed | busy | not_found | error | lost",
+            info="idle | opening | armed | grabbing | stopping | closed | busy | not_found | error | lost",
             readonly=True,
         ),
     ] = "closed"

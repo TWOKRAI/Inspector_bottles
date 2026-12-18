@@ -40,7 +40,7 @@ class HikvisionCameraPlugin(CameraDevicePlugin):
         """Порт `mvs`; драйвер импортируется лениво -- процессы без Hikvision его не тянут."""
         from Services.hikvision_camera import driver
 
-        return driver.make_port()
+        return driver.make_port(image_nodes=self._reg.sdk_image_nodes)
 
     def bindings(self) -> dict[str, Binding]:
         from Services.hikvision_camera import driver

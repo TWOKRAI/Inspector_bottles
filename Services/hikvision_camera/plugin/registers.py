@@ -90,6 +90,17 @@ class HikvisionCameraRegisters(CameraDeviceRegisters):
         FieldMeta(description="Задержка между пакетами GigE", ui_group="packet"),
     ] = 0
 
+    sdk_image_nodes: Annotated[
+        int,
+        FieldMeta(
+            description="Буферы захвата MVS",
+            info="Число кадров в буфере SDK до выдачи в ядро. 0 сохраняет настройку SDK.",
+            apply="config",
+            min=0,
+            max=64,
+        ),
+    ] = 0
+
     # --- Размер кадра на выходе: слот SHM = (resolution_height, resolution_width, 3) ---
     resolution_width: Annotated[
         int,

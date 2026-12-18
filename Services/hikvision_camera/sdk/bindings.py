@@ -2,12 +2,13 @@
 """Минимальный ctypes-wrapper для Hikvision MvCameraControl.dll.
 
 Содержит только реально используемые методы (~15 из ~150).
-При отсутствии DLL модуль не падает -- SDK_AVAILABLE = False.
+Нативная библиотека загружается при первом обращении к SDK.
 """
 
 from __future__ import annotations
 
 import ctypes
+import threading
 
 from multiprocess_framework.modules.logger_module import get_std_logger
 import sys
@@ -55,8 +56,8 @@ def _as_pointer_arg(obj):
 # ---------------------------------------------------------------------------
 
 _MvCamCtrldll = None
-SDK_AVAILABLE: bool = False
-"""True если DLL MvCameraControl.dll успешно загружена."""
+_load_attempted = False
+_load_lock = threading.Lock()
 
 
 def _load_sdk_library():
@@ -110,14 +111,27 @@ def _load_sdk_library():
         return None
 
 
-_MvCamCtrldll = _load_sdk_library()
-SDK_AVAILABLE: bool = _MvCamCtrldll is not None
-"""True если библиотека Hikvision SDK успешно загружена."""
+def sdk_available() -> bool:
+    """Загрузить DLL при первом обращении, в том числе из нескольких потоков."""
+    global _MvCamCtrldll, _load_attempted
+    if _MvCamCtrldll is None and not _load_attempted:
+        with _load_lock:
+            if _MvCamCtrldll is None and not _load_attempted:
+                _MvCamCtrldll = _load_sdk_library()
+                _load_attempted = True
+    return _MvCamCtrldll is not None
+
+
+def __getattr__(name: str):
+    """Совместимость с явным чтением прежнего флага SDK_AVAILABLE."""
+    if name == "SDK_AVAILABLE":
+        return sdk_available()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _require_dll():
     """Вернуть загруженную библиотеку SDK или выбросить RuntimeError."""
-    if _MvCamCtrldll is None:
+    if _MvCamCtrldll is None and not sdk_available():
         if sys.platform == "win32":
             hint = "Убедитесь что MvCameraControl.dll доступна в PATH."
         else:
@@ -241,6 +255,13 @@ class MvCamera:
         return dll.MV_CC_CloseDevice(self.handle)
 
     # === Захват потока =====================================================
+
+    def MV_CC_SetImageNodeNum(self, count: int) -> int:
+        """Число буферов SDK до StartGrabbing (MvCameraControl.h)."""
+        fn = _require_dll().MV_CC_SetImageNodeNum
+        fn.argtypes = (c_void_p, c_uint)
+        fn.restype = c_uint
+        return fn(self.handle, count)
 
     def MV_CC_StartGrabbing(self) -> int:
         """Начать захват изображений.

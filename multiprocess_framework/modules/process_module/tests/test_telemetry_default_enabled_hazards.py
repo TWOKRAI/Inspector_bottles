@@ -284,7 +284,11 @@ class TestReplaceModeDropsDefaultEnabledSilently:
             "replace без default_enabled в теле вернул поле к схемному дефолту — "
             "флип, поставленный на boot, снят соседней правкой"
         )
-        assert hb._telemetry_gate.due_metrics(now=0.0) == {
+        # Каталог процесса может уже содержать объявления загруженных плагинов.
+        # Проверяем весь каталог и независимо от него обязательный минимум фреймворка.
+        allowed = hb._telemetry_gate.due_metrics(now=0.0)
+        assert allowed == set(gated_metrics())
+        assert {
             "cpu",
             "cycle_duration_ms",
             "effective_hz",
@@ -297,11 +301,13 @@ class TestReplaceModeDropsDefaultEnabledSilently:
             "not_inspected_stale_exec",
             "not_inspected_stale_restore",
             "pacer_late",
+            "paused_bypass_items",
             "plugin_ms",
+            "plugin_process_failures",
             "queue_wait_ms",
             "shm",
             "transport_ms",
-        }, "каталог разрешённых расширился со ВСЕХ шестнадцати фреймворковых имён — не только fps"
+        } <= allowed, "в каталоге должны быть все фреймворковые метрики"
 
     def test_merge_mode_preserves_the_flip(self) -> None:
         """Контроль: тот же сценарий с явным ``telemetry_mode: merge`` держит флип.

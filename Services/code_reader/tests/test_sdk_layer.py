@@ -25,7 +25,7 @@
   * имена полей ctypes-структур = именам из C-заголовка (``nLen``, ``pt`` ...);
   * ``sdk.loader.IDMVS_PLUGIN_DIR`` — модульная константа каталога плагина IDMVS
     (решение лида: тесты её подменяют);
-  * ``RawFrame`` плоский: ``image`` (bytes), ``width``, ``height``, ``pixel_type``,
+  * ``RawFrame`` плоский: ``image`` (bytearray после C3.4), ``width``, ``height``, ``pixel_type``,
     ``trigger_index``, ``frame_num``, ``no_read_num``, ``codes`` (копии
     ``BCR_INFO_EX2``, по одной на ``nCodeNum``);
   * ``DeviceEntry.ip`` — точечная запись из ``nCurrentIp`` (старший байт первым);
@@ -938,13 +938,13 @@ def test_get_frame_returns_frame_level_fields() -> None:
     assert view["no_read_num"] == 1
 
 
-def test_raw_frame_image_is_bytes_of_frame_len_jpeg() -> None:
+def test_raw_frame_image_is_owned_bytearray_of_frame_len_jpeg() -> None:
     jpeg = b"\xff\xd8\xff\xe0JFIF\x00\xff\xd9"  # 11 байт, не width*height
     fr = _frame_a()
     fr.update(image=jpeg, pixel_type=PIX_JPEG, codes=[])
     raw = _run(_api(FakeLib(frames=[fr])).get_frame, 0x5150, 500)
     view = _frame_view(raw)
-    assert isinstance(view["image"], bytes)
+    assert isinstance(view["image"], bytearray)
     assert view["image"] == jpeg
     assert view["pixel_type"] == 0x80180001
 

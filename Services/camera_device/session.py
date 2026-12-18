@@ -6,7 +6,8 @@
 `open -> close`, новый `start()` после остановки — новый поток. Потоки владельца и сторожа — воркеры `WorkerManager`
 процесса (параметр `workers`; `worker_prefix` уникален на сеанс в менеджере).
 
-Состояния: `idle` (до первого `start`), `opening`, `grabbing`, `stopping`, `closed` (покой после остановки),
+Состояния: `idle` (до первого `start`), `opening`, `armed` (порт настроен, захват выключен),
+`grabbing`, `stopping`, `closed` (покой после остановки),
 `busy`, `not_found`, `error` (отказ), `lost` (связь с прибором потеряна, идёт переподключение; только при
 `reconnect=True`). Без `reconnect` автопереподключения нет (ADR-CR-009); с ним (W2-a) поток-владелец сам повторяет
 `open -> start_grabbing` каждые `reconnect_interval_s`, пока не будет стопа. Потеря связи: событие прибора
@@ -164,6 +165,7 @@ class DeviceSession:
         worker_prefix: str = "camera_device",
         on_stall: Callable[[str, float], None] | None = None,
         on_state: Callable[[str, str], None] | None = None,
+        on_armed_refresh: Callable[[], None] | None = None,
         on_timing: Callable[[str, float], None] | None = None,
         run: Sequence[Step] = (),
         rest: Sequence[Step] = (),
@@ -172,6 +174,8 @@ class DeviceSession:
         reconnect_interval_s: float = 2.0,
         on_link: Callable[[], None] | None = None,
         session_logger: Any = None,
+        can_open: Callable[[], bool] | None = None,
+        can_capture: Callable[[], bool] | None = None,
     ) -> None:
         if watchdog_s <= timeout_ms / 1000.0:
             raise ValueError("watchdog_s должен быть больше timeout_ms/1000")
@@ -184,6 +188,9 @@ class DeviceSession:
         self._wd_stop = threading.Event()
         self._wd_thread: threading.Thread | None = None
         self._wd_started = threading.Event()
+        self._can_open = can_open
+        self._can_capture = can_capture
+        self.capture_parked = False
         self._port = port
         self._sdk = sdk
         self._ident = ident
@@ -192,6 +199,7 @@ class DeviceSession:
         self._on_frame = on_frame
         self._on_stall = on_stall
         self._on_state = on_state
+        self._on_armed_refresh = on_armed_refresh
         self._on_timing = on_timing
         self._run = tuple(run)  # применяет Task 2.2
         self._rest = tuple(rest)
@@ -206,6 +214,7 @@ class DeviceSession:
         self._exited.set()
         self._current: _Call | None = None
         self._cycle_t0 = 0.0
+        self._frame_callback_errors = 0
         self._errors = 0
         self._last_error: str | None = None
         self._device: DeviceIdentity | None = None
@@ -246,6 +255,16 @@ class DeviceSession:
     @property
     def state(self) -> str:
         return self._state
+
+    @property
+    def capture_active(self) -> bool:
+        """The owner has successfully started capture and the port is grabbing."""
+        return self._state == "grabbing" and self._hold.grabbing
+
+    @property
+    def frame_callback_errors(self) -> int:
+        """Полученный кадр не подтверждён обработчиком. Учитывается отдельно от ошибок SDK."""
+        return self._frame_callback_errors
 
     @property
     def errors(self) -> int:
@@ -323,8 +342,9 @@ class DeviceSession:
             self._rest = tuple(rest)
             return True
 
-    def start(self, timeout: float = 5.0) -> bool:
-        """Начать захват: `True` — захват идёт.
+    def start(self, timeout: float = 5.0, *, deferred: bool = False) -> bool:
+        """Начать цикл. При deferred=True возвращает успех запуска владельца, без ожидания SDK.
+        При заданном can_capture открытый порт может ожидать начала выдачи в состоянии armed.
 
         Из `stopping`, из потока владельца и при живом владельце — `False` сразу, без очереди.
         """
@@ -335,7 +355,7 @@ class DeviceSession:
         prev: threading.Thread | None = None
         with self._lock:
             state = self._state
-            if state == "grabbing":
+            if state in ("armed", "grabbing"):
                 return True
             if state == "stopping":
                 return False
@@ -366,6 +386,8 @@ class DeviceSession:
         assert cmd is not None
         if creator and not self._launch_owner(prev, cmd):
             return False
+        if deferred:
+            return True
         if cmd.done.wait(timeout):
             return cmd.result
         with self._lock:
@@ -473,7 +495,7 @@ class DeviceSession:
                         self._pending[step.field] = (step, self._pending[step.field][1])
                 accepted = True
             else:
-                accepted = self._state in ("opening", "grabbing") and not self._box.closed
+                accepted = self._state in ("opening", "armed", "grabbing") and not self._box.closed
             if accepted and not merged:
                 for step in steps:
                     self._pending[step.field] = (step, policy)
@@ -488,7 +510,9 @@ class DeviceSession:
     def _enqueue(self, fn: Callable[[], Any], while_reconnecting: bool = False) -> _Cmd | None:
         """Команда в ящик: в `grabbing`; с `while_reconnecting` — и при переподключении (исполнится между попытками)."""
         with self._lock:
-            if self._box.closed or not (self._state == "grabbing" or (while_reconnecting and self._reconnecting)):
+            if self._box.closed or not (
+                self._state in ("armed", "grabbing") or (while_reconnecting and self._reconnecting)
+            ):
                 return None
             cmd = _Cmd(fn)
             self._box.cmds.append(cmd)
@@ -570,7 +594,7 @@ class DeviceSession:
     def _fail(self, state: str, exc: BaseException) -> None:
         self._last_error = describe_error(exc)
         self._logger.error("session: %s", self._last_error)
-        self._cas(("opening", "grabbing"), state)
+        self._cas(("opening", "armed", "grabbing"), state)
 
     def _launch_owner(self, prev: threading.Thread | None, cmd: _StartCmd) -> bool:
         """Запустить воркер владельца. `start_worker` вернёт `True` без нового потока, пока прежний жив, поэтому
@@ -746,33 +770,49 @@ class DeviceSession:
             # когда перехода нет (`stop()` из отказа уже поставил `closed`) и `produce()` не зовётся
             self._notify(self._on_link)
 
-    def _attempt(self, cmd: _StartCmd | None, stop_evt: Callable[[], bool], box: _Box, ever_grabbed: bool) -> str:
-        """Одна попытка: `acquire -> open -> run -> start_grabbing -> захват`; исход `_grab_loop` или `stopped`.
+    def _wait_open_permission(self, cmd: _StartCmd | None, stop_evt: Callable[[], bool]) -> bool:
+        """Между блокирующими вызовами допуск может быть отозван, например при рестарте получателя."""
+        if self._can_open is None:
+            return cmd is not None or not stop_evt()  # автономный режим сохраняет отмену через _commit
+        while not stop_evt() and not (cmd is not None and cmd.cancelled):
+            if self._can_open():
+                return True
+            self._stop_evt.wait(0.02)
+        return False
 
-        `cmd` — только у первой попытки: она ведёт ответ `start()` как раньше (`_commit`, `_enter_grabbing`, без
-        промежуточных проверок стопа — их роль играет `_commit`). Повтор (`cmd is None`) проверяет стоп после
-        `acquire`, `open` и записи `run`. Исключение порта летит в `_owner_main`.
-        """
+    def _attempt(self, cmd: _StartCmd | None, stop_evt: Callable[[], bool], box: _Box, ever_grabbed: bool) -> str:
+        """Открыть и настроить порт. В управляемом процессе ждать запроса кадров перед захватом."""
         hold = self._hold
-        retry = cmd is None
+        if not self._wait_open_permission(cmd, stop_evt):
+            return "stopped"
+        if self._can_open is not None:
+            self._logger.info("session: Inspector ready, SDK acquire monotonic_ns=%d", time.monotonic_ns())
         self._port_call("acquire", self._sdk.acquire)
         hold.acquired = True
-        if retry and stop_evt():
+        if not self._wait_open_permission(cmd, stop_evt):
             return "stopped"
         ident = self._resolve_ident()
+        if not self._wait_open_permission(cmd, stop_evt):
+            return "stopped"
         self._port_call("open", self._port.open, ident)
         hold.opened = True
         self._device = ident
         self._runner = ProfileRunner(self._port, ident, self._profile, logger, self._timing, self._port_call)
-        if retry and stop_evt():
+        if not self._wait_open_permission(cmd, stop_evt):
             return "stopped"
         with self._lock:  # `apply` при переподключении меняет план из другого потока под этим замком
             run = self._attempt_run = self._run
         self._apply_run(run)
         hold.run_applied = True
-        if retry and stop_evt():
+        if not self._wait_open_permission(cmd, stop_evt):
             return "stopped"
         self._discard_link_events()
+        if self._can_capture is not None and not self._can_capture():
+            if cmd is not None and not self._commit(cmd, stop_evt):
+                return "stopped"
+            if not self._wait_armed(cmd, stop_evt, box):
+                return "stopped" if stop_evt() else "failed"
+            cmd = None
         if cmd is not None:
             if not self._commit(cmd, stop_evt):
                 return "stopped"
@@ -789,6 +829,50 @@ class DeviceSession:
                 return "stopped"
         return self._grab_loop(stop_evt, box)
 
+    def _wait_armed(self, cmd: _StartCmd | None, stop_evt: Callable[[], bool], box: _Box) -> bool:
+        """Владелец держит настроенный порт, обслуживает команды, но не запускает поток кадров."""
+
+        def prepared() -> None:
+            self._queue_run_diff_locked()
+            self._link = "idle"
+            self._reconnecting = False
+
+        if not self._set_loop_state("armed", then=prepared):
+            return False
+        self._hold.up = True
+        events = isinstance(self._port, LinkEventSource)
+        last_probe = time.monotonic()
+        next_refresh = last_probe + 3.0
+        if cmd is not None:
+            cmd.finish(True)
+        while not stop_evt():
+            if events and "disconnected" in self._port.drain_link_events():
+                raise PortError("network", "armed.disconnected")
+            # produce() can be paused indefinitely. Refresh the observer from
+            # the existing owner loop without calling the SDK or starting a timer.
+            if self._on_armed_refresh and time.monotonic() >= next_refresh:
+                self._notify(self._on_armed_refresh)
+                next_refresh = time.monotonic() + 3.0
+            if self._can_open is not None and not self._can_open():
+                # Only the SDK owner can confirm that no get_frame is still in flight.
+                self.capture_parked = True
+                self._stop_evt.wait(0.02)
+                continue
+            self.capture_parked = False
+            if self._link_silence_s > 0 and self._run and time.monotonic() - last_probe >= self._link_silence_s:
+                last_probe = time.monotonic()
+                try:
+                    self._port_call("probe", self._port.get_param, self._run[0].binding)
+                except PortError as exc:
+                    if exc.kind in _LINK_DEAD_KINDS:
+                        raise
+            if not self._poll_box(box, stop_evt):
+                return False
+            if self._can_capture is not None and self._can_capture():
+                return not stop_evt()
+            self._stop_evt.wait(0.01)
+        return False
+
     def _resume(self, ever_grabbed: bool) -> bool:
         """После `start_grabbing` повтора: состояние и правки, принятые после снимка плана; `False` — стоп.
 
@@ -798,6 +882,9 @@ class DeviceSession:
         mode = self._trigger_mode()
         if ever_grabbed and mode is not None and mode != "On":
             self._awaiting_frame = True
+            # После открытия в паузе порт уже готов. Подтвердить возврат потока только первым кадром.
+            if self._state == "armed":
+                return not self._stop_now()
             return self._set_loop_state("lost", then=self._queue_run_diff_locked)
         if not self._set_loop_state("grabbing", then=self._back_up_locked):
             return False
@@ -862,7 +949,7 @@ class DeviceSession:
         end = time.monotonic() + self._reconnect_interval_s
         while not stop_evt():
             self._link_tick()
-            if box.cmds:  # чтение длины без замка: `_poll_box` берёт замок сам
+            if box.cmds and (self._can_open is None or self._can_open()):
                 self._serve_between_attempts(box, stop_evt)
             left = end - time.monotonic()
             if left <= 0:
@@ -1016,6 +1103,18 @@ class DeviceSession:
         consecutive = 0
         last_frame = last_probe = time.monotonic()
         while not stop_evt():
+            if self._can_capture is not None and (not self._hold.grabbing or not self._can_capture()):
+                if self._hold.grabbing:
+                    self._stop_capture()
+                if not self._wait_armed(None, stop_evt, box):
+                    return "stopped" if stop_evt() else "failed"
+                self._port_call("start_grabbing", self._port.start_grabbing)
+                self._hold.grabbing = True
+                self._awaiting_frame = False
+                if not self._resume(self._outage is not None and self._outage.ever_grabbed):
+                    return "stopped"
+                last_frame = last_probe = time.monotonic()
+                consecutive = 0
             raw = None
             try:
                 raw = self._port_call("get_frame", self._port.get_frame, self._timeout_ms)
@@ -1037,10 +1136,18 @@ class DeviceSession:
                 last_frame = now
                 if self._awaiting_frame:  # свободный поток после потери: связь вернулась с первым кадром
                     self._awaiting_frame = False
-                    if not self._set_loop_state("grabbing", then=self._back_up_locked):
-                        return "stopped"
-                    self._recovered()
+                    if self._set_loop_state("grabbing", then=self._back_up_locked):
+                        self._recovered()
                 self._link = "up"
+                # SDK уже передал этот кадр. Команда из ящика может закрыть порт
+                # или завершиться ошибкой перезахвата, поэтому сначала доставляем кадр.
+                try:
+                    self._on_frame(raw)
+                except Exception:  # noqa: BLE001 — отказ колбэка не должен завершать поток владельца
+                    self._frame_callback_errors += 1
+                    self._logger.exception("session: on_frame завершился исключением")
+                if stop_evt():
+                    return "stopped"
             reason = None
             if events and "disconnected" in self._port.drain_link_events():  # type: ignore[attr-defined]
                 reason = "событие прибора disconnected"
@@ -1057,11 +1164,6 @@ class DeviceSession:
                     return "failed"
                 if self._box_ran:  # перезахват по живой правке — не тишина
                     last_frame = last_probe = time.monotonic()
-            if raw is not None:
-                try:
-                    self._on_frame(raw)
-                except Exception:  # noqa: BLE001 — исключение колбэка не ошибка порта, захват не останавливается
-                    self._logger.exception("session: on_frame завершился исключением")
             if reason is not None:
                 self._last_error = reason
                 return "lost"
@@ -1100,6 +1202,8 @@ class DeviceSession:
         При запрошенном стопе команды не исполняются: их закроет `_close_box` ответом «сеанс остановлен».
         """
         while not stop_evt():
+            if self._can_open is not None and not self._can_open():
+                return True
             with self._lock:
                 if not box.cmds:
                     return True
@@ -1174,6 +1278,12 @@ class DeviceSession:
         merged.extend(new.values())
         return tuple(merged)
 
+    def _stop_capture(self) -> None:
+        """Перед дальнейшим использованием handle требуется успешная остановка."""
+        stop = getattr(self._port, "stop_grabbing_checked", self._port.stop_grabbing)
+        self._port_call("stop_grabbing", stop)
+        self._hold.grabbing = False
+
     def _regrab(self, steps: Sequence[Step]) -> None:
         """Перезахват порта ВНУТРИ `grabbing` (`state`, `on_state` не меняются): `stop_grabbing`, запись, `start`.
 
@@ -1187,8 +1297,9 @@ class DeviceSession:
         try:
             if stop():
                 return
-            self._port_call("stop_grabbing", self._port.stop_grabbing)
-            hold.grabbing = False
+            was_grabbing = hold.grabbing
+            if was_grabbing:
+                self._stop_capture()
             if "restart_regrab" in self._port.capabilities:
                 self._runner.apply_plan(steps)  # type: ignore[union-attr]
             else:
@@ -1196,12 +1307,14 @@ class DeviceSession:
                 hold.opened = False
                 if stop():
                     return
+                if self._can_open is not None and not self._can_open():
+                    raise PortError("closed", "regrab.consumers_not_ready")
                 self._port_call("open", self._port.open, self._device)
                 hold.opened = True
                 if stop():
                     return
                 self._runner.apply_plan(self._run)  # type: ignore[union-attr]
-            if stop():
+            if stop() or not was_grabbing or (self._can_capture is not None and not self._can_capture()):
                 return
             self._discard_link_events()
             self._port_call("start_grabbing", self._port.start_grabbing)

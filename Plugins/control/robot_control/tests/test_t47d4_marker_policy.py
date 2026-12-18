@@ -52,6 +52,9 @@ class _Ctx:
         self.documents.append({"kind": kind, "summary": summary, **fields})
         return True
 
+    def write_confirmed_document(self, *args, **kwargs):
+        return self.write_document(*args, **kwargs)
+
     def write_event(
         self,
         kind: str,

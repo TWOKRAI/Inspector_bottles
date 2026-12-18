@@ -171,6 +171,93 @@ def row(report: dict, plugin: str = "camera_device", process: str = "camera_0") 
 # --- приёмка по брифу ------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("change", "failure"),
+    [
+        ({}, None),
+        ({"overwritten": 1}, "overwritten"),
+        ({"frame_callback_errors": 1}, "frame_callback_errors"),
+        ({"source_skipped_total": 1}, "source_skipped_total"),
+        ({"lost_packets": 1}, "lost_packets"),
+        ({"lost_frames": 1}, "lost_frames"),
+        ({"trigger_lost": None}, "missing_metric:trigger_lost"),
+        ({"frames": 100}, "frames_stalled"),
+    ],
+)
+def test_lossless_checks_middle_poll(monkeypatch, tmp_path, change, failure):
+    ticks = []
+    for frames in (100, 200, 300):
+        values = dict.fromkeys(metrics(frames), 0)
+        values.update(frames=frames, fps=20, captured_total=frames, source_skipped_total=0, frame_callback_errors=0)
+        if frames == 200:
+            values.update(change)
+        ticks.append((state_ok(block()), telemetry({"camera_device": values})))
+    code, report = run(monkeypatch, tmp_path, stand(ticks), 3, "--lossless")
+    assert code == int(failure is not None)
+    assert row(report)["failures"] == ([failure] if failure else [])
+    assert len(row(report)["observations"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("change", "failure"),
+    [
+        ({}, None),
+        ({"no_code": 95}, "reader_counts_inconsistent"),
+        ({"bad_code": None}, "invalid_result:bad_code"),
+        ({"ok": 0, "no_code": 98}, "reset_result:ok"),
+    ],
+)
+def test_lossless_reader_accounts_for_every_frame(change, failure):
+    samples = []
+    for frames in (50, 100):
+        values = dict.fromkeys(metrics(frames), 0)
+        values.update(
+            frames=frames,
+            fps=50,
+            ok=2,
+            bad_code=2,
+            no_code=frames - 4,
+            captured_total=frames,
+            source_skipped_total=0,
+            frame_callback_errors=0,
+        )
+        if frames == 100:
+            values.update(change)
+        samples.append((block(), values))
+    result = probe._summarize(samples, 0)
+    probe._check_lossless(result, samples, reader=True)
+    assert result["failures"] == ([failure] if failure else [])
+    if not failure:
+        assert result["observed_delta"]["frames"] == result["observed_delta"]["no_code"] == 50
+
+
+def test_transport_distinguishes_lag_and_missing_counter(monkeypatch, tmp_path):
+    ticks = [tick(100), tick(200)]
+    for _, reply in ticks:
+        state = reply["result"]["levels"]["state"]
+        state["shm"] = {
+            "torn_reads": 0,
+            "queue_data_evicted": 0,
+            "stale_drops": 0,
+            "loan_exhausted": 0,
+            "restore_failures": 0,
+            "door_drops": 0,
+            "errors_delivery_failed": 0,
+        }
+        state["lag_dropped_items"] = 0
+    state["lag_dropped_items"] = 3
+    state["not_inspected_handled"] = 1
+    del state["shm"]["stale_drops"]
+    code, report = run(monkeypatch, tmp_path, stand(ticks), 2, "--transport", "camera_0")
+    assert code == 1
+    assert report["errors"] == [
+        "missing_transport:camera_0:stale_drops",
+        "transport:camera_0:lag_dropped_items",
+        "transport:camera_0:not_inspected_handled",
+    ]
+    assert len(report["transport"]["camera_0"]) == 2
+
+
 def test_table_from_recorded_answers(monkeypatch, tmp_path, capsys):
     fake = stand([tick(100, fps=25.0), tick(220, fps=24.0)])
 
@@ -489,3 +576,61 @@ def test_interrupted_run_leaves_no_previous_report(monkeypatch, tmp_path):
         run(monkeypatch, tmp_path, fake, 2)
 
     assert not out.exists()
+
+
+@pytest.mark.parametrize("counter", ["paused_bypass_items", "plugin_process_failures"])
+def test_strict_executor_rejects_bypass_failure_and_missing_counter(counter):
+    state = {
+        "not_inspected_handled": 0,
+        "paused_bypass_items": 0,
+        "plugin_process_failures": 0,
+        "shm": dict.fromkeys(
+            (
+                "torn_reads",
+                "queue_data_evicted",
+                "stale_drops",
+                "loan_exhausted",
+                "restore_failures",
+                "door_drops",
+                "errors_delivery_failed",
+            ),
+            0,
+        ),
+    }
+    report = {"errors": []}
+    probe._check_transport(report, "inspector", state, 0, lossless=True)
+    assert not report["errors"]
+    state[counter] = 1
+    probe._check_transport(report, "inspector", state, 1, lossless=True)
+    assert report["errors"] == [f"transport:inspector:{counter}"]
+    del state[counter]
+    probe._check_transport(report, "inspector", state, 2, lossless=True)
+    assert report["errors"][-1] == f"missing_transport:inspector:{counter}"
+
+
+def test_strict_executor_missing_whole_metric_group_is_not_a_source():
+    report = {"errors": []}
+    state = {
+        "shm": dict.fromkeys(
+            (
+                "torn_reads",
+                "queue_data_evicted",
+                "stale_drops",
+                "loan_exhausted",
+                "restore_failures",
+                "door_drops",
+                "errors_delivery_failed",
+            ),
+            0,
+        )
+    }
+    probe._check_transport(report, "source", state, 0, lossless=True)
+    assert not report["errors"]
+    probe._check_transport(report, "inspector", state, 0, lossless=True, has_executor=True)
+    assert set(report["errors"]) == {
+        "missing_transport:inspector:not_inspected_handled",
+        "missing_transport:inspector:paused_bypass_items",
+        "missing_transport:inspector:plugin_process_failures",
+    }
+    probe._check_transport(report, "inspector", state, 1, lossless=True)
+    assert report["transport"]["inspector"][-1]["paused_bypass_items"] is None

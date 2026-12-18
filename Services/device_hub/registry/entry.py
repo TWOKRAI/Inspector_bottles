@@ -13,7 +13,23 @@ from typing import Any
 
 # Встроенные виды = фабрики ``DeviceManager`` по умолчанию. Заморожено (SPI.c1b): допустимость вида решает менеджер
 # по зарегистрированным фабрикам драйверов; новый вид — ``register_driver_factory``, не правка этого множества.
-VALID_KINDS: frozenset[str] = frozenset({"robot", "vfd", "hikvision", "generic_modbus"})
+VALID_KINDS: frozenset[str] = frozenset({"robot", "vfd", "camera", "hikvision", "generic_modbus"})
+
+
+def camera_key(kind: str, params: dict) -> tuple[str, str, str] | None:
+    """Canonical driver and identity. Legacy Hikvision entries only carry a serial."""
+    if kind == "hikvision":
+        serial = params.get("serial")
+        return ("mvs", "serial", serial) if isinstance(serial, str) and serial.strip() else None
+    identity = params.get("identity")
+    driver = params.get("driver")
+    if kind != "camera" or not isinstance(identity, dict) or not isinstance(driver, str) or not driver.strip():
+        return None
+    key, value = identity.get("kind"), identity.get("value")
+    if key not in ("serial", "ip", "url", "index") or not isinstance(value, str) or not value.strip():
+        return None
+    return driver, key, value
+
 
 # Допустимые типы транспорта
 VALID_TRANSPORT_TYPES: frozenset[str] = frozenset({"tcp", "rtu", "bridge"})
@@ -29,7 +45,7 @@ class DeviceEntry:
     Attributes:
         id:           Уникальный slug (``[a-z0-9_]+``).
         name:         Человекочитаемое имя для GUI.
-        kind:         Тип устройства: ``robot`` | ``vfd`` | ``hikvision`` | ``generic_modbus``.
+        kind:         Тип устройства: ``robot`` | ``vfd`` | ``camera`` | ``hikvision`` | ``generic_modbus``.
         protocol:     Имя протокола без .yaml; пустая строка для hikvision.
         transport:    Параметры транспорта: ``{type: tcp|rtu|bridge, ...}``.
         params:       Kind-специфичные параметры.
@@ -58,6 +74,8 @@ class DeviceEntry:
             raise ValueError(f"DeviceEntry.id должен быть slug [a-z0-9_]+, получено: {self.id!r}")
         if not isinstance(self.params, dict) or not isinstance(self.transport, dict):
             raise ValueError(f"{self.id}: поля params и transport должны быть словарями")
+        if self.kind == "camera" and (self.transport or not camera_key(self.kind, self.params)):
+            raise ValueError(f"{self.id}: camera requires params.driver, params.identity and empty transport")
         t_type = self.transport.get("type", "")
         if t_type and t_type not in VALID_TRANSPORT_TYPES:
             raise ValueError(f"DeviceEntry.transport.type {t_type!r} не из {sorted(VALID_TRANSPORT_TYPES)}")

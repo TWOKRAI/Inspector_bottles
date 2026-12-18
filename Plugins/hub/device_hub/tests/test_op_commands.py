@@ -67,11 +67,12 @@ class _Recording(DeviceHubPlugin):
         return {"status": "ok"}
 
 
-def test_device_hub_plugin_has_77_commands_59_generated() -> None:
+def test_device_hub_plugin_has_81_commands_59_generated() -> None:
     names = set(DeviceHubPlugin.commands)
-    assert len(names) == 78
+    assert len(names) == 81
     # ручные команды T5.3e.5 и F1t — не из описаний операций
-    generated = names - _DEVICE_AND_HIK - {"robot_park_all", "device_safe_stop_all"}
+    camera = {"camera_owner", "camera_read_params", "camera_list_devices"}
+    generated = names - _DEVICE_AND_HIK - camera - {"robot_park_all", "device_safe_stop_all"}
     assert generated == set(command_table(DEFAULT_SOURCES)) and len(generated) == 59
     assert all(
         DeviceHubPlugin.commands[n] == f"cmd_{n}" and callable(getattr(DeviceHubPlugin, f"cmd_{n}")) for n in names

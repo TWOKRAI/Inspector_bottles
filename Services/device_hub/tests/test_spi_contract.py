@@ -30,6 +30,7 @@ from Services.device_hub import kinds, spi
 from Services.device_hub.drivers.base import BaseDeviceDriver
 from Services.device_hub.drivers.generic_modbus_driver import GenericModbusDriver
 from Services.device_hub.drivers.hikvision_driver import HikvisionDriver
+from Services.device_hub.drivers.camera_mirror_driver import CameraMirrorDriver, HikvisionMirrorDriver
 from Services.device_hub.drivers.robot_driver import RobotDriver
 from Services.device_hub.drivers.robot_driver_v2 import RobotDriverV2
 from Services.device_hub.drivers.robot_driver_v2.ops import OPS as V2_OPS_TABLE
@@ -281,7 +282,8 @@ def test_op_specs_sizes() -> None:
 _KIND_ROWS = {
     "robot": ("robot", {"delta_v2": RobotDriverV2, "*": RobotDriver}),
     "vfd": ("vfd", {"*": VfdDriver}),
-    "hikvision": ("hik", {"*": HikvisionDriver}),
+    "hikvision": ("hik", {"*": HikvisionMirrorDriver}),
+    "camera": (None, {"*": CameraMirrorDriver}),
     "generic_modbus": (None, {"*": GenericModbusDriver}),
 }
 
@@ -336,7 +338,7 @@ def test_plugin_commands_are_op_specs_of_kind_table() -> None:
     }
     expected |= {f"robot_{spec.name}" for spec in spi.ROBOT_DATA_OPS}
     assert set(DeviceHubPlugin._op_commands) == expected
-    assert len(expected) == 59 and len(DeviceHubPlugin.commands) == 78  # F1t: + ручная device_safe_stop_all
+    assert len(expected) == 59 and len(DeviceHubPlugin.commands) == 81  # F1t: + ручная device_safe_stop_all
 
 
 def test_new_kind_row_gives_commands_and_factory(tmp_path: Path) -> None:
@@ -352,8 +354,8 @@ def test_new_kind_row_gives_commands_and_factory(tmp_path: Path) -> None:
         device_kinds = table
 
     assert LampHub.commands["lamp_on"] == "cmd_lamp_on"
-    assert "lamp_on" not in DeviceHubPlugin.commands and len(DeviceHubPlugin.commands) == 78
-    assert len(LampHub.commands) == 79
+    assert "lamp_on" not in DeviceHubPlugin.commands and len(DeviceHubPlugin.commands) == 81
+    assert len(LampHub.commands) == 82
 
     manager = DeviceManager(store=None, kinds=table)
     manager.upsert({"id": "lamp_1", "name": "Лампа", "kind": "lamp"})
@@ -436,7 +438,7 @@ def test_subclass_kinds_cannot_drop_or_change_parent_command() -> None:
         class ChangedVfd(DeviceHubPlugin):
             device_kinds = changed
 
-    assert len(DeviceHubPlugin.commands) == 78
+    assert len(DeviceHubPlugin.commands) == 81
 
 
 def test_command_sources_refuses_ops_without_prefix_and_repeated_kind() -> None:

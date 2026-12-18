@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 import yaml
@@ -206,7 +207,9 @@ def _assert_matches(got: dict, want: dict) -> None:
     assert set(got["label"]) == set(want["label"])
     for field, value in want["label"].items():
         assert got["label"][field] == value, field
-    assert got["sha256"] == want["sha256"]
+    # Дельта 1/255 в одном канале, метки совпали (docs/reports/2026-12-18_opencv51.md).
+    key = "sha256_cv51" if cv2.__version__.startswith("5.1.") else "sha256"
+    assert got["sha256"] == want.get(key, want["sha256"])
 
 
 # (кейс) -> литерал. Заполнено из одного прогона (win32, 87dd240dc).
@@ -230,6 +233,7 @@ GOLDEN_G2: dict[str, dict] = {
         "shape": (64, 64, 3),
         "dtype": "uint8",
         "sha256": "05ece8f06abeb000ae47b4cfef20f68732b0fb18fe54bd7e53a8e8d2b7894837",
+        "sha256_cv51": "428c33337d41853ab698504f55e48c2984941386f2a4ac4f39c4cd399040d6e9",
         "label": {
             "class_index": 1,
             "class_name": "k1",
@@ -245,6 +249,7 @@ GOLDEN_G2: dict[str, dict] = {
         "shape": (64, 64, 3),
         "dtype": "uint8",
         "sha256": "3d6378e1042d080658acf2b6299a92e0c02e8861ac234b557a22412dc07e77d9",
+        "sha256_cv51": "8174e5c99606c63a9e2c682c7d50c664851d774ce16a9c905b5739000c8f4c29",
         "label": {
             "class_index": 2,
             "class_name": "k2",
@@ -324,6 +329,7 @@ GOLDEN_G3: list[dict] = [
         "shape": (64, 64, 3),
         "dtype": "uint8",
         "sha256": "2577334e17ace2aca811fb145814010e387df702ae9f635daa1ff049baa436a9",
+        "sha256_cv51": "5922fefb168e5554658eece79ea03ebd80209d6729b81100747c7a17f08c63fc",
         "label": {
             "class_index": 1,
             "class_name": "k1",

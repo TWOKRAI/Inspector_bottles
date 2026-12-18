@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from Services.device_hub.drivers.base import BaseDeviceDriver, OperationLedger
 from Services.device_hub.drivers.generic_modbus_driver import GenericModbusDriver
-from Services.device_hub.drivers.hikvision_driver import HikvisionDriver
+from Services.device_hub.drivers.camera_mirror_driver import CameraMirrorDriver, HikvisionMirrorDriver
 from Services.device_hub.drivers.robot_driver import RobotDriver
 from Services.device_hub.drivers.robot_driver_v2 import RobotDriverV2
 from Services.device_hub.drivers.vfd_driver import VfdDriver
@@ -221,7 +221,8 @@ DEFAULT_KINDS: tuple[DeviceKind, ...] = (
         build=_build_robot,
     ),
     DeviceKind(kind="vfd", drivers={ANY_PROTOCOL: VfdDriver}, prefix="vfd", build=_build_vfd),
-    DeviceKind(kind="hikvision", drivers={ANY_PROTOCOL: HikvisionDriver}, prefix="hik"),  # hik_* — ручные команды
+    DeviceKind(kind="hikvision", drivers={ANY_PROTOCOL: HikvisionMirrorDriver}, prefix="hik"),
+    DeviceKind(kind="camera", drivers={ANY_PROTOCOL: CameraMirrorDriver}),
     DeviceKind(kind="generic_modbus", drivers={ANY_PROTOCOL: GenericModbusDriver}),
 )
 

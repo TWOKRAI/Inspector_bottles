@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Ключи работы системы в конфиге PM одной моделью (Task 2.7 S3b1, ADR-PMM-049).
 
-``RunConfig`` — единственное место, где описаны ключи ``run_gate`` / ``run_autostart`` / ``run_stop_timeout_s`` /
-``run_restart_grace_s``: тип, умолчание, проверка. PM читает значение через ``run_config_value`` (годное значение
+``RunConfig`` — единая модель конфигурации работы PM и сроков инспекции. PM читает значение через
+``run_config_value`` (годное значение
 или умолчание + признак «негодно»); прототип наследует модель (``SystemConfig(RunConfig)``), а не копирует поля.
 
 Чистый модуль без IO: часов, логгера и процессов нет.
@@ -21,12 +21,14 @@ type _PositiveSeconds = Annotated[float, Field(gt=0, strict=True, allow_inf_nan=
 
 
 class RunConfig(SchemaBase):
-    """Ключи работы PM (плоские): гейт работы, автостарт, срок остановки, окно перезапуска."""
+    """Ключи работы PM, включая сроки запуска и подтверждения обязательной инспекции."""
 
     run_gate: StrictBool = False
     run_autostart: StrictBool = False
     run_stop_timeout_s: _PositiveSeconds = 10.0
     run_restart_grace_s: _PositiveSeconds = 30.0
+    run_start_timeout_s: _PositiveSeconds = 10.0
+    run_inspection_timeout_s: _PositiveSeconds = 5.0
 
 
 #: Имена ключей ``RunConfig`` в порядке полей.

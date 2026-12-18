@@ -4,7 +4,14 @@
 Бэкенд поднимается отдельно (``BACKEND_CTL=1 ... --headless --autostart``), скрипт только читает::
 
     python -m backend_ctl.probes.camera_stand_probe --port 8765 --processes p1,p2 \
-        [--plugins n1,n2] --seconds 60 --interval 5 --out stand.json
+        [--plugins n1,n2] [--lossless] [--transport p1,p2,gui] --seconds 60 --interval 5 --out stand.json
+
+Без дополнительных флагов проверяется работоспособность. Для проверки потерь на общем ядре
+добавить ``--lossless``. В ``--transport`` перечислять только обязательные узлы передачи,
+без веток предпросмотра, где разрешена замена свежим кадром. Проверяются абсолютные
+счётчики с запуска, в том числе вытеснение до перехода в running. Время опросов хранится
+в ``poll_offsets_s``, в ``observations`` входят только успешные чтения. Отказ чтения делает
+вердикт отрицательным. Эти метрики не доказывают показ каждого кадра на экране.
 
 Источники на ядре ``camera_device`` (MVS и ``code_reader_device``): каждые ``--interval`` секунд блок
 ``processes.<p>.state.plugins.<n>`` командой ``state.get`` и уровни ``introspect.telemetry``
@@ -111,10 +118,57 @@ def _state_value(drv: Any, path: str) -> dict | None:
     return _dig(leaf, "value") if leaf.get("status") == "ok" else None
 
 
-def _plugin_levels(drv: Any, process: str) -> dict:
-    """``levels.state.plugins`` процесса; нет ответа или ``levels`` — пустой dict."""
+def _telemetry_levels(drv: Any, process: str) -> dict:
+    """Снимок телеметрии процесса, включая плагины и транспорт."""
     leaf = _ask(lambda: drv.introspect_telemetry(process, timeout=_TIMEOUT_S), f"introspect.telemetry {process}")
-    return _dig(leaf, "levels", "state", "plugins") or {}
+    return _dig(leaf, "levels") or {}
+
+
+def _check_transport(
+    report: dict, process: str, state: dict, elapsed: float, *, lossless: bool = False, has_executor: bool = False
+) -> None:
+    """Счётчики SHM обязательны. Отставание исполнителя есть только у процессов с конвейером."""
+    shm = _dig(state, "shm") or {}
+    keys = (
+        "torn_reads",
+        "queue_data_evicted",
+        "stale_drops",
+        "loan_exhausted",
+        "restore_failures",
+        "door_drops",
+        "errors_delivery_failed",
+    )
+    counters = {name: _num(shm.get(name)) for name in keys}
+    if "not_inspected_door" in shm:
+        counters["not_inspected_door"] = _num(shm["not_inspected_door"])
+    for key in (
+        "lag_dropped_items",
+        "not_inspected_handled",
+        "not_inspected_lag",
+        "not_inspected_stale_restore",
+        "not_inspected_stale_exec",
+    ):
+        if key in state:
+            counters[key] = _num(state[key])
+    # При ошибке get_cycle_metrics в workers остаётся исполнитель без счётчиков.
+    # Его нельзя принять за простой источник. Однажды замеченные показатели обязательны до конца.
+    samples = report.setdefault("transport", {}).setdefault(process, [])
+    executor_keys = ("not_inspected_handled", "paused_bypass_items", "plugin_process_failures")
+    executor_seen = has_executor or any(key in state for key in executor_keys)
+    for key in executor_keys:
+        if key in state or (lossless and executor_seen):
+            counters[key] = _num(state.get(key))
+    if lossless and samples:
+        for key in samples[-1]:
+            if key != "elapsed_s":
+                counters.setdefault(key, None)
+        if executor_seen and "not_inspected_handled" not in samples[-1]:
+            report["errors"].append(f"late_executor:{process}")
+    samples.append({"elapsed_s": elapsed, **counters})
+    for name, value in counters.items():
+        reason = f"transport:{process}:{name}" if value is not None else f"missing_transport:{process}:{name}"
+        if value != 0 and reason not in report["errors"]:
+            report["errors"].append(reason)
 
 
 def _camera_read(drv: Any, process: str, wanted: list[str] | None) -> tuple[list[str] | None, bool]:
@@ -192,6 +246,76 @@ def _summarize(samples: list[Sample], failed_polls: int) -> dict:
     }
 
 
+def _check_lossless(row: dict, samples: list[Sample], *, reader: bool = False) -> None:
+    """Проверить все опросы общего ядра. Счётчики накопительные, включая старт."""
+    failures = row["failures"]
+    counters = (
+        "source_skipped_total",
+        "frame_callback_errors",
+        "dropped",
+        "overwritten",
+        "incomplete",
+        "lost_packets",
+        "lost_frames",
+        "trigger_lost",
+        "trigger_missed",
+        "errors",
+        "param_errors_count",
+    )
+    result_keys = ("ok", "no_code", "bad_code") if reader else ()
+    previous = None
+    last_capture = None
+    previous_results = {}
+    for block, metrics in samples:
+        for name in counters:
+            value = _num(metrics.get(name))
+            if value is None:
+                failures.append(f"missing_metric:{name}")
+            elif value != 0:
+                failures.append(name)
+        link = _dig(block, "link") or {}
+        if block.get("state") != "grabbing" or link.get("state") != "up" or _num(link.get("outages")) != 0:
+            failures.append("unstable_stream")
+        frames = _num(metrics.get("frames"))
+        if frames is None or frames < 0:
+            failures.append("invalid_frames")
+        elif previous is not None and frames == previous:
+            failures.append("frames_stalled")
+        captured = _num(metrics.get("captured_total"))
+        pending = _num(metrics.get("pending"))
+        if captured is None or pending is None or not 0 <= pending <= captured:
+            failures.append("invalid_capture_counts")
+        elif last_capture is not None and captured <= last_capture:
+            failures.append("capture_stalled_or_reset")
+        last_capture = captured
+        if reader:
+            results = {key: _num(metrics.get(key)) for key in result_keys}
+            for key, value in results.items():
+                if value is None or value < 0:
+                    failures.append(f"invalid_result:{key}")
+                elif value < previous_results.get(key, 0):
+                    failures.append(f"reset_result:{key}")
+                else:
+                    previous_results[key] = value
+            # Публикации независимы. Несогласованный снимок не доказывает потерю,
+            # но и положительного заключения по нему дать нельзя.
+            if None not in results.values() and sum(results.values()) != frames:
+                failures.append("reader_counts_inconsistent")
+        previous = frames
+    if len(samples) >= 2 and not row["failed_polls"]:
+        first, last = samples[0][1], samples[-1][1]
+        row["observed_delta"] = {
+            key: last[key] - first[key]
+            for key in ("frames", "captured_total", "pending", *counters, *result_keys)
+            if _num(first.get(key)) is not None and _num(last.get(key)) is not None
+        }
+    row["failures"] = list(dict.fromkeys(failures))
+    row["observations"] = [
+        {"state": b.get("state"), "link": b.get("link"), "identity": b.get("identity"), "metrics": m}
+        for b, m in samples
+    ]
+
+
 def _summarize_reader(blocks: list[dict], failed_polls: int) -> dict:
     """Строка отчёта считывателя с теми же кодами причин; числа — из блока, неотдаваемое — ``None``."""
     block = blocks[-1] if blocks else {}
@@ -262,10 +386,15 @@ def _observe(drv: Any, args: argparse.Namespace, report: dict) -> None:
     start = time.monotonic()
     for tick in range(ticks if samples else 0):
         time.sleep(max(0.0, start + tick * args.interval - time.monotonic()))
+        elapsed = time.monotonic() - start
+        if args.lossless:
+            report.setdefault("poll_offsets_s", []).append(elapsed)
+        snapshots = {}
         for p in processes:
             if cameras[p]:
                 blocks = {n: _state_value(drv, f"processes.{p}.state.plugins.{n}") for n in cameras[p]}
-                levels = _plugin_levels(drv, p)
+                snapshots[p] = _telemetry_levels(drv, p)
+                levels = _dig(snapshots[p], "state", "plugins") or {}
                 for n, block in blocks.items():
                     metrics = _dig(levels, n)
                     if block is None or metrics is None:
@@ -278,6 +407,16 @@ def _observe(drv: Any, args: argparse.Namespace, report: dict) -> None:
                     failed[(p, _READER)] += 1
                 else:
                     samples[(p, _READER)].append(block)
+        for p in args.transport:
+            snapshot = snapshots[p] if p in snapshots else _telemetry_levels(drv, p)
+            _check_transport(
+                report,
+                p,
+                _dig(snapshot, "state") or {},
+                elapsed,
+                lossless=args.lossless,
+                has_executor="pipeline_executor" in (_dig(snapshot, "workers") or {}),
+            )
 
     # Повторное определение набора: источник, которого не было в начале, не наблюдался — это не зелёный.
     for p in processes:
@@ -302,6 +441,12 @@ def _observe(drv: Any, args: argparse.Namespace, report: dict) -> None:
         rows = {n: _summarize(samples[(p, n)], failed[(p, n)]) for n in cameras[p]}
         if readers[p]:
             rows[_READER] = _summarize_reader(samples[(p, _READER)], failed[(p, _READER)])
+        if args.lossless:
+            for name, row in rows.items():
+                if name == _READER:
+                    row["failures"].append("loss_metrics_unavailable")
+                else:
+                    _check_lossless(row, samples[(p, name)], reader=name == "code_reader_device")
         report["processes"][p] = {"plugins": rows}
     for n in args.plugins or []:
         if not any(n in cameras[p] or (n == _READER and readers[p]) for p in processes):
@@ -357,11 +502,25 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         "--plugins", type=_names, action="extend", default=None, help="плагины через запятую (иначе все камерные)"
     )
     parser.add_argument("--seconds", type=_seconds, default=60.0)
+    parser.add_argument(
+        "--transport",
+        type=_names,
+        action="extend",
+        default=[],
+        help="проверять потери при передаче в обязательных процессах, без необязательного предпросмотра",
+    )
+    parser.add_argument(
+        "--lossless",
+        action="store_true",
+        help="требовать нулевые счётчики потерь и ошибок с запуска и рост frames между всеми опросами "
+        "(интервал должен превышать период обновления метрик), сохранить наблюдения",
+    )
     parser.add_argument("--interval", type=_seconds, default=5.0)
     parser.add_argument("--out", type=Path, required=True, help="файл JSON-отчёта")
     args = parser.parse_args(argv)
     # Повтор флага складывается (extend); дубль имени опросил бы его дважды за такт — ложный frames_stalled.
     args.processes = list(dict.fromkeys(args.processes))
+    args.transport = list(dict.fromkeys(args.transport))
     if args.plugins is not None:
         args.plugins = list(dict.fromkeys(args.plugins))
     if args.interval <= 0:

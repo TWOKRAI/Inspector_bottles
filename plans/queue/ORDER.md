@@ -512,14 +512,14 @@ Worktree 81 (с главным деревом). Удаление — тольк�
 - 2026-11-26_device-common-base — 7 из 35 · 20%
 - robot-protocol-v2 — 36 из 49 · 73%
 - letters-retrain — 2 из 3 · 67%
-- 2026-11-30_device-signal-foundation — 17 из 29 · 59%
+- 2026-11-30_device-signal-foundation — 19 из 29 · 66%
 - 2026-11-28_foundation-hardening — 1 из 2 · 50%
 - 2026-10-27_system-run-state — 32 из 39 · 82%
-- 2026-11-27_journal-unified-service — 41 из 45 · 91%
+- 2026-11-27_journal-unified-service — 43 из 45 · 96%
 - camera-robot-calibration — 6 из 9 · 67%
-- 2026-11-21_observability-signal-contracts — 17 из 84 · 20%
-- word-layout — 0 из 5 · 0% · без отметки 3
-- word-layout — 5 из 10 · 50%
+- 2026-11-21_observability-signal-contracts — 18 из 84 · 21%
+- word-layout — 1 из 6 · 17% · без отметки 3
+- word-layout — 6 из 10 · 60%
 - lifecycle-stop-ownership — 4 из 6 · 67%
 - lifecycle-stop-ownership — 11 из 17 · 65% · без отметки 5
 - release-1.0 — 3 из 5 · 60%

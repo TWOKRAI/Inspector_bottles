@@ -1,4 +1,4 @@
-"""HikvisionDriver — control-only драйвер камеры Hikvision для device_hub.
+"""FROZEN. Legacy HikvisionDriver for direct callers only. The hub uses a read-only mirror.
 
 Lazy import Services.hikvision_camera (без SDK -> call возвращает ошибку).
 Кадры НЕ здесь (capture-плагин -> SHM, как сейчас).

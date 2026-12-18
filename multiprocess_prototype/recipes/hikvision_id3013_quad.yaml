@@ -6,8 +6,8 @@
 #   reader_1 [CodeReaderDevicePlugin] -> draw_1 -> gui (дисплей "reader_1") — кадр прибора .10 с рамкой и кодом
 #   reader_2 [CodeReaderDevicePlugin] -> draw_2 -> gui (дисплей "reader_2") — кадр прибора .11 с рамкой и кодом
 # Камеры и считыватели не связаны между собой; у каждого считывателя своя цепочка reader_N -> draw_N.
-# Блоки camera_0, reader_N / draw_N — дословно из hikvision_id3013_view.yaml; camera_1 — копия camera_0
-# (серийник, camera_id, gain 23.0); у reader_2 добавлен режим самотриггера (см. ниже).
+# Оба считывателя обрабатывают каждое чтение. Только для показа декодируем до 10 изображений/с.
+# Если потребителю нужны все пиксели, вернуть code_preview_fps к 0 до подключения инспектора.
 # TCP-ноды считывателя здесь нет: порт 5000 не занимается.
 #
 # Сеть стенда:
@@ -115,6 +115,8 @@ blueprint:
           # Камера выбирается по серийнику (факт 0.5: MV-CS020-10GC), не по индексу enum_devices.
           device_select: serial
           device_serial: DA1689923
+          source_queue_frames: 8  # 400 мс при 20 Гц, очередь до преобразования Bayer
+          sdk_image_nodes: 4  # Буферы SDK перед get_frame, отдельно от очереди общего ядра.
           # Аспект ДОЛЖЕН совпадать с сенсором (Hikvision 4:3, напр. 2592×1944),
           # иначе геометрия искажается. 1440×1080 = чистый 4:3 (H2).
           # resize_mode: letterbox (дефолт) сохранит аспект даже при ином разрешении.
@@ -154,6 +156,8 @@ blueprint:
           # Камера выбирается по серийнику (факт 0.5: MV-CS020-10GC), не по индексу enum_devices.
           device_select: serial
           device_serial: DA1689977
+          source_queue_frames: 8  # 400 мс при 20 Гц, очередь до преобразования Bayer
+          sdk_image_nodes: 4
           # Аспект ДОЛЖЕН совпадать с сенсором (Hikvision 4:3, напр. 2592×1944),
           # иначе геометрия искажается. 1440×1080 = чистый 4:3 (H2).
           # resize_mode: letterbox (дефолт) сохранит аспект даже при ином разрешении.
@@ -196,6 +200,10 @@ blueprint:
           device_select: ip
           device_ip: "192.168.1.10"
           reader_id: id3013-sdk-1
+          code_preview_fps: 10
+          # На стенде в очереди из 12 вытеснены 5 кадров. Резерв на 400 мс при частоте до 60 Гц.
+          # produce() забирает накопленное сразу, без ожидания заполнения.
+          source_queue_frames: 24
           trigger_managed: true
           trigger_mode: "Off"
           rest_managed: true
@@ -256,6 +264,9 @@ blueprint:
           device_select: ip
           device_ip: "192.168.1.11"
           reader_id: id3013-sdk-2
+          code_preview_fps: 10
+          # 400 мс при самотриггере 25 Гц. Хранятся исходные JPEG.
+          source_queue_frames: 10
           auto_start: true
           reconnect: true
           link_silence_s: 3.0

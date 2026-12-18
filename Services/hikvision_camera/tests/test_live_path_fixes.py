@@ -99,7 +99,7 @@ def _open_patches(fake: FakeMv):
     mv_class = MagicMock(return_value=fake)
     mv_class.MV_CC_EnumDevices.return_value = 0
     return (
-        patch("Services.hikvision_camera.core.camera.SDK_AVAILABLE", True),
+        patch("Services.hikvision_camera.core.camera.sdk_available", return_value=True),
         patch("Services.hikvision_camera.core.camera.MvCamera", mv_class),
         patch("Services.hikvision_camera.core.camera.MV_CC_DEVICE_INFO_LIST", return_value=device_list),
         patch("ctypes.cast", return_value=MagicMock(contents=dev_info)),

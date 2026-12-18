@@ -13,6 +13,7 @@ import time
 from typing import Any, Callable
 
 from ..plugins.base import ProcessModulePlugin
+from uuid import uuid4
 from ..health import IHealthReporter
 from . import frame_trace
 from . import perf_probes
@@ -81,8 +82,13 @@ class SourceProducer:
         log_warning: Callable[[str], None] | None = None,
         run_event: Any | None = None,
         run_gated: bool = True,
+        drain_source: bool = False,
+        validate_targets: Callable[[list[str]], None] | None = None,
+        source_epoch: str | None = None,
     ) -> None:
         self._plugin = plugin
+        self._epoch = (source_epoch or uuid4().hex) if drain_source else None
+        self._validate_targets = validate_targets
         self._shm = shm_middleware
         # Единый шов вызова produce() (pre/post-хуки → io-debug, Этап 5). Default —
         # пустой раннер без хуков (поведение идентично прямому plugin.produce()).
@@ -101,6 +107,9 @@ class SourceProducer:
         # Task 1.1 (system-run-state): гейт работы. Только чтение события, без срока.
         self._run_event = run_event
         self._run_gated = run_gated
+        self._has_pending_output = getattr(plugin, "has_pending_output", None)
+        output_ready = getattr(plugin, "output_ready_event", None)
+        self._output_ready = output_ready if isinstance(output_ready, threading.Event) else None
         # Kwargs-safe no-op по умолчанию (F6d, ревью 2026-07-13): реальный
         # ProcessModule._log_debug тоже kwargs-safe (несёт trace_id=... как extra
         # для LogRecord, Ф7 G.6). Периодический per-frame TRACE снят в Ф7 G.1 —
@@ -154,7 +163,10 @@ class SourceProducer:
         while not stop_event.is_set():
             # Пауза воркера или закрытый гейт работы (Task 1.1): та же ветка, без срока.
             if pause_event.is_set() or (
-                self._run_event is not None and self._run_gated and not self._run_event.is_set()
+                self._run_event is not None
+                and self._run_gated
+                and not self._run_event.is_set()
+                and not (self._has_pending_output and self._has_pending_output())
             ):
                 self._pacer.reset()  # после паузы расписание — от «сейчас»
                 time.sleep(0.05)
@@ -250,6 +262,9 @@ class SourceProducer:
             # интервала кадра). Иначе — обычный smart-sleep до target FPS.
             if self._health is not None and self._health.breaker_open:
                 self._sleep_cooperative(self._breaker_backoff, stop_event)
+            elif self._output_ready is not None and not items and not produce_failed:
+                # После пустого опроса можно проснуться раньше. После выдачи сохраняем лимит FPS.
+                self._pacer.wait(stop_event, self._output_ready)
             else:
                 self._pacer.wait(stop_event)
 
@@ -276,7 +291,7 @@ class SourceProducer:
             if remaining <= 0:
                 self._log_warning(
                     f"SourceProducer: {self._plugin.name} — preroll: событие готовности системы "
-                    f"не пришло за {timeout_s}s, источник стартует без него"
+                    f"не пришло за {timeout_s} с, продолжаем цикл опроса с проверками готовности плагина"
                 )
                 break
             ready.wait(min(_PREROLL_SLICE_S, remaining))
@@ -296,6 +311,16 @@ class SourceProducer:
         while time.perf_counter() < deadline and not stop_event.is_set():
             time.sleep(max(0.0, min(0.01, deadline - time.perf_counter())))
 
+    def drain_snapshot(self) -> dict:
+        return {"epoch": self._epoch, "accepted": self._plugin.capture_watermark(), "error": self.capture_error()}
+
+    def inspection_snapshot(self) -> dict:
+        return {"epoch": self._epoch, **self._plugin.capture_status(), "error": self.capture_error()}
+
+    def capture_error(self) -> str:
+        check = getattr(self._plugin, "capture_error", None)
+        return check() if callable(check) else ""
+
     def _send_item(self, item: dict) -> None:
         """IPC send одного item.
 
@@ -305,8 +330,12 @@ class SourceProducer:
         GenericProcess). Producer не знает про SHM.
         """
         # Routing: item["target"] → per-item, else chain_targets
+        if self._epoch is not None:
+            item["inspection_key"] = (self._node, self._epoch, item["seq_id"])
         per_item_target = item.pop("target", None)
         targets = [per_item_target] if per_item_target else self._chain_targets
+        if self._validate_targets is not None:
+            self._validate_targets(targets)
 
         # data_type для корреляции в join-коллекторе: кадровые items от источника
         # помечаем "frame" (точно — только при наличии frame, чтобы не тегать heartbeat

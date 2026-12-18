@@ -236,11 +236,13 @@ def run_view(
     ack_allowed: bool,
     reasons: list[dict],
     last_fault: dict | None,
+    products_allowed: bool = False,
 ) -> dict:
     """Вид состояния работы для ``system.run.status`` и листьев ``system.run.*`` (один построитель, ADR-PMM-049).
 
     Чистая функция без IO. Ключи — в порядке публикации: ``state``, ``since``, ``run_gate``, ``start_allowed``
     (``state`` = ``ready``), ``stop_allowed`` (``state`` = ``running``), ``ack_allowed``, ``reasons``, ``last_fault``.
+    ``products_allowed`` подтверждает фактический запуск обязательной инспекции и разрешение подачи изделий.
     """
     return {
         "state": state.value,
@@ -251,6 +253,7 @@ def run_view(
         "ack_allowed": ack_allowed,
         "reasons": reasons,
         "last_fault": last_fault,
+        "products_allowed": products_allowed,
     }
 
 
@@ -259,7 +262,9 @@ def _r(ready: bool) -> RunState:
     return RunState.ready if ready else RunState.not_ready
 
 
-def transition(state: RunState, event: str, *, ready: bool, stop_done: bool = False) -> tuple[RunState, str | None]:
+def transition(
+    state: RunState, event: str, *, ready: bool, stop_done: bool = False, drain_failed: bool = False
+) -> tuple[RunState, str | None]:
     """Один шаг машины: ``(новое состояние, код отказа | None)``.
 
     Таблица — design.md §3.2 (литералом в Task 1.1, DESIGN п.1). Неизвестное событие —
@@ -330,6 +335,8 @@ def transition(state: RunState, event: str, *, ready: bool, stop_done: bool = Fa
         if event in ("start", "apply"):
             return state, "stopping"
         if event == "settled":
+            if drain_failed:
+                return S.fault, None
             return _r(ready), None
         return state, None  # stop, tick
 

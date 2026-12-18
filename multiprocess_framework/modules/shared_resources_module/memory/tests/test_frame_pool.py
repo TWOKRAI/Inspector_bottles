@@ -167,6 +167,14 @@ class TestReleaseEvicted:
         assert stats["slots_released"] == 1
         assert stats["slots_released_on_evict"] == 1
 
+    def test_modern_evicted_ticket_checks_generation(self):
+        p = LoanLedger(1, gen_reader=self._gen5)
+        idx = p.acquire()
+        p.commit(idx, 1)
+        assert p.release_evicted([{"index": idx, "generation": 3, "reader": "lines"}]) == 0
+        assert p.release_evicted([{"index": idx, "generation": 5, "reader": "lines"}]) == 1
+        assert p.snapshot_stats()["slots_released_on_evict"] == 1
+
 
 class TestReclaim:
     def _gen0(self, _idx):

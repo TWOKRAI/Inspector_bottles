@@ -60,6 +60,8 @@ _COUNTERS = (
     "not_inspected_stale_restore",
     "not_inspected_stale_exec",
     "not_inspected_handled",
+    "paused_bypass_items",
+    "plugin_process_failures",
     "ipc_queue_depth",
 )
 _NOT_INSPECTED = (
@@ -71,7 +73,7 @@ _NOT_INSPECTED = (
 
 
 def _every_workers() -> dict:
-    """Два воркера, у обоих все шесть ключей с РАЗНЫМИ значениями — сумма не равна ни одному слагаемому."""
+    """Два воркера с разными значениями каждого счётчика для проверки сумм."""
     return {
         "data_receiver": _worker(
             lag_dropped_items=11,
@@ -79,6 +81,8 @@ def _every_workers() -> dict:
             not_inspected_stale_restore=2,
             not_inspected_stale_exec=4,
             not_inspected_handled=100,
+            paused_bypass_items=17,
+            plugin_process_failures=2,
             ipc_queue_depth=6,
         ),
         "pipeline_executor": _worker(
@@ -87,6 +91,8 @@ def _every_workers() -> dict:
             not_inspected_stale_restore=5,
             not_inspected_stale_exec=9,
             not_inspected_handled=23,
+            paused_bypass_items=21,
+            plugin_process_failures=3,
             ipc_queue_depth=1,
         ),
     }
@@ -159,6 +165,8 @@ _SUMS = {
     "not_inspected_stale_restore": 7,  # 2 + 5
     "not_inspected_stale_exec": 13,  # 4 + 9
     "not_inspected_handled": 123,  # 100 + 23
+    "paused_bypass_items": 38,
+    "plugin_process_failures": 5,
     "ipc_queue_depth": 7,  # 6 + 1 (gauge: размер data-очереди на тике)
 }
 

@@ -12,7 +12,7 @@ import time
 from ctypes import byref, memset, sizeof
 from dataclasses import dataclass
 
-from Services.hikvision_camera.sdk.bindings import MvCamera, SDK_AVAILABLE
+from Services.hikvision_camera.sdk.bindings import MvCamera, sdk_available
 from Services.hikvision_camera.sdk.structures import MVCC_FLOATVALUE
 from Services.hikvision_camera.sdk.errors import check_sdk_error, SdkError
 
@@ -39,7 +39,7 @@ def get_parameters(camera: MvCamera) -> CameraParameters | None:
     CameraParameters | None
         Параметры камеры или None при ошибке.
     """
-    if not SDK_AVAILABLE or camera is None:
+    if not sdk_available() or camera is None:
         return None
 
     try:
@@ -95,7 +95,7 @@ def set_parameters(camera: MvCamera, params: CameraParameters) -> bool:
     bool
         True если все параметры установлены успешно.
     """
-    if not SDK_AVAILABLE or camera is None:
+    if not sdk_available() or camera is None:
         return False
 
     try:

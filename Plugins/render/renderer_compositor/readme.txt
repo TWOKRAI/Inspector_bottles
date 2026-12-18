@@ -21,4 +21,4 @@ Config:
   - pip_position (str, "top_right") — позиция PiP
   - overlay_enabled (bool, True) — текстовый overlay
 
-Зависимости: opencv-python, numpy
+Зависимости: opencv-contrib-python, numpy

@@ -62,6 +62,17 @@ class CodeReaderDeviceRegisters(CameraDeviceRegisters):
         FieldMeta(description="ID считывателя", info="Попадает в item — различать несколько приборов"),
     ] = "id3013"
 
+    code_preview_fps: Annotated[
+        int,
+        FieldMeta(
+            description="Частота предпросмотра при обработке кодов, кадр/с",
+            info="0 сохраняет каждый кадр. При 1–60 сохраняются все результаты чтения и выборочные изображения.",
+            min=0,
+            max=60,
+            apply="restart",
+        ),
+    ] = 0
+
     labels: Annotated[
         list[dict],
         FieldMeta(

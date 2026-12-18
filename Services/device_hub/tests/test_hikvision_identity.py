@@ -24,7 +24,7 @@ def test_open_uses_one_enumeration_and_never_switches_target(monkeypatch, serial
     fake = make_fake_cam_cls(devices=tuple((s, i + 1) for i, s in enumerate(serials)), open_rc=open_rc)
     for module in (camera, discovery):
         monkeypatch.setattr(module, "MvCamera", fake)
-        monkeypatch.setattr(module, "SDK_AVAILABLE", True)
+        monkeypatch.setattr(module, "sdk_available", lambda: True)
     driver = HikvisionDriver(DeviceEntry(id="cam", name="cam", kind="hikvision", params=dict(serial="SN1")))
     assert driver.call("open", {"serial": "other"})["status"] == "error"
     assert not fake.journal

@@ -26,6 +26,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from multiprocess_framework.modules.logger_module import get_std_logger
+from Services.camera_device.interface import PortError
+from Services.camera_device.ownership import DeviceClaim
+from Services.code_reader.core.device_access import ReaderAccess
 from Services.code_reader.core.result import ReadStatus
 from Services.code_reader.core.sdk_frame import SdkFrame, frame_from_raw
 from Services.code_reader.sdk.errors import E_ACCESS_DENIED, SdkError
@@ -85,12 +88,14 @@ class SdkCodeReader:
         timeout_ms: int = 500,
         api: Any = None,
         trigger: Mapping[str, Any] | None = None,
+        claim: DeviceClaim | None = None,
     ) -> None:
         if api is None:
             from Services.code_reader.sdk.api import MvCodeReaderApi
 
             api = MvCodeReaderApi()  # DLL грузится лениво, на первом вызове
         self._api = api
+        self._access = ReaderAccess(api, claim)
         self._on_frame = on_frame
         self._on_error = on_error
         self._device_ip = device_ip
@@ -221,7 +226,7 @@ class SdkCodeReader:
             return False
 
         try:
-            handle = self._api.open(entry)  # при отказе OpenDevice handle уже уничтожен в sdk/
+            handle = self._access.open(entry)
         except Exception as exc:
             messages.append(self._fail_open(entry, exc))
             return False
@@ -238,7 +243,7 @@ class SdkCodeReader:
                 self._restore_trigger(handle, restore, messages)
             finally:  # close при ЛЮБОМ выходе из возврата (в т.ч. KeyboardInterrupt): handle не утекает
                 try:
-                    self._api.close(handle)
+                    self._access.close(handle)
                 except Exception as close_exc:
                     messages.append(self._note_error(f"close после отказа StartGrabbing: {_exc_text(close_exc)}"))
             if not isinstance(exc, Exception):
@@ -251,8 +256,15 @@ class SdkCodeReader:
             self._device = {"ip": entry.ip, "model": entry.model, "serial": entry.serial}
             self._state = "running"
         self._session = session
-        self._thread = threading.Thread(target=self._run, args=(session,), name="code-reader-sdk", daemon=True)
-        self._thread.start()
+        try:
+            self._thread = threading.Thread(target=self._run, args=(session,), name="code-reader-sdk", daemon=True)
+            self._thread.start()
+        except (RuntimeError, OSError) as exc:
+            self._thread = None
+            self._session = None
+            self._release(session, deferred=messages)
+            messages.append(self._fail("error", f"поток захвата не запущен: {_exc_text(exc)}"))
+            return False
         return True
 
     def _apply_trigger(self, handle: Any, ip: str, restore: list[tuple[str, str, int]]) -> None:
@@ -318,6 +330,8 @@ class SdkCodeReader:
             raise fatal
 
     def _fail_open(self, entry: Any, exc: Exception) -> str:
+        if isinstance(exc, PortError) and exc.kind == "busy":
+            return self._fail("busy", f"{entry.ip}: прибор уже занят другим владельцем Inspector")
         if isinstance(exc, SdkError) and exc.code == E_ACCESS_DENIED:
             return self._fail("busy", f"{entry.ip}: {_BUSY_HINT} ({_exc_text(exc)})")
         return self._fail("error", f"{entry.ip}: открыть прибор не удалось: {_exc_text(exc)}")
@@ -387,8 +401,8 @@ class SdkCodeReader:
                 self._emit(self._note_error(f"on_frame: {type(exc).__name__}: {_exc_text(exc)}"))
         return None
 
-    def _release(self, session: _Session) -> None:
-        """``stop_grabbing``, возврат режима съёмки, ``close``. Зовётся только из ``finally`` потока захвата.
+    def _release(self, session: _Session, *, deferred: list[str] | None = None) -> None:
+        """Остановить захват, вернуть настройки и закрыть прибор даже при отказе запуска потока.
 
         Возврат пробуется всегда (и после упавшего ``stop_grabbing``) и строго до ``close``; ``close`` — всегда.
         Колбэк ``on_error`` (``_emit``) зовётся ПОСЛЕ ``close``: зависший или упавший колбэк не держит прибор.
@@ -408,11 +422,15 @@ class SdkCodeReader:
             self._restore_trigger(session.handle, session.restore, messages)
         finally:
             try:
-                self._api.close(session.handle)
+                self._access.close(session.handle)
             except Exception as exc:
                 messages.append(self._note_error(f"close: {_exc_text(exc)}"))
-            for message in messages:
-                self._emit(message)
+            if deferred is not None:
+                # Отказ запуска под _life. Колбэки можно вызвать только после выхода из замка.
+                deferred.extend(messages)
+            else:
+                for message in messages:
+                    self._emit(message)
 
     # ------------------------------------------------------------------ учёт
 

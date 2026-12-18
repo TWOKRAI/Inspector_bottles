@@ -160,6 +160,26 @@ def test_события_merge_не_больше_4_за_2_с_при_50_кадра
     assert all(path == TREE_PATH for path, _ in rig.proxy.merges)
 
 
+def test_mirror_failure_does_not_hide_primary_state_and_retries(make, monkeypatch):
+    rig = make()
+    publish = rig.proxy.set
+
+    def reject_owner(path, data):
+        if ".state.camera_owners." in path:
+            raise RuntimeError("mirror unavailable")
+        publish(path, data)
+
+    monkeypatch.setattr(rig.proxy, "set", reject_owner)
+    assert rig.take()["status"] == "ok"
+    assert rig.proxy.merged("state")[-1] == "grabbing"
+    assert any(where == "camera_device.owner_mirror" for _, where in rig.health.errors)
+    monkeypatch.setattr(rig.proxy, "set", publish)
+    rig.plugin._sync_events()
+    owner = [data for path, data in rig.proxy.sets if ".state.camera_owners." in path][-1]
+    assert owner["state"] == "grabbing" and owner["device_held"] is True
+    assert not ({"frame", "image", "data", "codes"} & owner.keys())
+
+
 def test_busy_один_инцидент_и_degraded(make, monkeypatch):
     monkeypatch.setattr(
         plugin_base, "_TICK_S", 0.0
@@ -348,6 +368,7 @@ def test_битый_кадр_виден_в_dropped_и_уровни_несут_з
     rig.plugin.produce()  # тик публикует dropped
     last = {name: value for name, value in rig.published}
     assert last["dropped"] == 1
+    assert last["captured_total"] == last["source_skipped_total"] == 1
     assert last["frames"] == 0
     assert last["errors"] == 0
     assert last["pending"] == 0

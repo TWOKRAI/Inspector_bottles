@@ -8,10 +8,12 @@ dependencies = [
     "pydantic>=2.13",
     "pydantic-settings>=2.6",
     "sqlalchemy[asyncio]>=2.0.49", # asyncio extras = greenlet для async-адаптера
+    "psycopg[binary]>=3.2,<4; sys_platform == 'win32'", # локальная служба журнала на Windows
     "numpy>=2.4,<3",
     "PyYAML>=6.0",
     "ruamel.yaml>=0.19.1,<0.20", # round-trip YAML с сохранением комментариев (рецепты, app.yaml)
     "psutil>=7.0",
+    "filelock>=3.29,<4", # один владелец физической камеры между процессами Inspector
     # GUI (Phase 2 завершена: миграция PyQt5 → PySide6)
     "pyside6>=6.8,<6.11",
     "QDarkStyle>=3.2",
@@ -19,7 +21,9 @@ dependencies = [
     "NodeGraphQt",
     "Qt.py>=1.4", # транзитивная зависимость NodeGraphQt
     # Vision / image
-    "opencv-python>=4.13,<5",
+    # Один поставщик cv2 для Inspector и MediaPipe. Перед сменой minor сверить
+    # пиксельные эталоны layer_render, overlay_draw и плагины обработки.
+    "opencv-contrib-python>=5.1.0.95,<5.2",
     "Pillow>=12.0",
     # Data / plotting
     "pandas>=2.2",
@@ -80,6 +84,7 @@ diagrams = [
 ]
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
 # ML inference stack (Services/ml_inference). Backend ONNX Runtime — основной:
 # кросс-форматный, лёгкий, CPU/CUDA через providers. onnx нужен для валидации
 # .onnx и генерации dummy-моделей в тестах (CI/headless без реальных весов).

@@ -11,7 +11,7 @@ import ctypes
 from ctypes import POINTER
 from dataclasses import dataclass, asdict
 
-from Services.hikvision_camera.sdk.bindings import MvCamera, SDK_AVAILABLE
+from Services.hikvision_camera.sdk.bindings import MvCamera, sdk_available
 from Services.hikvision_camera.sdk.structures import (
     MV_CC_DEVICE_INFO,
     MV_CC_DEVICE_INFO_LIST,
@@ -133,7 +133,7 @@ def enum_devices() -> list[DeviceInfo]:
         Список найденных устройств. Пустой список, если SDK недоступен
         или камеры не найдены.
     """
-    if not SDK_AVAILABLE:
+    if not sdk_available():
         return []
 
     try:

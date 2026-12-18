@@ -125,6 +125,165 @@ def make(monkeypatch):
         rig.close()
 
 
+@pytest.mark.parametrize(("depth", "overwritten"), [(4, 8), (12, 0)])
+def test_reader_burst_after_200ms_at_57fps(make, depth, overwritten):
+    """До 12 кадров за 200 мс. Первый кадр после опустошения доступен без ожидания."""
+    rig = make(source_queue_frames=depth)
+    rig.feed(*range(1, 13))
+    assert _seq(rig.poll()) == list(range(overwritten + 1, 13))
+    assert rig.metric("overwritten") == overwritten
+    rig.feed(13)
+    assert _seq(rig.poll()) == [13]
+    assert rig.metric("captured_total") == 13
+    assert rig.metric("source_skipped_total") == overwritten
+
+
+@pytest.mark.parametrize(
+    "error", ["lost_packets", "lost_frames", "trigger_lost", "overwritten", "queue_cleared", "dropped"]
+)
+def test_capture_integrity_is_independent_of_resettable_metrics(make, error):
+    rig = make(source_queue_frames=1 if error == "overwritten" else 4)
+    first = _frame(100)
+    first.trigger_index = 100
+    rig.plugin._on_frame(first)
+    assert rig.plugin.capture_error() == ""
+    second = _frame(102 if error == "lost_frames" else 101)
+    second.trigger_index = 102 if error == "trigger_lost" else 101
+    if error == "lost_packets":
+        second.lost_packets = 1
+    if error == "dropped":
+        second.data.clear()
+    rig.plugin._on_frame(second)
+    if error == "queue_cleared":
+        rig.plugin._clear_queue()
+    items = rig.poll()
+    if error == "lost_packets":
+        assert items[1]["inspection_status"] == "not_inspected"
+    rig.plugin.cmd_reset_stats({})
+    assert rig.plugin.capture_error() == error
+
+
+@pytest.mark.parametrize("driver", ["mvs", "mvcr"])
+@pytest.mark.parametrize(("number", "reason"), [(100, "duplicate_frame_num"), (99, "inverted_frame_num")])
+def test_invalid_vendor_frame_number_marks_item_and_latches_error(make, driver, number, reason):
+    rig = make(driver=driver, source_queue_frames=4)
+    rig.feed(100, number, 101)
+    items = rig.poll()
+    assert _seq(items) == [1, 2, 3]
+    assert items[1]["inspection_status"] == "not_inspected"
+    assert items[1]["frame_counter_error"] == reason
+    assert "inspection_status" not in items[0] and "inspection_status" not in items[2]
+    assert rig.metric("lost_frames") == 0
+    rig.plugin.cmd_reset_stats({})
+    assert rig.plugin.capture_error() == reason
+
+
+@pytest.mark.parametrize("driver", ["mvs", "mvcr"])
+@pytest.mark.parametrize(
+    ("numbers", "lost"),
+    [
+        ((0xFFFFFFFE, 0xFFFFFFFF, 0, 1), 0),
+        ((0xFFFFFFFE, 1), 2),  # UINT32 max and zero missing across rollover
+    ],
+)
+def test_unsigned_vendor_frame_counter_rollover(make, driver, numbers, lost):
+    rig = make(driver=driver, source_queue_frames=4)
+    rig.feed(*numbers)
+    assert all("frame_counter_error" not in item for item in rig.poll())
+    assert rig.metric("lost_frames") == lost
+    assert rig.plugin.capture_error() == ("lost_frames" if lost else "")
+
+
+@pytest.mark.parametrize("boundary", ["opening", "armed", "reconnect", "regrab"])
+def test_vendor_frame_counter_starts_at_new_anchor_on_acquisition_boundary(make, boundary):
+    rig = make(driver="mvcr", source_queue_frames=4)
+    rig.feed(1000)
+    rig.poll()
+    if boundary == "regrab":
+        rig.plugin._on_timing("regrab", 0.01)
+    elif boundary == "reconnect":
+        rig.plugin._on_state("lost", "grabbing")
+    else:
+        rig.plugin._on_state("grabbing", boundary)
+    rig.feed(1, 2)
+    assert all("inspection_status" not in item for item in rig.poll())
+    assert rig.plugin.capture_error() == ""
+
+
+def test_reader_zero_trigger_is_unknown_and_duplicate_positive_trigger_may_be_a_burst(make):
+    rig = make(driver="mvcr", source_queue_frames=12)
+    for frame_number, trigger in enumerate((0, 0, 4, 4, 5, 0, 0, 999, 1000), start=1):
+        raw = _frame(frame_number)
+        raw.trigger_index = trigger
+        rig.plugin._on_frame(raw)
+    assert len(rig.poll()) == 9
+    assert rig.metric("trigger_lost") == 0
+    assert rig.plugin.capture_error() == ""
+
+
+def test_unknown_frame_counter_keeps_existing_non_monotonic_contract(make):
+    rig = make(source_queue_frames=4)
+    rig.feed(10, 10, 9)
+    assert all("inspection_status" not in item for item in rig.poll())
+    assert rig.plugin.capture_error() == ""
+
+
+def test_source_balance_includes_session_clear_and_survives_reset(make):
+    rig = make(source_queue_frames=4)
+    rig.feed(1, 2)
+    assert _seq(rig.poll()) == [1, 2]
+    assert rig.metric("source_skipped_total") == 0
+    rig.feed(3, 4)
+    assert rig.plugin._clear_queue() == 2
+    rig.plugin.cmd_reset_stats({})
+    rig.feed(5)
+    assert _seq(rig.poll()) == [5]
+    assert rig.metric("captured_total") == 5
+    assert rig.metric("pending") == 1
+    assert rig.metric("source_skipped_total") == 2
+    rig.poll()
+    assert rig.metric("pending") == 0
+    assert rig.metric("source_skipped_total") == 2
+
+
+def test_four_concurrent_sources_isolate_overflow(make):
+    """Четыре одновременных потока. Медленный потребитель у камеры 0 пропускает половину."""
+    rigs = [make(camera_id=i, source_queue_frames=4) for i in range(4)]
+    sync = threading.Barrier(5, timeout=10)
+
+    def send(camera, rig):
+        for batch in range(32):
+            sync.wait()
+            for offset in range(1, 5):
+                number = batch * 4 + offset
+                pixels = bytearray([camera * 32 + batch]) * 8
+                rig.plugin._on_frame(RawFrame(pixels, 4, 2, "mono8", number))
+            sync.wait()
+
+    threads = [threading.Thread(target=send, args=(i, rig), daemon=True) for i, rig in enumerate(rigs)]
+    for thread in threads:
+        thread.start()
+    received = [[] for _ in rigs]
+    try:
+        for batch in range(32):
+            sync.wait()
+            sync.wait()
+            for i, rig in enumerate(rigs):
+                if i or batch % 2:
+                    received[i].extend(rig.plugin.produce())
+    finally:
+        for thread in threads:
+            thread.join(10)
+            assert not thread.is_alive()
+    for i, rig in enumerate(rigs):
+        batches = [b for b in range(32) if i or b % 2]
+        assert _seq(received[i]) == [b * 4 + n for b in batches for n in range(1, 5)]
+        assert _fill(received[i]) == [i * 32 + b for b in batches for _ in range(4)]
+        assert all(item["camera_id"] == i for item in received[i])
+        assert rig.metric("overwritten") == (0 if i else 64)
+        assert rig.metric("lost_frames") == rig.metric("dropped") == 0
+
+
 def _seq(items: list[dict]) -> list[int]:
     return [item["seq_id"] for item in items]
 
@@ -168,11 +327,18 @@ def test_produce_drains_queue_second_poll_is_empty(make):
     Защита прежнего поведения (зелёная и до кода): забранное не отдаётся повторно.
     """
     rig = make()
+    assert not rig.plugin.output_ready_event.is_set()
     rig.feed(1, 2)
+    assert rig.plugin.output_ready_event.is_set()
     assert rig.poll() != []  # что именно отдано — проверяют другие тесты; здесь важно, что забрано
+    assert not rig.plugin.output_ready_event.is_set()
     assert rig.poll() == []
     rig.feed(3)
+    assert rig.plugin.output_ready_event.is_set()
     assert _seq(rig.poll()) == [3]
+    rig.feed(4)
+    assert rig.plugin._clear_queue() == 1
+    assert not rig.plugin.output_ready_event.is_set()
 
 
 # ---------------------------------------------------------------------------------------------- #
@@ -188,6 +354,7 @@ def test_overflow_counts_overwritten(make):
     rig.poll()  # второй вызов: тик публикует метрики
     assert _seq(items) == [3, 4, 5, 6]
     assert _fill(items) == [3, 4, 5, 6]
+    assert rig.metric("pending_peak") == 4
     assert rig.metric("overwritten") == 2
     assert rig.metric("dropped") == 0
 
@@ -309,3 +476,19 @@ def test_paced_25fps_source_25hz_poll_no_loss(make):
     rig.poll()
     assert rig.metric("overwritten") == 0
     assert rig.metric("dropped") == 0
+
+
+@pytest.mark.parametrize(("depth", "burst"), [(8, 5), (24, 17), (10, 5)])
+def test_quad_source_burst_before_poll(make, depth, burst):
+    """Проверка запаса очереди. Синтетическая пачка, не реконструкция таймингов SDK."""
+    rig = make(source_queue_frames=depth)
+    numbers = list(range(1, burst + 1))
+    rig.feed(*numbers)
+    assert _seq(rig.poll()) == numbers
+    assert rig.poll() == []
+    assert rig.metric("pending_peak") == burst
+    assert rig.metric("pending") == 0
+    assert rig.metric("queue_age_peak_ms") >= 0
+    assert rig.metric("captured_total") == burst
+    assert rig.metric("source_skipped_total") == 0
+    assert rig.metric("overwritten") == 0

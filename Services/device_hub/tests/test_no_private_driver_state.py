@@ -61,7 +61,8 @@ _OTHER_DRIVER_TESTS = (
 # F7a, recipe_settings, operation_handoff_blind, handoff_hazards, worker_handoff, operation_barrier, change_bridge
 # F7a и P7: test_hikvision_identity, test_registry_driver_consistency, test_bridge_order,
 # test_clearance_proof, test_device_composition. Список разрешённых обращений не расширяется.
-_SCANNED_FILES = 123
+# C4.6: test_camera_mirror_plugin.py
+_SCANNED_FILES = 124
 
 # Бывшие поля состояния драйвера (до T5.3f) и поля RobotState: через объект драйвера — 0 обращений
 _STATE_FIELDS = frozenset(

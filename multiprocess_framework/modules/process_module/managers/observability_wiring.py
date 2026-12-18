@@ -1478,7 +1478,11 @@ def _document_observer(manager: Any, observer: Any):
                     info = lookup(ctx["command"]) or {}
                     metadata = info.get("metadata") or {}
                     operation = metadata.get("operation")
-                    if not isinstance(operation, dict) and metadata.get("key_from"):
+                    if (
+                        not isinstance(operation, dict)
+                        and ctx.get("tag") == "device_command"
+                        and metadata.get("key_from")
+                    ):
                         operation = {"order_by": metadata["key_from"]}
                 except Exception as exc:
                     # Недоступность каталога не отменяет сам факт отказа.
@@ -1755,6 +1759,13 @@ def wire_document_sink(svc: Any) -> Optional[Any]:
     config = section.get("config")
     try:
         sink = resolve_factory(factory_path)(dict(config) if isinstance(config, dict) else {})
+        channels = getattr(svc, "_document_channels", None)
+        if channels:
+            try:
+                sink.bind_document_writers(channels)
+            except Exception:
+                sink.close()
+                raise
     except Exception as exc:  # noqa: BLE001 — отказ фабрики громкий, но не фатальный
         _process_warn(
             svc,

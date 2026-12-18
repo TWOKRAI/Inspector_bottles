@@ -17,6 +17,7 @@ from multiprocess_framework.modules.process_module.plugins import (
 )
 from multiprocess_framework.modules.process_module.plugins import Port
 from multiprocess_framework.modules.process_module.plugins import register_plugin
+from multiprocess_framework.modules.worker_module import ThreadConfig, ThreadPriority, WorkerType
 
 from .backends import (
     CameraBackend,
@@ -51,6 +52,7 @@ class CameraServicePlugin(ProcessModulePlugin):
 
     name = "camera_service"
     category = "source"
+    WAIT_FOR_CONSUMERS = True
 
     register_class = CameraServiceRegisters
 
@@ -117,6 +119,11 @@ class CameraServicePlugin(ProcessModulePlugin):
         # Состояние
         self._backend: CameraBackend | None = None
         self._backend_lock = threading.Lock()
+        self._owner_mirror_lock = threading.Lock()
+        self._owner_mirror_worker = f"{self.name}_owner_mirror"
+        self._owner_mirror_started = False
+        self._owner_mirror_last: dict | None = None
+        self._owner_mirror_next_refresh = 0.0
         self._is_capturing = False
         self._frame_count = 0
         self._ctx = ctx
@@ -139,7 +146,65 @@ class CameraServicePlugin(ProcessModulePlugin):
             if self._backend:
                 self._backend.stop()
                 self._backend.close()
+                self._publish_owner()
                 self._backend = None
+        if self._owner_mirror_started:
+            ctx.worker_manager.stop_worker(self._owner_mirror_worker, timeout=3.0)
+            self._owner_mirror_started = False
+
+    def readiness(self, ctx: PluginContext) -> list[dict]:
+        if self._camera_type == "hikvision" and self._is_capturing:
+            state = getattr(self._backend, "state", None)
+            if state == "grabbing" and ctx.config.get("run_gated") is not False and ctx.run_requested is False:
+                return [{"severity": "check_function", "reason": "ожидание остановки захвата"}]
+            if state not in ("armed", "grabbing"):
+                return [{"severity": "check_function", "reason": "ожидание открытия камеры MVS"}]
+        return []
+
+    def _ensure_owner_mirror(self) -> None:
+        if (
+            self._owner_mirror_started
+            or self._state_proxy is None
+            or not callable(getattr(self._backend, "owner_snapshot", None))
+        ):
+            return
+        workers = self._ctx.worker_manager
+        if workers is not None:
+            self._owner_mirror_started = bool(
+                workers.create_worker(
+                    self._owner_mirror_worker,
+                    self._owner_mirror_loop,
+                    ThreadConfig(priority=ThreadPriority.BACKGROUND, worker_type=WorkerType.SYSTEM),
+                    auto_start=True,
+                )
+            )
+
+    def _owner_mirror_loop(self, stop_event, pause_event) -> None:
+        while not stop_event.is_set():
+            self._publish_owner(refresh_actual=True)
+            stop_event.wait(0.5)
+
+    def _publish_owner(self, *, refresh_actual: bool = False) -> None:
+        """One atomic hub row; system worker refreshes it even with source paused."""
+        try:
+            with self._owner_mirror_lock:
+                backend = self._backend
+                snapshot_fn = getattr(backend, "owner_snapshot", None)
+                if self._state_proxy is None or not callable(snapshot_fn):
+                    return
+                snapshot = snapshot_fn(refresh_actual=refresh_actual)
+                if isinstance(snapshot, dict) and self._backend is backend:
+                    content = {key: value for key, value in snapshot.items() if key != "ts"}
+                    now = time.monotonic()
+                    if content == self._owner_mirror_last and now < self._owner_mirror_next_refresh:
+                        return
+                    self._state_proxy.set(
+                        f"processes.{self._ctx.process_name}.state.camera_owners.{self.name}", snapshot
+                    )
+                    self._owner_mirror_last = content
+                    self._owner_mirror_next_refresh = now + 3.0
+        except Exception as exc:  # noqa: BLE001 — telemetry cannot prevent SDK cleanup
+            self._ctx.health.report_error(exc, context="camera_service.owner_mirror", throttle=30.0)
 
     def produce(self) -> list[dict]:
         """Захватить один кадр от текущего backend'а.
@@ -204,7 +269,7 @@ class CameraServicePlugin(ProcessModulePlugin):
     def _backend_kwargs(self) -> dict:
         """Собрать kwargs для create_backend() с учётом текущих настроек."""
         w, h = self._effective_resolution()
-        return {
+        kwargs = {
             "width": w,
             "height": h,
             "device_id": self._device_id,
@@ -217,6 +282,14 @@ class CameraServicePlugin(ProcessModulePlugin):
             "mjpg": self._reg.mjpg,
             "params": dict(self._params),
         }
+        if self._camera_type == "hikvision":
+            kwargs.update(
+                workers=self._ctx.worker_manager,
+                consumers_ready=self._ctx.consumers_ready_event,
+                run_event=None if self._ctx.config.get("run_gated") is False else self._ctx.run_event,
+                process_paused=lambda: self._ctx.process_paused,
+            )
+        return kwargs
 
     def _do_start_capture(self, ctx: PluginContext) -> None:
         """Создать backend (если нет) и запустить захват."""
@@ -231,6 +304,7 @@ class CameraServicePlugin(ProcessModulePlugin):
             if self._backend is None:
                 self._backend = create_backend(self._camera_type, **self._backend_kwargs())
             self._backend.start()
+            self._ensure_owner_mirror()
 
         self._is_capturing = True
         ctx.log_info(f"CameraServicePlugin[{self._camera_id}]: захват запущен (backend={self._camera_type})")
@@ -271,6 +345,7 @@ class CameraServicePlugin(ProcessModulePlugin):
         with self._backend_lock:
             if self._backend:
                 self._backend.stop()
+                self._publish_owner()
         ctx.log_info(f"CameraServicePlugin[{self._camera_id}]: захват остановлен")
 
     def _do_switch_camera_type(self, new_type: str) -> dict:
@@ -293,6 +368,7 @@ class CameraServicePlugin(ProcessModulePlugin):
             if self._backend:
                 self._backend.stop()
                 self._backend.close()
+                self._publish_owner()
                 self._backend = None
 
         # Аппаратная задержка после освобождения устройства
@@ -306,6 +382,7 @@ class CameraServicePlugin(ProcessModulePlugin):
         # Создать новый backend
         with self._backend_lock:
             self._backend = create_backend(self._camera_type, **self._backend_kwargs())
+            self._ensure_owner_mirror()
 
         # Если захват был активен — перезапустить
         if was_capturing:
@@ -461,6 +538,8 @@ class CameraServicePlugin(ProcessModulePlugin):
         with self._backend_lock:
             if self._backend:
                 result = self._backend.handle_command(backend_cmd, data)
+                self._ensure_owner_mirror()
+                self._publish_owner()
                 return result or {"status": "ok"}
         return {"status": "error", "error": "Backend не инициализирован"}
 

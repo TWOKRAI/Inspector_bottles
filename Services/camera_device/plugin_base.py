@@ -110,6 +110,7 @@ _DEBAYER_CODE = {
 }
 # Окно публикации уровней, агрегата замеров и сверки событий, с (в тестах подменяется).
 _TICK_S = 1.0
+_OWNER_FIELDS = frozenset({"device", "device_held", "state", "profile", "params", "params_status", "param_errors"})
 # Состояния отказа сеанса: инцидент `report_error` и `health.degraded` (`lost` — потеря связи, W2-a1).
 _FAILED = frozenset({"busy", "not_found", "error", "lost"})
 # Блок `link` в state без сеанса (или у сеанса-заглушки без `link()`).
@@ -122,7 +123,7 @@ _LINK_OFF = {
     "lost_for_s": None,
 }
 # Профиль, записанный/записываемый в прибор, по состоянию сеанса; остальные состояния — `None`.
-_PROFILE_OF_STATE = {"opening": "run", "grabbing": "run", "stopping": "rest", "closed": "rest"}
+_PROFILE_OF_STATE = {"opening": "run", "armed": "run", "grabbing": "run", "stopping": "rest", "closed": "rest"}
 # Поля-словари события: ушедшие ключи удаляются из дерева (`merge` их не снимает).
 _DICT_EVENTS = ("params", "params_status", "param_errors")
 _MISSING = object()
@@ -237,6 +238,7 @@ class CameraDevicePlugin(ProcessModulePlugin):
     register_class = CameraDeviceRegisters
 
     # Потоки сеанса — воркеры `WorkerManager` процесса (ctx.worker_manager).
+    WAIT_FOR_CONSUMERS = True
     REQUIRES: tuple[str, ...] = ("manager:worker_manager",)
 
     inputs: list[Port] = []
@@ -263,12 +265,20 @@ class CameraDevicePlugin(ProcessModulePlugin):
 
     def configure(self, ctx: PluginContext) -> None:
         self._ctx = ctx
+        self._consumers_ready = getattr(ctx, "consumers_ready_event", None)
+        self._run_event = None if ctx.config.get("run_gated", True) is False else getattr(ctx, "run_event", None)
+        self._pulling = False
+        self._final_metrics_due = False
         self._reg: CameraDeviceRegisters = self._init_register(ctx)
         self._lock = threading.Lock()
         # Очередь кадров `(seq, ts, mono, raw, cap_ns)` глубиной `source_queue_frames` (T13). `_on_frame` (владелец)
         # и `produce()` (поток процесса) трогают её и `_overwritten` только под `self._lock`.
         # Границы глубины (1..64) живут в `FieldMeta` поля регистра — валидатор отказывает раньше, чем сюда дойдёт 0.
         self._queue: deque[tuple[int, float, float, RawFrame, int]] = deque(maxlen=self._reg.source_queue_frames)
+        # Уровень непустой очереди. Сброс под тем же замком, что и добавление кадра.
+        self.output_ready_event = threading.Event()
+        self._pending_peak = 0
+        self._queue_age_peak_ms = 0.0
         self._overwritten = 0  # кадры, вытесненные из полной очереди (накопительно; `dropped` — битые кадры, не они)
         # Здоровье потока (W1-a), всё под `self._lock`: `_on_frame` (владелец) пишет, `_tick`/`reset_stats`/`_on_state`
         # (поток процесса и системные потоки) читают и сбрасывают. Счётчики накопительные и на `opening` не обнуляются.
@@ -279,6 +289,14 @@ class CameraDevicePlugin(ProcessModulePlugin):
         # Опорные факты нового цикла: на `opening` сбрасываются, чтобы факты прошлого цикла не прошли за новые.
         self._last_frame_num: int | None = None
         self._last_trigger: int | None = None
+        # MVS and MvCodeReader expose nFrameNum as uint32 (both SDK structure
+        # definitions). Other ports do not promise monotonic frame numbers.
+        # Vendor register defaults identify fixed-port plugins even if a
+        # recipe supplies a different informational `driver` value.
+        self._counter_u32 = self._reg.driver in ("mvs", "mvcr") or type(self._reg).model_fields["driver"].default in (
+            "mvs",
+            "mvcr",
+        )
         # «Триггер без кадра» (W2-t2): источник и срок читаются один раз здесь (правка — перезапуск процесса).
         # Помощник и всё `_fw_*` — только под `self._lock`; `now` помощника берётся там же.
         self._fw_source: str = self._reg.frame_watch
@@ -296,6 +314,10 @@ class CameraDevicePlugin(ProcessModulePlugin):
         self._identity_logged: DeviceInfo | None = None
         self._cycle_ident: DeviceIdentity | None = None  # личность, с которой сеанс начал идущий цикл `take_device`
         self._seq = 0
+        # A broken acquisition prefix cannot be repaired by reset_stats or by a later good frame.
+        self._capture_error = ""
+        # Как и seq, не сбрасывается reset_stats. Нужен для сквозного баланса на входе produce().
+        self._prepared_total = 0
         self._frames = 0
         self._port: DevicePort | None = None
         self._session: DeviceSession | None = None
@@ -304,6 +326,7 @@ class CameraDevicePlugin(ProcessModulePlugin):
         self._dropped = 0
         self._events_lock = threading.Lock()  # сверка событий: снимок сеанса, инциденты и `merge` — одним куском
         self._published: dict = {}  # что уже в дереве; `merge` — только отличия
+        self._owner_refresh = 0.0
         self._seen_state: str | None = None
         self._reported_param_errors: set[str] = set()
         # счётчики `_frames`/`_dropped`/`_item_error`, окно fps и `reg.frames`: `produce()` (поток процесса) и
@@ -330,6 +353,8 @@ class CameraDevicePlugin(ProcessModulePlugin):
             "dropped",
             "overwritten",
             "pending",
+            "captured_total",
+            "source_skipped_total",
             "param_errors_count",
             "incomplete",
             "lost_packets",
@@ -469,7 +494,61 @@ class CameraDevicePlugin(ProcessModulePlugin):
 
     def start(self, ctx: PluginContext) -> None:
         if self._reg.auto_start:
-            self.cmd_take_device({})
+            if self._consumers_ready is None:
+                self.cmd_take_device({})
+            else:
+                # Только запустить поток владельца. Системный поток нужен для подтверждения готовности.
+                self._take_device({}, deferred=True)
+
+    def _can_open(self) -> bool:
+        return self._consumers_ready is None or self._consumers_ready.is_set()
+
+    def _can_capture(self) -> bool:
+        return (
+            self._pulling
+            and not self._ctx.process_paused
+            and (self._run_event is None or self._run_event.is_set())
+            and self._can_open()
+        )
+
+    def has_pending_output(self) -> bool:
+        """Хвост уже принятых кадров при закрытии run_event."""
+        return self._final_metrics_due or bool(self._queue)
+
+    def capture_error(self) -> str:
+        """Known discontinuity, read by mandatory inspection paths only."""
+        if self._capture_error:
+            return self._capture_error
+        if getattr(self._session, "frame_callback_errors", 0):
+            return "frame_callback_errors"
+        return ""
+
+    def capture_watermark(self) -> int | None:
+        """Last accepted sequence, including failed preparation. Only valid while parked."""
+        session = self._session
+        if (
+            self._run_event is not None
+            and not self._can_open()
+            and session is not None
+            and session.state == "armed"
+            and session.capture_parked
+            and not self.has_pending_output()
+        ):
+            # No more frames can arrive in this capture interval. Even an unexpired
+            # pulse has no matching image, including a run with zero callbacks.
+            if self._frame_watch is not None and self._frame_watch.pending:
+                self._capture_error = self._capture_error or "trigger_pending"
+            return self._seq
+        return None
+
+    def capture_status(self) -> dict:
+        """Live inspection counters, sampled by the readiness worker without SDK IO."""
+        session = self._session
+        return {
+            "active": bool(session is not None and session.capture_active and self._can_capture()),
+            "accepted": self._seq,
+            "pressure": len(self._queue) >= max(1, self._queue.maxlen * 3 // 4),
+        }
 
     def shutdown(self, ctx: PluginContext) -> None:
         self._unsubscribe_fields()
@@ -494,8 +573,16 @@ class CameraDevicePlugin(ProcessModulePlugin):
         session = getattr(self, "_session", None)
         st = "idle" if session is None else session.state
         text = getattr(type(self), "READINESS_TEXT", CameraDevicePlugin.READINESS_TEXT)
-        if st == "grabbing":
+        if st == "armed":
+            if not self._can_capture() and self._queue:
+                return [{"severity": "check_function", "reason": "остались кадры предыдущего прогона"}]
             return []
+        if st == "grabbing":
+            if self._consumers_ready is not None and self._run_event is not None and not self._run_event.is_set():
+                return [{"severity": "check_function", "reason": "ожидание остановки захвата"}]
+            return []
+        if st == "opening" and not self._can_open():
+            return [{"severity": "check_function", "reason": "ожидание готовности Инспектора"}]
         if st == "opening":
             return [{"severity": "check_function", "reason": text["opening"]}]
         if st == "stopping":
@@ -531,21 +618,51 @@ class CameraDevicePlugin(ProcessModulePlugin):
             # `capture_ns` (perf_counter_ns, ключ сверки), `ts` (wall, станет `capture_ts`), `mono` (`timestamp`).
             if len(self._queue) == self._queue.maxlen:
                 self._overwritten += 1
+                self._capture_error = self._capture_error or "overwritten"
             if raw.lost_packets > 0:
+                self._capture_error = self._capture_error or "lost_packets"
                 self._incomplete += 1
                 self._lost_packets += raw.lost_packets
-            # разрыв номера — потеря; номер не больше прежнего (перезахват, сброс счётчика прибора) — не потеря
-            if self._last_frame_num is not None and raw.frame_num > self._last_frame_num + 1:
-                self._lost_frames += raw.frame_num - self._last_frame_num - 1
-            self._last_frame_num = raw.frame_num
-            if raw.trigger_index is not None:
+            self._check_frame_number(raw)
+            if self._counter_u32 and not raw.trigger_index:
+                # MVCR may publish a constant zero in free-run (H8); MVS
+                # already maps zero to None. Neither proves a trigger gap.
+                self._last_trigger = None
+            elif raw.trigger_index is not None:
                 if self._last_trigger is not None and raw.trigger_index > self._last_trigger + 1:
+                    self._capture_error = self._capture_error or "trigger_lost"
                     self._trigger_lost += raw.trigger_index - self._last_trigger - 1
                 self._last_trigger = raw.trigger_index
             if self._frame_watch is not None:
                 self._frame_watch.on_frame(time.monotonic())
             self._stream = (raw.pixel_format, raw.width, raw.height)
             self._queue.append((self._seq, time.time(), time.monotonic(), raw, time.perf_counter_ns()))
+            if len(self._queue) == 1:
+                self.output_ready_event.set()
+            if len(self._queue) > self._pending_peak:
+                self._pending_peak = len(self._queue)
+
+    def _check_frame_number(self, raw: RawFrame) -> None:
+        """Detect loss and invalid frame order during one acquisition interval (under `_lock`)."""
+        previous = self._last_frame_num
+        if previous is None:
+            self._last_frame_num = raw.frame_num
+            return
+        delta = raw.frame_num - previous
+        if self._counter_u32:
+            # Serial arithmetic distinguishes a normal unsigned rollover from
+            # a backward step. A half-range interval is ambiguous and cannot
+            # certify this frame in a continuous acquisition.
+            delta &= 0xFFFFFFFF
+            if delta == 0 or delta >= 0x80000000:
+                reason = "duplicate_frame_num" if delta == 0 else "inverted_frame_num"
+                self._capture_error = self._capture_error or reason
+                raw.extras["frame_counter_error"] = reason
+                return
+        if delta > 1:
+            self._capture_error = self._capture_error or "lost_frames"
+            self._lost_frames += delta - 1
+        self._last_frame_num = raw.frame_num
 
     def _clear_queue(self) -> int:
         """Выбросить кадры очереди (граница сеанса): `seq` и `overwritten` не трогаются, `dropped` не растёт.
@@ -555,7 +672,10 @@ class CameraDevicePlugin(ProcessModulePlugin):
         """
         with self._lock:
             cleared = len(self._queue)
+            if cleared:
+                self._capture_error = self._capture_error or "queue_cleared"
             self._queue.clear()
+            self.output_ready_event.clear()
         if cleared:  # журнал вне замка очереди
             self._ctx.log_info(f"CameraDevicePlugin: на границе сеанса сброшено кадров: {cleared}")
         return cleared
@@ -570,6 +690,12 @@ class CameraDevicePlugin(ProcessModulePlugin):
                 self._open_logged = False
                 self._identity_logged = None
                 self._fw_drop_locked()  # импульсы до нового цикла своего кадра уже не получат
+        elif new == "armed":
+            self._pulling = False
+            if old == "grabbing":
+                self._final_metrics_due = True
+            with self._lock:
+                self._last_frame_num = self._last_trigger = None
         elif new == "grabbing":
             if old == "lost":  # возврат после обрыва: первый кадр — новая опора, разрыв номеров не потеря
                 with self._lock:  # накопленные счётчики не трогаются (их сбрасывает `reset_stats`)
@@ -635,6 +761,11 @@ class CameraDevicePlugin(ProcessModulePlugin):
         elif name == "open":
             self._ctx.record_timing("open_ms", seconds)
         elif name in ("apply", "regrab"):
+            if name == "regrab":
+                # Live restart can stop/close/open/start inside the same
+                # `grabbing` state. The first frame thereafter is a new anchor.
+                with self._lock:
+                    self._last_frame_num = self._last_trigger = None
             self._ctx.record_timing("regrab_ms" if name == "regrab" else "apply", seconds)
             # Правка применена потоком-владельцем: дерево не ждёт окна `produce()` (в паузе процесса его нет вовсе).
             # Только в `grabbing`: запись плана `run` при открытии покрывает `on_state(grabbing)`, лишних `merge` нет.
@@ -673,6 +804,8 @@ class CameraDevicePlugin(ProcessModulePlugin):
         """Под `self._lock`: забыть ждущие импульсы, эпизод закрыть без INFO. `True` — `open_miss` сменился."""
         if self._frame_watch is None:
             return False
+        if self._frame_watch.pending:
+            self._capture_error = self._capture_error or "trigger_pending"
         was_open = self._frame_watch.snapshot()["open_miss"]
         self._frame_watch.drop_pending()
         self._fw_episode = 0
@@ -700,6 +833,8 @@ class CameraDevicePlugin(ProcessModulePlugin):
             return
         with self._lock:
             new = self._frame_watch.poll(time.monotonic())
+            if new:
+                self._capture_error = self._capture_error or "trigger_missed"
             open_miss = self._frame_watch.snapshot()["open_miss"]
             opened = new > 0 and self._fw_episode == 0
             if opened:
@@ -716,29 +851,40 @@ class CameraDevicePlugin(ProcessModulePlugin):
         if published is not None and published["open_miss"] != open_miss:
             self._sync_events()
 
-    def _tick(self) -> None:
+    def _tick(self, *, stopped: bool = False) -> None:
         """Каждый вызов — срок импульсов; раз в `_TICK_S`: уровни, агрегат замера `get_frame`, сверка событий."""
         self._fw_poll()  # до раннего выхода: срок импульса не ждёт окна
         now = time.monotonic()
         with self._stats_lock:  # чтение счётчиков и сдвиг окна — одним куском: сброс между ними оставил бы старое число
             elapsed = now - self._tick_t0
-            if elapsed < _TICK_S:
+            if not stopped and elapsed < _TICK_S:
                 return
             frames, dropped, window_frames = self._frames, self._dropped, self._tick_frames
+            prepared = self._prepared_total
             self._tick_t0, self._tick_frames = now, frames
         ctx, session = self._ctx, self._session
         if elapsed > 0:
-            ctx.publish_metric("fps", (frames - window_frames) / elapsed)
+            ctx.publish_metric("fps", 0.0 if stopped else (frames - window_frames) / elapsed)
         ctx.publish_metric("frames", frames)  # и без кадров: уровень виден с нулём, а не отсутствует
         ctx.publish_metric("errors", session.errors if session is not None else 0)
         ctx.publish_metric("dropped", dropped)
         with self._lock:  # длина очереди, счётчик вытеснения и счётчики потерь — одним снимком
-            pending, overwritten = len(self._queue), self._overwritten
+            pending, overwritten, peak = len(self._queue), self._overwritten, self._pending_peak
+            age_peak_ms = self._queue_age_peak_ms
+            captured = self._seq
             incomplete, lost_packets = self._incomplete, self._lost_packets
             lost_frames, trigger_lost = self._lost_frames, self._trigger_lost
             trigger_missed = self._fw_block_locked()["misses"]
         ctx.publish_metric("overwritten", overwritten)  # и 0: уровень виден, а не отсутствует
         ctx.publish_metric("pending", pending)
+        ctx.publish_metric("pending_peak", peak)
+        ctx.publish_metric("queue_age_peak_ms", round(age_peak_ms, 3))
+        ctx.publish_metric("frame_callback_errors", getattr(session, "frame_callback_errors", 0))
+        # Единственный потребитель вызывает _tick до снятия очереди. В этот момент нет
+        # пачки в обработке. Каждый принятый кадр либо ещё ждёт, либо стал item, либо
+        # пропущен (включая вытеснения, битые кадры и очистку на границе сеанса).
+        ctx.publish_metric("captured_total", captured)
+        ctx.publish_metric("source_skipped_total", captured - pending - prepared)
         ctx.publish_metric("incomplete", incomplete)  # и 0: "потерь нет" отличимо от "уровня нет"
         ctx.publish_metric("lost_packets", lost_packets)
         ctx.publish_metric("lost_frames", lost_frames)
@@ -826,6 +972,20 @@ class CameraDevicePlugin(ProcessModulePlugin):
         if proxy is None:
             return
         changed = {key: value for key, value in snapshot.items() if self._published.get(key, _MISSING) != value}
+        # A single atomic snapshot for the hub. Never combine a new serial with
+        # the previous camera's parameters, even on a late subscription.
+        now = time.monotonic()
+        if now >= self._owner_refresh or not _OWNER_FIELDS.isdisjoint(changed):
+            try:
+                proxy.set(
+                    f"processes.{self._ctx.process_name}.state.camera_owners.{self.name}",
+                    {**{k: snapshot[k] for k in _OWNER_FIELDS}, "driver": self._reg.driver, "ts": time.time()},
+                )
+                self._owner_refresh = now + 3.0
+            except Exception as exc:
+                # The standard state publication below is independent of the mirror.
+                self._owner_refresh = 0.0
+                self._ctx.health.report_error(exc, context="camera_device.owner_mirror", throttle=30.0)
         if not changed:
             return
         base = f"processes.{self._ctx.process_name}.state.plugins.{self.name}"
@@ -839,14 +999,23 @@ class CameraDevicePlugin(ProcessModulePlugin):
     def produce(self) -> list[dict]:
         """Забрать всю очередь кадров в items по возрастанию `seq`. Пусто — норма. Не блокирует."""
         session = self._session
+        if self._consumers_ready is not None and not self._pulling:
+            self._pulling = self._run_event is None or self._run_event.is_set()
         # Сеанс при отказе снимает `device_held` без `on_state` (session.py): дереву не ждать окна `_TICK_S`.
         # Проверка — два чтения без замков; `merge` только если снимок действительно изменился (держит diff).
         if session is not None and self._published.get("device_held") is True and not session.device_held:
             self._sync_events()
-        self._tick()
+        # Последний снимок публикует сам потребитель после обработки всей пачки.
+        stopped = self._final_metrics_due
+        if not stopped:
+            self._tick()
         with self._lock:  # снятие очереди и запись `_on_frame` — под одним замком; очередь добавляется в порядке `seq`
             slots = list(self._queue)
             self._queue.clear()
+            if slots:
+                self.output_ready_event.clear()
+                oldest_ns = slots[0][4]
+                self._queue_age_peak_ms = max(self._queue_age_peak_ms, (time.perf_counter_ns() - oldest_ns) / 1e6)
         items: list[dict] = []
         for slot in slots:
             try:
@@ -859,13 +1028,18 @@ class CameraDevicePlugin(ProcessModulePlugin):
                 continue
             with self._stats_lock:  # пара «инкремент + запись поля»: сброс между ними вернул бы счётчик
                 self._frames += 1
+                self._prepared_total += 1
                 self._reg.frames = self._frames
                 frames = self._frames
             self._ctx.publish_metric("frames", frames)
             items.append(item)
+        if stopped:
+            self._final_metrics_due = False
+            self._tick(stopped=True)
         return items
 
     def _drop_frame(self, error: str) -> None:
+        self._capture_error = self._capture_error or "dropped"
         with self._stats_lock:
             self._dropped += 1
             new_reason = error != self._item_error
@@ -898,13 +1072,21 @@ class CameraDevicePlugin(ProcessModulePlugin):
                 return cv2.cvtColor(frame, getattr(cv2, _DEBAYER_CODE[raw.pixel_format]))
             except cv2.error as exc:  # `produce()` ловит только ValueError
                 raise ValueError(f"дебайер {raw.pixel_format} не удался: {exc}") from exc
-        return frame.copy()
+        # RawFrame owns its bytearray after the SDK releases the native buffer.
+        # The NumPy view keeps that storage alive until the last consumer lets go.
+        return frame if isinstance(raw.data, bytearray) else frame.copy()
 
     def _build_item(self, seq: int, ts: float, mono: float, raw: RawFrame, cap_ns: int) -> dict:
-        device = self._session.device if self._session is not None else None
+        item = self._frame_metadata(seq, ts, mono, raw, cap_ns)
         frame = self._frame_array(raw)
-        return {
-            "frame": frame,
+        item["frame"] = frame
+        item["pixel_format"] = "bgr8" if frame.ndim == 3 else raw.pixel_format
+        return item
+
+    def _frame_metadata(self, seq: int, ts: float, mono: float, raw: RawFrame, cap_ns: int) -> dict:
+        """Идентификаторы и время захвата доступны независимо от преобразования пикселей."""
+        device = self._session.device if self._session is not None else None
+        item = {
             "camera_id": self._reg.camera_id,
             "device_id": device.value if device is not None else "",
             "seq_id": seq,
@@ -913,12 +1095,18 @@ class CameraDevicePlugin(ProcessModulePlugin):
             "ts": ts,
             "capture_ns": cap_ns,  # perf_counter_ns момента прихода кадра: ключ сверки (ADR-177)
             "capture_ts": ts,  # wall момента прихода (не новый `time.time()` в `produce()`): для подписи
-            "pixel_format": "bgr8" if frame.ndim == 3 else raw.pixel_format,  # цветные источники уходят как BGR
             "source_format": raw.pixel_format,
             "width": raw.width,
             "height": raw.height,
             "device_frame_num": raw.frame_num,
         }
+        if raw.lost_packets > 0:
+            item["inspection_status"] = "not_inspected"
+            item["lost_packets"] = raw.lost_packets
+        if error := raw.extras.get("frame_counter_error"):
+            item["inspection_status"] = "not_inspected"
+            item["frame_counter_error"] = error
+        return item
 
     # ------------------------------------------------------------------ #
     # Команды
@@ -944,6 +1132,8 @@ class CameraDevicePlugin(ProcessModulePlugin):
                 port,
                 port.sdk,
                 self._identity(),
+                can_open=self._can_open if self._consumers_ready is not None else None,
+                can_capture=self._can_capture if self._consumers_ready is not None else None,
                 workers=self._ctx.worker_manager,
                 worker_prefix=f"{self.name}_{self._reg.camera_id}",
                 session_logger=self._session_logger,
@@ -951,6 +1141,7 @@ class CameraDevicePlugin(ProcessModulePlugin):
                 watchdog_s=self._reg.watchdog_s,
                 on_frame=self._on_frame,
                 on_state=self._on_state,
+                on_armed_refresh=self._sync_events,
                 on_stall=self._on_stall,
                 on_timing=self._on_timing,
                 # политика связи (W2-a1): читается один раз здесь, правка — перезапуск процесса
@@ -973,6 +1164,11 @@ class CameraDevicePlugin(ProcessModulePlugin):
 
     def cmd_take_device(self, data: dict) -> dict:
         """Открыть прибор и начать захват. Отказ — `status: error`, не исключение. `timeout_s` — срок `start`."""
+        if not self._can_open():
+            return {"status": "error", "device_state": self._reg.device_state, "error": "Инспектор ещё не готов"}
+        return self._take_device(data, deferred=False)
+
+    def _take_device(self, data: dict, *, deferred: bool) -> dict:
         try:
             args = TakeDeviceArgs.model_validate(data or {})
         except ValidationError as exc:
@@ -1012,6 +1208,8 @@ class CameraDevicePlugin(ProcessModulePlugin):
         with self._lock:  # до start: отказ открытия не отменяет того, что камера должна работать
             self._fw_armed = True
         t0 = time.monotonic()
+        if deferred:
+            return {"status": "pending" if session.start(deferred=True) else "error", "device_state": session.state}
         ok = session.start(args.timeout_s)
         ms = int((time.monotonic() - t0) * 1000)
         device = session.device
@@ -1069,10 +1267,15 @@ class CameraDevicePlugin(ProcessModulePlugin):
             self._tick_t0 = time.monotonic()
         with self._lock:  # `overwritten` и счётчики потерь пишет `_on_frame` под `self._lock`; очередь не трогаем
             self._overwritten = 0
+            self._pending_peak = len(self._queue)
+            self._queue_age_peak_ms = 0.0
             self._incomplete = self._lost_packets = self._lost_frames = self._trigger_lost = 0  # опорные номера целы
             closed = False
             if self._frame_watch is not None:
-                closed = self._frame_watch.snapshot()["open_miss"]
+                snap = self._frame_watch.snapshot()
+                if snap["misses"]:
+                    self._capture_error = self._capture_error or "trigger_missed"
+                closed = snap["open_miss"]
                 self._frame_watch.reset_counts()
                 self._fw_episode, self._fw_last_miss_ts = 0, None
         if closed:
@@ -1139,7 +1342,7 @@ class CameraDevicePlugin(ProcessModulePlugin):
         session = self._session
         on_device = (
             session is not None
-            and session.state in ("opening", "grabbing")
+            and session.state in ("opening", "armed", "grabbing")
             and any(self._apply_policy(field) in ("live", "restart") for field in applied)
         )
         return {"success": True, "applied": applied, "on_device": on_device}
@@ -1157,6 +1360,8 @@ class CameraDevicePlugin(ProcessModulePlugin):
 
     def _port_or_refusal(self) -> DevicePort | dict:
         """Порт либо ответ-отказ (`dict`): `ValueError` — свой текст, как в `take_device`, прочее — `describe_error`."""
+        if not self._can_open():
+            return {"success": False, "error": "Инспектор ещё не готов"}
         try:
             return self._ensure_port()
         except Exception as exc:  # noqa: BLE001 — контракт 1.8: отказ команды — ответ, исключение наружу не идёт
@@ -1276,6 +1481,8 @@ class CameraDevicePlugin(ProcessModulePlugin):
             return port
         if "software_trigger" not in port.capabilities:
             return {"success": False, "error": "нет capability software_trigger"}
+        if self._consumers_ready is not None and (self._session is None or self._session.state != "grabbing"):
+            return {"success": False, "error": _NOT_GRABBING}
         ok, result = self._call_owner(lambda: self._fire_software_trigger(port))
         self._ctx.log_info(f"CameraDevicePlugin: trigger_software ok={ok}")
         return {"success": True} if ok else {"success": False, "error": result}
@@ -1285,6 +1492,8 @@ class CameraDevicePlugin(ProcessModulePlugin):
 
         Отозвать можно только здесь: по отказу `call` (срок) неизвестно, исполнится ли `execute`.
         """
+        if self._consumers_ready is not None and (not self._can_capture() or self._session.state != "grabbing"):
+            raise PortError("closed", "software_trigger")
         binding = self.software_trigger_binding()
         counted = False
         if self._fw_source == "software":

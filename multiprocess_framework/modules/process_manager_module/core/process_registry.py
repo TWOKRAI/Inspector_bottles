@@ -8,6 +8,7 @@ import math
 import os
 import threading
 import time
+from uuid import uuid4
 from typing import Any, Callable, Dict, List, Optional
 
 from multiprocessing import Event, Process, RawArray
@@ -59,6 +60,7 @@ class ProcessRegistry:
         run_active: Optional[
             Event
         ] = None,  # ``Event`` тут — функция multiprocessing: ``Event | None`` падает при импорте
+        consumers_ready_event: Optional[Event] = None,
     ) -> None:
         self.logger = logger
         # Task 1.1 (ADR-PMM-035): словарь ``stop_budget(shutdown_timeout PM)`` — каждый ребёнок
@@ -123,9 +125,14 @@ class ProcessRegistry:
         # Task 2.7d (ADR-PMM-051): флаг запрета команд плагина «``running`` и нет хода стопа» — пишет ТОЛЬКО PM
         # (``_run_active_sync_locked``), ребёнок читает (обёртка ``run_locked_commands``). Путь ``run_event``.
         self._run_active: Optional[Event] = run_active
+        # H11: разрешение захвата по готовности потребителей. Пишет только PM.
+        self._consumers_ready_event: Optional[Event] = consumers_ready_event
         # Ф3.1 (routing-epoch): поставщик routing_meta для bundle нового ребёнка
         # ({"epoch": N, "incarnations": {...}}). None → пустой meta (совместимость).
         self._routing_meta_fn: Optional[Callable[[], Dict[str, Any]]] = routing_meta_fn
+        self.document_channels: Optional[Callable[[], dict]] = None
+        self._inspection_epochs: dict[str, str] = {}
+        self._issued_sources: set[str] = set()
 
     def add_process(self, process: Process) -> None:
         self.os_processes.append(process)
@@ -378,6 +385,7 @@ class ProcessRegistry:
                 "system_stop_event",
                 "run_event",
                 "run_active",
+                "consumers_ready_event",
             ):
                 custom.pop(key, None)
 
@@ -433,6 +441,24 @@ class ProcessRegistry:
             exit_report_slot = RawArray("q", 3)
             self._exit_reports[name] = exit_report_slot
 
+            # Assign the expected epoch even when the terminal is spawned first.
+            # A replacement source must not inherit the previous stream's authority.
+            app = process_config.get("config") or {}
+            epochs = {}
+            if app.get("drain_source"):
+                if name in self._issued_sources:
+                    self._inspection_epochs[name] = uuid4().hex
+                self._issued_sources.add(name)
+                epochs[name] = self._inspection_epochs.setdefault(name, uuid4().hex)
+            for source in app.get("drain_sources") or ():
+                if source in self._issued_sources:
+                    old = self.get_process_by_name(source)
+                    if old is None or (old.pid is not None and not old.is_alive()):
+                        # The terminal is first in a new spawn wave. Reserve the
+                        # successor now so all its subscribers receive one epoch.
+                        self._issued_sources.discard(source)
+                        self._inspection_epochs[source] = uuid4().hex
+                epochs[source] = self._inspection_epochs.setdefault(source, uuid4().hex)
             process = Process(
                 target=run_process_function,
                 # system_stop_event — отдельным аргументом (inheritance), НЕ в bundle custom.
@@ -450,6 +476,9 @@ class ProcessRegistry:
                     "run_event": self._run_event,
                     # Task 2.7d (ADR-PMM-051): флаг запрета команд плагина — тем же путём.
                     "run_active": self._run_active,
+                    "consumers_ready_event": self._consumers_ready_event,
+                    **({"document_channels": self.document_channels()} if self.document_channels else {}),
+                    **({"inspection_epochs": epochs} if epochs else {}),
                 },
                 name=name,
             )

@@ -75,6 +75,8 @@ PROCESS_COUNTER_SUMS: tuple[str, ...] = (
     "not_inspected_stale_restore",
     "not_inspected_stale_exec",
     "not_inspected_handled",
+    "paused_bypass_items",
+    "plugin_process_failures",
     # gauge: размер data-очереди на тике публикации (ключ статуса DataReceiver); сумма по
     # воркерам совпадает со значением единственного воркера, который его несёт.
     "ipc_queue_depth",

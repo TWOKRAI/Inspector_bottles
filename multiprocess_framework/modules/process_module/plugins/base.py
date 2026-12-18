@@ -173,9 +173,24 @@ class PluginContext:
         self._stats_tags: dict[str, str] | None = {"plugin": plugin_name} if plugin_name else None
 
     @property
+    def process_paused(self) -> bool:
+        """Локальная пауза прикладных воркеров, независимо от режима линии."""
+        return getattr(self.services, "_current_process_status", None) == "paused"
+
+    @property
+    def consumers_ready_event(self) -> Any | None:
+        """Разрешение захвата (H11). Плагин только читает событие PM."""
+        return getattr(self.services, "_consumers_ready_event", None)
+
+    @property
+    def run_event(self) -> Any | None:
+        """Событие работы системы, если процесс управляется PM."""
+        return getattr(self.services, "_run_event", None)
+
+    @property
     def run_requested(self) -> bool | None:
         """Текущая цель ProcessManager. None означает автономный процесс без события запуска."""
-        event = getattr(self.services, "_run_event", None)
+        event = self.run_event
         return bool(event.is_set()) if event is not None else None
 
     def _stamped(self, log_fn: Callable[..., None]) -> Callable[..., None]:
@@ -399,9 +414,18 @@ class PluginContext:
             документ на каждый кадр остановил бы линию. Клиент обязан звать
             это на событии, а не на такте.
         """
+        return self._append_document("append", kind, summary, source, ts, fields)
+
+    def write_confirmed_document(
+        self, kind: str, summary: str = "", /, *, source: str | None = None, ts: float | None = None, **fields: Any
+    ) -> bool:
+        """True only for a journal supporting synchronous confirmation of this record."""
+        return self._append_document("append_confirmed", kind, summary, source, ts, fields)
+
+    def _append_document(self, method, kind, summary, source, ts, fields):
         who = source if source is not None else (self.plugin_name or self.process_name or "")
         sink = getattr(self.services, DOCUMENT_SINK_ATTR, None)
-        append = getattr(sink, "append", None)
+        append = getattr(sink, method, None)
         if not callable(append):
             # C3 (major-10): плоскость не объявлена — законное состояние, но не
             # БЕЗМОЛВНОЕ. Прежде здесь стоял голый `return False`: вердикт
@@ -422,7 +446,8 @@ class PluginContext:
                 "source": who,
                 "summary": str(summary),
             }
-            if append(document):
+            accepted = append(document)
+            if accepted is True or (method == "append" and accepted):
                 return True
             # C3: отказ СТАТУСОМ был так же нем, как отсутствие плоскости.
             # Сток свой отказ считает (`DocumentStore.dropped`), но до C3 этот

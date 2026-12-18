@@ -249,6 +249,7 @@ def test_исключение_из_on_frame_не_останавливает_за
     assert session.state == "grabbing"
     assert session.errors == 0  # не ошибка порта
     session.stop(2.0)
+    assert session.frame_callback_errors == len(rig.frames)
     _await(lambda: session.state == "closed", "state == closed")
     assert _names(port).count("close") == 1
 

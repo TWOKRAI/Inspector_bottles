@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, StrictBool, StrictStr, field_validator, model_validator
 from typing_extensions import Annotated, Self
 
 from multiprocess_framework.modules.data_schema_module import FieldMeta, SchemaBase
@@ -101,6 +101,22 @@ class Process(SchemaBase):
         bool,
         FieldMeta("Флаг защиты от удаления из GUI (например, gui-процесс)"),
     ] = False
+    run_required: Annotated[
+        StrictBool | None,
+        FieldMeta("Участие в готовности к запуску (не задано — обязательный процесс)"),
+    ] = Field(default=None, exclude_if=lambda value: value is None)
+    drain_sources: Annotated[
+        list[StrictStr] | None,
+        FieldMeta("Источники обязательной покадровой инспекции перед STOP"),
+    ] = Field(default=None, exclude_if=lambda value: value is None)
+
+    @field_validator("drain_sources", mode="before")
+    @classmethod
+    def _drain_sources_list(cls, value: Any) -> Any:
+        if not isinstance(value, list):
+            raise ValueError("drain_sources must be a list of source names")
+        return value
+
     category: Annotated[
         str | None,
         FieldMeta("Категория процесса (для фильтрации в UI)"),
@@ -156,6 +172,13 @@ class Process(SchemaBase):
         """
         if not isinstance(data, dict):
             return data
+        metadata_data = data.get("metadata")
+        if isinstance(metadata_data, dict) and "drain_sources" in metadata_data:
+            raise ValueError("use drain_sources or extras.drain_sources, not metadata")
+        extras_data = data.get("extras")
+        if "drain_sources" in data and isinstance(extras_data, dict) and "drain_sources" in extras_data:
+            if data["drain_sources"] != extras_data["drain_sources"]:
+                raise ValueError("conflicting drain_sources and extras.drain_sources")
         # known — сами typed-поля модели (ключи model_fields == ключи YAML, без alias):
         # новое поле добавлять сюда не нужно. Проверяем принадлежность напрямую по
         # model_fields, без аллокации set до раннего return (F4-perf).

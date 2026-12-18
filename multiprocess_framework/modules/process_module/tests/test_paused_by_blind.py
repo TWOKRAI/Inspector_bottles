@@ -100,6 +100,24 @@ def test_design_marker_in_mixed_batch_stays_unmarked_and_neighbour_is_marked() -
     assert out[1].get("paused_by") == "p1"
 
 
+def test_paused_bypass_counter_counts_each_plugin_skip_except_markers() -> None:
+    runner = PluginRunner(validate_ports=False)
+    marker = {"overflow_marker": True, "inspection_status": "not_inspected"}
+    items = [{"frame": 1}, {"frame": 2, "paused_by": "p0"}, marker]
+
+    assert runner.paused_bypass_items == 0
+    runner.call_process(_Plugin("disabled", enabled=False), items)
+    assert runner.paused_bypass_items == 0
+    runner.call_process(_Plugin("p1", PluginState.PAUSED), items)
+    assert runner.paused_bypass_items == 2
+    runner.call_process(_Plugin("p2", PluginState.PAUSED, enabled=False), items)
+    assert runner.paused_bypass_items == 4
+    runner.call_process(_Plugin("running"), items)
+    assert runner.paused_bypass_items == 4
+    assert items[1]["paused_by"] == "p0"
+    assert "paused_by" not in marker
+
+
 # ---------------------------------------------------------------------------
 # F3-F6, F9-F11: перенос метки через работающий плагин
 # ---------------------------------------------------------------------------

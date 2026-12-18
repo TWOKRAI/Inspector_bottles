@@ -234,6 +234,29 @@ def test_gap_record_after_frame_collection_starts_a_new_marker_collection():
     ]
 
 
+def test_stalled_executor_cannot_grow_a_marker_slot_without_limit():
+    from multiprocess_framework.modules.router_module.middleware.not_inspected_marker import GAP_CHUNK
+
+    for lag in (0, 1):
+        chain = queue.Queue(maxsize=4)
+        receiver = _receiver(chain, _Feed([]), overflow="every", lag=lag)
+        count = 2 * GAP_CHUNK + 1
+
+        def feed():
+            for i in range(count):
+                receiver.on_items_ready(_frame_coll(str(i)) if lag else _marker_coll(i))
+
+        t = _start(feed)
+        t.join(DEADLINE_S)
+        assert not t.is_alive()
+        batches = list(chain.queue)
+        assert [len(batch) for batch in batches] == [GAP_CHUNK, GAP_CHUNK, 1]
+        if lag:
+            assert [item["trace_id"] for batch in batches for item in batch] == [str(i) for i in range(count)]
+        else:
+            assert [item["trace_ids"][0] for batch in batches for item in batch] == [f"r{i}a" for i in range(count)]
+
+
 def test_merged_marker_collections_keep_marker_batch_type():
     """Слитая коллекция остаётся ``_MarkerBatch`` (иначе ``_bound_lag`` снова ходит по её содержимому)."""
     chain: queue.Queue = queue.Queue(maxsize=64)
@@ -248,6 +271,31 @@ def test_merged_marker_collections_keep_marker_batch_type():
     assert len(colls) == 1
     assert isinstance(colls[0], _MarkerBatch)
     assert len(colls[0]) == 5
+
+
+def test_marker_batches_and_gap_records_limit_long_trace_ids():
+    from multiprocess_framework.modules.router_module.middleware.not_inspected_marker import (
+        GAP_MAX_BYTES,
+        build_gap,
+        marker_payload_bytes,
+    )
+
+    receiver = _receiver(queue.Queue(maxsize=8), _Feed([]), overflow="every", lag=0)
+    records = [_record(i) for i in range(4)]
+    for i, record in enumerate(records):
+        record["trace_ids"] = [str(i) + "x" * (GAP_MAX_BYTES // 4)] * 2
+        # Distinct text, so both identities occupy wire space.
+        record["trace_ids"][1] += "y"
+        receiver.on_items_ready(_MarkerBatch([record]))
+    batches = list(receiver._chain_queue.queue)
+    assert len(batches) > 1
+    assert all(batch.payload_bytes <= GAP_MAX_BYTES for batch in batches)
+    gaps = build_gap(records)
+    assert len(gaps) > 1
+    assert all(marker_payload_bytes(gap) <= GAP_MAX_BYTES for gap in gaps)
+    assert [tid for gap in gaps for tid in gap["trace_ids"]] == [
+        tid for record in records for tid in record["trace_ids"]
+    ]
 
 
 # --------------------------------------------------------------------------------------------

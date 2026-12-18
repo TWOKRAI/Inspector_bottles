@@ -1,0 +1,1852 @@
+{
+  "percentiles_ms": [
+    50,
+    95,
+    99,
+    100
+  ],
+  "notes": "Synthetic Windows 4x40. Repeated hold-first was transcribed from the first console result before hold1-1-0 reused that output filename. See markdown for revisions and failed runs.",
+  "runs": {
+    "factor_s0a": {
+      "backend": "sqlite",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        461,
+        461,
+        461,
+        461
+      ],
+      "sample": 1604,
+      "fps": 159.95,
+      "payload_mib_s": 711.71,
+      "cpu_cores": 1.178,
+      "sum_rss_mib": 1941,
+      "stop_ms": 1066.7,
+      "submit": [
+        18.555,
+        53.027,
+        78.446,
+        168.014
+      ],
+      "commit": [
+        18.52,
+        52.992,
+        78.37,
+        167.933
+      ],
+      "durable": [
+        26.599,
+        62.236,
+        109.846,
+        177.574
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.68,
+        2.824,
+        3.735,
+        9.915
+      ],
+      "ipc": [
+        3.171,
+        32.14,
+        80.135,
+        151.361
+      ],
+      "pixels": [
+        1.008,
+        2.047,
+        2.615,
+        3.122
+      ],
+      "decision": [
+        4.565,
+        48.27,
+        64.541,
+        168.562
+      ],
+      "total": [
+        16.681,
+        58.822,
+        106.145,
+        178.175
+      ],
+      "documents": 920,
+      "group_commit": false,
+      "buffered": false,
+      "idle_reader": false
+    },
+    "factor_s1a": {
+      "backend": "sqlite",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        461,
+        461,
+        461,
+        461
+      ],
+      "sample": 1608,
+      "fps": 159.95,
+      "payload_mib_s": 711.7,
+      "cpu_cores": 1.826,
+      "sum_rss_mib": 1952,
+      "stop_ms": 1080,
+      "submit": [
+        0.081,
+        0.168,
+        0.24,
+        0.503
+      ],
+      "commit": [
+        21.175,
+        53.708,
+        63.514,
+        100.851
+      ],
+      "durable": [
+        30.517,
+        64.628,
+        86.628,
+        114.148
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.957,
+        4.919,
+        6.538,
+        17.784
+      ],
+      "ipc": [
+        3.096,
+        6.926,
+        8.578,
+        16.365
+      ],
+      "pixels": [
+        1.493,
+        3.534,
+        4.673,
+        6.039
+      ],
+      "decision": [
+        0.257,
+        1.139,
+        1.866,
+        4.231
+      ],
+      "total": [
+        7.064,
+        15.547,
+        19.014,
+        35.087
+      ],
+      "documents": 920,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "factor_p0a": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        457,
+        457,
+        457,
+        457
+      ],
+      "sample": 1604,
+      "fps": 159.93,
+      "payload_mib_s": 711.62,
+      "cpu_cores": 1.245,
+      "sum_rss_mib": 2033,
+      "stop_ms": 1012.4,
+      "submit": [
+        6.811,
+        10.856,
+        12.346,
+        15.888
+      ],
+      "commit": [
+        6.776,
+        10.81,
+        12.311,
+        15.619
+      ],
+      "durable": [
+        11.882,
+        16.575,
+        19.146,
+        25.269
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.761,
+        3.091,
+        3.613,
+        8.536
+      ],
+      "ipc": [
+        2.382,
+        3.591,
+        4.107,
+        5.088
+      ],
+      "pixels": [
+        1.008,
+        1.744,
+        2.213,
+        4.207
+      ],
+      "decision": [
+        3.063,
+        10.557,
+        12.098,
+        17.008
+      ],
+      "total": [
+        8.282,
+        15.932,
+        18.174,
+        26.605
+      ],
+      "documents": 912,
+      "group_commit": false,
+      "buffered": false,
+      "idle_reader": false
+    },
+    "factor_p1a": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        462,
+        462,
+        462,
+        462
+      ],
+      "sample": 1604,
+      "fps": 159.88,
+      "payload_mib_s": 711.36,
+      "cpu_cores": 1.187,
+      "sum_rss_mib": 2025,
+      "stop_ms": 1121.4,
+      "submit": [
+        0.075,
+        0.145,
+        0.28,
+        0.408
+      ],
+      "commit": [
+        6.076,
+        10.14,
+        12.208,
+        15.641
+      ],
+      "durable": [
+        12.335,
+        18.496,
+        23.218,
+        40.291
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.769,
+        3.025,
+        3.39,
+        5.405
+      ],
+      "ipc": [
+        2.479,
+        3.93,
+        5.625,
+        27.57
+      ],
+      "pixels": [
+        1.111,
+        2.568,
+        3.185,
+        4.016
+      ],
+      "decision": [
+        0.181,
+        1.138,
+        1.509,
+        2.108
+      ],
+      "total": [
+        5.929,
+        8.927,
+        11.131,
+        32.501
+      ],
+      "documents": 924,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "factor_p1b": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        458,
+        458,
+        458,
+        458
+      ],
+      "sample": 1604,
+      "fps": 159.89,
+      "payload_mib_s": 711.44,
+      "cpu_cores": 1.174,
+      "sum_rss_mib": 2034,
+      "stop_ms": 1068,
+      "submit": [
+        0.055,
+        0.084,
+        0.118,
+        0.427
+      ],
+      "commit": [
+        6.314,
+        10.318,
+        12.095,
+        14.07
+      ],
+      "durable": [
+        11.852,
+        16.716,
+        19.206,
+        25.049
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.983,
+        3.52,
+        3.841,
+        6.576
+      ],
+      "ipc": [
+        2.421,
+        3.727,
+        4.439,
+        5.408
+      ],
+      "pixels": [
+        0.993,
+        1.871,
+        2.513,
+        4.551
+      ],
+      "decision": [
+        0.14,
+        0.757,
+        1.015,
+        2.301
+      ],
+      "total": [
+        5.666,
+        8.744,
+        10.078,
+        12.727
+      ],
+      "documents": 916,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "factor_p0b": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        457,
+        457,
+        457,
+        457
+      ],
+      "sample": 1604,
+      "fps": 159.93,
+      "payload_mib_s": 711.58,
+      "cpu_cores": 1.131,
+      "sum_rss_mib": 2039,
+      "stop_ms": 1063.1,
+      "submit": [
+        5.54,
+        9.324,
+        11.604,
+        14.069
+      ],
+      "commit": [
+        5.509,
+        9.273,
+        11.558,
+        13.988
+      ],
+      "durable": [
+        10.677,
+        15.197,
+        18.329,
+        20.881
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.835,
+        2.428,
+        2.631,
+        4.863
+      ],
+      "ipc": [
+        2.269,
+        3.079,
+        3.457,
+        4.009
+      ],
+      "pixels": [
+        0.85,
+        1.47,
+        1.796,
+        2.276
+      ],
+      "decision": [
+        2.896,
+        8.525,
+        10.778,
+        14.541
+      ],
+      "total": [
+        7.469,
+        14.326,
+        17.183,
+        21.386
+      ],
+      "documents": 912,
+      "group_commit": false,
+      "buffered": false,
+      "idle_reader": false
+    },
+    "factor_s1b": {
+      "backend": "sqlite",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        457,
+        457,
+        457,
+        456
+      ],
+      "sample": 1604,
+      "fps": 159.88,
+      "payload_mib_s": 711.38,
+      "cpu_cores": 1.193,
+      "sum_rss_mib": 1953,
+      "stop_ms": 1062.7,
+      "submit": [
+        0.058,
+        0.088,
+        0.117,
+        0.251
+      ],
+      "commit": [
+        14.307,
+        50.88,
+        53.991,
+        75.887
+      ],
+      "durable": [
+        20.788,
+        56.561,
+        59.374,
+        83.498
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.608,
+        2.686,
+        3.131,
+        6.244
+      ],
+      "ipc": [
+        2.343,
+        3.564,
+        4.152,
+        9.332
+      ],
+      "pixels": [
+        0.962,
+        1.833,
+        2.279,
+        2.866
+      ],
+      "decision": [
+        0.194,
+        0.742,
+        0.948,
+        2.474
+      ],
+      "total": [
+        5.288,
+        7.775,
+        9.446,
+        15.25
+      ],
+      "documents": 912,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "factor_s0b": {
+      "backend": "sqlite",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        469,
+        469,
+        469,
+        469
+      ],
+      "sample": 1604,
+      "fps": 159.95,
+      "payload_mib_s": 711.69,
+      "cpu_cores": 1.184,
+      "sum_rss_mib": 1948,
+      "stop_ms": 1055,
+      "submit": [
+        14.165,
+        49.222,
+        53.928,
+        100.937
+      ],
+      "commit": [
+        14.126,
+        49.175,
+        53.873,
+        100.901
+      ],
+      "durable": [
+        20.46,
+        55.393,
+        59.055,
+        106.043
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.802,
+        3.065,
+        3.594,
+        9.304
+      ],
+      "ipc": [
+        2.786,
+        21.513,
+        31.548,
+        79.754
+      ],
+      "pixels": [
+        0.961,
+        2.307,
+        2.986,
+        5.201
+      ],
+      "decision": [
+        4.136,
+        42.189,
+        52.869,
+        101.185
+      ],
+      "total": [
+        13.395,
+        48.259,
+        58.497,
+        106.306
+      ],
+      "documents": 936,
+      "group_commit": false,
+      "buffered": false,
+      "idle_reader": false
+    },
+    "scale4new": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        449,
+        449,
+        449,
+        449
+      ],
+      "sample": 1604,
+      "fps": 159.92,
+      "payload_mib_s": 711.54,
+      "cpu_cores": 1.083,
+      "sum_rss_mib": 2031,
+      "stop_ms": 1010.3,
+      "submit": [
+        0.069,
+        0.103,
+        0.127,
+        0.218
+      ],
+      "commit": [
+        6.307,
+        11.173,
+        13.033,
+        16.339
+      ],
+      "durable": [
+        12.125,
+        18.909,
+        23.928,
+        31.368
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.358,
+        2.222,
+        3.626,
+        12.576
+      ],
+      "ipc": [
+        2.638,
+        4.083,
+        6.262,
+        18.011
+      ],
+      "pixels": [
+        1.135,
+        2.058,
+        2.695,
+        4.202
+      ],
+      "decision": [
+        0.233,
+        0.876,
+        1.067,
+        9.157
+      ],
+      "total": [
+        5.466,
+        8.549,
+        12.01,
+        23.531
+      ],
+      "documents": 896,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "scale8p": {
+      "backend": "postgresql",
+      "streams": 8,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        449,
+        449,
+        449,
+        449,
+        449,
+        449,
+        449,
+        449
+      ],
+      "sample": 3208,
+      "fps": 319.53,
+      "payload_mib_s": 1421.75,
+      "cpu_cores": 4.411,
+      "sum_rss_mib": 3440,
+      "stop_ms": 1092.7,
+      "submit": [
+        0.092,
+        0.19,
+        0.232,
+        0.527
+      ],
+      "commit": [
+        11.4,
+        41.4,
+        52.703,
+        64.21
+      ],
+      "durable": [
+        21.802,
+        59.721,
+        72.666,
+        84.371
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        3.25,
+        6.532,
+        8.97,
+        19.64
+      ],
+      "ipc": [
+        4.311,
+        8.202,
+        10.55,
+        20.918
+      ],
+      "pixels": [
+        1.901,
+        4.148,
+        4.905,
+        11.801
+      ],
+      "decision": [
+        0.352,
+        1.587,
+        2.328,
+        6.256
+      ],
+      "total": [
+        9.763,
+        18.599,
+        21.348,
+        37.911
+      ],
+      "documents": 1792,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "pg_two": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        455,
+        455,
+        455,
+        455
+      ],
+      "sample": 1607,
+      "fps": 160.17,
+      "payload_mib_s": 712.65,
+      "cpu_cores": 1.634,
+      "sum_rss_mib": 2029,
+      "stop_ms": 1055,
+      "submit": [
+        0.086,
+        0.137,
+        0.225,
+        0.36
+      ],
+      "commit": [
+        5.883,
+        10.719,
+        19.536,
+        68.45
+      ],
+      "durable": [
+        13.587,
+        24.531,
+        37.911,
+        83.438
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.999,
+        4.369,
+        5.319,
+        11.34
+      ],
+      "ipc": [
+        3.442,
+        5.816,
+        7.428,
+        13.25
+      ],
+      "pixels": [
+        1.756,
+        2.936,
+        3.894,
+        5.492
+      ],
+      "decision": [
+        0.291,
+        1.148,
+        1.945,
+        3.529
+      ],
+      "total": [
+        7.63,
+        13.331,
+        17.34,
+        24.512
+      ],
+      "documents": 908,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "pg_lock": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        451,
+        451,
+        451,
+        451
+      ],
+      "sample": 1616,
+      "fps": 160.09,
+      "payload_mib_s": 712.33,
+      "cpu_cores": 1.464,
+      "sum_rss_mib": 2037,
+      "stop_ms": 1170.3,
+      "submit": [
+        0.073,
+        0.177,
+        0.237,
+        0.501
+      ],
+      "commit": [
+        5.124,
+        16.379,
+        19.554,
+        630.783
+      ],
+      "durable": [
+        11.807,
+        279.021,
+        573.968,
+        637.883
+      ],
+      "lock_ms": 617,
+      "prepare": [
+        2.278,
+        4.815,
+        5.519,
+        18.242
+      ],
+      "ipc": [
+        2.815,
+        6.356,
+        7.388,
+        14.372
+      ],
+      "pixels": [
+        1.279,
+        3.228,
+        4.03,
+        5.042
+      ],
+      "decision": [
+        0.259,
+        1.437,
+        1.926,
+        7.088
+      ],
+      "total": [
+        6.533,
+        14.701,
+        16.495,
+        25.514
+      ],
+      "documents": 900,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "pg_final": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        464,
+        464,
+        464,
+        464
+      ],
+      "sample": 1608,
+      "fps": 160.05,
+      "payload_mib_s": 712.12,
+      "cpu_cores": 2.137,
+      "sum_rss_mib": 2039,
+      "stop_ms": 965.2,
+      "submit": [
+        0.103,
+        0.234,
+        0.301,
+        0.492
+      ],
+      "commit": [
+        8.386,
+        23.526,
+        29.471,
+        31.557
+      ],
+      "durable": [
+        17.667,
+        41.377,
+        48.185,
+        58.202
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        2.719,
+        5.71,
+        10.587,
+        32.669
+      ],
+      "ipc": [
+        3.948,
+        8.188,
+        13.351,
+        26.137
+      ],
+      "pixels": [
+        2.232,
+        4.516,
+        5.638,
+        10.316
+      ],
+      "decision": [
+        0.278,
+        1.863,
+        2.213,
+        5.158
+      ],
+      "total": [
+        9.517,
+        18.246,
+        29.346,
+        49.753
+      ],
+      "documents": 928,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "pg_verified_lock": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        466,
+        466,
+        466,
+        465
+      ],
+      "sample": 1608,
+      "fps": 159.69,
+      "payload_mib_s": 710.52,
+      "cpu_cores": 1.635,
+      "sum_rss_mib": 2035,
+      "stop_ms": 1010.1,
+      "submit": [
+        0.085,
+        0.18,
+        0.255,
+        0.486
+      ],
+      "commit": [
+        8.562,
+        24.294,
+        30.164,
+        617.858
+      ],
+      "durable": [
+        16.263,
+        264.115,
+        555.288,
+        630.439
+      ],
+      "lock_ms": 617,
+      "prepare": [
+        2.338,
+        4.931,
+        5.637,
+        11.037
+      ],
+      "ipc": [
+        3.167,
+        6.682,
+        7.578,
+        10.447
+      ],
+      "pixels": [
+        1.662,
+        4.038,
+        5.108,
+        6.266
+      ],
+      "decision": [
+        0.249,
+        1.574,
+        1.931,
+        2.522
+      ],
+      "total": [
+        7.395,
+        15.648,
+        17.948,
+        19.689
+      ],
+      "documents": 931,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "pg_prod": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        455,
+        455,
+        455,
+        455
+      ],
+      "sample": 1600,
+      "fps": 159.63,
+      "payload_mib_s": 710.28,
+      "cpu_cores": 0.982,
+      "sum_rss_mib": 2025,
+      "stop_ms": 1071.4,
+      "submit": [
+        0.063,
+        0.101,
+        0.126,
+        0.271
+      ],
+      "commit": [
+        6.095,
+        11.14,
+        13.852,
+        17.189
+      ],
+      "durable": [
+        11.688,
+        19.069,
+        22.908,
+        33.404
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.41,
+        2.577,
+        3.226,
+        7.974
+      ],
+      "ipc": [
+        2.536,
+        4.07,
+        5.662,
+        12.335
+      ],
+      "pixels": [
+        1.074,
+        2.345,
+        2.976,
+        3.328
+      ],
+      "decision": [
+        0.243,
+        0.876,
+        1.15,
+        1.609
+      ],
+      "total": [
+        5.5,
+        8.485,
+        11.376,
+        18.324
+      ],
+      "documents": 908,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "pg_prod_lock": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        464,
+        464,
+        464,
+        464
+      ],
+      "sample": 1612,
+      "fps": 160.03,
+      "payload_mib_s": 712.05,
+      "cpu_cores": 1.905,
+      "sum_rss_mib": 2043,
+      "stop_ms": 900.2,
+      "submit": [
+        0.087,
+        0.195,
+        0.228,
+        0.26
+      ],
+      "commit": [
+        9.503,
+        26.529,
+        34.641,
+        630.671
+      ],
+      "durable": [
+        17.56,
+        245.531,
+        553.166,
+        637.18
+      ],
+      "lock_ms": 617,
+      "prepare": [
+        2.251,
+        5.133,
+        6.055,
+        9.332
+      ],
+      "ipc": [
+        3.322,
+        7.555,
+        9.088,
+        15.215
+      ],
+      "pixels": [
+        1.659,
+        4.051,
+        4.918,
+        6.238
+      ],
+      "decision": [
+        0.234,
+        1.583,
+        2.103,
+        4.748
+      ],
+      "total": [
+        7.542,
+        17.394,
+        19.404,
+        29.68
+      ],
+      "documents": 928,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "pg_quiet": {
+      "backend": "postgresql",
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        456,
+        456,
+        456,
+        456
+      ],
+      "sample": 1604,
+      "fps": 159.95,
+      "payload_mib_s": 711.7,
+      "cpu_cores": 1.016,
+      "sum_rss_mib": 2044,
+      "stop_ms": 955.1,
+      "submit": [
+        0.067,
+        0.098,
+        0.114,
+        0.639
+      ],
+      "commit": [
+        5.576,
+        10.48,
+        13.1,
+        18.616
+      ],
+      "durable": [
+        11.766,
+        18.431,
+        21.167,
+        30.511
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.74,
+        2.681,
+        3.679,
+        4.819
+      ],
+      "ipc": [
+        2.474,
+        3.555,
+        4.187,
+        7.325
+      ],
+      "pixels": [
+        1.07,
+        1.911,
+        2.342,
+        4.207
+      ],
+      "decision": [
+        0.125,
+        0.872,
+        1.033,
+        1.815
+      ],
+      "total": [
+        5.5,
+        8.239,
+        9.478,
+        12.236
+      ],
+      "documents": 912,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "perf0-0-0": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        449,
+        449,
+        449,
+        449
+      ],
+      "sample": 1604,
+      "fps": 159.92,
+      "payload_mib_s": 711.58,
+      "cpu_cores": 1.232,
+      "sum_rss_mib": 1947,
+      "stop_ms": 995.1,
+      "submit": [
+        14.526,
+        51.844,
+        57.479,
+        87.692
+      ],
+      "commit": [
+        14.478,
+        51.808,
+        57.419,
+        87.65
+      ],
+      "durable": [
+        21.181,
+        57.056,
+        65.453,
+        94.394
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.806,
+        2.724,
+        4.484,
+        10.045
+      ],
+      "ipc": [
+        2.398,
+        24.209,
+        33.688,
+        67.053
+      ],
+      "pixels": [
+        0.817,
+        1.451,
+        1.922,
+        5.143
+      ],
+      "decision": [
+        4.267,
+        44.268,
+        54.411,
+        87.924
+      ],
+      "total": [
+        13.184,
+        50.459,
+        60.396,
+        94.635
+      ],
+      "documents": 896,
+      "group_commit": false,
+      "buffered": false,
+      "idle_reader": false
+    },
+    "perf1-0-0": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        451,
+        451,
+        451,
+        451
+      ],
+      "sample": 1604,
+      "fps": 159.93,
+      "payload_mib_s": 711.59,
+      "cpu_cores": 1.444,
+      "sum_rss_mib": 1936,
+      "stop_ms": 1162.0,
+      "submit": [
+        0.061,
+        0.1,
+        0.128,
+        0.352
+      ],
+      "commit": [
+        13.555,
+        53.006,
+        188.912,
+        525.403
+      ],
+      "durable": [
+        26.425,
+        486.923,
+        676.0,
+        771.429
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        1.681,
+        2.732,
+        3.146,
+        13.132
+      ],
+      "ipc": [
+        2.518,
+        3.859,
+        5.02,
+        7.813
+      ],
+      "pixels": [
+        1.047,
+        1.955,
+        2.522,
+        3.883
+      ],
+      "decision": [
+        0.237,
+        0.807,
+        0.994,
+        1.724
+      ],
+      "total": [
+        5.594,
+        8.372,
+        9.291,
+        16.422
+      ],
+      "documents": 900,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "perf1-0-617": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        462,
+        462,
+        462,
+        462
+      ],
+      "sample": 1612,
+      "fps": 160.08,
+      "payload_mib_s": 712.25,
+      "cpu_cores": 2.164,
+      "sum_rss_mib": 1950,
+      "stop_ms": 1064.8,
+      "submit": [
+        0.085,
+        0.196,
+        0.247,
+        0.567
+      ],
+      "commit": [
+        18.515,
+        56.251,
+        106.526,
+        1109.355
+      ],
+      "durable": [
+        38.826,
+        645.886,
+        1009.532,
+        1124.201
+      ],
+      "lock_ms": 617,
+      "prepare": [
+        2.277,
+        5.135,
+        6.878,
+        18.857
+      ],
+      "ipc": [
+        3.425,
+        7.887,
+        14.14,
+        41.507
+      ],
+      "pixels": [
+        1.778,
+        4.205,
+        5.338,
+        14.555
+      ],
+      "decision": [
+        0.222,
+        1.492,
+        1.854,
+        2.952
+      ],
+      "total": [
+        7.805,
+        17.52,
+        23.161,
+        51.777
+      ],
+      "documents": 924,
+      "group_commit": false,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "perf1-1-0": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        462,
+        462,
+        462,
+        462
+      ],
+      "sample": 1639,
+      "fps": 159.92,
+      "payload_mib_s": 711.55,
+      "cpu_cores": 2.313,
+      "sum_rss_mib": 1950,
+      "stop_ms": 1199.4,
+      "submit": [
+        0.097,
+        0.218,
+        0.339,
+        0.781
+      ],
+      "commit": [
+        29.919,
+        42.016,
+        51.921,
+        61.659
+      ],
+      "durable": [
+        40.611,
+        65.155,
+        88.153,
+        115.408
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        2.785,
+        8.067,
+        22.753,
+        64.6
+      ],
+      "ipc": [
+        3.824,
+        15.049,
+        41.278,
+        58.873
+      ],
+      "pixels": [
+        2.058,
+        4.333,
+        5.359,
+        7.998
+      ],
+      "decision": [
+        0.412,
+        1.558,
+        3.655,
+        20.785
+      ],
+      "total": [
+        9.311,
+        28.409,
+        57.452,
+        78.486
+      ],
+      "documents": 924,
+      "group_commit": true,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "reusable1": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        450,
+        450,
+        450,
+        450
+      ],
+      "sample": 1608,
+      "fps": 160.05,
+      "payload_mib_s": 712.13,
+      "cpu_cores": 1.249,
+      "sum_rss_mib": 1953,
+      "stop_ms": 1068.8,
+      "submit": [
+        0.053,
+        0.081,
+        0.123,
+        0.267
+      ],
+      "commit": [
+        25.961,
+        36.678,
+        41.243,
+        686.16
+      ],
+      "durable": [
+        33.796,
+        358.279,
+        634.131,
+        691.586
+      ],
+      "lock_ms": 617,
+      "prepare": [
+        1.77,
+        3.064,
+        3.898,
+        14.248
+      ],
+      "ipc": [
+        2.45,
+        4.223,
+        4.795,
+        5.879
+      ],
+      "pixels": [
+        1.006,
+        2.133,
+        2.759,
+        3.147
+      ],
+      "decision": [
+        0.129,
+        0.593,
+        0.709,
+        1.057
+      ],
+      "total": [
+        5.656,
+        8.428,
+        9.75,
+        16.301
+      ],
+      "documents": 900,
+      "group_commit": true,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "hold1-1-0": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        472,
+        472,
+        472,
+        472
+      ],
+      "sample": 1624,
+      "fps": 159.87,
+      "payload_mib_s": 711.33,
+      "cpu_cores": 2.006,
+      "sum_rss_mib": 1951,
+      "stop_ms": 1034.6,
+      "submit": [
+        0.093,
+        0.223,
+        0.314,
+        0.476
+      ],
+      "commit": [
+        4.146,
+        10.829,
+        13.343,
+        20.97
+      ],
+      "durable": [
+        14.386,
+        28.576,
+        35.567,
+        62.009
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        2.748,
+        6.389,
+        9.084,
+        27.657
+      ],
+      "ipc": [
+        3.842,
+        8.156,
+        11.528,
+        31.945
+      ],
+      "pixels": [
+        2.066,
+        4.516,
+        5.936,
+        19.908
+      ],
+      "decision": [
+        0.286,
+        1.605,
+        2.417,
+        15.75
+      ],
+      "total": [
+        9.367,
+        18.926,
+        24.13,
+        63.036
+      ],
+      "documents": 944,
+      "group_commit": true,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "hold1-1-617": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        459,
+        459,
+        459,
+        459
+      ],
+      "sample": 1612,
+      "fps": 160.18,
+      "payload_mib_s": 712.72,
+      "cpu_cores": 1.705,
+      "sum_rss_mib": 1956,
+      "stop_ms": 960.4,
+      "submit": [
+        0.087,
+        0.206,
+        0.263,
+        0.622
+      ],
+      "commit": [
+        4.719,
+        10.468,
+        12.746,
+        676.255
+      ],
+      "durable": [
+        12.797,
+        277.993,
+        602.474,
+        683.165
+      ],
+      "lock_ms": 617,
+      "prepare": [
+        2.351,
+        5.156,
+        8.066,
+        17.308
+      ],
+      "ipc": [
+        3.32,
+        7.348,
+        9.598,
+        50.602
+      ],
+      "pixels": [
+        1.702,
+        3.921,
+        4.899,
+        12.986
+      ],
+      "decision": [
+        0.299,
+        1.341,
+        1.758,
+        4.193
+      ],
+      "total": [
+        7.72,
+        17.241,
+        23.289,
+        66.291
+      ],
+      "documents": 916,
+      "group_commit": true,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "stable_lock": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        468,
+        468,
+        468,
+        468
+      ],
+      "sample": 1608,
+      "fps": 159.72,
+      "payload_mib_s": 710.67,
+      "cpu_cores": 1.656,
+      "sum_rss_mib": 1951,
+      "stop_ms": 918.8,
+      "submit": [
+        0.08,
+        0.183,
+        0.306,
+        0.553
+      ],
+      "commit": [
+        3.944,
+        9.889,
+        18.14,
+        663.085
+      ],
+      "durable": [
+        12.691,
+        223.282,
+        579.767,
+        668.728
+      ],
+      "lock_ms": 617,
+      "prepare": [
+        2.61,
+        5.637,
+        8.573,
+        21.565
+      ],
+      "ipc": [
+        3.723,
+        7.681,
+        10.377,
+        32.622
+      ],
+      "pixels": [
+        1.75,
+        3.903,
+        4.925,
+        6.702
+      ],
+      "decision": [
+        0.266,
+        1.32,
+        1.702,
+        2.465
+      ],
+      "total": [
+        8.409,
+        17.197,
+        20.453,
+        44.763
+      ],
+      "documents": 936,
+      "group_commit": true,
+      "buffered": true,
+      "idle_reader": false
+    },
+    "hold-first": {
+      "streams": 4,
+      "target": 40,
+      "reject_every": 2,
+      "verified": [
+        462,
+        462,
+        462,
+        462
+      ],
+      "sample": 1608,
+      "fps": 159.91,
+      "payload_mib_s": 711.5,
+      "cpu_cores": 1.849,
+      "sum_rss_mib": 1954,
+      "stop_ms": 1153.2,
+      "submit": [
+        0.088,
+        0.169,
+        0.221,
+        1.827
+      ],
+      "commit": [
+        4.509,
+        9.332,
+        15.469,
+        24.209
+      ],
+      "durable": [
+        12.498,
+        26.726,
+        85.021,
+        134.041
+      ],
+      "lock_ms": 0,
+      "prepare": [
+        2.405,
+        5.183,
+        21.982,
+        98.044
+      ],
+      "ipc": [
+        3.314,
+        8.057,
+        35.074,
+        115.197
+      ],
+      "pixels": [
+        1.655,
+        3.556,
+        4.576,
+        17.427
+      ],
+      "decision": [
+        0.377,
+        1.139,
+        1.718,
+        3.4
+      ],
+      "total": [
+        7.788,
+        18.036,
+        78.291,
+        130.375
+      ],
+      "documents": 924,
+      "group_commit": true,
+      "buffered": true,
+      "idle_reader": false
+    }
+  }
+}

@@ -31,6 +31,7 @@ from Services.camera_device.interface import (
     RawFrame,
     select_device,
 )
+from Services.camera_device.ownership import DeviceClaim
 from Services.hikvision_camera.sdk import bindings as _bindings
 from Services.hikvision_camera.sdk.bindings import EXCEPTION_CALLBACK, MvCamera
 from Services.hikvision_camera.sdk.constants import MV_GIGE_DEVICE, MV_USB_DEVICE, PixelType
@@ -220,11 +221,55 @@ class MvsSdk:
             for e in entries
         ]
 
+    def enum_device_info(self) -> list[dict[str, Any]]:
+        """One SDK enumeration with the presentation fields of the legacy camera_service API."""
+        dev_list, entries = _enumerate(self._cam_cls, "enum_devices")
+        result = []
+        for index, entry in enumerate(entries):
+            info = entry.info
+            if info.nTLayerType == MV_GIGE_DEVICE:
+                device_type, serial = "GigE", entry.ip
+                fields = info.SpecialInfo.stGigEInfo
+            elif info.nTLayerType == MV_USB_DEVICE:
+                device_type, serial = "USB", entry.serial
+                fields = info.SpecialInfo.stUsb3VInfo
+            else:
+                device_type, serial, fields = "Unknown", "", None
+            user = bytes(fields.chUserDefinedName).split(b"\0", 1)[0].decode("gbk", errors="replace") if fields else ""
+            model = bytes(fields.chModelName).split(b"\0", 1)[0].decode("gbk", errors="replace") if fields else ""
+            result.append(
+                {
+                    "index": index,
+                    "device_type": device_type,
+                    "model_name": model,
+                    "user_name": user,
+                    "serial": serial,
+                    "serial_number": entry.serial,
+                    "display_name": (
+                        f"[{index}] {device_type}: {user} {model} ({serial})" if fields else f"[{index}] Unknown"
+                    ),
+                    "source": "hikvision",
+                }
+            )
+        del dev_list  # entries reference the enumeration buffers until the copy is complete
+        return result
+
 
 class MvsPort:
     """`DevicePort` над одним `MvCamera`. Состояния: `closed -> opened -> grabbing -> opened -> closed`."""
 
-    def __init__(self, cam_cls: Any = MvCamera, available: Callable[[], bool] | None = None) -> None:
+    def __init__(
+        self,
+        cam_cls: Any = MvCamera,
+        available: Callable[[], bool] | None = None,
+        *,
+        image_nodes: int = 0,
+        claim: DeviceClaim | None = None,
+    ) -> None:
+        if not 0 <= image_nodes <= 64:
+            raise ValueError("image_nodes must be in [0, 64]")
+        self._image_nodes = image_nodes
+        self._claim = claim or (DeviceClaim() if cam_cls is MvCamera else None)
         self._cam_cls = cam_cls
         self.sdk = MvsSdk(cam_cls, available)
         self.capabilities: frozenset[str] = CAPABILITIES
@@ -275,6 +320,18 @@ class MvsPort:
             raise PortError("other", "open")
         dev_list, entries = _enumerate(self._cam_cls, "open")
         entry, info = self._select(ident, entries)  # отказ выбора — до `CreateHandle`
+        if self._claim is not None:
+            self._claim.acquire(info)
+        try:
+            self._open_selected(entry, info)
+        except BaseException:
+            if self._claim is not None:
+                self._claim.release()
+            raise
+        finally:
+            del dev_list  # удерживаем память перечисления на время создания handle
+
+    def _open_selected(self, entry: _Entry, info: DeviceInfo) -> None:
         cam = self._cam_cls()
         rc = cam.MV_CC_CreateHandle(entry.info)
         if rc != 0:
@@ -287,7 +344,6 @@ class MvsPort:
                 raise _err(rc, "open")
             self._cam = cam
             self._state = "opened"
-            del dev_list  # структуры больше не нужны: handle создан
             if "exception_cb" in self.capabilities:
                 callback = EXCEPTION_CALLBACK(self._on_exception)
                 rc = cam.MV_CC_RegisterExceptionCallBack(callback, None)
@@ -412,6 +468,10 @@ class MvsPort:
         self._require_opened("start_grabbing")
         if self._state == "grabbing":
             return
+        if self._image_nodes:
+            rc = self._cam.MV_CC_SetImageNodeNum(self._image_nodes)
+            if rc != 0:
+                raise _err(rc, "set_image_node_num")
         rc = self._cam.MV_CC_StartGrabbing()
         if rc != 0:
             raise _err(rc, "start_grabbing")
@@ -436,10 +496,12 @@ class MvsPort:
             )
             pixels = width * height
             size = pixels * bpp if bpp else frame_len
-            if size <= 0 or frame_len < size:
+            if size <= 0 or frame_len < size or not out.pBufAddr:
                 raise PortError("other", "get_frame")
-            # Копия до освобождения буфера; хвост дополнения кадра (frame_len > h*w*bpp) отрезается.
-            data = bytearray(ctypes.string_at(out.pBufAddr, size))
+            # Представление живёт только до FreeImageBuffer. Копируем сразу в свой bytearray
+            # без промежуточного bytes и без хвоста дополнения кадра.
+            address = ctypes.addressof(out.pBufAddr.contents)
+            data = bytearray((ctypes.c_ubyte * size).from_address(address))
             frame_num = int(info.nFrameNum)
             lost_packets = int(info.nLostPacket)
             # 0 -> None (ГИПОТЕЗА по поведению MVS, по документации SDK не проверена): без chunk-данных индекс 0 на
@@ -460,32 +522,58 @@ class MvsPort:
             trigger_index=trigger_index,
         )
 
-    def stop_grabbing(self) -> None:
+    def stop_grabbing_checked(self) -> None:
+        """Перевести порт в opened только после подтверждения SDK."""
         if self._state != "grabbing":
             return
-        rc = self._cam.MV_CC_StopGrabbing()
+        try:
+            rc = self._cam.MV_CC_StopGrabbing()
+        except Exception as exc:  # noqa: BLE001 — ошибка вызова SDK, состояние захвата неизвестно
+            raise PortError("other", "stop_grabbing") from exc
         if rc != 0:
-            logger.warning("StopGrabbing rc=0x%08X", int(rc) & 0xFFFFFFFF)
+            raise _err(rc, "stop_grabbing")
         self._state = "opened"
 
+    def stop_grabbing(self) -> None:
+        """Остановить захват при освобождении устройства, даже если SDK отказал."""
+        try:
+            self.stop_grabbing_checked()
+        except PortError as exc:
+            logger.warning("StopGrabbing: %s", exc)
+            self._state = "opened"
+
     def close(self) -> None:
+        try:
+            self._close_device()
+        finally:
+            if self._claim is not None:
+                self._claim.release()
+
+    def _close_device(self) -> None:
         self.stop_grabbing()
         cam, self._cam = self._cam, None
         self._state = "closed"
         self.device_info = None
         if cam is None:
             return
-        rc = cam.MV_CC_CloseDevice()
-        if rc != 0:
-            logger.warning("CloseDevice rc=0x%08X", int(rc) & 0xFFFFFFFF)
-        rc = cam.MV_CC_DestroyHandle()
-        if rc != 0:
-            logger.warning("DestroyHandle rc=0x%08X", int(rc) & 0xFFFFFFFF)
-        self._exception_cb = None
+        try:
+            rc = cam.MV_CC_CloseDevice()
+            if rc != 0:
+                logger.warning("CloseDevice rc=0x%08X", int(rc) & 0xFFFFFFFF)
+        except Exception:  # noqa: BLE001 — освобождение handle продолжается при ошибке закрытия
+            logger.warning("CloseDevice: ошибка вызова SDK", exc_info=True)
+        try:
+            rc = cam.MV_CC_DestroyHandle()
+            if rc != 0:
+                logger.warning("DestroyHandle rc=0x%08X", int(rc) & 0xFFFFFFFF)
+        except Exception:  # noqa: BLE001 — порт закрыт для вызывающего даже при отказе освобождения
+            logger.warning("DestroyHandle: ошибка вызова SDK", exc_info=True)
+        finally:
+            self._exception_cb = None
 
 
-def make_port(cam_cls: Any = None) -> MvsPort:
+def make_port(cam_cls: Any = None, *, image_nodes: int = 0) -> MvsPort:
     """Свежий порт `mvs`. `cam_cls` — класс с интерфейсом `MvCamera` (фейк в тестах); по умолчанию настоящий."""
     if cam_cls is None:
-        return MvsPort(MvCamera, available=lambda: _bindings.SDK_AVAILABLE)
-    return MvsPort(cam_cls)
+        return MvsPort(MvCamera, available=_bindings.sdk_available, image_nodes=image_nodes)
+    return MvsPort(cam_cls, image_nodes=image_nodes)

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from .bindings import MvCamera, SDK_AVAILABLE
+from .bindings import MvCamera, sdk_available
 from .structures import (
     MV_CC_DEVICE_INFO_LIST,
     MV_CC_DEVICE_INFO,
@@ -42,6 +42,7 @@ __all__ = [
     # bindings
     "MvCamera",
     "SDK_AVAILABLE",
+    "sdk_available",
     # structures
     "MV_CC_DEVICE_INFO_LIST",
     "MV_CC_DEVICE_INFO",
@@ -70,3 +71,9 @@ __all__ = [
     "check_sdk_error",
     "error_description",
 ]
+
+
+def __getattr__(name: str):
+    if name == "SDK_AVAILABLE":
+        return sdk_available()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

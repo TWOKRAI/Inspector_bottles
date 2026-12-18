@@ -121,6 +121,28 @@ def test_build_headless_launcher_run_gate_matrix(
     assert launcher._orchestrator_config.get("run_gate", _ABSENT) is expected
 
 
+def test_default_harness_uses_only_private_journals(tmp_path: Path) -> None:
+    first = build_headless_launcher(log_dir=tmp_path / "first")
+    second = build_headless_launcher(log_dir=tmp_path / "second")
+    roots = set()
+    for launcher in (first, second):
+        config = launcher.journal_documents["config"]
+        stores = config["storages"]
+        assert config["journals"]["verdict"]["storage"] in stores
+        paths = []
+        for spec in stores.values():
+            assert spec["factory"] == "Services.documents.wiring:make_journal_storage"
+            paths.append(Path(spec["config"]["db_path"]))
+        assert len(set(paths)) == len(stores)
+        assert len({path.parent for path in paths}) == 1
+        root = paths[0].parent
+        assert root.name.startswith("inspector-harness-")
+        assert (root / "system.yaml").is_file()
+        assert not (root / "user_overrides.yaml").exists()
+        roots.add(root)
+    assert len(roots) == 2
+
+
 def test_control_manifest_swap_and_build_work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """КОНТРОЛЬ (зелёный уже сейчас): подмена ``CONFIG_PATH`` подхватывается сборкой, launcher собирается.
 

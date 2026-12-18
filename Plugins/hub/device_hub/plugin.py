@@ -44,7 +44,8 @@ from multiprocess_framework.modules.process_module.plugins import (
 from Services.device_hub import DeviceHubError
 from pydantic import ValidationError
 from Services.device_hub.manager import DeviceManager
-from Services.device_hub.registry.entry import DeviceEntry
+from Services.device_hub.registry.entry import DeviceEntry, camera_key
+from Services.device_hub.drivers.camera_mirror_driver import NO_OWNER, camera_error
 from Services.device_hub.registry.store import RegistryStore
 from Services.device_hub.link_state import from_hub_conn
 from Services.device_hub.kinds import DEFAULT_KINDS, DeviceKind, command_sources
@@ -52,6 +53,7 @@ from Services.device_hub.spi import STOP_UNCONFIRMED_CODE, OpSource, OpSpec, com
 from Services.robot_comm.store import RobotDataStore
 
 from .registers import DeviceHubRegisters
+from .camera_owners import CameraOwners
 from .operation_audit import OperationAudit, _is_ok
 from .operation_barrier import DEVICE_IO as _DEVICE_IO
 from .operation_publisher import OperationPublisher
@@ -166,6 +168,8 @@ def _conn_of(drv: Any, snapshot: dict | None) -> str:
     ``snapshot`` — итог последнего успешного ``drv.tick`` или ``None`` (такт бросил). Чтение ``drv.is_connected``
     может бросить — исключение у вызывающего.
     """
+    if (snapshot or {}).get("owner_conflict") is True:
+        return "error"
     if drv.is_connected:
         return "error" if (snapshot or {}).get("quality") == "bad" else "connected"
     if drv.reconnect_exhausted:
@@ -274,7 +278,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
         # Универсальные регистры
         "device_read": "cmd_device_read",
         "device_write": "cmd_device_write",
-        # Hikvision (6)
+        "camera_owner": "cmd_camera_owner",
+        "camera_read_params": "cmd_camera_read_params",
+        "camera_list_devices": "cmd_camera_list_devices",
+        # Legacy Hikvision commands
         "hik_enum": "cmd_hik_enum",
         "hik_open": "cmd_hik_open",
         "hik_close": "cmd_hik_close",
@@ -363,6 +370,9 @@ class DeviceHubPlugin(ProcessModulePlugin):
                 kinds=self.device_kinds,
                 conn_cb=self._set_conn,
             )
+            self._camera_owners = CameraOwners(ctx)
+            for kind in ("camera", "hikvision"):
+                self._manager.set_driver_options(kind, owner_view=self._camera_owners.view)
             self._manager.initialize()
             self._operation_publishers = OperationPublisher.for_routes(
                 ctx.config.get("operation_routes", ()), self._manager, ctx
@@ -392,6 +402,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
             self._update_counters()
 
             ctx.log_info(f"DeviceHubPlugin: configured (registry={resolved})")
+            self._camera_owners.start()
             self._scope = scope
         except BaseException:
             scope.close()
@@ -885,6 +896,10 @@ class DeviceHubPlugin(ProcessModulePlugin):
             scope.close(budget_s=max(0.0, deadline - time.monotonic()))
 
         # Фаза 4: disconnect каждого без записи стопа (потоков уже нет) + сохранить реестр
+        try:
+            self._camera_owners.close()
+        except Exception as exc:
+            ctx.health.report_error(exc, context="device_hub.camera_unsubscribe")
         self._manager.shutdown()
         self._remove_origin_observer(ctx)
         self._operation_audit.drain(closing=True)
@@ -1391,6 +1406,7 @@ class DeviceHubPlugin(ProcessModulePlugin):
         total = self._manager.device_count()
         self._reg.devices_total = total
         self._reg.devices_connected = self._manager.connected_count()
+        self._reg.camera_owners_seen, self._reg.mirror_deltas, self._reg.mirror_last_ts = self._camera_owners.counters()
         workers = self._device_io_max_workers
         if workers is None or total <= workers:
             return
@@ -2117,79 +2133,76 @@ class DeviceHubPlugin(ProcessModulePlugin):
         return any(executor.held for executor in marked)
 
     # ------------------------------------------------------------------ #
-    # КОМАНДЫ — Hikvision (6)
-    # ------------------------------------------------------------------ #
+    # Состояние камер. Операции SDK принадлежат только процессу захвата.
+
+    def _camera_view(self, data: dict) -> dict:
+        dev_id = data.get("device_id")
+        if not isinstance(dev_id, str) or not dev_id:
+            return {"status": "error", "message": "device_id обязателен"}
+        try:
+            entry = self._manager.get(dev_id)
+        except DeviceHubError as exc:
+            return {"status": "error", "message": str(exc)}
+        key = camera_key(entry.kind, entry.params)
+        if not key:
+            return {"status": "error", "message": "не задан идентификатор камеры"}
+        owner = self._camera_owners.view(key)
+        error = camera_error(owner)
+        if error or owner is None:
+            return {"status": "error", "message": error or NO_OWNER}
+        return {**owner, "status": "ok"}
+
+    def cmd_camera_owner(self, data: dict) -> dict:
+        view = self._camera_view(data)
+        if view["status"] != "ok":
+            return view
+        return {k: view[k] for k in ("status", "process", "plugin", "state", "ts")}
+
+    def cmd_camera_read_params(self, data: dict) -> dict:
+        from copy import deepcopy
+
+        view = self._camera_view(data)
+        if view["status"] != "ok":
+            return view
+        return {
+            k: deepcopy(view.get(k))
+            for k in ("status", "process", "plugin", "ts", "profile", "params", "params_status", "param_errors")
+        }
+
+    def cmd_camera_list_devices(self, data: dict) -> dict:
+        """Only devices published by capture processes. No bus scan in the hub."""
+        driver = data.get("driver")
+        if not isinstance(driver, str) or not driver.strip():
+            return {"status": "error", "message": "driver обязателен"}
+        return {"status": "ok", "scope": "published", "devices": self._camera_owners.devices(driver)}
 
     def cmd_hik_enum(self, data: dict) -> dict:
-        """Перечислить камеры Hikvision (device-less: не требует device_id).
+        return {"status": "error", "message": "известные камеры доступны через camera_list_devices driver=mvs"}
 
-        Discovery — операция вида (kind), а не экземпляра: перечисляет ВСЕ
-        камеры Hikvision на шине, без привязки к конкретной записи реестра.
-        Lazy import SDK: если SDK недоступен — ошибка, не crash.
-        """
-        try:
-            from Services.hikvision_camera.core.discovery import enum_devices
-        except ImportError:  # no-health: optional-import gate (SDK Hikvision) — ошибка уходит в ответ
-            return {"status": "error", "message": "SDK Hikvision недоступен"}
-        try:
-            devices = enum_devices()
-            return {
-                "status": "ok",
-                "devices": [
-                    {
-                        "serial": getattr(d, "serial_number", getattr(d, "serial", "")),
-                        "model": getattr(d, "model_name", ""),
-                        "ip": getattr(d, "ip_address", getattr(d, "display_name", "")),
-                        "index": getattr(d, "index", i),
-                    }
-                    for i, d in enumerate(devices)
-                ],
-            }
-        except Exception as exc:
-            # no-health: ошибка не глотается — уходит вызывающему в dict-ответ команды
-            return {"status": "error", "message": f"Ошибка перечисления камер: {exc}"}
+    def _camera_control_refused(self, data: dict) -> dict:
+        owner = self._camera_view(data)
+        process = owner.get("process", "захвата")
+        return {"status": "error", "message": f"хаб камерой не владеет, отправьте команду в процесс {process}"}
 
     def cmd_hik_open(self, data: dict) -> dict:
-        """Открыть камеру: {device_id}."""
-        return self._kind_call(data, "hikvision", "open", origin_pair=self._take_origin())
+        self._take_origin()
+        return self._camera_control_refused(data)
 
     def cmd_hik_close(self, data: dict) -> dict:
-        """Закрыть камеру: {device_id}."""
-        return self._kind_call(data, "hikvision", "close", origin_pair=self._take_origin())
+        self._take_origin()
+        return self._camera_control_refused(data)
 
     def cmd_hik_get_params(self, data: dict) -> dict:
-        """Получить параметры камеры: {device_id}."""
-        return self._kind_call(data, "hikvision", "get_params", origin_pair=self._take_origin())
+        self._take_origin()
+        return {"status": "error", "message": "используйте camera_read_params"}
 
     def cmd_hik_set_params(self, data: dict) -> dict:
-        """Установить параметры камеры: {device_id, ...params}."""
-        return self._kind_call(data, "hikvision", "set_params", origin_pair=self._take_origin())
+        self._take_origin()
+        return self._camera_control_refused(data)
 
     def cmd_hik_release(self, data: dict) -> dict:
-        """Освободить камеру: {device_id?}.
-
-        Если device_id не указан — release всех подключённых hikvision-устройств
-        (арбитраж: capture-плагин просит освободить handle перед стартом).
-        Если у hub нет открытого handle — просто ok.
-        """
-        origin_pair = self._take_origin()
-        dev_id = data.get("device_id", "")
-        if dev_id:
-            return self._kind_call(data, "hikvision", "release", origin_pair=origin_pair)
-        # Без device_id — release всех hikvision-устройств
-        released = []
-        for entry in self._manager.snapshot_registry():
-            if entry.kind != "hikvision":
-                continue
-            driver = self._manager.get_driver(entry.id)
-            if driver is not None and driver.is_connected:
-                try:
-                    driver.call("release", {})
-                    released.append(entry.id)
-                except Exception as exc:
-                    # best-effort release-all: не прерываем обход, но отказ учитываем в health
-                    self._ctx.health.report_error(exc, context="device_hub.hik_release")
-        return {"status": "ok", "released": released}
+        self._take_origin()
+        return {"status": "ok", "released": []}
 
 
 def _operation_arguments(spec: OpSpec, data: dict) -> dict:

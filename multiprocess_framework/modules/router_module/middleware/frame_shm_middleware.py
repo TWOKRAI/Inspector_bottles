@@ -70,6 +70,40 @@ SHM_VIEWS_KEY = "_shm_views"
 SHM_DROPPED_KEY = "_shm_dropped"
 
 
+def loan_ref_identity(ref: dict) -> tuple:
+    # Malformed wire references must not make discard handling fail on an unhashable field.
+    fields = (ref.get(key) for key in ("owner", "slot", "idx", "gen", "name"))
+    return tuple(value if isinstance(value, (str, int)) else None for value in fields)
+
+
+def loan_release_ticket(ref: dict, reader: str) -> dict:
+    ticket = {"slot": ref["slot"], "index": ref["idx"], "generation": ref["gen"], "reader": reader}
+    if "name" in ref:
+        ticket["name"] = ref["name"]
+    return ticket
+
+
+def send_loan_releases(
+    send: Callable, owner: str, releases: list[dict], log_error: Callable, context: str, *, evicted: bool = False
+) -> None:
+    """Retry generation- and incarnation-protected releases with bounded attempts."""
+    # A legacy ticket lacks the allocation identity; a delayed retry could hit a new region.
+    attempts = 3 if all(isinstance(ticket.get("name"), str) and ticket["name"] for ticket in releases) else 1
+    error = "delivery failed"
+    for _ in range(attempts):
+        data: dict[str, Any] = {"releases": releases}
+        if evicted:
+            data["evicted"] = True
+        msg = {"target": owner, "type": "shm_release", "queue_type": "system", "data": data}
+        try:
+            if send(owner, msg) is not False:
+                return
+            error = "delivery failed"
+        except Exception as exc:
+            error = f"failed: {exc}"
+    log_error(f"{context} {error} for owner={owner}; {len(releases)} loans unconfirmed after {attempts} attempts")
+
+
 def _ref_key(ref: Dict[str, Any]) -> tuple:
     """Ключ кэша handles читателя: ``(owner, slot, idx)`` ссылки (Task 4.7b); без ``owner`` — ``(name,)``."""
     owner = ref.get("owner")
@@ -126,6 +160,9 @@ class _Ring:
         self.pool: Optional[Any] = pool
         # H-ревью (E2): транзитный кэш handles на время ОДНОГО release() пачки этого кольца.
         self.release_handles_cache: Optional[Any] = None
+        # A reallocation resets both generations and the loan ledger. Release must
+        # validate the allocation and decrement its ledger in the same interval.
+        self._allocation_lock = threading.Lock()
 
     # --- ёмкость -------------------------------------------------------------------
     def fits(self, frame: Any) -> bool:
@@ -150,44 +187,45 @@ class _Ring:
         новое ``name`` едет в ссылке каждого следующего сообщения → читатели следуют. Кольца других ключей
         не трогаются (C7): их слоты и живые view читателей остаются валидными.
         """
-        mw = self.mw
-        try:
-            fh, fw, fc = FrameShmMiddleware._shape_hwc(frame)
-            dtype = str(frame.dtype)
-            # H5a: adopt-if-exists — PM в wire_setup мог УЖЕ создать (owner, slot).
-            if not self.allocated:
-                self.adopt_existing_slot_if_any()
-            # Grow-only: не уменьшаем ёмкость (избегаем «качелей» при чередовании размеров).
-            if self.alloc_shape is not None and dtype == self.alloc_dtype:
-                ah, aw, ac = self.alloc_shape
-                target = (max(ah, fh), max(aw, fw), max(ac, fc))
-            else:
-                target = (fh, fw, fc)
+        with self._allocation_lock:
+            mw = self.mw
+            try:
+                fh, fw, fc = FrameShmMiddleware._shape_hwc(frame)
+                dtype = str(frame.dtype)
+                # H5a: adopt-if-exists — PM в wire_setup мог УЖЕ создать (owner, slot).
+                if not self.allocated:
+                    self.adopt_existing_slot_if_any()
+                # Grow-only: не уменьшаем ёмкость (избегаем «качелей» при чередовании размеров).
+                if self.alloc_shape is not None and dtype == self.alloc_dtype:
+                    ah, aw, ac = self.alloc_shape
+                    target = (max(ah, fh), max(aw, fw), max(ac, fc))
+                else:
+                    target = (fh, fw, fc)
 
-            # Уже выделено и форма не меняется — ничего не делаем (defensive).
-            if self.allocated and target == self.alloc_shape and dtype == self.alloc_dtype:
-                return
+                # Уже выделено и форма не меняется — ничего не делаем (defensive).
+                if self.allocated and target == self.alloc_shape and dtype == self.alloc_dtype:
+                    return
 
-            # Переаллокация: закрыть СВОЙ старый блок (owner → unlink), затем создать новый.
-            if self.allocated:
-                try:
-                    mw._mm.close_memory(mw._owner, self.slot)
-                except Exception as e:
-                    mw._log_error(f"FrameShmMiddleware: close old SHM before realloc: {e}")
+                # Переаллокация: закрыть СВОЙ старый блок (owner → unlink), затем создать новый.
+                if self.allocated:
+                    try:
+                        mw._mm.close_memory(mw._owner, self.slot)
+                    except Exception as e:
+                        mw._log_error(f"FrameShmMiddleware: close old SHM before realloc: {e}")
 
-            memory_names = {self.slot: (1, target, dtype)}
-            mw._mm.create_memory_dict(mw._owner, memory_names, mw._coll)
-            self.allocated = True
-            self.created_slot = True  # H5b: слот создан ЭТИМ middleware → он его и освободит
-            self.alloc_shape = target
-            self.alloc_dtype = dtype
-            self.write_index = 0  # свежие слоты — пишем с начала кольца
-            # Ф7 G.5.d (В3): свежее кольцо (старые сегменты unlink'нуты) → free-list
-            # сбрасывается в «всё свободно»; старые займы void. Только СВОЙ пул.
-            if self.pool is not None:
-                self.pool.reset()
-        except Exception as e:
-            mw._log_error(f"FrameShmMiddleware: allocate SHM error: {e}")
+                memory_names = {self.slot: (1, target, dtype)}
+                mw._mm.create_memory_dict(mw._owner, memory_names, mw._coll)
+                self.allocated = True
+                self.created_slot = True  # H5b: слот создан ЭТИМ middleware → он его и освободит
+                self.alloc_shape = target
+                self.alloc_dtype = dtype
+                self.write_index = 0  # свежие слоты — пишем с начала кольца
+                # Ф7 G.5.d (В3): свежее кольцо (старые сегменты unlink'нуты) → free-list
+                # сбрасывается в «всё свободно»; старые займы void. Только СВОЙ пул.
+                if self.pool is not None:
+                    self.pool.reset()
+            except Exception as e:
+                mw._log_error(f"FrameShmMiddleware: allocate SHM error: {e}")
 
     def adopt_existing_slot_if_any(self) -> None:
         """H5a: если mm уже держит (owner, slot) — принять как выделенный, не создавать
@@ -208,17 +246,18 @@ class _Ring:
 
     def release_owned(self) -> None:
         """H5b: освободить СВОЙ созданный слот на teardown (принятый PM-слот не трогает)."""
-        mw = self.mw
-        if mw._mm is None or not self.allocated or not self.created_slot:
-            return
-        try:
-            mw._mm.close_memory(mw._owner, self.slot)
-        except Exception as exc:  # noqa: BLE001 — teardown не критичен
-            mw._log_error(f"FrameShmMiddleware: release_owned_memory failed: {exc}")
-        self.allocated = False
-        self.created_slot = False
-        self.alloc_shape = None
-        self.alloc_dtype = None
+        with self._allocation_lock:
+            mw = self.mw
+            if mw._mm is None or not self.allocated or not self.created_slot:
+                return
+            try:
+                mw._mm.close_memory(mw._owner, self.slot)
+            except Exception as exc:  # noqa: BLE001 — teardown не критичен
+                mw._log_error(f"FrameShmMiddleware: release_owned_memory failed: {exc}")
+            self.allocated = False
+            self.created_slot = False
+            self.alloc_shape = None
+            self.alloc_dtype = None
 
     # --- запись --------------------------------------------------------------------
     def acquire(self) -> Optional[int]:
@@ -285,16 +324,38 @@ class _Ring:
         """Делегация пачки тикетов ЭТОГО кольца в его пул (см. release_slots)."""
         if self.pool is None or not releases:
             return
-        if evicted:
-            self.pool.release_evicted(releases)
-            return
-        mw = self.mw
-        try:
-            md = mw._mm.get_memory_data(mw._owner, self.slot) if mw._mm else None
-            self.release_handles_cache = md.get("handles") if md else None
-            self.pool.release(releases)
-        finally:
-            self.release_handles_cache = None
+        with self._allocation_lock:
+            mw = self.mw
+            try:
+                md = mw._mm.get_memory_data(mw._owner, self.slot) if mw._mm else None
+                self.release_handles_cache = md.get("handles") if md else None
+                handles = self.release_handles_cache or ()
+                # SHM generation restarts on realloc. Reject a release from the old allocation
+                # before applying the generation and reader de-duplication guards of the ledger.
+                current = []
+                for ticket in releases:
+                    if not isinstance(ticket, dict):
+                        continue
+                    name = ticket.get("name")
+                    index = ticket.get("index")
+                    generation = ticket.get("generation", -1)
+                    if "name" not in ticket or (
+                        isinstance(name, str)
+                        and name
+                        and type(index) is int
+                        and 0 <= index < len(handles)
+                        and handles[index] is not None
+                        and handles[index].name == name
+                        and type(generation) is int
+                        and generation >= 0
+                    ):
+                        current.append(ticket)
+                if evicted:
+                    self.pool.release_evicted(current)
+                else:
+                    self.pool.release(current)
+            finally:
+                self.release_handles_cache = None
 
     def stat(self, name: str) -> int:
         """Счётчик пула кольца (0 без пула)."""
@@ -901,9 +962,9 @@ class FrameShmMiddleware:
         (owner) процесс. Любая ошибка учёта безопасна: В1 re-check ловит преждевременное
         освобождение (writer перезапишет → drift → drop, не corruption).
 
-        ``evicted=True`` (LIVE-2): пачка пришла не от дочитавшего потребителя, а от
-        транспорта, ВЫТЕСНИВШЕГО сообщение из полной очереди до прочтения. Тикеты поколения
-        не несут → ``FramePool.release_evicted`` (без generation-guard). Без этого займ
+        ``evicted=True`` (LIVE-2): пачка пришла от транспорта, ВЫТЕСНИВШЕГО сообщение
+        из полной очереди до прочтения. Современный тикет проверяется по имени и поколению
+        слота; ``FramePool.release_evicted`` сохраняет отдельный счётчик. Без этого займ
         вытесненного сообщения утекал бы навсегда (перманентная смерть кольца).
         """
         if not releases:
@@ -966,7 +1027,7 @@ class FrameShmMiddleware:
         if msg.get(FRAME_KEY) is None and data.get(FRAME_KEY) is not None:
             msg[FRAME_KEY] = data[FRAME_KEY]
         refs = data.get(SHM_REFS_KEY)
-        if refs:
+        if SHM_REFS_KEY in data:
             views = self._restore_refs(msg, data, refs, allow_view=True)
             if views is None:
                 # 4.4c: item атомарен — одна нечитаемая ссылка отбрасывает ВСЁ сообщение; приёмник
@@ -988,7 +1049,7 @@ class FrameShmMiddleware:
         ``ref["gen"]`` (``frame_view_valid``), отдельной меты на провод не нужно."""
         name = ref.get("name")
         gen = ref.get("gen")
-        if name and isinstance(gen, int):
+        if isinstance(name, str) and name and type(gen) is int:
             view = allow_view
             try:
                 arr = self._reader.read_ref(name, gen, copy=not view, key=_ref_key(ref))
@@ -1022,8 +1083,8 @@ class FrameShmMiddleware:
 
     def _restore_refs(self, msg: dict, data: dict, refs: Any, allow_view: bool) -> Optional[list]:
         """Каждую ссылку ``_shm_refs[key]`` -> массив: ``frame`` в ``msg["frame"]``, прочие в
-        ``data[key]``. Ключ, уже несущий значение (массив уехал inline), не трогается. Битая
-        ссылка (не dict) — пропуск.
+        ``data[key]``. Битая ссылка или одновременная ссылка и inline-значение одного
+        ключа делают всё сообщение непригодным.
 
         Атомарность (4.4c): на ПЕРВОЙ ссылке, вернувшей ``None`` (stale/torn/сбой открытия), чтение
         останавливается, уже восстановленные ключи снимаются, возвращается ``None`` = сообщение
@@ -1032,19 +1093,20 @@ class FrameShmMiddleware:
         Иначе возвращает список ссылок, восстановленных view (возможно пустой)."""
         views: list = []
         if not isinstance(refs, dict):
-            return views
+            self._restore_fail_count += 1
+            return None
         restored: list = []  # (контейнер, ключ) — что снять при отбрасывании
         for key, ref in refs.items():
-            if not isinstance(ref, dict):
-                continue
-            if key == FRAME_KEY:
-                if msg.get(FRAME_KEY) is not None:
-                    continue
-                target = msg
-            else:
-                if data.get(key) is not None:
-                    continue
-                target = data
+            target = msg if key == FRAME_KEY else data
+            if (
+                not isinstance(ref, dict)
+                or target.get(key) is not None
+                or (key == FRAME_KEY and data.get(key) is not None)
+            ):
+                self._restore_fail_count += 1
+                for container, done_key in restored:
+                    container.pop(done_key, None)
+                return None
             arr, is_view = self._read_ref(ref, key, allow_view=allow_view)
             if arr is None:
                 for container, done_key in restored:
@@ -1330,6 +1392,6 @@ class FrameShmMiddleware:
         if not isinstance(data, dict):
             return msg
         refs = data.get(SHM_REFS_KEY)
-        if refs and self._restore_refs(msg, data, refs, allow_view=False) is None:
+        if SHM_REFS_KEY in data and self._restore_refs(msg, data, refs, allow_view=False) is None:
             return None  # 4.4c: одна нечитаемая ссылка -> сообщение отбрасывается целиком (drop у router'а)
         return msg

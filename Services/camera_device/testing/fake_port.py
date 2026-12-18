@@ -204,6 +204,7 @@ class FakePort:
         capabilities: frozenset[str] = ALL_CAPABILITIES,
         open_delay_s: float = 0.0,
         frame_period_s: float = 0.0,
+        fixed_cadence: bool = False,
         get_frame_hang_s: float = 0.0,
         get_frame_errors: int = 0,
         get_frame_script: tuple[str, ...] = (),
@@ -232,6 +233,7 @@ class FakePort:
         self._frame_num = 0
         self._open_delay_s = open_delay_s
         self._frame_period_s = frame_period_s
+        self._fixed_cadence = fixed_cadence
         self._hang_s = get_frame_hang_s  # разовое: `arm_hang` взводит повторно
         self._script = script
         self._read_offset = dict(read_offset or {})  # ключ — Binding.key; только чтение, узел не меняется
@@ -447,7 +449,8 @@ class FakePort:
                 return False
             time.sleep(min(self._next_frame_at, deadline) - now)
             now = time.perf_counter()
-        self._next_frame_at = now + self._frame_period_s
+        # An absolute schedule preserves the backlog when the owner wakes up late.
+        self._next_frame_at = (self._next_frame_at if self._fixed_cadence else now) + self._frame_period_s
         return True
 
     def stop_grabbing(self) -> None:
@@ -531,6 +534,7 @@ def make_port(
     capabilities: frozenset[str] = ALL_CAPABILITIES,
     open_delay_s: float = 0.0,
     frame_period_s: float = 0.0,
+    fixed_cadence: bool = False,
     get_frame_hang_s: float = 0.0,
     get_frame_errors: int = 0,
     get_frame_script: tuple[str, ...] = (),
@@ -547,6 +551,7 @@ def make_port(
         capabilities=capabilities,
         open_delay_s=open_delay_s,
         frame_period_s=frame_period_s,
+        fixed_cadence=fixed_cadence,
         get_frame_hang_s=get_frame_hang_s,
         get_frame_errors=get_frame_errors,
         get_frame_script=get_frame_script,

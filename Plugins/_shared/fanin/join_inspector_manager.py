@@ -75,6 +75,19 @@ class JoinInspectorManager:
         self._drop_count = 0
         self._merge_count = 0
         self._lock = threading.Lock()
+        self._on_discard = None
+
+    def set_discard_callback(self, callback: Callable[[list[dict], list[dict]], None]) -> None:
+        self._on_discard = callback
+
+    def discard_pending(self) -> None:
+        with self._lock:
+            discarded = [item for group in self._buffer.values() for item in group.values()]
+            self._buffer.clear()
+            self._timestamps.clear()
+            self._last_seen.clear()
+        if self._on_discard is not None:
+            self._on_discard(discarded, [])
 
     # ------------------------------------------------------------------
     def _effective_required(self, now: float) -> set[str]:
@@ -132,14 +145,19 @@ class JoinInspectorManager:
         key = (item.get("camera_id"), seq_id)
         now = time.monotonic()
         ready: dict | None = None
+        discarded = None
+        retained = []
         with self._lock:
             self._last_seen[data_type] = now
             if key not in self._buffer:
                 self._buffer[key] = {}
                 self._timestamps[key] = now
             if data_type in self._buffer[key]:
+                discarded = self._buffer[key][data_type]
                 self._log_debug(f"JoinInspectorManager: дубликат data_type='{data_type}' для {key}, перезапись")
             self._buffer[key][data_type] = item
+            if discarded is not None and self._on_discard is not None:
+                retained = list(self._buffer[key].values())
 
             eff = self._effective_required(now)
             if eff.issubset(set(self._buffer[key].keys())):
@@ -148,6 +166,8 @@ class JoinInspectorManager:
                 self._buffer.pop(key, None)
                 self._timestamps.pop(key, None)
 
+        if discarded is not None and self._on_discard is not None:
+            self._on_discard([discarded], retained)
         if ready is not None:
             self._on_ready([ready])
 
@@ -155,6 +175,7 @@ class JoinInspectorManager:
         """Left-join по истечении окна + TTL-выселение. Вызывать периодически."""
         now = time.monotonic()
         emit: list[dict] = []
+        discarded: list[dict] = []
         with self._lock:
             for key in list(self._timestamps.keys()):
                 elapsed = now - self._timestamps[key]
@@ -168,6 +189,8 @@ class JoinInspectorManager:
                 else:
                     # Нет primary — рисовать не на чем, дроп.
                     self._drop_count += 1
+                    if self._on_discard is not None:
+                        discarded.extend(by_type.values())
                     self._log_debug(
                         f"JoinInspectorManager: drop {key} (нет primary "
                         f"'{self._primary}', got={sorted(by_type.keys())})"
@@ -175,6 +198,8 @@ class JoinInspectorManager:
                 self._buffer.pop(key, None)
                 self._timestamps.pop(key, None)
 
+        if discarded and self._on_discard is not None:
+            self._on_discard(discarded, emit)
         for merged in emit:
             self._on_ready([merged])
 

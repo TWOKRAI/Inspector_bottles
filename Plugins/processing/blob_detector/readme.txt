@@ -29,7 +29,7 @@ Config:
   - contour_thickness (int, 2) — толщина линий контуров
 
 Зависимости:
-  - opencv-python (cv2)
+  - opencv-contrib-python (cv2)
   - numpy
 
 Справочник v1: multiprocess_prototype/services/processor/detection.py

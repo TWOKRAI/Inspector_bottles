@@ -55,6 +55,7 @@ from .backend_ctl_endpoint import (
     teardown_backend_ctl_channel,
 )
 from .observability_broker import POINT_COMMANDS
+from .inspection_drain import InspectionAdmission, drain_participants, drain_routes, pending_results
 from .pre_stop import PreStopStep, parse_pre_stop, run_pre_stop_step
 from .run_config import RunConfig, run_config_value
 from .run_state import (
@@ -194,6 +195,10 @@ class ProcessManagerProcess(ProcessModule):
     #: ``time.monotonic()`` — ``GetTickCount64`` с шагом 15,625 мс, начало оценки и START попадают в один квант и
     #: строгое сравнение меток ложно. Наружу не публикуется — ``since`` остаётся ``time.time()``.
     _run_generation: int = 0
+    _consumers_ready_event: RunFlag | None = None
+    _consumers_generation: int = 0
+    _consumers_since: float = 0.0
+    _capture_permitted_since: float = 0.0
     _run_ready: bool = True
     #: Значения ``system.run.*``, уже записанные в стор (под ``_run_publish_lock``); ``None`` — ни одной.
     _run_published: dict | None = None
@@ -221,6 +226,13 @@ class ProcessManagerProcess(ProcessModule):
     _fault_seq: int = 0
     #: Task 1.4: STOP с шагами ``pre_stop`` держит ``run_event`` взведённым в ``stopping`` до конца шагов.
     _run_stop_hold: bool = False
+    _shutdown_after_drain: bool = False
+    # Compare OS process objects, not reusable PIDs. An incomplete inspection
+    # requires a fresh path before a new admission, even after operator ack.
+    _inspection_instances: dict | None = None
+    _incomplete_inspection: bool = False
+    _inspection_admission: InspectionAdmission | None = None
+    _products_allowed: bool = False
     #: Task 1.3: листья ``processes.<n>.readiness``, уже записанные в стор (``{имя: {поле: значение}}``);
     #: пишет только ``_publish_readiness_leaves`` под ``_readiness_publish_lock``.
     _readiness_published: dict | None = None
@@ -335,6 +347,7 @@ class ProcessManagerProcess(ProcessModule):
         # Task 1.10 (ADR-PMM-047): ``RunFlag``, не ``mp.Event`` — у того каждое обращение берёт межпроцессный замок,
         # а ребёнок, убитый внутри ``is_set()``, держит его вечно и вешает PM под ``_run_lock`` (F3 ревью Ф1).
         self._run_event = RunFlag()
+        self._consumers_ready_event = RunFlag()
         if not self._run_gate:
             self._run_event.set()
         # Task 2.7d (ADR-PMM-051): флаг запрета команд плагина — снят до первого ``running``, при любом ``run_gate``.
@@ -357,6 +370,7 @@ class ProcessManagerProcess(ProcessModule):
             max_stop_window_s=self._stop_window_ceiling_s,
             # Task 1.1 system-run-state: событие работы детям на чтение (путь ADR-PMM-034).
             run_event=self._run_event,
+            consumers_ready_event=self._consumers_ready_event,
             # Task 2.7d (ADR-PMM-051): флаг запрета команд плагина — тем же путём.
             run_active=self._run_active,
         )
@@ -465,6 +479,10 @@ class ProcessManagerProcess(ProcessModule):
 
             if not super().initialize():
                 return False
+
+            start_writers = getattr(getattr(self, "document_sink", None), "start_document_writers", None)
+            if callable(start_writers):
+                self._process_registry.document_channels = start_writers()
 
             # Task 1.9b (D1): исполнитель и адаптеры СТРОГО до _register_builtin_commands —
             # строковое имя исполнителя в register_command разрешается при регистрации.
@@ -798,6 +816,7 @@ class ProcessManagerProcess(ProcessModule):
             if self._system_stop_info is not None:
                 return False
             self._run_active_sync_locked(self._run_state, stop_begun=True)
+            self._invalidate_consumers_locked()
             self._system_stop_info = info
             return True
 
@@ -1080,6 +1099,9 @@ class ProcessManagerProcess(ProcessModule):
         stop_done: bool | None = None,
         reasons: list[dict] | None = None,
         hold_event: bool = False,
+        drain_failed: bool = False,
+        inspection_instances: dict | None = None,
+        inspection_admission: InspectionAdmission | None = None,
         eval_generation: int | None = None,
     ) -> tuple[RunState, str | None, RunState]:
         """Единственная точка записи состояния работы: ``(новое состояние, код отказа, прежнее состояние)``.
@@ -1118,7 +1140,7 @@ class ProcessManagerProcess(ProcessModule):
             prev = self._run_state
             if stop_done is None:
                 stop_done = self._fault_stop_done
-            new, code = transition(prev, event, ready=ready, stop_done=stop_done)
+            new, code = transition(prev, event, ready=ready, stop_done=stop_done, drain_failed=drain_failed)
             # S3c (ADR-PMM-050): латч решает только тут, под ``_run_lock`` (своего замка у него нет); START подаётся
             # после замка — ``_run_lock`` не реентерабелен, а START сам идёт через ``_run_apply``.
             autostart = self._run_autostart.observe(event, prev, new, code)
@@ -1137,12 +1159,18 @@ class ProcessManagerProcess(ProcessModule):
                 if event == "ack" and code is None and self._run_last_fault is not None:
                     self._run_last_fault = {**self._run_last_fault, "acknowledged_at": time.time()}
             if event == "start" and code is None and new is RunState.running:
+                self._inspection_instances = inspection_instances
+                self._inspection_admission = inspection_admission
+                self._products_allowed = False
+                self._incomplete_inspection = False
                 self._run_last_fault = None
             if new is RunState.stopping and prev is not RunState.stopping:
                 self._run_stop_hold = hold_event
             elif new is not RunState.stopping:
                 self._run_stop_hold = False
             if new is RunState.fault and prev is not RunState.fault:
+                if self._inspection_instances:
+                    self._incomplete_inspection = True
                 self._fault_seq += 1
                 self._fault_stop_done = False
                 # ``fault`` липкий: последняя авария не перезаписывается, пока машина в ``fault``.
@@ -1151,15 +1179,24 @@ class ProcessManagerProcess(ProcessModule):
                     "reasons": [dict(r) for r in self._run_reasons],
                     "acknowledged_at": None,
                 }
+            if new is not RunState.running:
+                self._products_allowed = False
+                self._inspection_admission = None
             # Событие переключаем ДО записи состояния: состояние не опережает событие (ревью стадии 5, N1).
             # ``RunFlag`` (ADR-PMM-047) не блокируется и не бросает.
             run_event = self._run_event
             holding = new is RunState.stopping and self._run_stop_hold
+            if new is RunState.stopping and prev is not new and (holding or not self._run_gate):
+                self._invalidate_consumers_locked()
             if self._run_gate and run_event is not None and not holding:
                 want_set = new is RunState.running
                 if run_event.is_set() != want_set:
+                    # Отзыв до смены run_event: готовность PAUSED достаточна для
+                    # открытия прибора, но не подтверждает завершение resume().
+                    self._invalidate_consumers_locked()
                     if want_set:
                         run_event.set()
+                        self._consumers_since = time.time()
                     else:
                         run_event.clear()
             # Task 2.7d (ADR-PMM-051): флаг запрета команд — при любом ``run_gate``, тоже ДО записи состояния.
@@ -1239,28 +1276,27 @@ class ProcessManagerProcess(ProcessModule):
         if getattr(self, "_state_store_manager", None) is None:
             return
         with self._run_publish_lock:
-            state, since = self._run_snapshot()
-            reasons, last_fault = self._run_detail_snapshot()
             published = self._run_published
             if published is None:
                 published = self._run_published = {}
-            view = run_view(
-                state,
-                since,
-                run_gate=self._run_gate,
-                ack_allowed=self._run_ack_allowed(),
-                reasons=reasons,
-                last_fault=last_fault,
-            )
+            view = self._cmd_system_run_status()
+            if published.get("products_allowed") is True and not view["products_allowed"]:
+                # Publish a revocation before the remaining status leaves.
+                view = {"products_allowed": False, **view}
             for key, value in view.items():
                 if key in published and published[key] == value:
                     continue
-                self._state_op(
+                written = self._state_op(
                     "handle_state_set",
                     {"path": f"system.run.{key}", "value": value, "source": "ProcessManager"},
                     "run_state",
                 )
-                published[key] = value
+                if key == "products_allowed" and not written:
+                    # The next tick must retry a refused or uncertain publication,
+                    # including a revocation if the attempted grant reached the store.
+                    published.pop(key, None)
+                else:
+                    published[key] = value
 
     # -------------------------------------------------------------------------
     # Агрегат готовности (Task 1.3 system-run-state, design.md §3.3)
@@ -1357,12 +1393,89 @@ class ProcessManagerProcess(ProcessModule):
         interval = stale / self._READINESS_STALE_FACTOR
         return stale - interval
 
+    def _invalidate_consumers_locked(self) -> None:
+        """Отозвать допуск источников и исключить запоздалый результат такта под _run_lock."""
+        self._consumers_generation += 1
+        self._products_allowed = False
+        if self._consumers_ready_event is not None:
+            self._consumers_ready_event.clear()
+
+    def _sync_consumers_ready(self, inp: EvalInput, generation: int, *, run_ready: bool = True) -> list[dict]:
+        """До START разрешаем SDK по свежим листам обязательных получателей.
+
+        У источника собственная неготовность прибора блокирует START, но не открытие SDK.
+        При перезапуске не применяем льготное окно run_auto_restart. Снимки предыдущей
+        топологии недействительны, даже если у новых процессов те же имена.
+        """
+        event = self._consumers_ready_event
+        if event is None:
+            return []
+        # A drain path must not open the SDK in an always-running configuration.
+        configs = getattr(self, "_process_configs", {}) or {}
+        routes = drain_routes(configs)
+        ready = bool(inp.expected) and (self._run_gate or not routes)
+        for name in inp.expected:
+            leaf = inp.leaves.get(name)
+            if (
+                name in inp.restarting
+                or not inp.alive.get(name)
+                or not isinstance(leaf, dict)
+                or leaf.get("consumers_ready", leaf.get("ready")) is not True
+                or ("consumers_ready" not in leaf and has_blocking(leaf.get("reasons", [])))
+                or not self._consumers_since < leaf.get("at", -1) <= inp.now
+                or (self._run_gate and inp.running and leaf.get("paused") is not False)
+                or inp.now - leaf["at"] > inp.stale_s
+            ):
+                ready = False
+                break
+        stopping = self._pm_stopping()
+        participants = drain_participants(configs, routes) if routes else set()
+        with self._run_lock:
+            if generation != self._consumers_generation:
+                return []
+            if (
+                ready
+                and not getattr(self, "_replace_in_progress", False)
+                and self._run_state not in (RunState.booting, RunState.stopping)
+                and (not routes or self._run_state is not RunState.fault)
+                and (not routes or not inp.running or run_ready)
+                and self._system_stop_snapshot() is None
+                and not stopping
+            ):
+                if routes and inp.running and not event.is_set():
+                    # A source report produced before this grant cannot prove that
+                    # the owner completed start_grabbing for this capture interval.
+                    self._capture_permitted_since = time.time()
+                event.set()
+            else:
+                event.clear()
+            admission = self._inspection_admission
+            if routes and inp.running and self._run_state is RunState.running and admission is not None:
+                self._products_allowed, problems = admission.observe(
+                    routes,
+                    participants,
+                    inp.leaves,
+                    self._consumers_since,
+                    inp.now,
+                    time.monotonic(),
+                    inp.stale_s,
+                    event.is_set() and run_ready,
+                    capture_since=self._capture_permitted_since,
+                )
+                if problems:
+                    self._invalidate_consumers_locked()
+                    return [
+                        {"node": name, "severity": "failure", "source": "report", "reason": reason}
+                        for name, reason in problems.items()
+                    ]
+            return []
+
     def _evaluate_run_readiness(
         self, *, admission: bool = False, track_restart: bool = False
     ) -> tuple[bool, list[dict]]:
         """Готовность системы сейчас: ``(ready, reasons)`` по ``run_state.evaluate``.
 
-        Не берёт ``_run_lock`` и не ждёт ничего: безопасна на ``message_processor`` (``system.run.start``,
+        Без ``track_restart`` не берёт ``_run_lock``. Безопасна на ``message_processor`` (``system.run.start``,
         DECISIONS.md:125) и на потоке монитора. Копия листов берётся под замком монитора, ``evaluate`` —
         уже без замков.
 
@@ -1371,6 +1484,7 @@ class ProcessManagerProcess(ProcessModule):
         ведёт окно перезапуска (``down_since``); остальные оценки (START, ``ack``, итог подъёма/STOP) его читают.
         Флаг без ``enabled: true`` — ``failure`` / ``config`` на каждой оценке, в любом состоянии.
         """
+        consumers_generation = self._consumers_generation
         expected = self._run_expected_names()
         leaves, restarting = self._readiness_view()
         alive = {name: self._process_alive(name) for name in expected}
@@ -1396,9 +1510,28 @@ class ProcessManagerProcess(ProcessModule):
         ready, reasons = evaluate(inp)
         # Task 1.4: процессы, не подтвердившие остановку, — отдельные причины на КАЖДОЙ оценке (tick их не стирает).
         extra = config_reasons + self._unconfirmed_stop_reasons(expected, leaves, alive)
+        routes = drain_routes(getattr(self, "_process_configs", {}) or {})
+        if routes:
+            participants = drain_participants(self._process_configs, routes)
+            previous = self._inspection_instances or {}
+            for name in sorted(participants):
+                proc = self._process_registry.get_process_by_name(name)
+                problem = None
+                if not self._run_gate or name not in expected:
+                    problem = "нужны run_gate и обязательный процесс инспекции"
+                elif running and proc is not previous.get(name):
+                    problem = "сменился процесс во время инспекции"
+                elif self._incomplete_inspection and proc is previous.get(name):
+                    problem = "неполная инспекция, требуется перезапуск тракта"
+                if problem:
+                    extra.append({"node": name, "severity": "failure", "source": "report", "reason": problem})
         if extra:
             reasons = reasons + extra
             ready = not has_blocking(reasons)
+        if track_restart:
+            inspection_reasons = self._sync_consumers_ready(inp, consumers_generation, run_ready=ready)
+            reasons += inspection_reasons
+            ready = ready and not inspection_reasons
         return ready, reasons
 
     @property
@@ -1609,6 +1742,9 @@ class ProcessManagerProcess(ProcessModule):
         это не авария работы (подачу ``shutdown`` в машину добавляет Task 1.4).
         """
         if self._pm_stopping() or self._system_stop_snapshot() is not None:
+            with self._run_lock:
+                self._invalidate_consumers_locked()
+            self._publish_run_state()
             return
         # Ревью Ф1, m2: оценка идёт вне ``_run_lock``; START между оценкой и применением делает такт устаревшим —
         # ``_run_apply`` отбросит его по поколению работы на начало оценки (Win-C: счётчик, а не ``time.monotonic()``).
@@ -1618,7 +1754,14 @@ class ProcessManagerProcess(ProcessModule):
         try:
             ready, reasons = self._evaluate_run_readiness(track_restart=True)
         except Exception as exc:  # noqa: BLE001 — сбой оценки: серия, а не потерянный такт (ниже)
+            with self._run_lock:
+                if eval_generation == self._run_generation:
+                    self._invalidate_consumers_locked()
+                admission = self._inspection_admission
+                failed = admission is not None and (admission.opened or time.monotonic() >= admission.deadline)
             ready, reasons = self._evaluation_failed(exc)
+            if failed:
+                ready = False
         else:
             self._eval_fail_since = None  # первый успешный такт сбрасывает серию
         new, _code, prev = self._run_apply("tick", ready=ready, reasons=reasons, eval_generation=eval_generation)
@@ -1931,16 +2074,18 @@ class ProcessManagerProcess(ProcessModule):
         ``reasons`` — причины последней оценки готовности (Task 1.3), ``last_fault`` — последняя авария
         ``{at, reasons, acknowledged_at}`` или ``None`` (квитирование — Task 1.7).
         """
-        state, since = self._run_snapshot()
-        reasons, last_fault = self._run_detail_snapshot()
-        return run_view(
-            state,
-            since,
-            run_gate=self._run_gate,
-            ack_allowed=self._run_ack_allowed(),
-            reasons=reasons,
-            last_fault=last_fault,
-        )
+        with self._run_lock:
+            fault = self._run_last_fault
+            last_fault = None if fault is None else {**fault, "reasons": [dict(r) for r in fault["reasons"]]}
+            return run_view(
+                self._run_state,
+                self._run_since,
+                run_gate=self._run_gate,
+                ack_allowed=self._run_state is RunState.fault and self._fault_stop_done,
+                reasons=[dict(r) for r in self._run_reasons],
+                last_fault=last_fault,
+                products_allowed=self._products_allowed,
+            )
 
     def _cmd_system_run_start(self, data=None, **kwargs) -> dict:
         """``system.run.start``: ``ready`` -> ``running``; иначе отказ с кодом, ТЕКУЩИМ состоянием и причинами.
@@ -1956,7 +2101,37 @@ class ProcessManagerProcess(ProcessModule):
             state, _since = self._run_snapshot()
             return {"success": False, "state": state.value, "error": "shutting_down", "reasons": []}
         ready, reasons = self._evaluate_or_fail(admission=True)
-        new, code, _prev = self._run_apply("start", ready=ready, reasons=reasons)
+        routes = drain_routes(getattr(self, "_process_configs", {}) or {})
+        instances = None
+        inspection_admission = None
+        if routes and ready:
+            instances = {
+                n: self._process_registry.get_process_by_name(n)
+                for n in drain_participants(self._process_configs, routes)
+            }
+            try:
+                start_timeout, start_ok = run_config_value(
+                    "run_start_timeout_s", self.get_config("run_start_timeout_s")
+                )
+                decision_timeout, decision_ok = run_config_value(
+                    "run_inspection_timeout_s", self.get_config("run_inspection_timeout_s")
+                )
+            except Exception:
+                start_ok = decision_ok = False
+            if not start_ok or not decision_ok:
+                ready = False
+                reasons.append(
+                    {"node": self.name, "severity": "failure", "source": "config", "reason": "негодный срок инспекции"}
+                )
+            else:
+                inspection_admission = InspectionAdmission(time.monotonic() + start_timeout, decision_timeout)
+        new, code, _prev = self._run_apply(
+            "start",
+            ready=ready,
+            reasons=reasons,
+            inspection_instances=instances,
+            inspection_admission=inspection_admission,
+        )
         if code is None:
             return {"success": True, "state": new.value}
         current, last_fault = self._run_detail_snapshot()
@@ -1994,7 +2169,10 @@ class ProcessManagerProcess(ProcessModule):
             return {"success": False, "state": state.value, "error": "shutting_down"}
         gated = self._run_gate and self._run_event is not None
         has_steps = gated and bool(self._pre_stop_steps)
-        new, code, prev = self._run_apply("stop", hold_event=has_steps)
+        # Revoking consumers_ready parks the SDK owners. Keep the processing
+        # plugins running until the declared inspection terminals have caught up.
+        drain = gated and bool(drain_routes(getattr(self, "_process_configs", {}) or {}))
+        new, code, prev = self._run_apply("stop", hold_event=has_steps or drain)
         if code is not None:
             return {"success": False, "state": new.value, "error": code}
         accepted = prev is RunState.running
@@ -2065,9 +2243,18 @@ class ProcessManagerProcess(ProcessModule):
             except Exception as exc:  # noqa: BLE001 — поток не стартовал: машина не должна застрять в stopping
                 self._log_error(f"{name}: поток последовательности не стартовал ({type(exc).__name__})")
                 if name == "run-stop":
-                    self._run_stop_finish(fault=False, seq=0, names=[], timeout_s=0.0)
+                    routes = drain_routes(getattr(self, "_process_configs", {}) or {})
+                    if routes:
+                        self._fail_inspection_stop(dict.fromkeys(routes, "не запущена сверка инспекции"))
+                        self._run_stop_finish(
+                            fault=True, seq=self._fault_seq, names=self._run_expected_names(), timeout_s=0.0
+                        )
+                    else:
+                        self._run_stop_finish(fault=False, seq=0, names=[], timeout_s=0.0)
                 elif name == "run-fault-stop":
                     self._run_stop_finish(fault=True, seq=seq, names=[], timeout_s=0.0)  # ``ack`` не застрянет
+                elif name == "run-shutdown":
+                    done(None)
 
         def on_reply(result: Any) -> None:
             replied.append(True)
@@ -2099,6 +2286,32 @@ class ProcessManagerProcess(ProcessModule):
             return "shutdown"
         return source
 
+    def _wait_inspections(self, routes: dict, timeout_s: float) -> dict[str, str]:
+        deadline = time.monotonic() + timeout_s
+        since = self._run_snapshot()[1]
+        stale = self._run_stale_s()
+        participants = drain_participants(self._process_configs, routes)
+        while self._run_stop_cancel_source() is None:
+            leaves, restarting = self._readiness_view()
+            unavailable = {}
+            for n in sorted(participants):
+                if n in restarting or not self._process_alive(n):
+                    unavailable[n] = "процесс инспекции недоступен"
+                elif self._process_registry.get_process_by_name(n) is not (self._inspection_instances or {}).get(n):
+                    unavailable[n] = "сменился процесс во время инспекции"
+                elif error := (leaves.get(n, {}).get("drain") or {}).get("error"):
+                    unavailable[n] = f"не подтверждена инспекция: {error}"
+                elif error := (leaves.get(n, {}).get("inspection") or {}).get("error"):
+                    unavailable[n] = f"не подтверждена инспекция: {error}"
+            if unavailable:
+                return unavailable
+            pending = pending_results(routes, leaves, since, time.time(), stale)
+            remaining = deadline - time.monotonic()
+            if not pending or remaining <= 0:
+                return pending
+            time.sleep(min(self._STOP_POLL_S, remaining))
+        return {}
+
     def _run_stop_sequence(self, *, fault: bool, seq: int) -> None:
         """Тело последовательности (поток исполнителя): [шаги ``pre_stop`` -> ``clear``] -> ждать ``paused`` -> итог.
 
@@ -2107,9 +2320,19 @@ class ProcessManagerProcess(ProcessModule):
         """
         timeout_s = self._run_stop_timeout()
         names: list[str] = []
+        routes = {} if fault else drain_routes(getattr(self, "_process_configs", {}) or {})
+        missing: dict[str, str] = {}
         try:
             if not fault:
-                if not self._run_stop_steps() or not self._run_stop_clear_event():
+                if not self._run_stop_steps():
+                    return
+                if routes:
+                    try:
+                        missing = self._wait_inspections(routes, timeout_s)
+                    except Exception as exc:
+                        self._log_error(f"STOP: ошибка сверки инспекции {type(exc).__name__}")
+                        missing = dict.fromkeys(routes, "ошибка сверки инспекции")
+                if not self._run_stop_clear_event():
                     return
             waited = self._wait_all_paused(timeout_s, lambda: self._run_stop_cancel_source() is not None)
             if waited is None:
@@ -2117,7 +2340,22 @@ class ProcessManagerProcess(ProcessModule):
             names = waited
         except Exception as exc:  # noqa: BLE001 — граница потока исполнителя
             self._log_error(f"run-stop: последовательность — исключение {type(exc).__name__}")
+            if routes:
+                self._run_stop_clear_event()
+                missing = dict.fromkeys(routes, "ошибка остановки инспекции")
+                names = self._run_expected_names()
+        if missing:
+            self._fail_inspection_stop(missing)
+            fault, seq = True, self._fault_seq
         self._run_stop_finish(fault=fault, seq=seq, names=names, timeout_s=timeout_s)
+
+    def _fail_inspection_stop(self, missing: dict[str, str]) -> None:
+        reasons = [
+            {"node": name, "severity": "failure", "source": "report", "reason": reason}
+            for name, reason in missing.items()
+        ]
+        self._log_error(f"STOP: не подтверждены результаты инспекции: {missing}")
+        self._run_apply("settled", ready=False, reasons=reasons, drain_failed=True)
 
     def _run_stop_steps(self) -> bool:
         """Шаги ``pre_stop`` при ВЗВЕДЁННОМ ``run_event`` (сбой шага — WARNING, дальше идём). ``False`` — отменены."""
@@ -2136,6 +2374,7 @@ class ProcessManagerProcess(ProcessModule):
             self._run_stop_hold = False
             event = self._run_event
             if self._run_gate and event is not None and event.is_set():
+                self._invalidate_consumers_locked()
                 event.clear()
         return True
 
@@ -2196,6 +2435,7 @@ class ProcessManagerProcess(ProcessModule):
                 self._log_error(f"остановка в аварии: причины срока не дописаны ({type(append_failed).__name__})")
             self._mark_unconfirmed(added)
             self._publish_run_state()
+            self._finish_inspection_shutdown()
             return
         with self._run_lock:
             if self._run_state is not RunState.stopping:
@@ -2203,6 +2443,16 @@ class ProcessManagerProcess(ProcessModule):
         self._mark_unconfirmed(added)
         ready, reasons = self._evaluate_or_fail()  # F2: итог STOP случается и при сбое оценки
         self._run_apply("settled", ready=ready, reasons=reasons)
+        self._finish_inspection_shutdown()
+
+    def _finish_inspection_shutdown(self) -> None:
+        """Only the completed STOP may release the system shutdown waiting on it."""
+        with self._run_lock:
+            if not self._shutdown_after_drain or self._run_state in (RunState.running, RunState.stopping):
+                return
+            self._shutdown_after_drain = False
+        self._run_apply("shutdown")
+        self._finish_pre_stop()
 
     def _cmd_system_shutdown(self, data=None, **kwargs) -> dict:
         """Запустить завершение системы.
@@ -2304,10 +2554,21 @@ class ProcessManagerProcess(ProcessModule):
         # Task 1.4 system-run-state (amendments §9): из ``running`` с гейтом — шаги при ВЗВЕДЁННОМ событии, затем
         # shutdown в машину (снимает событие), ожидание ``paused``, затем события стопа; один проход ``pre_stop``.
         # Иначе shutdown в машину — первым шагом, остальное как в gui-graceful-close 1.4.
-        from_running = self._run_snapshot()[0] is RunState.running and self._run_gate and self._run_event is not None
-        if not from_running:
+        state = self._run_snapshot()[0]
+        gated = self._run_gate and self._run_event is not None
+        from_running = state is RunState.running and gated
+        drain = (
+            gated
+            and state in (RunState.running, RunState.stopping)
+            and bool(drain_routes(getattr(self, "_process_configs", {}) or {}))
+        )
+        if not from_running and not drain:
             self._run_apply("shutdown")
-        if with_steps:
+        if drain:
+            # One deadline for receipt reconciliation, another for paused acknowledgements.
+            window_s = sum(step.timeout_s for step in steps) + 2 * self._run_stop_timeout()
+            begun = self._begin_system_stop("graceful", initiator, None, phase="pre_stop", window_s=window_s)
+        elif with_steps:
             window_s = sum(step.timeout_s for step in steps) + (self._run_stop_timeout() if from_running else 0.0)
             begun = self._begin_system_stop("graceful", initiator, None, phase="pre_stop", window_s=window_s)
         else:
@@ -2333,6 +2594,18 @@ class ProcessManagerProcess(ProcessModule):
             "phase": self._system_stop_phase(),
         }
         self._log_info("System shutdown requested via command")
+        if drain:
+            # Reuse an operator STOP in progress. Never queue another waiter behind
+            # the same lifecycle executor or run pre_stop twice.
+            with self._run_lock:
+                self._shutdown_after_drain = True
+            new, _, prev = self._run_apply("stop", hold_event=True)
+            if prev is RunState.running and new is RunState.stopping:
+                self._start_stop_sequence(gated, with_steps)
+            elif new is not RunState.stopping:
+                self._finish_inspection_shutdown()
+            self._publish_system_stop()
+            return reply
         if from_running:
             self._log_info(
                 f"shutdown из running: шагов pre_stop {len(steps) if with_steps else 0}, затем ожидание paused"
@@ -3251,7 +3524,7 @@ class ProcessManagerProcess(ProcessModule):
         if broker is not None:
             broker.forget_subscriber(name)
 
-    def _state_op(self, handler_name: str, payload: dict, ctx: str) -> None:
+    def _state_op(self, handler_name: str, payload: dict, ctx: str) -> bool:
         """Единый локальный путь мутации StateStore из PM (без IPC).
 
         Идёт напрямую через StateStoreManager ProcessManager (как
@@ -3266,14 +3539,16 @@ class ProcessManagerProcess(ProcessModule):
         """
         ssm = getattr(self, "_state_store_manager", None)
         if ssm is None:
-            return
+            return False
         handler = getattr(ssm, handler_name, None)
         if handler is None:
-            return
+            return False
         try:
-            handler({"data": payload})
+            result = handler({"data": payload})
+            return isinstance(result, dict) and result.get("status") == "ok"
         except Exception as exc:  # nosec B110 — state-операция не критична для lifecycle
             self._log_debug(f"_state_op[{ctx}] не удался: {exc}")
+            return False
 
     def _delete_process_state(self, name: str) -> None:
         """Удалить поддерево ``processes.<name>`` из StateStore (RS-2/Ж-2/LP-4).
@@ -5835,6 +6110,9 @@ class ProcessManagerProcess(ProcessModule):
         mark = getattr(getattr(self, "_process_monitor", None), "mark_restarting", None)
         if callable(mark):
             mark(process_name)
+        if process_name in self._run_expected_names():
+            with self._run_lock:
+                self._invalidate_consumers_locked()
         # fix-B3 (F4): у пометки два владельца исхода — успех (heartbeat нового pid) и провал (здесь): любой выход без
         # ``True`` (``stop_process`` ложь, воплощение не создано, исключение) снимает пометку, иначе живой процесс
         # остаётся «перезапускающимся» навсегда, а его heartbeat отбрасывается как чужой.
@@ -6074,7 +6352,10 @@ class ProcessManagerProcess(ProcessModule):
         if self._topology_manager._commands_fn is None:
             return {"success": False, "error": "topology not configured (no commands_fn)"}
 
-        self._replace_in_progress = True
+        with self._run_lock:
+            self._replace_in_progress = True
+            self._invalidate_consumers_locked()
+            self._consumers_since = time.time()
         # B-3 (RS-3): собираем неостановимые имена этого apply — поднимем в ответ
         # (согласованность с cleanup_failures/protected_conflicts). Обновляется в
         # _publish_unstoppable_alert (rollback/stop_all-fail) и чистится на успехе.
@@ -6252,7 +6533,9 @@ class ProcessManagerProcess(ProcessModule):
                 self._resume_monitor(monitor_was_running)
 
         finally:
-            self._replace_in_progress = False
+            with self._run_lock:
+                self._replace_in_progress = False
+                self._invalidate_consumers_locked()
             self._last_replace_ts = time.monotonic()
 
     def _wait_processes_ready(self, names: list[str], timeout_s: float, reason: str) -> dict[str, bool]:

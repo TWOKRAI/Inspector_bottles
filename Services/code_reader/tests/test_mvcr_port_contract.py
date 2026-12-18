@@ -86,3 +86,47 @@ def test_network_sdk_error_is_a_link_error():
 
 def test_make_port_implements_device_port():
     assert isinstance(make_port(api=FrameApi()), DevicePort)
+
+
+@pytest.mark.parametrize("failure", [SdkError(0x80020206, "StopGrabbing"), OSError("native call failed")])
+def test_checked_stop_preserves_grabbing_after_sdk_failure(failure):
+    api = FrameApi(fail={("stop_grabbing", ""): failure})
+    port = make_port(api=api)
+    port.open(DeviceIdentity("ip", "10.0.0.1"))
+    port.start_grabbing()
+    with pytest.raises(PortError) as caught:
+        port.stop_grabbing_checked()
+    assert caught.value.where == "stop_grabbing"
+    assert caught.value.code == (failure.code if isinstance(failure, SdkError) else None)
+    port.start_grabbing()
+    assert api.count("start_grabbing") == 1
+
+    api.fail.clear()
+    port.stop_grabbing_checked()
+    port.stop_grabbing_checked()
+    assert api.count("stop_grabbing") == 2
+    with pytest.raises(PortError, match="closed"):
+        port.get_frame(1)
+    port.close()
+    port.close()
+    assert api.count("close") == 1
+
+
+def test_close_attempts_cleanup_after_checked_stop_failure():
+    api = FrameApi(
+        fail={
+            ("stop_grabbing", ""): OSError("native stop failed"),
+            ("close", ""): OSError("native close failed"),
+        }
+    )
+    port = make_port(api=api)
+    port.open(DeviceIdentity("ip", "10.0.0.1"))
+    port.start_grabbing()
+    with pytest.raises(PortError):
+        port.stop_grabbing_checked()
+    port.close()
+    port.close()
+    assert api.calls[-2:] == [("stop_grabbing",), ("close",)]
+    assert api.count("stop_grabbing") == 2
+    assert api.count("close") == 1
+    assert port.device_info is None

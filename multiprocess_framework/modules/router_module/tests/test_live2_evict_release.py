@@ -92,7 +92,8 @@ class TestOnFrameEvictedEnvelope:
         rel = msg["data"]["releases"][0]
         assert rel["index"] == 5
         assert rel["reader"] == "lines"  # непрочитавший потребитель
-        assert rel["generation"] == 4  # gen ссылки едет в тикете; при evicted=True пул им не гардится
+        assert rel["generation"] == 4
+        assert rel["name"] == "seg_output_frames_5"
 
     def test_release_per_ref_batched_by_owner(self):
         """Ссылка на КАЖДЫЙ массив (не только frame): по тикету на ссылку, пачкой на владельца."""
@@ -116,6 +117,19 @@ class TestOnFrameEvictedEnvelope:
         rm._on_frame_evicted("garbage", "lines")  # не dict
         rm._on_frame_evicted({"data": None}, "lines")  # data не dict
         assert qr.sent == []  # займа нет — почты нет
+
+    def test_modern_eviction_retries_failed_delivery(self):
+        class FailOnceQueue(_FakeQR):
+            def send_to_queue(self, process, qtype, msg, timeout=0.0, on_evict=None):
+                super().send_to_queue(process, qtype, msg, timeout, on_evict)
+                return len(self.sent) > 1
+
+        qr = FailOnceQueue()
+        rm = RouterManager(manager_name="seg", queue_registry=qr)
+        ref = {"owner": "seg", "slot": "output_frames", "idx": 5, "gen": 4, "name": "seg_output_frames_5"}
+        rm._on_frame_evicted({"data": {"_shm_refs": {"frame": ref}}}, "lines")
+        assert len(qr.sent) == 2
+        assert qr.sent[0] == qr.sent[1]
 
 
 class TestEvictReleaseIntegration:

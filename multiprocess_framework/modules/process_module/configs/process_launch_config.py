@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 from typing import Annotated, Any
 
+from pydantic import Field, StrictBool
+
 from ...data_schema_module import FieldMeta, SchemaBase
 from ..types import ProcessPriorityLevel
 
@@ -63,6 +65,11 @@ class ProcessLaunchConfig(SchemaBase):
             info="always-on процесс: replace_blueprint/hot-apply его НЕ останавливает (gui и т.п.).",
         ),
     ] = False
+
+    run_required: Annotated[
+        StrictBool | None,
+        FieldMeta("Run required", info="Участие в готовности и run-gate PM. Не задано — обязательный процесс."),
+    ] = Field(default=None, exclude_if=lambda value: value is None)
 
     restart_policy: Annotated[
         dict[str, Any],
@@ -180,6 +187,8 @@ class ProcessLaunchConfig(SchemaBase):
         # protected выносим на верхний уровень proc_dict — его читает
         # ProcessManagerProcess._get_protected_names (cfg.get("protected")), а не config.
         protected = bool(payload.pop("protected", False))
+        # PM читает только явный верхнеуровневый ключ. Отсутствие означает true.
+        run_required = payload.pop("run_required", None)
         # restart_policy — на верхний уровень proc_dict (рядом с protected): его
         # читает ProcessMonitor._resolve_policy(cfg.get("restart_policy")). Пустой
         # dict в proc_dict НЕ кладём — иначе меняли бы форму каждого proc_dict;
@@ -235,6 +244,8 @@ class ProcessLaunchConfig(SchemaBase):
             "config": payload,
             "managers": managers,
         }
+        if run_required is not None:
+            proc_dict["run_required"] = run_required
         if restart_policy:
             proc_dict["restart_policy"] = restart_policy
         if depends_on:

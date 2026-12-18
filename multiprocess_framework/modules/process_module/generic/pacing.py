@@ -48,8 +48,8 @@ class FramePacer:
         """Забыть расписание: следующий ``wait`` отсчитает интервал от «сейчас»."""
         self._next = None
 
-    def wait(self, stop_event: threading.Event) -> None:
-        """Спать до дедлайна следующего такта (или до stop_event)."""
+    def wait(self, stop_event: threading.Event, wake_event: threading.Event | None = None) -> None:
+        """Спать до дедлайна или остановки. При простое источник может разбудить цикл раньше."""
         now = time.perf_counter()
         nxt = (now if self._next is None else self._next) + self._interval
         if nxt < now:
@@ -61,4 +61,10 @@ class FramePacer:
             left = nxt - time.perf_counter()
             if left <= 0:
                 return
-            time.sleep(min(_SLEEP_CHUNK_S, left))
+            chunk = min(_SLEEP_CHUNK_S, left)
+            if wake_event is None:
+                time.sleep(chunk)
+            elif wake_event.wait(chunk):
+                # Новый такт начинается сейчас. Не переносить остаток сна на следующий кадр.
+                self._next = time.perf_counter()
+                return

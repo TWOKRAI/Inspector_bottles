@@ -41,6 +41,11 @@ class FrameWatch:
         self._open_miss = False
         self._last_miss_mono: float | None = None
 
+    @property
+    def pending(self) -> int:
+        """Number of accepted pulses still awaiting a frame."""
+        return len(self._pending)
+
     def on_trigger(self, now: float) -> None:
         """Импульс отправлен или получен. Очередь полна -> самый старый уходит в пропуски."""
         if len(self._pending) >= _MAX_PENDING:

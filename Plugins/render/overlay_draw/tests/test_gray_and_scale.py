@@ -5,9 +5,8 @@
 и образец построения плагина из соседнего ``test_plugin.py``.
 
 Эталон для критерия 7 снят запуском ТЕКУЩЕГО (до правки) плагина на фиксированном
-входе (seed 12345), см. ``_LEGACY_*`` ниже. Эталон привязан к версиям opencv 5.0.0 /
-numpy 2.4.4: смена версии opencv может сдвинуть антиалиасинг и шрифт -> снимать заново
-ТЕМ ЖЕ кодом до правки, не подгонять под новый вывод.
+входе (seed 12345), см. ``_LEGACY_*`` ниже. Эталон зависит от версии OpenCV.
+Для 5.1 проверено на том же коде с NumPy 2.4.4, см. docs/reports/2026-12-18_opencv51.md.
 """
 
 from __future__ import annotations
@@ -137,8 +136,12 @@ def test_label_scale_changes_label_pixels_not_only_marker():
 # --------------------------------------------------------------------------
 
 # Снято запуском текущего плагина (до правки) на входе ниже; конфиг пустой.
-_LEGACY_SHA256 = "52b42f7450b64243e7133ae48452da4f2be57b7c6ba3b581f764530925b979fb"
-_LEGACY_CHANGED_PIXELS = 18255
+if cv2.__version__.startswith("5.1."):
+    _LEGACY_SHA256 = "099c64e617025dbe385cd772714ff533086f475430d0bdccd8349207b430b9fb"
+    _LEGACY_CHANGED_PIXELS = 18273
+else:
+    _LEGACY_SHA256 = "52b42f7450b64243e7133ae48452da4f2be57b7c6ba3b581f764530925b979fb"
+    _LEGACY_CHANGED_PIXELS = 18255
 
 
 def _legacy_input() -> tuple[np.ndarray, dict]:

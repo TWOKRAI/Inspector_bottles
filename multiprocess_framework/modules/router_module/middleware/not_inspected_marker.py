@@ -12,6 +12,7 @@ Task 5.3: запись о разрыве (``build_gap``) — один dict на 
 
 from __future__ import annotations
 
+import pickle  # nosec B403 - dumps only, to measure serialized marker size
 from typing import Any
 
 NOT_INSPECTED = "not_inspected"
@@ -21,6 +22,13 @@ MARKER_REASONS = ("lag", "stale_restore", "stale_exec", "door")
 
 # Task 5.3: потолок ``count`` одной записи о разрыве. Разрыв из N кадров уезжает ⌈N/GAP_CHUNK⌉ сообщениями.
 GAP_CHUNK = 1500
+# Limit the volume of coalesced records as well as their count. A single record is
+# indivisible (its reason/source totals belong to the full record).
+GAP_MAX_BYTES = 1024 * 1024
+
+
+def marker_payload_bytes(item: dict[str, Any]) -> int:
+    return len(pickle.dumps(item, protocol=pickle.HIGHEST_PROTOCOL))
 
 
 def build_marker(meta: dict[str, Any], *, reason: str, source: str) -> dict[str, Any]:
@@ -130,13 +138,17 @@ def build_gap(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     chunk: list[dict[str, Any]] = []
     chunk_count = 0
+    chunk_bytes = 0
     for item in items:
         n = _count(item)
-        if chunk and chunk_count + n > GAP_CHUNK:
+        size = marker_payload_bytes(item)
+        if chunk and (chunk_count + n > GAP_CHUNK or chunk_bytes + size > GAP_MAX_BYTES):
             records.append(_build_record(chunk))
             chunk, chunk_count = [], 0
+            chunk_bytes = 0
         chunk.append(item)
         chunk_count += n
+        chunk_bytes += size
     records.append(_build_record(chunk))
     return records
 
@@ -162,7 +174,13 @@ def meta_from_msg(msg: dict[str, Any]) -> dict[str, Any]:
 
 def is_marker(item: dict[str, Any]) -> bool:
     """Маркер переполнения — не любой кадр с тегом ``not_inspected`` (тег сбоя плагина идёт с кадром)."""
-    return item.get("overflow_marker") is True and item.get("inspection_status") == NOT_INSPECTED
+    return (
+        item.get("overflow_marker") is True
+        and item.get("inspection_status") == NOT_INSPECTED
+        and "frame" not in item
+        and not item.get("_shm_refs")
+        and not item.get("_shm_views")
+    )
 
 
 def is_marker_collection(items: object) -> bool:

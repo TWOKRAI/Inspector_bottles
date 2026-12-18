@@ -165,6 +165,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("class_layer", 1, False): {
         "sha256": "b940b8a0395330cddcb8aa23128172a8223328bba85fd5d6e6de82a372f32600",
+        "sha256_cv51": "c8818d0f63cc0b2068df97fc4efb6ad7fe5a88efb1dcf7625958e25473e07530",
         "shape": [76, 76, 4],
         "class_name": "B",
         "angle_deg": 27.02782177955612,
@@ -175,6 +176,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("class_layer", 1, True): {
         "sha256": "46c0e2aaacce8ffea5d0ce63165448b2b8e4ebba1dfe6e45d15144530ee3490a",
+        "sha256_cv51": "3817a49dec8785d7fc30718313939a015df55035a94d054cedcbf001c7332837",
         "shape": [76, 76, 4],
         "class_name": "B",
         "angle_deg": 27.02782177955612,
@@ -185,6 +187,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("class_layer", 2, False): {
         "sha256": "a21931e38be6ad38580c68aeb21de9186e1c84bf9f19ea7d7769ff621f9c3d26",
+        "sha256_cv51": "b007221cc913ec24dccff191ead22ace5bc79267da5dc409ba755b66e854e567",
         "shape": [67, 67, 4],
         "class_name": "D",
         "angle_deg": -12.090531395152603,
@@ -195,6 +198,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("class_layer", 2, True): {
         "sha256": "162f0eb2a85ec34979e954ee985bb75a6e6619e8b9aec8948603ffa725a582eb",
+        "sha256_cv51": "b831f5d3b21e4ea141264de660dd4338d10e5e89d6251249d2021e541a208c6d",
         "shape": [67, 67, 4],
         "class_name": "D",
         "angle_deg": -12.090531395152603,
@@ -225,6 +229,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("class_layer", 4, False): {
         "sha256": "9dcbaca1e1cb7277143c8e30bdca16c62a58831784730a0077504e5d48fe1b69",
+        "sha256_cv51": "d1b6b29f920e35f9cff7825e8d242f23f7f6d56687806031075200c77f76fcf7",
         "shape": [57, 57, 4],
         "class_name": "C",
         "angle_deg": 0.6796531688616945,
@@ -235,6 +240,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("class_layer", 4, True): {
         "sha256": "bc45255003e0f1b5a849cf1a5be96161dea70055adc05387020a4f390300300e",
+        "sha256_cv51": "ec0180a69802fefe91695a32cc65e36a8d7c022218d46e3171b8bf744a59faf2",
         "shape": [57, 57, 4],
         "class_name": "C",
         "angle_deg": 0.6796531688616945,
@@ -245,6 +251,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("auto_base", 0, False): {
         "sha256": "1b8d8927812ac71999e63cca9ff69a4c4274861ba7622f47c5a8a0ea4543f237",
+        "sha256_cv51": "85672287244b961fb1bed34808cdee048dc5e98cb2b3bc67dcaa7045e24cc6c9",
         "shape": [106, 108, 4],
         "class_name": "D",
         "angle_deg": -13.81279717416778,
@@ -255,6 +262,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("auto_base", 0, True): {
         "sha256": "3e352a6b5c857b9eab5af2675c00ad54ee74389a25528553f4e7347079e87288",
+        "sha256_cv51": "3e0120a0f3bcf5c26299d23fb9712e2d7c7f99b145f98df0fdea665f141dbe59",
         "shape": [106, 108, 4],
         "class_name": "D",
         "angle_deg": -13.81279717416778,
@@ -265,6 +273,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("auto_base", 1, False): {
         "sha256": "b2084733a01929317bfdd627d4593bbad1b6e0b7ff6091df170a9f24e9825746",
+        "sha256_cv51": "bf9978dad6af84cd261871b8091e726b51d2502588047554f6b23df188ffe5ce",
         "shape": [118, 120, 4],
         "class_name": "B",
         "angle_deg": 27.02782177955612,
@@ -275,6 +284,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("auto_base", 1, True): {
         "sha256": "8ec118329a8137ef62203c5d5fad47e35731afd9197db6d95d194249d49bcd33",
+        "sha256_cv51": "4d43ffe021acb579b7d4720c68d63d84070946cd0e7c5c0383288c7355c6cd3a",
         "shape": [118, 120, 4],
         "class_name": "B",
         "angle_deg": 27.02782177955612,
@@ -345,6 +355,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("no_catalog", 0, False): {
         "sha256": "0e4cbc5abcd6ba1aedc63d39bdb044622c50d507ba6562d406a8bc455f82d209",
+        "sha256_cv51": "33dc62f2a1f587ea930f11fff2f18ed160054eae409be65020adab0c16484d74",
         "shape": [64, 64, 4],
         "class_name": "",
         "angle_deg": 8.217701239287258,
@@ -355,6 +366,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("no_catalog", 0, True): {
         "sha256": "8af47690f681e5e10d5e6eb7b3b0e71f5555a931eb873ed79592ac0a7bf4c19f",
+        "sha256_cv51": "fd5057e4005681c47923dd1e7be32e6b4ba3e4e05e30b7e0d7a47263f29dd0c4",
         "shape": [64, 64, 4],
         "class_name": "",
         "angle_deg": 8.217701239287258,
@@ -365,6 +377,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("no_catalog", 1, False): {
         "sha256": "3e40a66268d3225c51fa9495ead68c47e11e63f5073ef841c0dc27417ee36d7c",
+        "sha256_cv51": "fdae6bbbd610178c12719e8b24da1d8807cef982a97ff22a0668d00ce36153d7",
         "shape": [57, 57, 4],
         "class_name": "",
         "angle_deg": 0.7092974820154012,
@@ -375,6 +388,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("no_catalog", 1, True): {
         "sha256": "7e017f4df2938eb4f388f562fec390ce5cc3d33b3dde4511ccf4c8db683e5fb4",
+        "sha256_cv51": "15d47796ac8465af8a1efcc65995308337d9d5785fb3c1c4b086400103c3ed24",
         "shape": [57, 57, 4],
         "class_name": "",
         "angle_deg": 0.7092974820154012,
@@ -405,6 +419,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("no_catalog", 3, False): {
         "sha256": "4914fc4071531da289d4f6e66080043b2583c8dcbcca25fa58d9dd6e7154f299",
+        "sha256_cv51": "8c3605c275a3f99cd91abc57c792dc3aaaf4eddc5f287ceab2af1eca92f83cca",
         "shape": [75, 75, 4],
         "class_name": "",
         "angle_deg": -24.86104997138254,
@@ -415,6 +430,7 @@ _A3: dict[tuple[str, int, bool], dict[str, Any]] = {
     },
     ("no_catalog", 3, True): {
         "sha256": "d970c00c8e237baacede76b4744e1d8e37a2f4b7c37a69a3b55a78ad2b474122",
+        "sha256_cv51": "d362cd6df9b15ac59d2288b9c5f89c05fd8f99be4aca3097705ae19972c7e9d1",
         "shape": [75, 75, 4],
         "class_name": "",
         "angle_deg": -24.86104997138254,
@@ -548,14 +564,18 @@ _A4_ERROR_TEXT = "LayeredObject 'obj-7': итоговый RGBA полность�
 _A6_GRID: dict[str, dict[str, Any]] = {
     "class_layer": {
         "png_sha256": "641f04da46c495117064cc5e7c536d1bc6a62c8cbbf90f6e1a0f21436f718bab",
+        "png_sha256_cv51": "cdf5cd6be4d346b68ccfc0d02f14ca3d65650bf9bbc3bde9d4634d59b9ea80cb",
         "pixels_shape": [64, 256, 3],
         "pixels_sha256": "bbe52263a4f4645c638e636ad8a63afbdccb20fe9a69b6b10392805e74bfdd5a",
+        "pixels_sha256_cv51": "9dfac46f4171f2a339ee9909e14cf7b372f67d72a5e4fd20aadbba1a5101529d",
         "tiles_json": '[{"class_name": "D", "layer_params": {"damaged": {"active": false}, "ring": {"angle_deg": 3.5284587414785307, "hue_shift_deg": -10.153633938165285, "offset_x_px": 2.7061691836572814, "offset_y_px": 0.0, "scale": 1.0811350343972639}}, "seed": 0}, {"class_name": "B", "layer_params": {"damaged": {"active": false}, "ring": {"angle_deg": -2.367006024586166, "hue_shift_deg": 8.944364495942946, "offset_x_px": -2.1346535711985357, "offset_y_px": 0.0, "scale": 1.0847036082135217}}, "seed": 1}, {"class_name": "D", "layer_params": {"damaged": {"active": false}, "ring": {"angle_deg": 4.9247624221369115, "hue_shift_deg": -1.662163471547771, "offset_x_px": -1.275288260906363, "offset_y_px": 0.0, "scale": 1.085577493365013}}, "seed": 2}, {"class_name": "D", "layer_params": {"damaged": {"active": false}, "ring": {"angle_deg": 12.975542088417846, "hue_shift_deg": -1.4846547773968268, "offset_x_px": -3.555081241051812, "offset_y_px": 0.0, "scale": 1.1556168062187342}}, "seed": 3}]',
     },
     "no_catalog": {
         "png_sha256": "93c423f133f676001f7b0f73587982a925f577eaa21abb4eb276ee5f318fe419",
+        "png_sha256_cv51": "a7a105cd2465cbf6a82660ad1906c72bcb0b237c3ea170966108db7c1b43a77a",
         "pixels_shape": [64, 256, 3],
         "pixels_sha256": "fefedca6a0374d5fb9d394abda52ca42b57a99bfea9dcd820945af22758d68e8",
+        "pixels_sha256_cv51": "a9278043d5e2a5850a72e0a63485b09066071d20f000e748a024fcd77ccf7ab8",
         "tiles_json": '[{"class_name": "", "layer_params": {"damaged": {"active": false}, "ring": {"angle_deg": 3.3529138896543564, "hue_shift_deg": 12.939749858294917, "offset_x_px": 1.4175748558008152, "offset_y_px": 0.0, "scale": 0.9692399319284539}}, "seed": 0}, {"class_name": "", "layer_params": {"damaged": {"active": false}, "ring": {"angle_deg": -7.647413278918042, "hue_shift_deg": 4.514232848784033, "offset_x_px": -0.19388385128007535, "offset_y_px": 0.0, "scale": 0.8901565605804612}}, "seed": 1}, {"class_name": "", "layer_params": {"damaged": {"active": false}, "ring": {"angle_deg": 1.723665733999887, "hue_shift_deg": 16.398585446157377, "offset_x_px": 3.410571608504892, "offset_y_px": 0.0, "scale": 1.1303847729045873}}, "seed": 2}, {"class_name": "", "layer_params": {"damaged": {"active": false}, "ring": {"angle_deg": 0.8665044039145915, "hue_shift_deg": 11.524590245841328, "offset_x_px": -3.197311770707202, "offset_y_px": 0.0, "scale": 1.165515439261267}}, "seed": 3}]',
     },
 }
@@ -641,11 +661,18 @@ _A3_CASES = [
 # --------------------------------------------------------------------------- #
 
 
+def _expected_digest(snapshot: dict[str, Any], key: str = "sha256") -> str:
+    """Версии сравнили на одних входах, см. docs/reports/2026-12-18_opencv51.md."""
+    if cv2.__version__.startswith("5.1."):
+        return snapshot.get(f"{key}_cv51", snapshot[key])
+    return snapshot[key]
+
+
 @pytest.mark.parametrize(("road", "variant", "seed", "force"), _A3_CASES)
 def test_a3_rgba_bytes_and_shape(presets, road, variant, seed, force) -> None:
     got = _produce(road, presets, variant, seed, force)
     want = _A3[(variant, seed, force)]
-    assert (got["shape"], got["sha256"]) == (want["shape"], want["sha256"])
+    assert (got["shape"], got["sha256"]) == (want["shape"], _expected_digest(want))
 
 
 @pytest.mark.parametrize(("road", "variant", "seed", "force"), _A3_CASES)
@@ -1224,7 +1251,7 @@ def _grid(module: str, preset: Any) -> tuple[bytes, list[dict]]:
 @pytest.mark.parametrize("variant", _GRID_VARIANTS)
 def test_a6_grid_png_file_bytes_sha256(presets, module, variant) -> None:
     png, _ = _grid(module, presets[variant])
-    assert hashlib.sha256(png).hexdigest() == _A6_GRID[variant]["png_sha256"]
+    assert hashlib.sha256(png).hexdigest() == _expected_digest(_A6_GRID[variant], "png_sha256")
 
 
 @pytest.mark.parametrize("module", _PREVIEW_ROADS)
@@ -1234,7 +1261,7 @@ def test_a6_grid_decoded_pixels_sha256(presets, module, variant) -> None:
     pixels = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
     assert (list(pixels.shape), hashlib.sha256(pixels.tobytes()).hexdigest()) == (
         _A6_GRID[variant]["pixels_shape"],
-        _A6_GRID[variant]["pixels_sha256"],
+        _expected_digest(_A6_GRID[variant], "pixels_sha256"),
     )
 
 
@@ -1251,7 +1278,9 @@ def test_a6_grid_is_stable_across_a_cache_hit(presets, module) -> None:
     first, _ = _grid(module, presets["class_layer"])
     second, _ = _grid(module, presets["class_layer"])
     assert (
-        hashlib.sha256(second).hexdigest() == hashlib.sha256(first).hexdigest() == _A6_GRID["class_layer"]["png_sha256"]
+        hashlib.sha256(second).hexdigest()
+        == hashlib.sha256(first).hexdigest()
+        == _expected_digest(_A6_GRID["class_layer"], "png_sha256")
     )
 
 

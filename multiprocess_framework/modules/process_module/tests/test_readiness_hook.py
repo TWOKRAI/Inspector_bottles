@@ -90,6 +90,57 @@ class RhStartBroken(_Plain):
         raise RuntimeError("start упал")
 
 
+class RhDeferredSource(_Plain):
+    name = "rh_deferred"
+    category = "source"
+    WAIT_FOR_CONSUMERS = True
+
+    def readiness(self, ctx: PluginContext) -> list[dict]:
+        return [{"severity": "check_function", "reason": "waiting"}]
+
+
+class RhBrokenSource(RhStartBroken):
+    category = "source"
+    WAIT_FOR_CONSUMERS = True
+
+
+def test_deferred_device_waits_for_announcement_and_other_plugins():
+    from ..heartbeat.process_heartbeat import _readiness_signature
+
+    orch, _ = _booted(RhDeferredSource, RhHealthy)
+    before = orch.readiness_snapshot(announced=False)
+    after = orch.readiness_snapshot(announced=True)
+    assert not before["consumers_ready"]
+    assert after["consumers_ready"] and not after["ready"]
+    assert _readiness_signature(before) != _readiness_signature(after)
+    error = {"node": "process", "severity": "failure", "reason": "error", "source": "readiness"}
+    assert not orch.readiness_snapshot(announced=True, extra_reasons=[error])["consumers_ready"]
+    mixed, _ = _booted(RhDeferredSource, RhRaising)
+    assert not mixed.readiness_snapshot()["consumers_ready"]
+    broken, _ = _booted(RhBrokenSource)
+    assert not broken.readiness_snapshot()["consumers_ready"]
+
+
+def test_slow_resume_blocks_capture_without_fault():
+    from threading import Event
+
+    from ..heartbeat.process_heartbeat import _readiness_signature
+
+    orch, services = _booted(RhHealthy)
+    services._run_event = Event()
+    orch.reconcile_run_event()
+    paused = orch.readiness_snapshot()
+    assert paused["paused"] and paused["ready"]
+    services._run_event.set()
+    # Цель уже изменилась, но плагин ещё PAUSED.
+    waiting = orch.readiness_snapshot()
+    assert waiting["ready"] and not waiting["paused"] and not waiting["consumers_ready"]
+    orch.reconcile_run_event()
+    resumed = orch.readiness_snapshot()
+    assert resumed["ready"] and resumed.get("consumers_ready", True)
+    assert _readiness_signature(waiting) != _readiness_signature(resumed)
+
+
 def _booted(*classes: type) -> tuple[PluginOrchestrator, MockProcessServices]:
     """Настоящий оркестратор + загруженные и поднятые (``boot()``) плагины; процесс «объявил готовность»."""
     services = MockProcessServices(name=_PROC)

@@ -25,7 +25,7 @@
 | **Polars** | телеметрия/логи/статистика — greenfield (pandas в коде не используется) | ✅ внедрить (Service `analytics`) | 2026 H2 |
 | **PyO3 + maturin** | свои горячие участки на Rust | 🧪 пилот (по профилю) | 2026 H2 |
 | **ONNX Runtime + EP по платформам** | инференс (уже основной backend) | ✅ развить (TensorRT/OpenVINO/XNNPACK EP) | 2026 H2 |
-| **OpenCV 5** | CV-ядро (обновление с 4.x) | 🧪 пилот — колёса на PyPI с 2026-07-02 | 2026 H2 → 2027 |
+| **OpenCV 5.1** | CV-ядро | ✅ в проекте, один пакет `opencv-contrib-python` | 2026-12-18 |
 | **anomalib (Intel)** | unsupervised-детекция дефектов, Apache-2.0 (без AGPL-рисков) | 🧪 пилот | 2027 |
 | **Rerun SDK** | визуальный дебаг мультикамерного пайплайна | 🧪 пилот (dev-extra) | 2026 H2 |
 | **TensorRT (Jetson)** | ускоренный инференс на Orin | 🧪 пилот (Service-обёртка EP) | 2027 |
@@ -50,7 +50,7 @@
 1. **Сетевой сервис** — коннект штатным клиентом по протоколу. Язык реализации сервера неважен
    (так мы уже работаем с SQL/PostgreSQL, так бы работали с ROS-мостом или Zenoh-роутером).
 2. **Нативный биндинг (pip install → import)** — под капотом скомпилированный C/C++/Rust с released GIL.
-   Так уже работают numpy, opencv-python, pydantic-core, onnxruntime, bcrypt. Сюда добавляем Polars, msgspec, Rerun.
+   Так уже работают numpy, opencv-contrib-python, pydantic-core, onnxruntime, bcrypt. Сюда добавляем Polars, msgspec, Rerun.
 3. **Свой Rust через PyO3 + maturin** — выносим горячий участок, зовём как обычную функцию. Наш путь для
    узких мест, которых нет в готовых библиотеках.
 
@@ -206,17 +206,16 @@ pipeline, vocabulary плагинов, GUI) ROS 2 не закрывает воо
 - **Действие:** в `ml_inference` довести провайдер-селектор (уже задел под TensorRT/OpenVINO в README) до автодетекта EP
   по платформе; extra `ml-cuda` / `jetson` / `openvino`.
 
-### OpenCV 5 — 🧪 пилот (обновление с 4.x)
-- **OpenCV 5.0 вышел**: C++-релиз 2026-06-08 (к CVPR), **`opencv-python` 5.0.0.93 на PyPI с 2026-07-02**
-  (наш лок 4.13.0.92 — последний релиз ветки 4.x). Переписанный DNN-движок (ONNX-покрытие 22 % → 80 %),
-  встроенная поддержка LLM/VLM, first-class FP16/BF16, ARM **KleidiCV**, RISC-V vector, Intel IPP.
-  До 2× на матчисле, 3–4× на ARM для resize/warp. Минимум C++17.
-- **Куда:** апгрейд `opencv-python>=4.13` → 5.x. Выигрыш особенно на ARM (KleidiCV) — прямо под RPi/Jetson.
-- **Осторожно:** мажор (legacy C-API удалён), возможны breaking changes в API нод; free-threaded-колёс пока нет. Пилот на ветке с прогоном
-  всех ~50 CV-плагинов из `Plugins/processing/`.
-- **Миграция 4→5 (по официальному wiki):** cv2.ml / Haar / HOG / SURF / G-API уехали в `opencv-contrib-python`;
-  выводы `std::vector` теперь 1D-массив (не N×1); `get()` несуществующего свойства → −1; новый DNN-движок в 5.0 —
-  CPU-only (GPU лишь через classic-fallback). Нам cv2.dnn не критичен — инференс на ONNX Runtime.
+### OpenCV 5.1 — в проекте с 18.12.2026
+
+Основная зависимость `opencv-contrib-python>=5.1.0.95,<5.2`, в `uv.lock` закреплена 5.1.0.95.
+Один пакет поставляет `cv2` для Inspector и локального MediaPipe, включая `ximgproc.thinning`.
+Установка второго варианта OpenCV в то же окружение создаёт конфликт файлов (C-165).
+Ранее оставляли 4.13 до проверки несовместимых изменений мажорной версии.
+На Windows прошли 755 тестов в `Plugins/processing`. Для рендеринга и симулятора учтены
+[различия пикселей между 5.0 и 5.1](../reports/2026-12-18_opencv51.md).
+Перед сменой ветки нужны повторное сравнение изображений и проверка плагинов.
+Скорость ARM и полноту решений на четырёх физических приборах проверять отдельно.
 
 ### Rerun SDK — 🧪 пилот (визуальный дебаг мультикамерного пайплайна)
 - `pip install rerun-sdk` (Python/Rust/C++), ядро на Rust; актуальная **0.34.1** (2026-07-07), 1.0 нет и roadmap 1.0
@@ -389,7 +388,7 @@ hailo = [
     # hailo_platform ставится из вендорского индекса, не PyPI — см. Services/hailo_inference/README
 ]
 
-# Не в core: opencv-python остаётся 4.13 до пилота OpenCV 5 на ветке.
+# В основном списке зависимостей уже есть opencv-contrib-python 5.1.
 ```
 
 Non-PyPI/платформенное — через `[tool.uv.sources]` (git+sha), как сделано для `qt-mcp`. Запись `NodeGraphQt`
@@ -411,8 +410,7 @@ Non-PyPI/платформенное — через `[tool.uv.sources]` (git+sha)
 7. **ADR по лицензиям моделей** — без AGPL: RF-DETR (Apache-веса) / D-FINE / anomalib; ultralytics только с Enterprise (§5).
 
 ### Волна 2 — конец 2026 → 2027 (мажоры и железо)
-8. **Пилот OpenCV 5** на ветке (колёса на PyPI уже с 2026-07-02 — можно не ждать 2027) — прогон всех ~50 CV-плагинов,
-   чек-лист миграции из §5, замер ARM-выигрыша (KleidiCV).
+8. **OpenCV 5.1** закреплён для проекта. Остались сравнение на ARM и измерение задержек на стенде.
 9. **Bump Python 3.14 + PySide6 6.11 в main** — после пилотов, не позже H1 2027 (§2).
 10. **Пилот anomalib** (unsupervised-дефекты) в `ml_train`/`ml_inference` — с экспортом в ONNX/OpenVINO.
 11. **TensorRT EP на Jetson** — `Services`-обёртка + git-source колесо под JetPack стенда.

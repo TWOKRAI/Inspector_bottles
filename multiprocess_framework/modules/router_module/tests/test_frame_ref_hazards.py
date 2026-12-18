@@ -135,7 +135,7 @@ def test_loan_ticket_is_built_from_the_ref(made):
     tickets = ex._collect_view_tickets([item])
     ex._accumulate_releases(tickets)
     assert ex._pending_releases == {
-        "A": [{"slot": ref["slot"], "index": ref["idx"], "generation": ref["gen"], "reader": "B"}]
+        "A": [{"slot": ref["slot"], "index": ref["idx"], "generation": ref["gen"], "reader": "B", "name": ref["name"]}]
     }
     assert ref["slot"] == "output_frames" and ref["gen"] % 2 == 0
 
@@ -156,8 +156,8 @@ def test_evicted_release_tickets_come_from_refs():
     assert (owner, qtype) == ("A", "system")
     assert msg["data"]["evicted"] is True
     assert msg["data"]["releases"] == [
-        {"slot": "output_frames", "index": 1, "generation": 4, "reader": "B"},
-        {"slot": "output_frames__foo", "index": 2, "generation": 6, "reader": "B"},
+        {"slot": "output_frames", "index": 1, "generation": 4, "reader": "B", "name": "n1"},
+        {"slot": "output_frames__foo", "index": 2, "generation": 6, "reader": "B", "name": "n2"},
     ]
     sent.clear()
     RouterManager._on_frame_evicted(router, {"data": {"n": 1}}, "B")

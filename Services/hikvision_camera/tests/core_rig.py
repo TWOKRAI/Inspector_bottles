@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+from functools import partial
 
 import pytest
 
@@ -21,7 +22,6 @@ from Services.camera_device.interface import RawFrame
 from Services.hikvision_camera import driver
 from Services.hikvision_camera.plugin.plugin import HikvisionCameraPlugin
 from Services.hikvision_camera.plugin.registers import HikvisionCameraRegisters
-from Services.hikvision_camera.sdk import bindings as sdk_bindings
 from Services.hikvision_camera.sdk.errors import MV_E_NODATA
 from Services.hikvision_camera.tests.conftest import make_fake_cam_cls
 
@@ -106,9 +106,8 @@ class _Rig:
         cfg = {**BASE_CFG, **(cfg or {})}
         self.port, self.cam_cls = port, cam_cls
         if cam_cls is not None:
-            # плагин берёт порт у `driver.make_port()`: подменяем класс камеры и признак «SDK есть»
-            monkeypatch.setattr(driver, "MvCamera", cam_cls)
-            monkeypatch.setattr(sdk_bindings, "SDK_AVAILABLE", True)
+            # Явная подстановка фейка оставляет системные блокировки реальных камер вне теста.
+            monkeypatch.setattr(driver, "make_port", partial(driver.make_port, cam_cls=cam_cls))
         self.plugin = HikvisionCameraPlugin()
         if port is not None:
             self.plugin.create_port = lambda: port  # хук ядра `create_port(self)`

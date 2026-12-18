@@ -102,7 +102,7 @@ JOURNAL_INDEXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ix_documents_kind_grp_pos", ("kind", "grp", "pos")),
 )
 
-# Тип колонки по виду и диалекту. ``postgresql`` не проверен на сервере (Д13); MySQL вне объёма.
+# Тип колонки по виду и диалекту. Журнал проверен на SQLite и PostgreSQL 16.
 _COLUMN_TYPES: Dict[str, Dict[str, str]] = {
     "sqlite": {"int": "INTEGER", "text": "TEXT", "real": "REAL"},
     "postgresql": {"int": "BIGINT", "text": "TEXT", "real": "DOUBLE PRECISION"},

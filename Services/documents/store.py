@@ -10,8 +10,7 @@
 ``journal_meta`` (эпоха, счётчик ``pos``, политика, отметки уборки). Литералы —
 ``contract-v1.md`` плана ``plans/2026-11-27_journal-unified-service``: «Дополнения поправки 48»
 и «51»; разбор запроса и строки — общий с памятью (``Services.journal.storage_query``).
-Порт есть только у адаптера SQLite с ``connection`` (транзакции); у прочих — как до 1.4, порт
-бросает ``RuntimeError``.
+Порт работает с транзакционным адаптером SQLite и отдельным ``PostgresJournalStore``.
 
 **Часы возраста (задача 1.5f, поправка 78).** Тот же объект реализует ``IAgeClock`` (``age_clock``,
 ``advance_age_clock``, ``purge_aged``): таблица ``journal_age`` — контрольные точки ``(age, pos, wall, mono)``;
@@ -25,6 +24,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sqlite3
@@ -51,6 +51,7 @@ from Services.journal.storage_query import (
 from Services.sql.core.ddl_builder import DDLBuilder
 from Services.sql.interfaces import ISyncEngineAdapter
 
+from .group_commit import GroupClient, GroupWriter, remaining
 from .schema import (
     JOURNAL_COLUMNS,
     JOURNAL_INDEXES,
@@ -189,7 +190,7 @@ def _failure(action: str, exc: BaseException, *, removed: int = 0) -> StorageFai
         f"DocumentStore.{action}: отказ хранилища ({type(exc).__name__})",
         action=action,
         failure_cause=type(origin).__name__,
-        failure_code=getattr(origin, "sqlite_errorname", None) or "",
+        failure_code=getattr(origin, "sqlite_errorname", None) or getattr(origin, "sqlstate", None) or "",
         removed=removed,
     )
 
@@ -294,6 +295,8 @@ class DocumentStore:
     и порт ``Services.journal.interfaces.IJournalStorage`` (задача 1.4).
     """
 
+    durable_commit = False
+
     def __init__(
         self,
         adapter: ISyncEngineAdapter,
@@ -343,7 +346,7 @@ class DocumentStore:
         self.sync_busy_timeout_sec = float(sync_busy_timeout_sec)
 
         self._ensure_schema(dialect)
-        # Порт журнала — только у SQLite-адаптера с транзакциями; двойники без ``connection``
+        # Базовая миграция журнала только для SQLite. Двойники без ``connection``
         # (``test_store_auto_vacuum.py``) и прочие диалекты (Д13) живут как до 1.4.
         self._journal = dialect == "sqlite" and callable(getattr(adapter, "connection", None))
         if self._journal:
@@ -748,6 +751,8 @@ class DocumentStore:
         try:
             with self._lock, self._adapter.connection() as conn:  # type: ignore[attr-defined]
                 conn.execute(text(_META_SEED), {"key": _STAMP_KEY, "value": ""})
+                if self._dialect == "postgresql":
+                    conn.execute(text(_META_READ + " FOR UPDATE"), {"key": _STAMP_KEY})
                 moment = float(now())
                 if not math.isfinite(moment):
                     raise ValueError("claim_pass: now() вернул не конечное число")
@@ -772,7 +777,7 @@ class DocumentStore:
             _check_sql_values(plan)
         except BadQuery as bad:
             return page([], echo, False, False, {"code": bad.code, "detail": bad.detail})
-        sql, params = _select(plan)
+        sql, params = _select(plan, postgres=self._dialect == "postgresql")
         try:
             with self._port_connection() as conn:  # без замка экземпляра: запись не ждёт чтения
                 rows = conn.execute(text(sql), params).mappings().all()
@@ -869,7 +874,15 @@ class DocumentStore:
         if not chosen:
             return 0
         where = f'"kind" = :journal AND ({" OR ".join(chosen)})'
-        top_sql, delete_sql = text(_CHUNK_TOP.format(where=where)), text(_CHUNK_DELETE.format(where=where))
+        delete = _CHUNK_DELETE
+        if self._dialect == "postgresql":
+            # Only the internal SQL template is composed here. All values are bound via params.
+            delete = (
+                "WITH removed AS ("  # nosec B608
+                + delete.replace("rowid", "doc_id")
+                + " RETURNING pos) SELECT max(pos), count(*) FROM removed"  # nosec B608
+            )
+        top_sql, delete_sql = text(_CHUNK_TOP.format(where=where)), text(delete.format(where=where))
         removed = 0
         while True:
             try:
@@ -878,10 +891,21 @@ class DocumentStore:
                         return removed
                     with self._port_connection() as conn:
                         conn.execute(text(_META_SEED), {"key": mark_key, "value": "0"})
-                        top = conn.execute(top_sql, params).scalar()
-                        count = int(conn.execute(delete_sql, params).rowcount or 0)
+                        if self._dialect == "postgresql":
+                            conn.execute(text(_META_READ + " FOR UPDATE"), {"key": mark_key})
+                            # READ COMMITTED gives successive statements different snapshots.
+                            top, count = conn.execute(delete_sql, params).one()
+                        else:
+                            top = conn.execute(top_sql, params).scalar()
+                            count = int(conn.execute(delete_sql, params).rowcount or 0)
                         if top is not None:
-                            conn.execute(text(_MARK_RAISE), {"key": mark_key, "mark": int(top)})
+                            mark = _MARK_RAISE
+                            if self._dialect == "postgresql":
+                                mark = (
+                                    "UPDATE journal_meta SET value=CAST(:mark AS TEXT) "
+                                    "WHERE key=:key AND CAST(value AS BIGINT)<:mark"
+                                )
+                            conn.execute(text(mark), {"key": mark_key, "mark": int(top)})
             except Exception as exc:  # noqa: BLE001 — наружу только имя класса
                 raise _failure(action, exc, removed=removed) from None
             removed += count
@@ -939,7 +963,11 @@ class DocumentStore:
         params = {"age": values[0], "wall": values[1], "mono": values[2]}
         try:
             with self._lock, self._port_connection() as conn:
-                conn.execute(text(_AGE_ADVANCE), params)
+                advance = _AGE_ADVANCE
+                if self._dialect == "postgresql":
+                    conn.execute(text(_META_READ + " FOR UPDATE"), {"key": "pos"})
+                    advance = _AGE_ADVANCE.replace("AS INTEGER", "AS BIGINT")
+                conn.execute(text(advance), params)
                 top = float(conn.execute(text(_AGE_MAX)).scalar_one())
                 conn.execute(text(_AGE_THIN), {"edge": top - AGE_THIN_AFTER_SEC})
         except Exception as exc:  # noqa: BLE001 — наружу только имя класса
@@ -993,15 +1021,28 @@ class DocumentStore:
             raise _failure("set_policy", exc) from None
 
 
-def _select(plan: ReadPlan) -> tuple:
+def _select(plan: ReadPlan, *, postgres: bool = False) -> tuple:
     """``SELECT`` страницы: отбор, keyset после ``(key, pos)``, порядок полей и ``pos``, ``LIMIT limit+1``."""
     clauses = ['"kind" = :journal']
     params: Dict[str, Any] = {"journal": plan.journal, "limit": plan.limit + 1}
     for i, (field, op, value) in enumerate(plan.where):
         expr, name = _FIELD_EXPR[field], f"w{i}"
+        if postgres and field == "author_verified":
+            value = [int(v) for v in value] if op == "in" else int(value)
         if op == "in":
+            # psycopg arrays require a single element type. Do not round int64
+            # sequence numbers through float when matching a mixed list.
+            if postgres and FILTER_KINDS[field] == "num":
+                if field in ("ts", "dur_ms"):
+                    value = [float(v) for v in value]
+                else:
+                    value = [int(v) for v in value if -(2**63) <= v < 2**63 and int(v) == v]
             if not value:
                 clauses.append("0 = 1")  # пустой список — ничего
+                continue
+            if postgres:
+                clauses.append(f"{expr} = ANY(:{name})")
+                params[name] = value
                 continue
             # Один параметр на весь список: предел числа параметров SQLite не достигается.
             clauses.append(f'{expr} IN (SELECT "value" FROM json_each(:{name}))')  # nosec B608
@@ -1035,6 +1076,8 @@ def _select(plan: ReadPlan) -> tuple:
     if plan.cursor_pos is not None:
         given = [*(plan.cursor_key or []), plan.cursor_pos]
         values = [given[i] for i in picks]
+        if postgres:
+            values = [int(v) if type(v) is bool else v for v in values]
         alternatives = []
         for i, term in enumerate(terms):
             parts = [f"{_FIELD_EXPR[terms[j]]} = :k{j}" for j in range(i)]
@@ -1047,3 +1090,205 @@ def _select(plan: ReadPlan) -> tuple:
     )
     sql = f'SELECT {_SELECT} FROM "{_TABLE}" WHERE {" AND ".join(clauses)} ORDER BY {order} LIMIT :limit'  # nosec B608
     return sql, params
+
+
+class GroupedDocumentStore(DocumentStore):
+    """The PM owns the writer. Children cannot fall back to a second writer."""
+
+    _writer = None
+    _client = None
+
+    def can_confirm(self):
+        return self.durable_commit and self._client is not None and self._client.channel.fileno() >= 0
+
+    def start_writer(self):
+        if self._writer is not None or self._client is not None or self._closed:
+            raise RuntimeError("journal writer already bound or closed")
+        self._writer = GroupWriter(self._commit, self._adapter.connection)
+        self._client = GroupClient(self._writer.connect())
+        return self._writer.connect
+
+    def bind_writer(self, channel):
+        if self._client is not None or self._closed:
+            raise RuntimeError("journal client already bound or closed")
+        self._client = GroupClient(channel)
+
+    def _commit(self, conn, records, deadline):
+        rows = [_sql_row(stored_row(record)) for record in records]
+        sql = _insert_sql(list(rows[0]), with_pos=True)
+        ms = max(1, int(remaining(deadline) * 1000))
+        conn.exec_driver_sql(f"PRAGMA busy_timeout = {ms}").close()
+        self._insert_numbered(conn, sql, rows)
+        # A busy handler can return long after its nominal timeout. Roll
+        # back if the deadline expired before beginning the durable commit.
+        remaining(deadline)
+        conn.commit()
+        return len(rows)
+
+    def write_batch_sync(self, records, wait_sec, /):
+        if self._closed or self._client is None:
+            raise RuntimeError("journal writer unavailable")
+        if not records:
+            return 0
+        return self._client.write(records, time.monotonic() + wait_sec)
+
+    def close(self):
+        if self._client is not None:
+            self._client.channel.close()
+        if self._writer is not None:
+            self._writer.close()
+        super().close()
+
+    @staticmethod
+    def _insert_numbered(conn, insert, rows):
+        # Serialize with retention/other SQLite writers before checking a replay.
+        # The existing doc_id PK is enough. Never acknowledge changed content.
+        conn.execute(text(_POS_BUMP), {"n": 0})
+        fresh = _unseen_rows(conn, rows)
+        if fresh:
+            DocumentStore._insert_numbered(conn, insert, fresh)
+
+
+def _unseen_rows(conn, rows, *, allow_anonymous=False):
+    fresh = {}
+    for row in rows:
+        if not row["boot"] or not row["process"] or row["seq"] <= 0:
+            if allow_anonymous:
+                # Direct calls to the storage port can omit the journal envelope.
+                fresh[row["doc_id"]] = row
+                continue
+            raise ValueError("missing journal identity")
+        key = [row[k] for k in ("boot", "process", "kind", "seq")]
+        doc_id = hashlib.sha256(json.dumps(key).encode()).hexdigest()[:32]
+        row["doc_id"] = doc_id
+        previous = fresh.get(doc_id)
+        if previous is None:
+            previous = (
+                conn.execute(text("SELECT * FROM documents WHERE doc_id = :id"), {"id": doc_id})
+                .mappings()
+                .one_or_none()
+            )
+        if previous is None:
+            fresh[doc_id] = row
+        elif any(previous[k] != v for k, v in row.items()):
+            raise ValueError("journal identity conflict")
+    return list(fresh.values())
+
+
+class PostgresJournalStore(DocumentStore):
+    """Journal v1 on PostgreSQL. All connections use the inspector_journal schema.
+
+    The position row serializes commits so a cursor cannot advance past a
+    still-uncommitted lower position. Plain sequences do not provide this.
+    """
+
+    durable_commit = True
+
+    def __init__(self, adapter, *, dialect, sync_busy_timeout_sec, schema):
+        self._schema = schema
+        super().__init__(adapter, dialect=dialect, sync_busy_timeout_sec=sync_busy_timeout_sec)
+        self._journal = True
+
+    def _ensure_schema(self, dialect):
+        if dialect != "postgresql":
+            raise ValueError("PostgreSQL required")
+        with self._adapter.connection() as conn:
+            # Concurrent CREATE IF NOT EXISTS can still race on catalog rows.
+            conn.exec_driver_sql("SELECT pg_advisory_xact_lock(617843011, 1)")
+            if not conn.execute(text("SELECT to_regnamespace(:name)"), {"name": self._schema}).scalar():
+                conn.exec_driver_sql("CREATE SCHEMA " + conn.dialect.identifier_preparer.quote(self._schema))
+            if conn.exec_driver_sql("SELECT current_schema()").scalar_one() != self._schema:
+                raise RuntimeError("unexpected journal schema")
+            existing = conn.exec_driver_sql(
+                "SELECT count(*) FROM pg_catalog.pg_class WHERE relnamespace=current_schema()::regnamespace "
+                "AND relname IN ('documents','journal_meta','journal_age')"
+            ).scalar_one()
+            if existing not in (0, 3):
+                raise RuntimeError("incomplete postgres journal schema")
+            if not existing:
+                # DDL on an active journal can invert the writer's pos -> documents lock order.
+                self._create_tables(conn, dialect)
+                for key, value in (("pos", "0"), ("epoch", uuid.uuid4().hex)):
+                    conn.execute(text(_META_SEED), {"key": key, "value": value})
+            self._epoch = conn.execute(text(_META_READ), {"key": "epoch"}).scalar_one()
+            pos = int(conn.execute(text(_META_READ + " FOR UPDATE"), {"key": "pos"}).scalar_one())
+            if not self._epoch or pos < conn.exec_driver_sql("SELECT COALESCE(max(pos),0) FROM documents").scalar_one():
+                raise RuntimeError("inconsistent postgres journal cursor")
+            self._verify_durability(conn)
+
+    @staticmethod
+    def _create_tables(conn, dialect):
+        extra = ", ".join(
+            journal_column_ddl(name, kind, default, dialect).replace(" TEXT ", ' TEXT COLLATE "C" ')
+            for name, kind, default in JOURNAL_COLUMNS
+        )
+        conn.exec_driver_sql(
+            'CREATE TABLE IF NOT EXISTS documents (doc_id TEXT PRIMARY KEY, kind TEXT COLLATE "C" NOT NULL, '
+            'ts DOUBLE PRECISION NOT NULL, source TEXT COLLATE "C" NOT NULL, summary TEXT COLLATE "C" NOT NULL, '
+            f"payload_json TEXT NOT NULL, {extra}, UNIQUE(pos))"
+        )
+        for name, columns in JOURNAL_INDEXES:
+            names = ", ".join(f'"{c}"' for c in columns)
+            conn.exec_driver_sql(f'CREATE INDEX IF NOT EXISTS "{name}" ON documents ({names})')
+        conn.exec_driver_sql(_META_DDL)
+        conn.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS journal_age (age DOUBLE PRECISION PRIMARY KEY, "
+            "pos BIGINT NOT NULL, wall DOUBLE PRECISION, mono DOUBLE PRECISION)"
+        )
+
+    def _verify_durability(self, conn):
+        # IF NOT EXISTS accepts unlogged tables. A later ALTER or reconnect can
+        # also invalidate the startup check. Verify while the transaction holds
+        # locks on documents and journal_meta, including on an exact replay.
+        safe = conn.execute(
+            text(
+                "SELECT count(*) FROM pg_catalog.pg_class c "
+                "WHERE c.relnamespace = current_schema()::regnamespace AND current_schema() = :schema "
+                "AND current_setting('fsync') = 'on' AND current_setting('full_page_writes') = 'on' "
+                "AND current_setting('synchronous_commit') = 'on' "
+                "AND (SELECT value FROM journal_meta WHERE key='epoch') = :epoch "
+                "AND c.relname IN ('documents', 'journal_meta', 'journal_age') "
+                "AND c.relkind = 'r' AND c.relpersistence = 'p' "
+                "AND NOT (c.relrowsecurity OR c.relhasrules OR c.relispartition) "
+                "AND NOT EXISTS (SELECT FROM pg_catalog.pg_trigger t WHERE t.tgrelid=c.oid)"
+            ),
+            {"schema": self._schema, "epoch": self._epoch},
+        ).scalar_one()
+        if safe != 3:
+            raise RuntimeError("unsafe postgres journal configuration")
+
+    def _insert_rows(self, rows, *, deadline=None):
+        deadline = deadline if deadline is not None else time.monotonic() + self.sync_busy_timeout_sec
+        if not self._lock.acquire(timeout=remaining(deadline)):
+            raise TimeoutError("journal lock timeout")
+        try:
+            with self._adapter.connection() as conn:
+                ms = max(1, int(remaining(deadline) * 1000))
+                conn.exec_driver_sql(f"SET LOCAL statement_timeout = {ms}")
+                conn.exec_driver_sql("SET LOCAL synchronous_commit = on")
+                pos = int(conn.execute(text(_META_READ + " FOR UPDATE"), {"key": "pos"}).scalar_one())
+                fresh = _unseen_rows(conn, rows, allow_anonymous=True)
+                if fresh:
+                    sql = _insert_sql(list(fresh[0]), with_pos=True)
+                    numbered = [{**row, "pos": pos + i} for i, row in enumerate(fresh, 1)]
+                    conn.execute(text(sql), numbered)
+                    end = pos + len(fresh)
+                    saved = (
+                        conn.execute(
+                            text("SELECT * FROM documents WHERE pos > :start AND pos <= :end ORDER BY pos"),
+                            {"start": pos, "end": end},
+                        )
+                        .mappings()
+                        .all()
+                    )
+                    if saved != numbered:
+                        raise RuntimeError("postgres journal write mismatch")
+                    updated = conn.execute(text(_META_SET + " RETURNING value"), {"key": "pos", "value": str(end)})
+                    if updated.scalar_one() != str(end):
+                        raise RuntimeError("postgres journal position mismatch")
+                self._verify_durability(conn)
+                remaining(deadline)
+            # A late commit is an unknown outcome to a caller with a deadline.
+            remaining(deadline)
+        finally:
+            self._lock.release()

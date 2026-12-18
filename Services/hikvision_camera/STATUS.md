@@ -144,7 +144,7 @@ pytest hikvision_camera_module_2/tests/ -v
 | Python 3.12+ | да | Type hints, dataclasses, enum.auto |
 | numpy 2.x | да | Работа с кадрами как np.ndarray |
 | ctypes | да | SDK bindings (встроенный в Python) |
-| opencv-python 4.13+ | опционально | FrameConverter для Bayer→BGR конвертации |
+| opencv-contrib-python 5.1 | в зависимостях проекта | FrameConverter для Bayer→BGR конвертации |
 | pyside6 6.10+ | опционально | SDK App GUI (`python -m hikvision_camera_module_2`) |
 | multiprocess_framework | опционально | Если использовать как плагин в multiprocess_prototype |
 | MvCameraControl.dll | опционально | Для live capture (graceful degradation если нет) |

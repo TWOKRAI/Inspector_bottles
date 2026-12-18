@@ -10,6 +10,16 @@ Outputs:  frame (image/bgr, H*W*3)
   stream (сетевой видеопоток — MJPEG/RTSP/... через cv2.VideoCapture(url) как есть).
   Горячее переключение backend'а без перезапуска процесса.
 
+  Hikvision использует DeviceSession и драйвер mvs общего ядра camera_device.
+  Порт, захват и команды параметров исполняет один поток-владелец. В управляемом
+  процессе SDK ожидает разрешения готовности Инспектора, захват — команды START
+  и первого запроса кадров. STOP удерживает открытый прибор, close освобождает его.
+  Для совместимости с pull-API сохраняется последнее изображение: более старые
+  кадры могут заменяться до produce(), а frame_id камеры циклический.
+  Для обязательной обработки каждого кадра применяется source Services.hikvision_camera.
+  Состояние владельца MVS публикуется для хаба в camera_owners; системный наблюдатель
+  обновляет его и при остановленном захвате.
+
 Команды:
   - start_capture       — запустить захват
   - stop_capture        — остановить захват
@@ -38,7 +48,7 @@ Config:
   - ring_buffer_size (int, 3) — SHM ring-buffer slots
 
 Зависимости:
-  - opencv-python (cv2)
-  - hikvision_camera_module (опционально, для Hikvision backend)
+  - opencv-contrib-python (cv2)
+  - Services.hikvision_camera (опционально, для Hikvision backend)
 
 Справочник v1: multiprocess_prototype/services/camera/, multiprocess_prototype/backend/processes/camera/

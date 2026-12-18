@@ -18,14 +18,14 @@ from Services.hikvision_camera.tools import mvs_probe
 @pytest.fixture
 def mock_sdk_available():
     """Мокаем SDK как доступный."""
-    with patch("Services.hikvision_camera.sdk.bindings.SDK_AVAILABLE", True):
+    with patch("Services.hikvision_camera.sdk.bindings.sdk_available", return_value=True):
         yield
 
 
 @pytest.fixture
 def mock_sdk_unavailable():
     """Мокаем SDK как недоступный."""
-    with patch("Services.hikvision_camera.sdk.bindings.SDK_AVAILABLE", False):
+    with patch("Services.hikvision_camera.sdk.bindings.sdk_available", return_value=False):
         yield
 
 

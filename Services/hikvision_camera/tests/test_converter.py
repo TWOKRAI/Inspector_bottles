@@ -3,10 +3,25 @@
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
+import pytest
 
 from Services.hikvision_camera.core.converter import FrameConverter
 from Services.hikvision_camera.sdk.constants import PixelType
+
+
+@pytest.mark.parametrize("channels", [(), (1,), (3,)])
+@pytest.mark.parametrize("size", [(16, 9), (7, 16), (18, 12), (1, 1)])
+def test_letterbox_matches_separate_resize_with_black_padding(channels, size):
+    frame = np.arange(6 * 9 * (channels or (1,))[0], dtype=np.uint8).reshape((6, 9, *channels))
+    width, height = size
+    scale = min(width / 9, height / 6)
+    w, h = max(1, round(9 * scale)), max(1, round(6 * scale))
+    x, y = (width - w) // 2, (height - h) // 2
+    expected = np.zeros((height, width, *channels), dtype=frame.dtype)
+    expected[y : y + h, x : x + w] = cv2.resize(frame, (w, h)).reshape((h, w, *channels))
+    np.testing.assert_array_equal(FrameConverter.resize(frame, width, height), expected)
 
 
 class TestToBgr:

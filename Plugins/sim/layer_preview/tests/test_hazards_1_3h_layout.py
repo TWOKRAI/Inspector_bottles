@@ -166,7 +166,17 @@ def test_b_nominal_layers_keeps_force_defect_pending(tmp_path: Path) -> None:
 
 
 def test_c_make_output_unchanged_by_resolve_bottom_layers_extraction(tmp_path: Path) -> None:
-    assert _fingerprints(tmp_path) == _EXPECTED
+    expected = _EXPECTED.copy()
+    if cv2.__version__.startswith("5.1."):
+        # Шесть значений каналов с отличием 1/255, паспорта совпали. См. отчёт 2026-12-18_opencv51.
+        expected["no_catalog"] = [
+            "fb7acd07435aea6c",
+            "8c728a03acf9bc3a",
+            "6d8ccfaad93b997d",
+            "59872064efeb4de3",
+            "6b6c2d29bb67a5a8",
+        ]
+    assert _fingerprints(tmp_path) == expected
 
 
 # --------------------------------------------------------------------------- #

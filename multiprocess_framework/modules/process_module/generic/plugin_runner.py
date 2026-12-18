@@ -111,6 +111,11 @@ def _carry_system_fields(inputs: "list[dict] | None", outputs: "list[dict]") -> 
         donor = inputs[idx] if same_length and isinstance(inputs[idx], dict) else primary
         if donor is None or donor is output:
             continue  # плагин вернул тот же объект (мутация на месте) — поля уже там
+        # A newly assembled batch cannot inherit inspection identity by position.
+        if len(inputs) == len(outputs) == 1 and "inspection_key" in donor:
+            output.setdefault("inspection_key", donor["inspection_key"])
+        if donor.get("inspection_status") in ("suspect", "not_inspected"):
+            output["inspection_status"] = donor["inspection_status"]
         for key in _CARRIED_SYSTEM_FIELDS:
             if key not in output and key in donor:
                 output[key] = donor[key]
@@ -174,6 +179,8 @@ class PluginRunner:
         # Раннер общий для потоков producer и executor (generic_process) -> под замком.
         self._ms_lock = threading.Lock()
         self._ms_ema: dict[str, float] = {}
+        # Число пропусков обработки item-плагин при PAUSED за жизнь раннера.
+        self.paused_bypass_items = 0
 
     # ------------------------------------------------------------------ #
     #  Регистрация наблюдателей (Этап 5: io-debug publisher)              #
@@ -207,7 +214,7 @@ class PluginRunner:
 
         Метка ``paused_by`` (ADR-PM-066): плагин в ``PAUSED`` (при любом ``enabled``) пишет своё
         имя в каждый пропущенный dict-item, кроме маркера, через ``setdefault`` — остаётся имя
-        первого. ``enabled=False`` в другом состоянии — выбор оператора, метки нет. Дальше метка
+        первого. При ``enabled=False`` на обязательном пути ставится ``not_inspected``. Дальше метка
         переносится ``_carry_paused_by`` и работающими плагинами не снимается.
 
         F2 (ревью 2026-07-13): после получения outputs системные поля кадра
@@ -232,9 +239,17 @@ class PluginRunner:
         else:
             outputs = items  # bypass (enabled=False или PAUSED): кадр без обработки, порты не проверяем
             if paused:
+                skipped = 0
                 for item in items:
                     if isinstance(item, dict) and not is_marker(item):
                         item.setdefault("paused_by", plugin.name)
+                        skipped += 1
+                with self._ms_lock:
+                    self.paused_bypass_items += skipped
+            else:
+                for item in items:
+                    if isinstance(item, dict) and "inspection_key" in item and not is_marker(item):
+                        item["inspection_status"] = "not_inspected"
         _carry_system_fields(items, outputs)
         _carry_paused_by(items, outputs)
         self._run_post(plugin, "process", items, outputs)

@@ -51,6 +51,7 @@ _CUSTOM_EXCLUDE_KEYS = frozenset(
         "pause_event",
         "error_manager",
         "system_ready_event",
+        "consumers_ready_event",
         # Ф3.2: per-process ready-event — mp.Event не пиклится через Queue,
         # broadcast состояния обязан его исключать (как прочие сырые события).
         "ready_event",
@@ -150,6 +151,7 @@ def normalize_leaf(name: str, raw: dict, drops: DroppedKeys | None = None) -> di
         and math.isfinite(at)
         and readiness_reasons_are_valid(reasons)
         and type(raw.get("ready", False)) is bool
+        and type(raw.get("consumers_ready", False)) is bool
         and type(raw.get("paused", False)) is bool
     )
     if valid:
@@ -454,8 +456,18 @@ class ProcessMonitor:
                 del self._restarting[sender]
             elif pid_is_int and registry_pid is not None and pid != registry_pid:
                 return False
+            elif registry_pid is not None and not pid_is_int and readiness is not None and "inspection" in readiness:
+                return False  # live inspection requires the identity of the reporting process
             if readiness is not None:
-                self._readiness[sender] = normalize_leaf(sender, readiness, self.leaf_drops)
+                leaf = normalize_leaf(sender, readiness, self.leaf_drops)
+                previous = self._readiness.get(sender, {})
+                # Readiness pushes and normal heartbeats can overtake each other.
+                # An older capture acknowledgement cannot undo a newer revocation.
+                guarded = {"inspection", "consumers_ready"}
+                if not (guarded.intersection(leaf) or guarded.intersection(previous)) or leaf["at"] >= previous.get(
+                    "at", 0
+                ):
+                    self._readiness[sender] = leaf
             self._last_heartbeat[sender] = stamp
         return True
 

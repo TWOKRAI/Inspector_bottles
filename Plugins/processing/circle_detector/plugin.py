@@ -97,9 +97,9 @@ class CircleDetectorPlugin(ProcessModulePlugin):
             # degenerate-аккумулятор) кидает НЕ только cv2.error, но и generic C++
             # exception ("Unknown C++ exception from OpenCV code"). Ловим всё — иначе
             # необработанное исключение уходит в PipelineExecutor → circuit breaker
-            # (5 подряд → детекция стоит 60с). Плагин самодостаточен: вернуть [] детекций.
+            # (5 подряд → детекция стоит 60с). Отказ отличается от успешного поиска без кругов.
             self._ctx.health.report_error(exc, context="circle_detector.hough", throttle=30.0, hough_args=args)
-            return self._finish(item, [])
+            return self._finish({**item, "inspection_status": "not_inspected"}, [])
 
         detections: list[dict] = []
         if circles is not None:

@@ -17,8 +17,23 @@ from typing import Callable
 from . import frame_trace
 from . import perf_probes
 from .cycle_metrics import CycleMetricsRecorder
-from ...router_module.middleware.frame_shm_middleware import SHM_DROPPED_KEY, SHM_VIEWS_KEY, FrameShmMiddleware
-from ...router_module.middleware.not_inspected_marker import build_marker, is_marker, meta_from_msg
+from ...router_module.middleware.frame_shm_middleware import (
+    SHM_DROPPED_KEY,
+    SHM_REFS_KEY,
+    SHM_VIEWS_KEY,
+    FrameShmMiddleware,
+    loan_ref_identity,
+    loan_release_ticket,
+    send_loan_releases,
+)
+from ...router_module.middleware.not_inspected_marker import (
+    GAP_CHUNK,
+    GAP_MAX_BYTES,
+    build_marker,
+    is_marker,
+    marker_payload_bytes,
+    meta_from_msg,
+)
 from .collector_registry import ItemCollector
 
 
@@ -40,7 +55,18 @@ class _MarkerBatch(_StampedBatch):
     ``_coalesce_markers`` спрашивают ``isinstance`` — O(1) вместо O(число маркеров) на каждый кадр.
     """
 
-    __slots__ = ()
+    __slots__ = ("payload_bytes",)
+
+    def __init__(self, items):
+        super().__init__(items)
+        self.payload_bytes = sum(marker_payload_bytes(item) for item in self)
+
+    def can_merge(self, other: _MarkerBatch) -> bool:
+        return len(self) + len(other) <= GAP_CHUNK and self.payload_bytes + other.payload_bytes <= GAP_MAX_BYTES
+
+    def merge(self, other: _MarkerBatch) -> None:
+        self.extend(other)
+        self.payload_bytes += other.payload_bytes
 
 
 class DataReceiver:
@@ -72,6 +98,7 @@ class DataReceiver:
         inflight_budget: int = 0,
         ipc_depth_fn: Callable[[], int | None] | None = None,
         overflow: str = "latest",
+        release_send_fn: Callable | None = None,
     ) -> None:
         self._receive = receive_fn
         # Ф7 G.5.a — снятие двойной конверсии на data-plane. Флаг читается ОДИН раз
@@ -85,8 +112,18 @@ class DataReceiver:
         # Имя процесса-узла — для frame-trace transport-спана (from -> node).
         self._node = node_name
         self._shm = shm_middleware
+        # Возвращаем займы кадров, вытесненных из chain_queue до PipelineExecutor.
+        # Без loan-протокола даже сбор ссылок с вытесненных items не нужен.
+        self._release_send = (
+            release_send_fn if getattr(shm_middleware, "loan_protocol_enabled", False) is True else None
+        )
         self._collector = item_collector
+        if self._release_send is not None:
+            set_discard_callback = getattr(item_collector, "set_discard_callback", None)
+            if callable(set_discard_callback):
+                set_discard_callback(self._release_discarded_items)
         self._chain_queue = chain_queue
+        self._queue_closed = False
         self._lag_threshold = lag_alert_threshold_sec
         # Потолок отставания: сколько коллекций разрешено копить перед исполнителем.
         # 0 = прежнее поведение (блокировать и ждать, Q6). >0 = «догоняющий буфер»:
@@ -263,6 +300,7 @@ class DataReceiver:
         if not self._is_frame_collection(items):
             return False
         dropped = 0
+        dropped_views: list[dict] | None = None
         chain = self._chain_queue
         # Выборочное удаление из середины очереди — только под mutex Queue (иначе гонка
         # с get() потребителя), и после него обязательно not_full.notify(): блокированный в
@@ -272,9 +310,15 @@ class DataReceiver:
             frame_idx = [i for i, coll in enumerate(pending) if self._is_frame_collection(coll)]
             excess = len(frame_idx) - self._max_lag_items + 1
             if excess > 0:
+                if self._release_send is not None:
+                    dropped_views = []
                 for i in reversed(frame_idx[:excess]):  # с конца: индексы оставшихся не плывут
                     victim = pending[i]
                     self._lag_dropped_items += len(victim)  # считаем ДО замены/удаления
+                    if dropped_views is not None:
+                        for item in victim:
+                            if isinstance(item, dict):
+                                dropped_views.extend(item.get(SHM_VIEWS_KEY) or ())
                     if self._overflow == "every":
                         # Кадр заменяется на месте легкими маркерами (4.7d-2a): длина очереди не меняется.
                         markers = _MarkerBatch(
@@ -302,15 +346,56 @@ class DataReceiver:
             # молча — уходим на прежнюю дорогу (блокирующий put с алертом).
             self._note_lag_drops(dropped)
             return False
+        finally:
+            if dropped_views:
+                # Отправка может ждать SYSTEM-очередь. chain.mutex уже отпущен:
+                # исполнитель не должен ждать IPC при извлечении следующего item.
+                self._release_discarded_views(dropped_views)
         self._note_lag_drops(dropped)
         return True
+
+    def _release_discarded_views(self, refs: list[dict]) -> None:
+        """Вернуть займы вытесненных view с проверкой поколения у владельца."""
+        by_owner: dict[str, list[dict]] = {}
+        seen: set[tuple] = set()
+        for ref in refs:
+            if not isinstance(ref, dict):
+                continue
+            owner, slot, index, gen = (ref.get(key) for key in ("owner", "slot", "idx", "gen"))
+            if (
+                not isinstance(owner, str)
+                or not owner
+                or not isinstance(slot, str)
+                or not slot
+                or type(index) is not int
+                or index < 0
+                or type(gen) is not int
+            ):
+                continue
+            key = loan_ref_identity(ref)
+            if key in seen:
+                continue
+            seen.add(key)
+            by_owner.setdefault(owner, []).append(loan_release_ticket(ref, self._node))
+        for owner, releases in by_owner.items():
+            send_loan_releases(self._release_send, owner, releases, self._log_error, "DataReceiver: lag release")
+
+    def _release_discarded_items(self, discarded: list[dict], retained: list[dict]) -> None:
+        retained_refs = {loan_ref_identity(ref) for item in retained for ref in item.get(SHM_VIEWS_KEY, ())}
+        refs = [
+            ref
+            for item in discarded
+            for ref in item.get(SHM_VIEWS_KEY, ())
+            if loan_ref_identity(ref) not in retained_refs
+        ]
+        self._release_discarded_views(refs)
 
     def _merge_into_tail(self, markers: _MarkerBatch) -> bool:
         """Дописать маркер-коллекцию в хвост очереди, если хвост — тоже ``_MarkerBatch`` (Task 5.3, оба режима).
 
         Зачем. ``_bound_lag`` на маркер-коллекции не срабатывает (она не кадровая), поэтому поток маркеров и
         записей о разрыве без кадров занимал ``chain_queue`` по слоту на сообщение и упирался в блокирующий
-        ``put``. Слияние держит такой поток в одном слоте; исполнитель схлопнет его ``build_gap``.
+        ``put``. На слот склеиваем до GAP_CHUNK записей. Далее действует обычный backpressure очереди.
 
         Только хвост: запись после кадровой коллекции открывает новую маркер-коллекцию — порядок очереди
         не меняется. Под ``chain.mutex``: ``get()`` исполнителя снимает голову под тем же замком, поэтому
@@ -323,9 +408,9 @@ class DataReceiver:
         chain = self._chain_queue
         with chain.mutex:
             pending = chain.queue
-            if not pending or not isinstance(pending[-1], _MarkerBatch):
+            if not pending or not isinstance(pending[-1], _MarkerBatch) or not pending[-1].can_merge(markers):
                 return False
-            pending[-1].extend(markers)
+            pending[-1].merge(markers)
         return True
 
     @staticmethod
@@ -340,8 +425,12 @@ class DataReceiver:
         freed = 0
         j = 0
         while j < len(pending) - 1:
-            if isinstance(pending[j], _MarkerBatch) and isinstance(pending[j + 1], _MarkerBatch):
-                pending[j].extend(pending[j + 1])
+            if (
+                isinstance(pending[j], _MarkerBatch)
+                and isinstance(pending[j + 1], _MarkerBatch)
+                and pending[j].can_merge(pending[j + 1])
+            ):
+                pending[j].merge(pending[j + 1])
                 del pending[j + 1]
                 freed += 1
             else:
@@ -381,7 +470,39 @@ class DataReceiver:
         """Сколько устаревших коллекций выброшено потолком отставания."""
         return self._lag_dropped_total
 
+    def close_queue(self) -> None:
+        """Stop admission and discard queued batches at process teardown, after worker stop."""
+        self._queue_closed = True
+        self._discard_queued()
+
+    def _discard_queued(self) -> None:
+        chain = self._chain_queue
+        with chain.mutex:
+            discarded = list(chain.queue)
+            chain.queue.clear()
+            chain.unfinished_tasks -= len(discarded)
+            if chain.unfinished_tasks == 0:
+                chain.all_tasks_done.notify_all()
+            chain.not_full.notify_all()
+        # A batch already taken by the executor is absent from the queue and
+        # remains its responsibility. Release delivery is outside chain.mutex.
+        if self._release_send is not None:
+            self._release_discarded_items([item for batch in discarded for item in batch], [])
+
     def on_items_ready(self, items: list[dict]) -> None:
+        if self._queue_closed:
+            if self._release_send is not None:
+                self._release_discarded_items(items, [])
+            return
+        try:
+            self._enqueue_items(items)
+        finally:
+            # If worker stop timed out and teardown raced a late put, discard
+            # the newly admitted batches as well.
+            if self._queue_closed:
+                self._discard_queued()
+
+    def _enqueue_items(self, items: list[dict]) -> None:
         """Callback от ItemCollector — коллекция готова, кладём в chain_queue.
 
         Backpressure (Q6): block + alert. Никогда не дропаем в нормальной работе.
@@ -413,8 +534,10 @@ class DataReceiver:
             # При shutdown (stop_event взведён) — выходим, чтобы не зависнуть:
             # downstream consumer уже гасится и очередь никто не дочитает.
             while True:
-                if self._stop_event is not None and self._stop_event.is_set():
+                if self._queue_closed or (self._stop_event is not None and self._stop_event.is_set()):
                     # Downstream остановлен — дропаем и выходим (shutdown path)
+                    if self._release_send is not None:
+                        self._release_discarded_views([ref for item in items for ref in item.get(SHM_VIEWS_KEY, ())])
                     self._log_error("DataReceiver: stop_event set during backpressure wait — dropping item (shutdown)")
                     return
                 try:
@@ -434,79 +557,90 @@ class DataReceiver:
         self._stop_event = stop_event
         self._last_timeout_check = time.monotonic()
 
-        while not stop_event.is_set():
-            if pause_event.is_set():
-                time.sleep(0.05)
-                continue
-
-            # Периодическая проверка timeouts (каждые ~100ms)
-            now = time.monotonic()
-            if now - self._last_timeout_check > 0.1:
-                self._collector.check_timeouts()
-                self._last_timeout_check = now
-
-            # Receive IPC с timeout. return_messages=False (флаг FW_DATA_PLANE_DICTS)
-            # → router отдаёт plain dict без пересборки Message (Ф7 G.5.a).
-            msg = self._receive(
-                timeout=0.05,
-                channel_types=["data"],
-                return_messages=self._return_messages,
-            )
-            if msg is None:
-                continue
-
-            # Task 4.7c (C3): глубина IPC-очереди на каждое полученное сообщение.
-            self._note_ipc_depth()
-
-            # Тайминг полезной итерации (restore + build + on_item), без учёта
-            # ожидания на пустом receive. perf_counter (не monotonic): работа
-            # subмиллисекундная, а monotonic на Windows имеет ~15мс гранулярность.
-            t_start = time.perf_counter()
-
-            # Message → dict: middleware и pipeline работают с plain dict.
-            # HP-1 (Ф7 G.1): perf-проба этапа "receive" (десериализация, БЕЗ
-            # учёта времени блокирующего ожидания в self._receive() выше) — за
-            # флагом FW_PERF_PROBES, дефолт OFF, см. perf_probes.py.
-            with self._perf.measure("receive"):
-                if hasattr(msg, "to_dict"):
-                    msg = msg.to_dict()
-
-            # Восстановить frame из SHM. HP-1: perf-проба этапа "restore".
-            if self._shm:
-                with self._perf.measure("restore"):
-                    msg = self._shm.restore_frame(msg)
-                # 4.4c: item атомарен — сообщение с нечитаемой SHM-ссылкой отброшено целиком
-                # (метку ставит restore_frame, счётчик уже учтён там). Ни item, ни ``mask=None``.
-                if self._is_shm_dropped(msg):
-                    if self._overflow == "every":
-                        # 4.7d-2a: потерянный кадр не исчезает молча — вместо него идёт маркер, мимо коллектора.
-                        marker = build_marker(meta_from_msg(msg), reason="stale_restore", source=self._node)
-                        self._not_inspected_stale_restore += 1
-                        self.on_items_ready(_MarkerBatch([marker]))
+        try:
+            while not stop_event.is_set():
+                if pause_event.is_set():
+                    time.sleep(0.05)
                     continue
 
-            # Task 4.5d: время транспорта — до построения item, чтобы штамп не утёк в него.
-            self._note_transport(msg)
+                # Периодическая проверка timeouts (каждые ~100ms)
+                now = time.monotonic()
+                if now - self._last_timeout_check > 0.1:
+                    self._collector.check_timeouts()
+                    self._last_timeout_check = now
 
-            # Построить item из msg
-            item = self._build_item(msg)
+                # Receive IPC с timeout. return_messages=False (флаг FW_DATA_PLANE_DICTS)
+                # → router отдаёт plain dict без пересборки Message (Ф7 G.5.a).
+                msg = self._receive(
+                    timeout=0.05,
+                    channel_types=["data"],
+                    return_messages=self._return_messages,
+                )
+                if msg is None:
+                    continue
 
-            # Ф3.3: приём идёт в СВОЁМ потоке, и его записи (восстановление из
-            # SHM, отказы fan-in) без этого остались бы без следа кадра —
-            # ContextVar границу потока не пересекает.
-            with frame_trace.log_correlation(item):
-                # frame-trace: время передачи от предыдущего узла к этому.
-                frame_trace.record_transport(item, self._node)
+                # Task 4.7c (C3): глубина IPC-очереди на каждое полученное сообщение.
+                self._note_ipc_depth()
 
-                if is_marker(item):
-                    # 4.7d-2a: пришедший по IPC маркер не склеивается коллектором — отдельной коллекцией.
-                    self.on_items_ready(_MarkerBatch([item]))
-                else:
-                    # Передать в коллектор
-                    self._collector.on_item(item)
+                # Тайминг полезной итерации (restore + build + on_item), без учёта
+                # ожидания на пустом receive. perf_counter (не monotonic): работа
+                # subмиллисекундная, а monotonic на Windows имеет ~15мс гранулярность.
+                t_start = time.perf_counter()
 
-            # Полный цикл обработки одного сообщения → телеметрия.
-            self._cycle_metrics.record(time.perf_counter() - t_start)
+                # Message → dict: middleware и pipeline работают с plain dict.
+                # HP-1 (Ф7 G.1): perf-проба этапа "receive" (десериализация, БЕЗ
+                # учёта времени блокирующего ожидания в self._receive() выше) — за
+                # флагом FW_PERF_PROBES, дефолт OFF, см. perf_probes.py.
+                with self._perf.measure("receive"):
+                    if hasattr(msg, "to_dict"):
+                        msg = msg.to_dict()
+
+                # Восстановить frame из SHM. HP-1: perf-проба этапа "restore".
+                if self._shm:
+                    with self._perf.measure("restore"):
+                        msg = self._shm.restore_frame(msg)
+                    # 4.4c: item атомарен — сообщение с нечитаемой SHM-ссылкой отброшено целиком
+                    # (метку ставит restore_frame, счётчик уже учтён там). Ни item, ни ``mask=None``.
+                    if self._is_shm_dropped(msg):
+                        if self._release_send is not None:
+                            # The atomic restore aborted. Return even the valid secondary
+                            # slots that the reader did not reach after the broken ref.
+                            refs = msg.get("data", msg).get(SHM_REFS_KEY)
+                            if isinstance(refs, dict):
+                                self._release_discarded_views(list(refs.values()))
+                        if self._overflow == "every":
+                            # 4.7d-2a: потерянный кадр не исчезает молча — вместо него идёт маркер, мимо коллектора.
+                            marker = build_marker(meta_from_msg(msg), reason="stale_restore", source=self._node)
+                            self._not_inspected_stale_restore += 1
+                            self.on_items_ready(_MarkerBatch([marker]))
+                        continue
+
+                # Task 4.5d: время транспорта — до построения item, чтобы штамп не утёк в него.
+                self._note_transport(msg)
+
+                # Построить item из msg
+                item = self._build_item(msg)
+
+                # Ф3.3: приём идёт в СВОЁМ потоке, и его записи (восстановление из
+                # SHM, отказы fan-in) без этого остались бы без следа кадра —
+                # ContextVar границу потока не пересекает.
+                with frame_trace.log_correlation(item):
+                    # frame-trace: время передачи от предыдущего узла к этому.
+                    frame_trace.record_transport(item, self._node)
+
+                    if is_marker(item):
+                        # 4.7d-2a: пришедший по IPC маркер не склеивается коллектором — отдельной коллекцией.
+                        self.on_items_ready(_MarkerBatch([item]))
+                    else:
+                        # Передать в коллектор
+                        self._collector.on_item(item)
+
+                # Полный цикл обработки одного сообщения → телеметрия.
+                self._cycle_metrics.record(time.perf_counter() - t_start)
+        finally:
+            discard_pending = getattr(self._collector, "discard_pending", None)
+            if callable(discard_pending):
+                discard_pending()
 
     @staticmethod
     def _is_shm_dropped(msg: dict) -> bool:

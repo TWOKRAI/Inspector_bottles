@@ -124,6 +124,9 @@ class RecordingProxy:
     def merge(self, path: str, data: dict) -> None:
         self.calls.append((path, dict(data)))
 
+    def set(self, path: str, data: dict) -> None:
+        self.calls.append((path, dict(data)))
+
     def tree(self) -> dict:
         """Последнее опубликованное состояние по ТОЧНОМУ пути плагина (пусто, если не публиковал)."""
         mine = [d for p, d in list(self.calls) if p == TREE_PATH]

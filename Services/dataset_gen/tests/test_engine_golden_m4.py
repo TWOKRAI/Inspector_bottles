@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
@@ -194,6 +195,7 @@ GOLDEN: dict[tuple[str, int, int | None], dict] = {
         "shape": (96, 120, 3),
         "dtype": "uint8",
         "sha256": "6868c3a1f7fd7c88396cc58e59caafea2ee4f68d0fefa726d8e21c6fe589e71a",
+        "sha256_cv51": "f8a8b34443d840b7b5e1a88955ca47b5cc3b5b301953992fc00f85b65a86a4ff",
         "label": {
             "class_index": 2,
             "class_name": "lshape",
@@ -385,7 +387,9 @@ def test_generate_sample_matches_literal(tmp_path, cfg_id, seed, class_index):
     assert lab["angle_deg"] == pytest.approx(wlab["angle_deg"], rel=0, abs=1e-9)
     assert lab["angle_sin"] == pytest.approx(wlab["angle_sin"], rel=0, abs=1e-9)
     assert lab["angle_cos"] == pytest.approx(wlab["angle_cos"], rel=0, abs=1e-9)
-    assert got["sha256"] == want["sha256"]
+    # Дельта 1/255 в одном канале, метки совпали (docs/reports/2026-12-18_opencv51.md).
+    key = "sha256_cv51" if cv2.__version__.startswith("5.1.") else "sha256"
+    assert got["sha256"] == want.get(key, want["sha256"])
 
 
 @pytest.mark.parametrize("cfg_id", ["A", "B"])

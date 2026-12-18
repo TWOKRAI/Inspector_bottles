@@ -25,7 +25,7 @@ import math
 from collections.abc import Iterable
 from typing import Annotated, Any
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, StrictBool, StrictStr, field_validator, model_validator
 
 from ...data_schema_module import FieldMeta, SchemaBase, register_schema
 from ...logger_module import get_std_logger
@@ -150,6 +150,23 @@ class ProcessConfig(SchemaBase):
         bool,
         FieldMeta("Protected", info="always-on: replace_blueprint/hot-apply процесс не останавливает."),
     ] = False
+
+    run_required: Annotated[
+        StrictBool | None,
+        FieldMeta("Run required", info="Участие в готовности и run-gate PM. Не задано — обязательный процесс."),
+    ] = Field(default=None, exclude_if=lambda value: value is None)
+
+    drain_sources: Annotated[
+        list[StrictStr] | None,
+        FieldMeta("Inspection sources", info="Источники обязательной покадровой инспекции перед STOP."),
+    ] = Field(default=None, exclude_if=lambda value: value is None)
+
+    @field_validator("drain_sources", mode="before")
+    @classmethod
+    def _drain_sources_list(cls, value: Any) -> Any:
+        if not isinstance(value, list):
+            raise ValueError("drain_sources must be a list of source names")
+        return value
 
     restart_policy: Annotated[
         dict[str, Any],
@@ -315,6 +332,8 @@ class ProcessConfig(SchemaBase):
         # protected пробрасываем всегда (нужен PM для skip при replace_blueprint)
         if self.protected:
             base_kwargs["protected"] = self.protected
+        if self.run_required is not None:
+            base_kwargs["run_required"] = self.run_required
         # restart_policy per-process (Ф3.6): непустой → в GenericProcessConfig →
         # build() вынесет на верхний уровень proc_dict → ProcessMonitor._resolve_policy.
         if self.restart_policy:
@@ -399,6 +418,26 @@ class ProcessConfig(SchemaBase):
             raise ValueError(f"process {self.process_name!r}: overflow={overflow!r} — expected 'latest' or 'every'")
         if overflow == "every":
             base_kwargs["overflow"] = overflow
+        if "drain_sources" in self.metadata:
+            raise ValueError(f"{self.process_name}: use drain_sources or extras.drain_sources, not metadata")
+        if "drain_sources" in fields_set or "drain_sources" in extras:
+            if (
+                "drain_sources" in fields_set
+                and "drain_sources" in extras
+                and self.drain_sources != extras["drain_sources"]
+            ):
+                raise ValueError(f"{self.process_name}: conflicting drain_sources and extras.drain_sources")
+            sources = self.drain_sources if "drain_sources" in fields_set else extras["drain_sources"]
+            if (
+                not isinstance(sources, list)
+                or not sources
+                or not all(isinstance(s, str) and s.strip() and s == s.strip() for s in sources)
+                or len(set(sources)) != len(sources)
+                or overflow != "every"
+                or self.run_required is False
+            ):
+                raise ValueError(f"{self.process_name}: drain_sources requires unique sources, every and run_required")
+            base_kwargs["drain_sources"] = sources
         if frame_ring_depth:
             base_kwargs["frame_ring_depth"] = int(frame_ring_depth)
         if copy_out_targets:
@@ -670,8 +709,88 @@ class SystemBlueprint(SchemaBase):
         Ошибки несовместимых явных значений поднимаются здесь, при сборке.
         """
         configs = [p.as_generic_config() for p in self.processes]
+        by_name = {c.process_name: c for c in configs}
+        # Match the actual process-level address space, including aliases. A
+        # per-frame proof may only follow a single exact process address.
+        predecessors: dict[str, set[str]] = {name: set() for name in by_name}
+        for config in configs:
+            for target in config.chain_targets:
+                head = target.split(".")[0]
+                if head in predecessors:
+                    predecessors[head].add(config.process_name)
+        for terminal in configs:
+            if not terminal.drain_sources:
+                continue
+            upstream = {terminal.process_name}
+            stack = [terminal.process_name]
+            while stack:
+                unseen = predecessors[stack.pop()] - upstream
+                upstream.update(unseen)
+                stack.extend(unseen)
+            covered = set()
+            for name in terminal.drain_sources:
+                origin = by_name.get(name)
+                if origin is None or origin.run_required is False or origin.drain_sources:
+                    raise ValueError(f"{terminal.process_name}: invalid or optional drain_sources entry {name!r}")
+                covered.update(self._validate_drain_path(origin, terminal, by_name, upstream))
+                origin.drain_source = True
+            unexpected = upstream - covered
+            if unexpected:
+                raise ValueError(
+                    f"{terminal.process_name}: drain_sources excludes incoming processes {sorted(unexpected)}"
+                )
+            for wire in self.wires:
+                sender, receiver = wire.source.split(".")[0], wire.target.split(".")[0]
+                sender_config = by_name.get(sender)
+                if (
+                    receiver in covered
+                    and sender != receiver
+                    and (sender_config is None or receiver not in sender_config.chain_targets)
+                ):
+                    raise ValueError(
+                        f"{sender} → {receiver}: drain_sources wire has no corresponding chain_targets route"
+                    )
         self._apply_inflight_budgets(configs)
         return configs
+
+    @staticmethod
+    def _validate_drain_path(origin, terminal, by_name, upstream: set[str]) -> set[str]:
+        """Only one ordered path may deliver each origin to this terminal."""
+        from ...message_module.addressing import is_broadcast
+
+        current = origin
+        seen = set()
+        while True:
+            if current.process_name in seen or current.protected or current.run_required is False:
+                raise ValueError(
+                    f"{current.process_name}: drain_sources requires a mandatory, replaceable, acyclic path"
+                )
+            seen.add(current.process_name)
+            if current is not origin and current.overflow != "every":
+                raise ValueError(f"{current.process_name}: drain_sources requires overflow=every on the entire path")
+            if current is not origin and current.collector.get("mode") == "join":
+                raise ValueError(f"{current.process_name}: drain_sources does not support a multi-input join")
+            if any(is_broadcast(target) for target in current.chain_targets):
+                raise ValueError(f"{current.process_name}: drain_sources does not support broadcast on its path")
+            targets = [target for target in current.chain_targets if target.split(".")[0] in upstream]
+            if current is terminal:
+                if targets:
+                    raise ValueError(f"{current.process_name}: drain_sources terminal routes back into its own path")
+                break
+            if len(targets) != 1 or targets[0] not in by_name:
+                raise ValueError(f"{current.process_name}: expected one drain_sources path to {terminal.process_name}")
+            # GenericProcess treats copy_out_targets (default: gui) as readers
+            # that do not return SHM loans. Excluding a mandatory data edge
+            # undercounts the writer's readers and permits reuse before read.
+            copy_out = current.copy_out_targets or ["gui"]
+            if targets[0] in copy_out:
+                raise ValueError(
+                    f"{current.process_name}: drain_sources mandatory destination {targets[0]!r} is in copy_out_targets"
+                )
+            if targets[0] not in current.drain_targets:
+                current.drain_targets.append(targets[0])
+            current = by_name[targets[0]]
+        return seen
 
     def _apply_inflight_budgets(self, configs: list[GenericProcessConfig]) -> None:
         """Выставить lag и бюджет «в полёте» получателям кадров (Task 4.7c, правило «кадры в полёте <= D - 2»).
@@ -1291,16 +1410,18 @@ def _unapplied_metadata_text(process_name: str, meta_key: str, section: dict, re
 
 def _find_plugin_entry(plugin_name: str, plugin_class: str):
     """Найти плагин в реестре по имени или class path."""
-    entry = PluginRegistry.get(plugin_name)
-    if entry:
-        return entry
+    # Child boot resolves a short class name before falling back to the
+    # instance name. An instance may have a different name from its class.
+    if plugin_class and "." not in plugin_class:
+        return PluginRegistry.get(plugin_class)
 
-    # Fallback: поиск по class_path
     for e in PluginRegistry.list():
         if e.class_path == plugin_class:
             return e
 
-    return None
+    # Custom subclasses can reuse the registered base plugin's port metadata.
+    entry = PluginRegistry.get(plugin_name)
+    return entry
 
 
 def _is_covered_by_auto_wiring(

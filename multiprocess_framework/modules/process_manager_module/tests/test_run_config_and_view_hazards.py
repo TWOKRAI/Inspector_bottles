@@ -188,7 +188,17 @@ def test_publish_writes_each_leaf_once_and_new_leaves_present() -> None:
     paths = [p for p, _ in first]
     assert sorted(paths) == sorted(
         f"system.run.{k}"
-        for k in ("state", "since", "run_gate", "start_allowed", "stop_allowed", "ack_allowed", "reasons", "last_fault")
+        for k in (
+            "state",
+            "since",
+            "run_gate",
+            "start_allowed",
+            "stop_allowed",
+            "ack_allowed",
+            "reasons",
+            "last_fault",
+            "products_allowed",
+        )
     ), paths
     assert len(paths) == len(set(paths)), paths  # ни один лист не записан дважды
 

@@ -17,6 +17,7 @@ app-специфика (per-category defaults из ``SystemConfig``) приме�
 from __future__ import annotations
 
 from copy import deepcopy
+from importlib import import_module
 from typing import Any
 
 from multiprocess_framework.modules.data_schema_module import deep_merge, process
@@ -39,6 +40,9 @@ from multiprocess_framework.modules.process_manager_module.topology.blueprint im
     SystemBlueprint,
     Wire,
 )
+from multiprocess_framework.modules.process_module.generic.plugin_orchestrator import PluginOrchestrator
+from multiprocess_framework.modules.process_module.plugins.base import ProcessModulePlugin
+from multiprocess_framework.modules.process_module.plugins.registry import PluginRegistry
 
 
 def topology_structure(blueprint: dict[str, Any]) -> dict[str, Any]:
@@ -63,6 +67,220 @@ class BlueprintInvalid(Exception):
     def __init__(self, errors: list[str]) -> None:
         self.errors = errors
         super().__init__(f"Blueprint validation failed: {errors}")
+
+
+_CAMERA_SERVICE = "Plugins.sources.camera_service.plugin.CameraServicePlugin"
+_HIKVISION = "Services.hikvision_camera.plugin.plugin.HikvisionCameraPlugin"
+_READER_DEVICE = "Services.code_reader.plugin.device_plugin.CodeReaderDevicePlugin"
+_READER_SDK = "Services.code_reader.plugin.sdk_plugin.CodeReaderSdkPlugin"
+_CIRCLE = "Plugins.processing.circle_detector.plugin.CircleDetectorPlugin"
+_ROBOT = "Plugins.control.robot_control.plugin.RobotControlPlugin"
+_AREA_DETECTORS = {
+    "Plugins.processing.blob_detector.plugin.BlobDetectorPlugin",
+    "Plugins.processing.contour_finder.plugin.ContourFinderPlugin",
+}
+_KNOWN_PLUGIN_PATHS = {
+    "camera_service": _CAMERA_SERVICE,
+    "hikvision": _HIKVISION,
+    "code_reader_device": _READER_DEVICE,
+    "code_reader_sdk": _READER_SDK,
+    "circle_detector": _CIRCLE,
+    "robot_control": _ROBOT,
+    "blob_detector": "Plugins.processing.blob_detector.plugin.BlobDetectorPlugin",
+    "contour_finder": "Plugins.processing.contour_finder.plugin.ContourFinderPlugin",
+}
+
+
+def _plugin_path(plugin: dict) -> str:
+    """Use the same class/instance-name precedence as child boot."""
+    candidate = plugin.get("plugin_class") or plugin.get("plugin_name", "")
+    if "." in candidate:
+        return candidate
+    entry = PluginRegistry.get(candidate)
+    return entry.class_path if entry else _KNOWN_PLUGIN_PATHS.get(candidate, "")
+
+
+def _camera_owner_errors(topology: SystemBlueprint) -> list[str]:
+    """Reject duplicate fixed addresses before starting either SDK owner.
+
+    Only the prototype's physical sources have this contract. No plugin imports
+    or discovery here. An unbound, manual or simulated source is not a claim.
+    """
+    claimed = {}
+    errors = []
+    for proc in topology.processes:
+        for plugin in proc.plugins:
+            path = _plugin_path(plugin)
+            settings = PluginOrchestrator._extract_plugin_config(plugin)
+            if path == _CAMERA_SERVICE and settings.get("camera_type") == "hikvision":
+                driver, mode = "mvs", "index"
+                value = settings.get("camera_index", 0)
+                auto_start = settings.get("auto_start", False)
+            elif path == _READER_SDK:
+                driver, mode = "mvcr", "ip"
+                value = settings.get("device_ip")
+                auto_start = settings.get("auto_start", True)
+            elif path in (_HIKVISION, _READER_DEVICE):
+                driver = "mvs" if path == _HIKVISION else "mvcr"
+                mode = settings.get("device_select", "serial")
+                value = settings.get(f"device_{mode}", 0 if mode == "index" else "")
+                auto_start = settings.get("auto_start", True)
+            else:
+                continue
+            if auto_start is False:
+                continue
+            if mode == "index":
+                try:
+                    value = int(value)
+                except (TypeError, ValueError, OverflowError):
+                    continue
+            elif mode in ("serial", "ip") and isinstance(value, str) and value.strip():
+                value = value.strip().casefold()
+            else:
+                continue
+            key = driver, mode, value
+            name = f"{proc.process_name}.{plugin.get('plugin_name', driver)}"
+            if key in claimed:
+                errors.append(f"Два владельца камеры {driver} по {mode}: {claimed[key]} и {name}")
+            else:
+                claimed[key] = name
+    return errors
+
+
+def _detection_errors(topology: SystemBlueprint, configs: dict) -> list[str]:
+    """Circle records have radius, whereas robot_control requires area."""
+    chains = {name: [_plugin_path(p) for p in cfg.plugins] for name, cfg in configs.items()}
+    by_address = {
+        f"{name}.{p.get('plugin_name', '')}": _plugin_path(p) for name, cfg in configs.items() for p in cfg.plugins
+    }
+    errors = set()
+    for wire in topology.wires:
+        sender, source_port = wire.source.rsplit(".", 1)
+        receiver, target_port = wire.target.rsplit(".", 1)
+        if (
+            source_port == target_port == "detections"
+            and by_address.get(sender) == _CIRCLE
+            and by_address.get(receiver) == _ROBOT
+        ):
+            errors.add(f"{sender} → {receiver}: circle_detector.radius несовместим с robot_control.area")
+
+    # Also follow implicit intra-process wiring and the actual item routes.
+    # A later area detector replaces the detections list; ordinary stages may
+    # keep it as-is even when detections is absent from their declared ports.
+    pending = [
+        (name, index + 1) for name, chain in chains.items() for index, path in enumerate(chain) if path == _CIRCLE
+    ]
+    visited = set()
+    while pending:
+        name, start = pending.pop()
+        if (name, start) in visited:
+            continue
+        visited.add((name, start))
+        for path in chains[name][start:]:
+            if path in _AREA_DETECTORS:
+                break
+            if path == _ROBOT:
+                errors.add(f"{name}: circle_detector.radius несовместим с robot_control.area")
+        else:
+            targets = (target.split(".")[0] for target in configs[name].chain_targets)
+            pending.extend((target, 0) for target in targets if target in chains)
+    return sorted(errors)
+
+
+def _drain_plugin_errors(topology: SystemBlueprint, configs: dict) -> list[str]:
+    """Check mandatory plugin capabilities before any child can boot.
+
+    Inspect class declarations, including explicit custom plugin classes. A
+    successful import alone does not establish that the plugin actually starts.
+    """
+    errors = []
+    if not any(cfg.drain_sources for cfg in configs.values()):
+        return errors
+    for proc in topology.processes:
+        cfg = configs[proc.process_name]
+        if not (cfg.drain_source or cfg.drain_sources or cfg.drain_targets):
+            # A legacy reader opens during plugin boot even if it is only
+            # feeding display. In recipes with the mandatory inspection gate,
+            # no automatically started SDK may escape that gate.
+            for plugin in cfg.plugins:
+                settings = PluginOrchestrator._extract_plugin_config(plugin)
+                if _plugin_path(plugin) == _READER_SDK and settings.get("auto_start", True) is not False:
+                    errors.append(
+                        f"{proc.process_name}: drain_sources requires deferred SDK start; use code_reader_device"
+                    )
+            continue
+        name = proc.process_name
+        if [_plugin_path(p) for p in cfg.plugins] != [_plugin_path(p) for p in proc.plugins]:
+            errors.append(f"{name}: drain_sources plugin list changed during assembly")
+            continue
+        sources = []
+        stages = []
+        for plugin in cfg.plugins:
+            path = _plugin_path(plugin)
+            try:
+                module, class_name = path.rsplit(".", 1)
+                cls = getattr(import_module(module), class_name)
+                if not issubclass(cls, ProcessModulePlugin):
+                    raise TypeError(path)
+            except Exception:
+                errors.append(f"{name}: drain_sources plugin {plugin.get('plugin_name', '')!r} cannot be resolved")
+                continue
+            if cls.category == "source":
+                sources.append((cls, PluginOrchestrator._extract_plugin_config(plugin)))
+            else:
+                stages.append(cls)
+
+        if cfg.drain_source:
+            valid = (
+                len(sources) == 1
+                and callable(getattr(sources[0][0], "capture_watermark", None))
+                and callable(getattr(sources[0][0], "capture_status", None))
+                and sources[0][1].get("run_gated") is not False
+            )
+            if not valid:
+                errors.append(
+                    f"{name}: drain_sources requires one gated source with capture_watermark and capture_status"
+                )
+            if stages:
+                errors.append(f"{name}: drain_sources requires processing stages outside its source process")
+        elif sources:
+            errors.append(f"{name}: drain_sources forbids a second source on its mandatory path")
+        if cfg.drain_sources and (not stages or not callable(getattr(stages[-1], "confirms_inspection", None))):
+            errors.append(f"{name}: drain_sources requires a terminal inspection plugin with confirms_inspection")
+        if cfg.drain_targets and not (cfg.drain_source or stages):
+            errors.append(f"{name}: drain_sources mandatory path has no processing plugin")
+    return errors
+
+
+def _reader_preview_errors(processes: dict[str, dict[str, Any]]) -> list[str]:
+    """Выборочные изображения разрешены только на ветке отрисовки без инспектора."""
+    configs = {name: proc["config"] for name, proc in processes.items()}
+    required = {source for cfg in configs.values() for source in cfg.get("drain_sources") or ()}
+
+    def display_only(target: str) -> bool:
+        draw = configs.get(target, {})
+        plugins = draw.get("plugins") or []
+        return (
+            target not in required
+            and not draw.get("drain_sources")
+            and len(plugins) == 1
+            and plugins[0].get("plugin_class") == "Plugins.render.overlay_draw.plugin.OverlayDrawPlugin"
+            and draw.get("chain_targets") == ["gui"]
+            and not configs.get("gui", {}).get("plugins")
+        )
+
+    errors = []
+    for name, cfg in configs.items():
+        for plugin in cfg.get("plugins") or ():
+            nested = plugin.get("config")
+            settings = nested if isinstance(nested, dict) else {}
+            fps = settings.get("code_preview_fps", plugin.get("code_preview_fps"))
+            if not fps:
+                continue
+            targets = cfg.get("chain_targets") or []
+            if name in required or not targets or not all(display_only(target) for target in targets):
+                errors.append(f"{name}: code_preview_fps допускается только для overlay_draw → gui")
+    return errors
 
 
 class BlueprintAssembler:
@@ -149,10 +367,16 @@ class BlueprintAssembler:
         topology.infer_missing_collectors()
 
         errors = topology.check()
+        errors.extend(_camera_owner_errors(topology))
         if errors:
             raise BlueprintInvalid(errors)
 
         configs = topology.build_configs()
+        by_name = {cfg.process_name: cfg for cfg in configs}
+        errors = _drain_plugin_errors(topology, by_name)
+        errors.extend(_detection_errors(topology, by_name))
+        if errors:
+            raise BlueprintInvalid(errors)
 
         # Паритет п.5 дороги A: log_dir выставляется на GenericProcessConfig
         # (наследник ProcessLaunchConfig) МЕЖДУ build_configs и process(cfg).
@@ -217,6 +441,9 @@ class BlueprintAssembler:
             proc_dict = merge_with_defaults(proc_dict, DEFAULT_PROCESS_SCHEMA)
             result[name] = proc_dict
 
+        preview_errors = _reader_preview_errors(result)
+        if preview_errors:
+            raise BlueprintInvalid(preview_errors)
         return result
 
     def _resolve_telemetry(self, override: dict[str, Any] | None) -> dict[str, Any] | None:

@@ -46,6 +46,19 @@ class InspectorManager:
         self._expected: dict[tuple[int, int], int] = {}
 
         self._lock = threading.Lock()
+        self._on_discard = None
+
+    def set_discard_callback(self, callback: Callable[[list[dict], list[dict]], None]) -> None:
+        self._on_discard = callback
+
+    def discard_pending(self) -> None:
+        with self._lock:
+            discarded = [item for group in self._buffer.values() for item in group.values()]
+            self._buffer.clear()
+            self._timestamps.clear()
+            self._expected.clear()
+        if self._on_discard is not None:
+            self._on_discard(discarded, [])
 
     def on_item(self, item: dict) -> None:
         """Принять один item.
@@ -65,6 +78,8 @@ class InspectorManager:
         region_name = item.get("region_name", f"region_{camera_id}_{seq_id}")
         key = (camera_id, seq_id)
 
+        discarded = None
+        retained = []
         with self._lock:
             # Инициализация буфера для новой коллекции
             if key not in self._buffer:
@@ -74,12 +89,15 @@ class InspectorManager:
 
             # Дубликат region_name — перезапись с warning
             if region_name in self._buffer[key]:
+                discarded = self._buffer[key][region_name]
                 self._log_error(
                     f"InspectorManager: дубликат region_name='{region_name}' "
                     f"для (camera_id={camera_id}, seq_id={seq_id}), перезапись"
                 )
 
             self._buffer[key][region_name] = item
+            if discarded is not None and self._on_discard is not None:
+                retained = list(self._buffer[key].values())
 
             # Проверка готовности
             if len(self._buffer[key]) >= self._expected[key]:
@@ -92,6 +110,8 @@ class InspectorManager:
             else:
                 ready_items = None
 
+        if discarded is not None and self._on_discard is not None:
+            self._on_discard([discarded], retained)
         if ready_items is not None:
             self._on_ready(ready_items)
 

@@ -121,6 +121,49 @@ def test_take_device_gives_item_with_code_and_tree(make_rig):
     assert rig.plugin.readiness(rig.ctx) == []
 
 
+def test_preview_preserves_every_result_even_on_decode_failure(make_rig, monkeypatch):
+    from Services.camera_device.interface import RawFrame
+    from Services.code_reader.tests.test_sdk_reader import PIXEL_MONO8, bad_code, code, frame
+
+    plugin = make_rig({"code_preview_fps": 10}).plugin
+    decoded = []
+    decode = plugin._frame_array
+
+    def record(raw):
+        decoded.append(raw.frame_num)
+        return decode(raw)
+
+    monkeypatch.setattr(plugin, "_frame_array", record)
+    for i, codes in enumerate(([code("A"), code("B")], [], [bad_code()], [code("C")], [code("D")])):
+        # 0, 50, 100, 150, 200 ms. The preview at 100 ms has a corrupt image.
+        sdk = frame(codes, pixel=PIXEL_MONO8, width=2, height=2, frame_num=i, image=b"" if i == 2 else b"abcd")
+        raw = RawFrame(sdk.image, 2, 2, "mono8", i, extras={"sdk_frame": sdk})
+        item = plugin._build_item(i + 1, 0.0, 0.0, raw, i * 50_000_000)
+        assert item["seq_id"] == i + 1
+        assert item["codes"] == [entry.to_dict() for entry in sdk.codes]
+        assert item["status"] == sdk.status.value
+        assert item["code"] == ["A", "", "", "C", "D"][i]
+        for key in ("frame", "overlay", "pixel_format"):
+            assert (key in item) == (i in (0, 4))
+    assert decoded == [0, 2, 4]
+    assert plugin._reader_counters == {"ok": 3, "no_code": 1, "bad_code": 1}
+    assert plugin._preview_counts == {"preview_decoded": 2, "preview_skipped": 2, "preview_errors": 1}
+    plugin.cmd_reset_stats({})
+    assert not any(plugin._preview_counts.values())
+
+
+def test_mandatory_pixels_reject_broken_image(make_rig):
+    from Services.camera_device.interface import RawFrame
+    from Services.code_reader.tests.test_sdk_reader import code, frame
+
+    plugin = make_rig().plugin
+    sdk = frame([code("A")])
+    raw = RawFrame(sdk.image, sdk.width, sdk.height, "jpeg", 7, extras={"sdk_frame": sdk})
+    with pytest.raises(ValueError):
+        plugin._build_item(1, 0.0, 0.0, raw, 0)
+    assert not any(plugin._reader_counters.values())
+
+
 def test_no_trigger_writes_without_trigger_managed(make_rig):
     rig = make_rig()
     assert rig.take()["status"] == "ok"

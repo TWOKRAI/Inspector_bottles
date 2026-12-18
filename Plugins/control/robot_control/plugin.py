@@ -42,7 +42,10 @@ V3_MY_PURE: plugin самодостаточен — создаёт локаль�
 from __future__ import annotations
 
 import threading
+import time
+from numbers import Real
 
+from multiprocess_framework.modules.channel_routing_module.buffers import ConfirmedBuffer
 from multiprocess_framework.modules.process_module.plugins import (
     PluginContext,
     ProcessModulePlugin,
@@ -125,6 +128,10 @@ class RobotControlPlugin(ProcessModulePlugin):
         # Ф8.7 — вердикты. `_rejecting` держит ФРОНТ решения: документ пишется
         # на переходе pass→reject, а не на каждом кадре брака (см. _write_verdict).
         self._rejecting: bool = False
+        # A shared inspector can receive interleaved frames from several cameras.
+        # Last rejecting epoch and its commit status, bounded by the configured sources.
+        self._rejecting_sources: dict[str, tuple[str, bool]] = {}
+        self._verdict_buffer = None
         self._verdicts_written: int = 0
         self._verdicts_unwritten: int = 0
         self._verdict_gap_reported: bool = False
@@ -163,6 +170,7 @@ class RobotControlPlugin(ProcessModulePlugin):
 
         Алгоритм:
         0. Маркер not_inspected → своя ветка (_process_marker), дальше не идём
+        При включённой инспекции непроверенный кадр → та же политика not_inspected.
         1. Инкремент total_inspected
         2. Если disabled → pass (reason=disabled)
         3. Фильтрация detections по min_defect_area
@@ -176,10 +184,23 @@ class RobotControlPlugin(ProcessModulePlugin):
         # серии брака сбросил бы фронт, и следующий кадр дал бы второй вердикт).
         if not self._reject_delay_warned and self._reg.reject_delay_ms:
             self._warn_deprecated_alias()
-        if is_marker(item):
+        if is_marker(item) and "frame" not in item:
             return self._process_marker(item)
 
+        if self._reg.enabled:
+            uninspected = self._uninspected_frame_origin(item)
+            if uninspected is not None:
+                # Кадр — одна единица, даже если его прикладные метаданные содержат
+                # count/trace_ids/first_capture_ts от другого этапа.
+                if item.get("inspection_status") not in ("suspect", "not_inspected"):
+                    item["inspection_status"] = "not_inspected"
+                capture_ts = item.get("capture_ts")
+                origin, source = uninspected
+                return self._process_not_inspected(item, 1, capture_ts, capture_ts, origin, source)
+
         self._total_inspected += 1
+        key = item.get("inspection_key")
+        previous = self._rejecting_sources.get(key[0]) if key else None
 
         # Плагин отключён — всегда пропускаем
         if not self._reg.enabled:
@@ -187,6 +208,8 @@ class RobotControlPlugin(ProcessModulePlugin):
             # текущую отбраковку. Иначе повторное включение на том же дефекте
             # не дало бы вердикта вовсе — фронта-то не было.
             self._rejecting = False
+            if key:
+                self._rejecting_sources.pop(key[0], None)
             result = {
                 "action": "pass",
                 "reason": "disabled",
@@ -199,10 +222,10 @@ class RobotControlPlugin(ProcessModulePlugin):
             return item
 
         # Получаем список детекций
-        detections: list[dict] = item.get("detections", [])
+        detections: list[dict] = item["detections"]
 
         # Фильтруем дефекты по минимальной площади
-        defects = [d for d in detections if d.get("area", 0) >= self._reg.min_defect_area]
+        defects = [d for d in detections if d["area"] >= self._reg.min_defect_area]
 
         # Ограничиваем количество дефектов для анализа (если задано)
         if self._reg.max_detections_for_reject > 0:
@@ -215,7 +238,7 @@ class RobotControlPlugin(ProcessModulePlugin):
             self._total_rejected += 1
             # Вердикт — на ФРОНТЕ решения, а не по выстрелу: выстрел наступает через
             # transit_ms и пишет только счётчики (решение 6).
-            front = not self._rejecting
+            front = (previous is None or previous[0] != key[1]) if key else not self._rejecting
             capture_ts = item.get("capture_ts")
             # Сначала привод, потом вердикт: запись вердикта ждёт диск, и запись
             # длиннее транзита уводила цель в missed — привод не срабатывал.
@@ -224,13 +247,20 @@ class RobotControlPlugin(ProcessModulePlugin):
                 actuation = self._actuate(1, capture_ts, capture_ts)
             finally:
                 if front:
-                    self._write_verdict(item, defects)
+                    committed = self._write_verdict(item, defects)
                 # Фронт отмечается после записи: запись, бросившая исключение,
                 # повторится на следующем кадре, а не пропадёт без счёта.
-                self._rejecting = True
+                if key:
+                    if front:
+                        self._rejecting_sources[key[0]] = (key[1], committed is True)
+                else:
+                    self._rejecting = True
         else:
             action = "pass"
-            self._rejecting = False
+            if key:
+                self._rejecting_sources.pop(key[0], None)
+            else:
+                self._rejecting = False
             actuation = self._no_actuation()
 
         # Вычисляем коэффициент отбраковки
@@ -243,6 +273,10 @@ class RobotControlPlugin(ProcessModulePlugin):
             "total_rejected": self._total_rejected,
             "reject_rate": round(rate, 4),
         }
+        if key and action == "reject":
+            accepted = self._rejecting_sources[key[0]][1]
+            result["actuation"] = actuation["actuation"]
+            result["verdict_pending" if self._verdict_buffer is not None else "verdict_confirmed"] = accepted
         item["inspection_result"] = result
 
         # Ф4: широкая запись — ОДНА на единицу, и её решительность совпадает с
@@ -260,6 +294,86 @@ class RobotControlPlugin(ProcessModulePlugin):
 
         return item
 
+    @staticmethod
+    def _uninspected_frame_origin(item: dict) -> tuple[str, str | None] | None:
+        """Отличить пустой результат детектора от отсутствия обязательной обработки."""
+        paused_by = item.get("paused_by")
+        if isinstance(paused_by, str) and paused_by:
+            return "paused_by", paused_by
+        source = item.get("source") or item.get("sender")
+        status = item.get("inspection_status")
+        if status in ("suspect", "not_inspected"):
+            return status, source
+        if "inspection_key" in item and status is not None and status != "inspected":
+            return "invalid_inspection_status", source
+        detections = item.get("detections")
+        if not isinstance(detections, list):
+            return "missing_detections" if "detections" not in item else "invalid_detections", source
+        for detection in detections:
+            area = detection.get("area") if isinstance(detection, dict) else None
+            if isinstance(area, bool) or not isinstance(area, Real) or not 0 <= area < float("inf"):
+                return "invalid_detections", source
+        return None
+
+    @staticmethod
+    def confirms_inspection(item: dict) -> bool:
+        """Подтвердить только реальный pass/reject от состоявшейся инспекции кадра."""
+        return RobotControlPlugin._valid_decision(item, "verdict_confirmed")
+
+    def prepare_inspection_commits(self):
+        """Bind the durable prefix to the mandatory executor before capture is permitted."""
+        sink = getattr(self._ctx.services, "document_sink", None)
+        if not callable(getattr(sink, "can_confirm", None)) or sink.can_confirm(KIND_VERDICT) is not True:
+            raise RuntimeError("mandatory inspection requires a durable synchronous verdict journal")
+        if self._ctx.config.get("buffer_verdicts") is False:
+            return self.confirms_inspection, None
+        self._verdict_buffer = ConfirmedBuffer(
+            lambda record: self._commit_verdict(*record), name=f"{self._ctx.process_name}.verdict"
+        )
+        return lambda item: self._valid_decision(item, "verdict_pending"), self._verdict_buffer
+
+    def resume(self, ctx):
+        # A drained STOP ends each inspection series, even with no intervening pass.
+        self._rejecting_sources.clear()
+        super().resume(ctx)
+
+    def shutdown(self, ctx):
+        buffer = getattr(self, "_verdict_buffer", None)
+        if buffer is not None and not buffer.close():
+            ctx.log_error("RobotControlPlugin: неподтверждённые вердикты при закрытии")
+        super().shutdown(ctx)
+
+    @staticmethod
+    def _valid_decision(item, verdict_field):
+        if is_marker(item) or RobotControlPlugin._uninspected_frame_origin(item) is not None:
+            return False
+        result = item.get("inspection_result")
+        if not isinstance(result, dict) or result.get("reason") in ("disabled", "not_inspected"):
+            return False
+        action = result.get("action")
+        defects = result.get("defect_count")
+        inspected = result.get("total_inspected")
+        rejected = result.get("total_rejected")
+        rate = result.get("reject_rate")
+        return (
+            action in ("pass", "reject")
+            and (action != "reject" or "inspection_key" not in item or result.get(verdict_field) is True)
+            and (
+                action != "reject"
+                or "inspection_key" not in item
+                or result.get("actuation") in ("immediate", "scheduled")
+            )
+            and type(defects) is int
+            and defects >= 0
+            and (defects > 0) == (action == "reject")
+            and type(inspected) is int
+            and inspected > 0
+            and type(rejected) is int
+            and 0 <= rejected <= inspected
+            and type(rate) in (int, float)
+            and 0 <= rate <= 1
+        )
+
     def _process_marker(self, item: dict) -> dict:
         """Решение по маркеру not_inspected: политика «непроверенное = брак» (по умолчанию reject).
 
@@ -271,24 +385,34 @@ class RobotControlPlugin(ProcessModulePlugin):
         count = int(item.get("count", 1) or 1)
         first = item.get("first_capture_ts", item.get("capture_ts"))
         last = item.get("last_capture_ts", item.get("capture_ts"))
-        self._total_not_inspected += count
         # Причина и источник: у записи о разрыве со смешанными причинами одного
         # `reason` нет — едет гистограмма, а не None.
-        origin = {
-            "origin": item["reason"] if "reason" in item else item.get("reasons"),
-            "source": item["source"] if "source" in item else item.get("sources"),
-        }
+        origin = item["reason"] if "reason" in item else item.get("reasons")
+        source = item["source"] if "source" in item else item.get("sources")
+        trace_ids = list(item.get("trace_ids") or []) if "trace_ids" in item else None
+        return self._process_not_inspected(item, count, first, last, origin, source, trace_ids=trace_ids)
+
+    def _process_not_inspected(
+        self, item: dict, count: int, first, last, origin, source, *, trace_ids: list | None = None
+    ) -> dict:
+        """Политика и учёт непроверенных единиц, с отдельным контрактом их количества."""
+        self._total_not_inspected += count
         if not self._reg.enabled:
-            result = {"action": "pass", "reason": "disabled", **origin}
+            result = {"action": "pass", "reason": "disabled", "origin": origin, "source": source}
         else:
-            result = {"action": self._reg.not_inspected_action, "reason": "not_inspected", **origin}
+            result = {
+                "action": self._reg.not_inspected_action,
+                "reason": "not_inspected",
+                "origin": origin,
+                "source": source,
+            }
         item["inspection_result"] = result
         # Привод — как у обычного брака; pass-маркер в очередь не ставится.
         actuation = self._actuate(count, first, last) if result["action"] == "reject" else self._no_actuation()
         extra = {"count": count, **actuation}
-        if "trace_ids" in item:
+        if trace_ids is not None:
             # Поимённый поиск у записи о разрыве — по trace_ids; trace_id пуст.
-            extra["trace_ids"] = list(item.get("trace_ids") or [])
+            extra["trace_ids"] = trace_ids
         # Одна широкая запись на исход (учёт по trace_id, 4.7d-5); не решающая — вердикта нет.
         self._write_unit_event(item, result, [], decisive=False, **extra)
         return item
@@ -444,7 +568,7 @@ class RobotControlPlugin(ProcessModulePlugin):
 
     # --- Вердикт как документ (Ф8.7) ---
 
-    def _write_verdict(self, item: dict, defects: list[dict]) -> None:
+    def _write_verdict(self, item: dict, defects: list[dict]) -> bool:
         """Записать вердикт об отбраковке в плоскость документов.
 
         **Почему на фронте, а не на каждом кадре брака.** Дефектное изделие
@@ -467,15 +591,13 @@ class RobotControlPlugin(ProcessModulePlugin):
         изделие» отвечалось сверкой времени, то есть догадкой. Пусто — если кадр
         пришёл без следа (источник его не назначил); подделывать нечем.
 
-        Отказ записи линию не роняет: решение об отбраковке уже принято и
-        уедет по своей дороге (``inspection_result``) независимо от того,
-        удалось ли записать документ.
+        Решение об отбраковке сохраняется при отказе записи. Обязательная
+        инспекция подтверждается только после успешной записи фронта.
         """
         areas = [float(d.get("area", 0) or 0) for d in defects]
         summary = f"отбраковка #{self._total_rejected}: дефектов {len(defects)}"
-        written = self._ctx.write_document(
-            KIND_VERDICT,
-            summary,
+        key = item.get("inspection_key")
+        fields = dict(
             action="reject",
             trace_id=str(item.get("trace_id") or "") if isinstance(item, dict) else "",
             reject_seq=self._total_rejected,
@@ -486,10 +608,23 @@ class RobotControlPlugin(ProcessModulePlugin):
             # Порог, по которому вынесено решение: без него вердикт нечем
             # оспорить — «почему брак» отвечается только вместе с ним.
             min_defect_area=self._reg.min_defect_area,
+            **({"inspection_key": list(key)} if key else {}),
         )
-        if written:
+        if key and self._verdict_buffer is not None:
+            fields["ts"] = time.time()
+            if self._verdict_buffer.submit(tuple(key), [summary, fields]):
+                return True
+            return self._note_verdict(False)
+        return self._commit_verdict(summary, fields)
+
+    def _commit_verdict(self, summary, fields):
+        write = self._ctx.write_confirmed_document if "inspection_key" in fields else self._ctx.write_document
+        return self._note_verdict(write(KIND_VERDICT, summary, **fields))
+
+    def _note_verdict(self, written):
+        if written is True:
             self._verdicts_written += 1
-            return
+            return True
 
         self._verdicts_unwritten += 1
         if not self._verdict_gap_reported:
@@ -502,6 +637,7 @@ class RobotControlPlugin(ProcessModulePlugin):
                 "не настроена (ключ observability.documents) либо запись отказала; "
                 "счёт потерь в get_stats.verdicts_unwritten"
             )
+        return False
 
     # --- Команды ---
 
@@ -576,4 +712,5 @@ class RobotControlPlugin(ProcessModulePlugin):
             "total_not_inspected": self._total_not_inspected,
             "verdicts_written": self._verdicts_written,
             "verdicts_unwritten": self._verdicts_unwritten,
+            **({"verdict_buffer": self._verdict_buffer.snapshot()} if self._verdict_buffer is not None else {}),
         }

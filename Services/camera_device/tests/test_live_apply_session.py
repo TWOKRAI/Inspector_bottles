@@ -364,3 +364,30 @@ def test_last_error_непусто_после_отказа_и_сброшено_�
     time.sleep(max(0.0, 0.45 - (time.monotonic() - created)))  # фейк перестаёт быть занятым
     assert rig.start(session) is True
     assert session.last_error is None
+
+
+def test_last_raw_delivered_before_failed_profile_restart(rig, monkeypatch):
+    session = rig.make(run=_run_plan(40))
+    received = []
+    returned = []
+    read = rig.port.get_frame
+    step = _step("trigger_period_ms", trigger_period_ms=60)
+
+    def fail_restart():
+        raise RuntimeError("restart refused")
+
+    def get_frame(timeout_ms):
+        raw = read(timeout_ms)
+        if raw is not None:
+            returned.append(raw.frame_num)
+            monkeypatch.setattr(rig.port, "start_grabbing", fail_restart)
+            session.apply([step], "restart")
+        return raw
+
+    monkeypatch.setattr(rig.port, "get_frame", get_frame)
+    monkeypatch.setattr(session, "_on_frame", lambda raw: received.append(raw.frame_num))
+    assert rig.start(session)
+    _await(lambda: not session.device_held, "владелец закрыл порт после ошибки перезахвата")
+    assert session.state == "error"
+    assert len(returned) == 1
+    assert received == returned

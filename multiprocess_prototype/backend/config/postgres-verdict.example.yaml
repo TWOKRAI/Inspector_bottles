@@ -1,0 +1,17 @@
+# Объединить с system.yaml при развёртывании. Сохранить main, hot и остальные поля паспорта.
+# В конфиге только имя переменной. Подключение задаётся в окружении службы Инспектора.
+observability:
+  documents:
+    config:
+      storages:
+        verdict_pg:
+          factory: "Services.documents.wiring:make_postgres_storage"
+          config:
+            dsn_env: INSPECTOR_JOURNAL_DSN
+            schema: inspector_journal
+      journals:
+        verdict:
+          storage: verdict_pg
+          delivery: sync
+          protected: true
+          retention_sec: 315360000

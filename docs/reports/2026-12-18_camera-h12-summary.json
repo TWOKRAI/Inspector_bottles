@@ -1,0 +1,509 @@
+{
+  "serials": {
+    "camera_0": "DA1689923",
+    "camera_1": "DA1689977",
+    "reader_1": "00DB2156580",
+    "reader_2": "02DA9718224"
+  },
+  "cycles": [
+    {
+      "at": "2026-12-18T13:06:24.828",
+      "writes": [
+        75,
+        75,
+        212,
+        92
+      ]
+    },
+    {
+      "at": "2026-12-18T13:06:34.749",
+      "writes": [
+        150,
+        150,
+        426,
+        185
+      ]
+    },
+    {
+      "at": "2026-12-18T13:06:44.511",
+      "writes": [
+        243,
+        243,
+        691,
+        301
+      ]
+    },
+    {
+      "at": "2026-12-18T13:06:55.298",
+      "writes": [
+        361,
+        361,
+        1027,
+        448
+      ]
+    },
+    {
+      "at": "2026-12-18T13:07:04.633",
+      "writes": [
+        433,
+        433,
+        1231,
+        537
+      ]
+    },
+    {
+      "at": "2026-12-18T13:07:14.975",
+      "writes": [
+        531,
+        531,
+        1511,
+        659
+      ]
+    },
+    {
+      "at": "2026-12-18T13:07:25.764",
+      "writes": [
+        646,
+        646,
+        1838,
+        802
+      ]
+    },
+    {
+      "at": "2026-12-18T13:07:34.639",
+      "writes": [
+        725,
+        725,
+        2064,
+        900
+      ]
+    },
+    {
+      "at": "2026-12-18T13:07:44.970",
+      "writes": [
+        821,
+        821,
+        2336,
+        1019
+      ]
+    },
+    {
+      "at": "2026-12-18T13:07:55.218",
+      "writes": [
+        933,
+        933,
+        2653,
+        1157
+      ]
+    },
+    {
+      "at": "2026-12-18T13:08:05.120",
+      "writes": [
+        1008,
+        1008,
+        2867,
+        1250
+      ]
+    }
+  ],
+  "slow1": {
+    "exit_code": 1,
+    "samples": 31,
+    "errors": [],
+    "seconds": 150.0,
+    "camera_0": {
+      "captured_prepared": 2323,
+      "frame_num_discontinuities": 0,
+      "status": {
+        "null": 2323
+      },
+      "failures": [
+        "state_not_grabbing",
+        "frames_stalled",
+        "unstable_stream",
+        "capture_stalled_or_reset"
+      ],
+      "delta": 2158,
+      "arrival_ms": {
+        "50": 50.004,
+        "95": 52.215,
+        "99": 60.589,
+        "100": 93.111
+      },
+      "prepare_ms": {
+        "50": 16.429,
+        "95": 28.28,
+        "99": 39.797,
+        "100": 81.88
+      },
+      "multi_candidate_frames": 0,
+      "missing_identity": 0
+    },
+    "camera_1": {
+      "captured_prepared": 2323,
+      "frame_num_discontinuities": 0,
+      "status": {
+        "null": 2323
+      },
+      "failures": [
+        "state_not_grabbing",
+        "frames_stalled",
+        "unstable_stream",
+        "capture_stalled_or_reset"
+      ],
+      "delta": 2158,
+      "arrival_ms": {
+        "50": 50.007,
+        "95": 52.633,
+        "99": 61.236,
+        "100": 94.466
+      },
+      "prepare_ms": {
+        "50": 16.951,
+        "95": 28.404,
+        "99": 37.519,
+        "100": 59.402
+      },
+      "multi_candidate_frames": 0,
+      "missing_identity": 0
+    },
+    "reader_1": {
+      "captured_prepared": 5402,
+      "frame_num_discontinuities": 0,
+      "status": {
+        "no_code": 5264,
+        "ok": 138
+      },
+      "failures": [
+        "state_not_grabbing",
+        "frames_stalled",
+        "unstable_stream",
+        "capture_stalled_or_reset"
+      ],
+      "delta": 4931,
+      "arrival_ms": {
+        "50": 17.571,
+        "95": 22.164,
+        "99": 136.061,
+        "100": 951.173
+      },
+      "prepare_ms": {
+        "50": 11.873,
+        "95": 20.079,
+        "99": 24.138,
+        "100": 58.647
+      },
+      "multi_candidate_frames": 71,
+      "distinct_first_codes": 2,
+      "missing_identity": 1
+    },
+    "reader_2": {
+      "captured_prepared": 2902,
+      "frame_num_discontinuities": 0,
+      "status": {
+        "ok": 2902
+      },
+      "failures": [
+        "state_not_grabbing",
+        "frames_stalled",
+        "unstable_stream",
+        "capture_stalled_or_reset"
+      ],
+      "delta": 2696,
+      "arrival_ms": {
+        "50": 40.028,
+        "95": 48.811,
+        "99": 55.967,
+        "100": 84.907
+      },
+      "prepare_ms": {
+        "50": 12.56,
+        "95": 20.962,
+        "99": 25.64,
+        "100": 45.447
+      },
+      "multi_candidate_frames": 2902,
+      "distinct_first_codes": 1,
+      "missing_identity": 0
+    },
+    "shared_first_codes": 0,
+    "gui": {
+      "start": "2026-12-18T13:09:22.182",
+      "end": "2026-12-18T13:11:07.183",
+      "hz": 69.352,
+      "max_queue": 7,
+      "nic_drop": [
+        0,
+        0
+      ],
+      "frames_in": 8484,
+      "shown": 7282,
+      "superseded": 1202
+    },
+    "draw_lag": [
+      2388,
+      859
+    ],
+    "cpu": {
+      "0": {
+        "50": 42.3,
+        "95": 59.6,
+        "99": 59.6,
+        "100": 59.6
+      },
+      "4": {
+        "50": 79.9,
+        "95": 92.9,
+        "99": 97.5,
+        "100": 97.5
+      },
+      "8": {
+        "50": 93.6,
+        "95": 99.0,
+        "99": 99.6,
+        "100": 99.6
+      }
+    },
+    "replay_rows": 12950,
+    "sha256_csv": "67f8c55d85408949c378eba26ba9eea5792c0b64c67181543403809bf5ffe336"
+  },
+  "capped": {
+    "exit_code": 0,
+    "samples": 25,
+    "errors": [],
+    "seconds": 120.0,
+    "camera_0": {
+      "captured_prepared": 2803,
+      "frame_num_discontinuities": 0,
+      "status": {
+        "null": 2803
+      },
+      "failures": [],
+      "delta": 2400,
+      "arrival_ms": {
+        "50": 50.011,
+        "95": 51.451,
+        "99": 58.61,
+        "100": 91.457
+      },
+      "prepare_ms": {
+        "50": 14.983,
+        "95": 26.783,
+        "99": 42.989,
+        "100": 91.445
+      },
+      "multi_candidate_frames": 0,
+      "missing_identity": 0
+    },
+    "camera_1": {
+      "captured_prepared": 2803,
+      "frame_num_discontinuities": 0,
+      "status": {
+        "null": 2803
+      },
+      "failures": [],
+      "delta": 2400,
+      "arrival_ms": {
+        "50": 50.008,
+        "95": 51.45,
+        "99": 58.643,
+        "100": 89.088
+      },
+      "prepare_ms": {
+        "50": 15.076,
+        "95": 26.417,
+        "99": 42.935,
+        "100": 159.502
+      },
+      "multi_candidate_frames": 0,
+      "missing_identity": 0
+    },
+    "reader_1": {
+      "captured_prepared": 3915,
+      "frame_num_discontinuities": 0,
+      "status": {
+        "ok": 3893,
+        "no_code": 22
+      },
+      "failures": [],
+      "delta": 3350,
+      "arrival_ms": {
+        "50": 34.748,
+        "95": 49.53,
+        "99": 56.189,
+        "100": 64.751
+      },
+      "prepare_ms": {
+        "50": 13.715,
+        "95": 22.204,
+        "99": 31.575,
+        "100": 69.761
+      },
+      "multi_candidate_frames": 2493,
+      "distinct_first_codes": 2,
+      "missing_identity": 0
+    },
+    "reader_2": {
+      "captured_prepared": 3504,
+      "frame_num_discontinuities": 0,
+      "status": {
+        "ok": 3504
+      },
+      "failures": [],
+      "delta": 3000,
+      "arrival_ms": {
+        "50": 40.067,
+        "95": 53.538,
+        "99": 58.923,
+        "100": 73.385
+      },
+      "prepare_ms": {
+        "50": 12.196,
+        "95": 19.999,
+        "99": 23.848,
+        "100": 71.338
+      },
+      "multi_candidate_frames": 3504,
+      "distinct_first_codes": 1,
+      "missing_identity": 0
+    },
+    "shared_first_codes": 0,
+    "gui": {
+      "start": "2026-12-18T13:12:50.504",
+      "end": "2026-12-18T13:15:00.504",
+      "hz": 4.0,
+      "max_queue": 6,
+      "nic_drop": [
+        0,
+        0
+      ],
+      "frames_in": 12078,
+      "shown": 520,
+      "superseded": 11558
+    },
+    "draw_lag": [
+      2,
+      1
+    ],
+    "cpu": {
+      "0": {
+        "50": 23.4,
+        "95": 50.1,
+        "99": 67.1,
+        "100": 67.1
+      },
+      "4": {
+        "50": 58.8,
+        "95": 73.7,
+        "99": 81.0,
+        "100": 81.0
+      },
+      "8": {
+        "50": 73.8,
+        "95": 90.1,
+        "99": 93.6,
+        "100": 93.6
+      }
+    },
+    "replay_rows": 13025,
+    "sha256_csv": "e3b7981835b56708a4919bc3afb87fd0f0bc9d8a69adbc39ee16faafe0362e70"
+  },
+  "final": {
+    "t": 1797588908.9825265,
+    "run": "ready",
+    "camera_0": {
+      "errors": 0,
+      "dropped": 0,
+      "overwritten": 0,
+      "frame_callback_errors": 0,
+      "source_skipped_total": 0,
+      "incomplete": 0,
+      "lost_packets": 0,
+      "lost_frames": 0,
+      "trigger_lost": 0,
+      "trigger_missed": 0,
+      "param_errors_count": 0,
+      "state": "armed",
+      "frames": 2803,
+      "captured_total": 2803,
+      "pending": 0,
+      "pending_peak": 2,
+      "queue_age_peak_ms": 66.6,
+      "serial": "DA1689923",
+      "writes": 2803,
+      "link": "idle"
+    },
+    "camera_1": {
+      "errors": 0,
+      "dropped": 0,
+      "overwritten": 0,
+      "frame_callback_errors": 0,
+      "source_skipped_total": 0,
+      "incomplete": 0,
+      "lost_packets": 0,
+      "lost_frames": 0,
+      "trigger_lost": 0,
+      "trigger_missed": 0,
+      "param_errors_count": 0,
+      "state": "armed",
+      "frames": 2803,
+      "captured_total": 2803,
+      "pending": 0,
+      "pending_peak": 2,
+      "queue_age_peak_ms": 74.9,
+      "serial": "DA1689977",
+      "writes": 2803,
+      "link": "idle"
+    },
+    "reader_1": {
+      "errors": 0,
+      "dropped": 0,
+      "overwritten": 0,
+      "frame_callback_errors": 0,
+      "source_skipped_total": 0,
+      "incomplete": 0,
+      "lost_packets": 0,
+      "lost_frames": 0,
+      "trigger_lost": 0,
+      "trigger_missed": 0,
+      "param_errors_count": 0,
+      "state": "armed",
+      "frames": 3915,
+      "captured_total": 3915,
+      "pending": 0,
+      "pending_peak": 2,
+      "queue_age_peak_ms": 53.8,
+      "ok": 3893,
+      "no_code": 22,
+      "bad_code": 0,
+      "serial": "00DB2156580",
+      "writes": 3915,
+      "link": "idle"
+    },
+    "reader_2": {
+      "errors": 0,
+      "dropped": 0,
+      "overwritten": 0,
+      "frame_callback_errors": 0,
+      "source_skipped_total": 0,
+      "incomplete": 0,
+      "lost_packets": 0,
+      "lost_frames": 0,
+      "trigger_lost": 0,
+      "trigger_missed": 0,
+      "param_errors_count": 0,
+      "state": "armed",
+      "frames": 3504,
+      "captured_total": 3504,
+      "pending": 0,
+      "pending_peak": 2,
+      "queue_age_peak_ms": 43.5,
+      "ok": 3504,
+      "no_code": 0,
+      "bad_code": 0,
+      "serial": "02DA9718224",
+      "writes": 3504,
+      "link": "idle"
+    }
+  }
+}

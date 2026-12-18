@@ -21,6 +21,7 @@ from .inbox_watch import INBOX_STALL_KEY, InboxWatch, parse_stall_s
 from ...router_module.middleware.frame_shm_middleware import FrameShmMiddleware
 from .collector_registry import build_collector
 from .pipeline_executor import PipelineExecutor
+from .inspection_progress import InspectionProgress
 from .plugin_runner import PluginRunner
 from .source_producer import SourceProducer
 
@@ -127,6 +128,11 @@ class GenericProcess(ProcessModule):
         """
         super()._own_work(work)
         work.own(self._attr_call("_state_proxy", "shutdown"), name="state_proxy", kind="callable")
+        receiver = getattr(self, "_data_receiver", None)
+        if receiver is not None:
+            # The worker stop entry is registered later and closes first (LIFO).
+            # Return queued input loans while the transport is still available.
+            work.own(receiver.close_queue, name="chain_queue", kind="callable")
 
     def _init_application_threads(self) -> None:
         """super() делает plugin boot, здесь только data pipeline."""
@@ -145,6 +151,42 @@ class GenericProcess(ProcessModule):
 
     def _process_readiness_reasons(self) -> list[dict]:
         """Task 2.2e: «кадры не принимаются» / «обработка стоит»; зовёт поток снимка готовности."""
+        if target := getattr(self, "_failed_delivery", ""):
+            return [
+                {
+                    "node": self.name,
+                    "source": "report",
+                    "severity": "failure",
+                    "reason": f"отказ отправки обязательного кадра в {target}",
+                }
+            ]
+        capture_error = getattr(self, "_capture_error", None)
+        if capture_error is not None and (error := capture_error()):
+            return [
+                {
+                    "node": self.name,
+                    "source": "report",
+                    "severity": "failure",
+                    "reason": f"нарушена целостность захвата: {error}",
+                }
+            ]
+        progress = getattr(self, "_inspection_progress", None)
+        # A stalled executor cannot read its own gap marker. Report the loss
+        # on the readiness thread without mutating the executor's progress.
+        receiver = getattr(self, "_data_receiver", None)
+        failure = progress.error if progress is not None else ""
+        if not failure and (progress is not None or getattr(self, "_drain_targets", ())):
+            if getattr(receiver, "lag_dropped_total", 0):
+                failure = "not_inspected"
+        if failure:
+            return [
+                {
+                    "node": self.name,
+                    "source": "report",
+                    "severity": "failure",
+                    "reason": f"не подтверждена инспекция: {failure}",
+                }
+            ]
         inbox, pipe = self._inbox_watch, self._pipeline_watch
         if inbox is None and pipe is None:
             return []  # выключено: ни qsize, ни метрик
@@ -166,12 +208,55 @@ class GenericProcess(ProcessModule):
         # одна причина: при lag=0 приём стоит из-за обработки (Q6); при lag>0 отказы независимы
         return got_pipe or got_in
 
+    def _readiness_details(self, snapshot: dict) -> dict:
+        callback = getattr(self, "_drain_snapshot", None)
+        run = getattr(self, "_run_event", None)
+        consumers = getattr(self, "_consumers_ready_event", None)
+        if run is not None and run.is_set():
+            live = getattr(self, "_inspection_snapshot", None)
+            if live is not None or getattr(self, "_drain_targets", ()):
+                inspection = live() if live is not None else {}
+                if target := getattr(self, "_failed_delivery", ""):
+                    inspection["error"] = f"failed_delivery:{target}"
+                chain = getattr(self, "_chain_queue", None)
+                limit = getattr(self, "_inspection_queue_limit", 0)
+                if chain is not None and limit:
+                    inspection["pressure"] = inspection.get("pressure", False) or chain.qsize() >= max(
+                        2, (3 * limit + 3) // 4
+                    )
+                snapshot["inspection"] = inspection
+            if callback is not None and consumers is not None and not consumers.is_set():
+                # STOP closes SDK access before pausing the processing chain.
+                snapshot["drain"] = callback()
+        return snapshot
+
+    def _validate_inspection_targets(self, targets: list[str]) -> None:
+        missing = self._drain_targets.difference(targets)
+        if missing:
+            self._failed_delivery = ", ".join(sorted(missing))
+
+    def _send_inspection(self, target: str, message: dict):
+        """A refused last frame must be visible even when no further frame follows."""
+        required = target in self._drain_targets and message.get("type") == "data"
+        try:
+            sent = self.send_message(target, message)
+        except Exception:
+            if required:
+                self._failed_delivery = target
+            raise
+        if required and sent is False:
+            self._failed_delivery = target
+        return sent
+
     def _init_data_pipeline(self) -> None:
         """Bootstrap data pipeline: DataReceiver, PipelineExecutor, SourceProducer."""
         app_cfg = self.get_config("config") or {}
 
         # Pipeline config
         chain_targets = app_cfg.get("chain_targets", [])
+        self._drain_targets = frozenset(app_cfg.get("drain_targets", ()))
+        self._failed_delivery = ""
+        send_data = self._send_inspection if self._drain_targets else self.send_message
         queue_size = app_cfg.get("queue_size", 64)
         lag_threshold = app_cfg.get("lag_alert_threshold_sec", 2.0)
         # Потолок отставания исполнителя (0 = прежнее «копим и блокируем», Q6).
@@ -193,6 +278,11 @@ class GenericProcess(ProcessModule):
         # configure() ИЛИ start() — RUNNING ставится ПОСЛЕ вызова start,
         # plugins/base.py::_do_start; PAUSED — первая пауза boot(), Task 1.2).
         all_plugins = self._orchestrator.plugins
+        if app_cfg.get("drain_source") or app_cfg.get("drain_sources") or self._drain_targets:
+            if len(all_plugins) != len(app_cfg.get("plugins", [])) or any(
+                plugin.state not in (PluginState.RUNNING, PluginState.PAUSED) for plugin in all_plugins
+            ):
+                raise ValueError(f"{self.name}: mandatory inspection plugin failed to load or start")
 
         # Разделить плагины на source и processing.
         #
@@ -227,6 +317,37 @@ class GenericProcess(ProcessModule):
                 continue
             source_plugins.append(plugin)
         processing_plugins = [p for p in all_plugins if not p.is_source]
+        drain_source = app_cfg.get("drain_source", False)
+        sources = app_cfg.get("drain_sources")
+        self._drain_snapshot = None
+        self._inspection_snapshot = None
+        self._inspection_queue_limit = min(queue_size, max_lag_items) if max_lag_items > 0 else queue_size
+        self._capture_error = None
+        progress = None
+        if drain_source and (
+            len(source_plugins) != 1
+            or not callable(getattr(source_plugins[0], "capture_watermark", None))
+            or not callable(getattr(source_plugins[0], "capture_status", None))
+            or self._orchestrator.config_of(source_plugins[0]).get("run_gated") is False
+        ):
+            raise ValueError(f"{self.name}: STOP drain requires one gated source with capture_watermark")
+        if sources:
+            confirms = getattr(processing_plugins[-1], "confirms_inspection", None) if processing_plugins else None
+            if not callable(confirms) or source_plugins or overflow != "every":
+                raise ValueError(f"{self.name}: drain_sources requires a terminal inspection plugin and overflow=every")
+            prepare = getattr(processing_plugins[-1], "prepare_inspection_commits", None)
+            commits = None
+            if callable(prepare):
+                confirms, commits = prepare()
+            progress = InspectionProgress(
+                sources, confirms, commits=commits, epochs=getattr(self, "_inspection_epochs", None)
+            )
+            self._drain_snapshot = progress.snapshot
+            self._inspection_snapshot = progress.snapshot
+        if sources or self._drain_targets:
+            # Every processing stage on the mandatory path must actually execute.
+            critical = [p.name for p in processing_plugins]
+        self._inspection_progress = progress
 
         # Если нет ни source, ни processing — pipeline не нужен
         if not source_plugins and not processing_plugins:
@@ -316,6 +437,7 @@ class GenericProcess(ProcessModule):
                 inflight_budget=inflight_budget,
                 ipc_depth_fn=self._data_queue_depth,
                 overflow=overflow,
+                release_send_fn=self.send_message,
             )
             # Подключить callback
             collector._on_ready = self._data_receiver.on_items_ready
@@ -325,10 +447,12 @@ class GenericProcess(ProcessModule):
                 plugins=processing_plugins,
                 chain_targets=chain_targets,
                 shm_middleware=shm_middleware,
-                send_fn=self.send_message,
+                send_fn=send_data,
                 max_consecutive_fails=max_fails,
                 auto_reset_sec=auto_reset,
                 critical_plugins=critical,
+                progress=progress,
+                validate_targets=self._validate_inspection_targets if self._drain_targets else None,
                 log_info=self._log_info,
                 log_error=self._log_error,
                 log_debug=self._log_debug,
@@ -386,7 +510,7 @@ class GenericProcess(ProcessModule):
             producer = SourceProducer(
                 plugin=source_plugin,
                 shm_middleware=shm_middleware,
-                send_fn=self.send_message,
+                send_fn=send_data,
                 chain_targets=chain_targets,
                 target_fps=source_fps,
                 log_info=self._log_info,
@@ -405,7 +529,14 @@ class GenericProcess(ProcessModule):
                 # в конфиге source-плагина — источник гейт не смотрит (превью).
                 run_event=getattr(self, "_run_event", None),
                 run_gated=self._orchestrator.config_of(source_plugin).get("run_gated", True) is not False,
+                drain_source=drain_source,
+                source_epoch=getattr(self, "_inspection_epochs", {}).get(self.name),
+                validate_targets=self._validate_inspection_targets if self._drain_targets else None,
             )
+            if drain_source:
+                self._drain_snapshot = producer.drain_snapshot
+                self._inspection_snapshot = producer.inspection_snapshot
+                self._capture_error = producer.capture_error
             self._source_producers.append(producer)
 
             if self.worker_manager:
@@ -428,8 +559,8 @@ class GenericProcess(ProcessModule):
 
         LIVE-2: ``data.evicted=True`` — пачка пришла от транспорта, вытеснившего кадр из
         полной очереди до прочтения (RouterManager._on_frame_evicted), а не от дочитавшего
-        потребителя. Такие тикеты поколения не несут → ``evicted=True`` включает release
-        без generation-guard (см. release_slots/FramePool.release_evicted).
+        потребителя. Современные тикеты содержат имя сегмента и поколение записи;
+        ``evicted=True`` сохраняет отдельный счётчик вытеснений.
         """
         try:
             data = msg.get("data", {}) if isinstance(msg, dict) else {}

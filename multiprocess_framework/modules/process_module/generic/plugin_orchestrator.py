@@ -398,6 +398,9 @@ class PluginOrchestrator:
         """
         if announced is None:
             announced = getattr(self._services, "_current_process_status", None) in ("running", "paused")
+        # Метка начала расчёта: снимок, начатый до START, не подтверждает новый запуск,
+        # даже если один из readiness() задержал его отправку.
+        snapshot_at = time.time()
         target_pause = self._target_pause()
         process_name = self._services.name
         plugins = list(self._plugins)
@@ -406,19 +409,41 @@ class PluginOrchestrator:
         reasons: list[dict] = [
             self._reason(r["node"], r["severity"], r["reason"], r["source"]) for r in (extra_reasons or ())
         ]
+        # Состояние прибора блокирует START, но не открытие SDK после подготовки получателей.
+        consumers_ready = bool(announced) and not any(r["severity"] in _BLOCKING_SEVERITIES for r in reasons)
+        has_deferred_source = False
+        resuming = False
         for plugin, ctx in zip(plugins, contexts):
             node = f"{process_name}.{plugin.name}"
             state = plugin.state
+            deferred = getattr(type(plugin), "WAIT_FOR_CONSUMERS", False) is True and plugin.is_source
+            has_deferred_source |= deferred
+            # paused в листе отражает цель паузы. После START ждём фактического
+            # завершения resume каждого плагина, не переводя линию в fault.
+            if target_pause is False and (
+                state is PluginState.PAUSED or getattr(plugin, "pause_uncommitted", False) is True
+            ):
+                resuming = True
             if state not in (PluginState.RUNNING, PluginState.PAUSED):
                 # IDLE после упавшего configure, READY после упавшего start (design.md §3.3).
                 reasons.append(self._reason(node, "failure", f"плагин не поднят ({state.value})", code=_CODE_NOT_UP))
+                consumers_ready = False
                 continue
-            reasons.extend(self._plugin_reasons(plugin, ctx, node))
+            own = self._plugin_reasons(plugin, ctx, node)
+            reasons.extend(own)
+            if any(
+                r["severity"] in _BLOCKING_SEVERITIES
+                and (not deferred or r["source"] == "config" or r.get("code") in (_CODE_HOOK_FAILED, _CODE_MALFORMED))
+                for r in own
+            ):
+                consumers_ready = False
             hook_reason = self._hook_failure_reason(plugin, state, target_pause)
             if hook_reason is not None:
+                consumers_ready = False
                 reasons.append(self._reason(node, "failure", hook_reason, code=_CODE_PAUSE_RESUME_FAILED))
         # Task 1.6: пропущенные по REQUIRES — в ``_plugins`` их нет, причина ровно одна на плагин.
         for _index, plugin_name, text in self._skipped_requires:  # неизменяемый кортеж: чтение без замка
+            consumers_ready = False
             reasons.append(self._reason(f"{process_name}.{plugin_name}", "failure", text, code=_CODE_REQUIRES_MISSING))
 
         ready = bool(announced) and not any(r["severity"] in _BLOCKING_SEVERITIES for r in reasons)
@@ -427,9 +452,10 @@ class PluginOrchestrator:
         )
         return {
             "ready": ready,
+            **({"consumers_ready": consumers_ready and not resuming} if has_deferred_source or resuming else {}),
             "reasons": self._cap_reasons(reasons, process_name),
             "paused": paused,
-            "at": time.time(),
+            "at": snapshot_at,
         }
 
     def _clear_skipped_requires(self) -> None:

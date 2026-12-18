@@ -75,7 +75,7 @@ class TestEnumDevices:
 
     def test_enum_devices_no_sdk(self):
         """SDK недоступен → пустой список."""
-        with patch("Services.hikvision_camera.core.discovery.SDK_AVAILABLE", False):
+        with patch("Services.hikvision_camera.core.discovery.sdk_available", return_value=False):
             result = enum_devices()
 
         assert result == []

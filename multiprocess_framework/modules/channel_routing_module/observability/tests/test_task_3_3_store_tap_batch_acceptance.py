@@ -355,13 +355,23 @@ def worker_class():
     return _import_worker_class()
 
 
+@pytest.fixture
+def worker_factory(worker_class, request):
+    def create(**kwargs):
+        worker = worker_class(**kwargs)
+        request.addfinalizer(worker.close)
+        return worker
+
+    return create
+
+
 class TestCriterionKT2Flush:
     """flush(timeout) -> (записано, потеряно); недостижимый дедлайн — управление возвращается
     быстро с честным потеряно>0, а не ждёт."""
 
-    def test_flush_returns_written_and_lost_pair(self, worker_class):
+    def test_flush_returns_written_and_lost_pair(self, worker_factory):
         sink = _FakeSink()
-        w = worker_class(sink=sink, capacity=64, counter_name="dropped_overflow")
+        w = worker_factory(sink=sink, capacity=64, counter_name="dropped_overflow")
         for i in range(5):
             w.write({"n": i})
 
@@ -376,8 +386,8 @@ class TestCriterionKT2Flush:
             f"получено written={written} lost={lost}"
         )
 
-    def test_flush_returns_promptly_with_honest_loss_on_unreachable_deadline(self, worker_class):
-        w = worker_class(sink=_NeverAcceptingSink(), capacity=64, counter_name="dropped_overflow")
+    def test_flush_returns_promptly_with_honest_loss_on_unreachable_deadline(self, worker_factory):
+        w = worker_factory(sink=_NeverAcceptingSink(), capacity=64, counter_name="dropped_overflow")
         for i in range(10):
             w.write({"n": i})
 
@@ -404,10 +414,10 @@ class TestCriterionKT2Flush:
 class TestCriterionKT3CounterNameIsAParameter:
     """Имя счётчика вытеснений — параметр конструктора, не литерал в классе."""
 
-    def test_constructor_counter_name_drives_the_voice_and_the_counter(self, worker_class, caplog):
+    def test_constructor_counter_name_drives_the_voice_and_the_counter(self, worker_factory, caplog):
         sink = _FakeSink()
         capacity = 3
-        w = worker_class(sink=sink, capacity=capacity, counter_name="dropped_overflow")
+        w = worker_factory(sink=sink, capacity=capacity, counter_name="dropped_overflow")
 
         with caplog.at_level(logging.DEBUG):
             for i in range(capacity + 20):  # гарантированное переполнение
@@ -449,9 +459,9 @@ class TestCriterionCapacityAndWindowedVoice:
     """Очередь имеет потолок (память не растёт неограниченно); потеря на переполнении
     считается и получает голос ОКНОМ (не строка на каждую потерю)."""
 
-    def test_capacity_is_bounded_and_overflow_is_voiced_by_window_not_per_drop(self, worker_class, caplog):
+    def test_capacity_is_bounded_and_overflow_is_voiced_by_window_not_per_drop(self, worker_factory, caplog):
         capacity = 5
-        w = worker_class(sink=_FakeSink(), capacity=capacity, counter_name="dropped_overflow")
+        w = worker_factory(sink=_FakeSink(), capacity=capacity, counter_name="dropped_overflow")
         total = 500
 
         with caplog.at_level(logging.DEBUG):
@@ -461,7 +471,7 @@ class TestCriterionCapacityAndWindowedVoice:
             # достижимость: контроль БЕЗ переполнения (та же конструкция, ёмкость с запасом) —
             # голоса быть не должно вовсе; без этого控троля "мало строк" могло бы значить
             # "переполнения не было" вместо "окно подавляет".
-            control = worker_class(sink=_FakeSink(), capacity=total + 10, counter_name="dropped_overflow")
+            control = worker_factory(sink=_FakeSink(), capacity=total + 10, counter_name="dropped_overflow")
             for i in range(10):
                 control.write({"n": i})
 
@@ -488,9 +498,9 @@ class TestCriterionCapacityAndWindowedVoice:
 class TestCriterionClassDoesNotKnowAboutStore:
     """Класс создаётся в одиночку, без ObservabilityStore в окружении вовсе (К8)."""
 
-    def test_constructs_and_works_with_a_bare_sink_double_no_store_anywhere(self, worker_class):
+    def test_constructs_and_works_with_a_bare_sink_double_no_store_anywhere(self, worker_factory):
         sink = _FakeSink()  # НЕ ObservabilityStore
-        w = worker_class(sink=sink, capacity=16, counter_name="dropped_overflow")
+        w = worker_factory(sink=sink, capacity=16, counter_name="dropped_overflow")
         w.write({"n": 1})
         written, lost = w.flush(timeout=1.0)
         assert written >= 0 and lost >= 0  # факт: отработало без стора в окружении вовсе

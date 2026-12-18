@@ -20,7 +20,9 @@ from multiprocess_framework.modules.process_module.generic.pipeline_executor imp
     PipelineExecutor,
 )
 from multiprocess_framework.modules.process_module.generic.plugin_runner import PluginRunner
+from multiprocess_framework.modules.process_module.heartbeat.telemetry import build_worker_telemetry
 from multiprocess_framework.modules.process_module.plugins.base import (
+    PluginState,
     ProcessModulePlugin,
 )
 
@@ -41,6 +43,41 @@ class TagPlugin(ProcessModulePlugin):
         if self._observer is not None:
             self._observer(self.name)
         return [{**it, self.name: True} for it in items]
+
+
+def test_pause_and_failure_counters_reach_worker_and_process_telemetry():
+    def fail(_name):
+        raise RuntimeError("test failure")
+
+    paused = TagPlugin("paused")
+    paused.state = PluginState.PAUSED
+    failing = TagPlugin("failing", fail)
+    executor = PipelineExecutor(
+        plugins=[paused, failing],
+        chain_targets=[],
+        shm_middleware=None,
+        send_fn=lambda *_: None,
+    )
+    initial = executor.get_cycle_metrics()
+    assert initial["paused_bypass_items"] == initial["plugin_process_failures"] == 0
+    failed = executor._execute_chain([{"v": 1}, {"v": 2}])
+    assert all(item["inspection_status"] == "not_inspected" for item in failed)
+    metrics = executor.get_cycle_metrics()
+    assert metrics["paused_bypass_items"] == 2
+    assert metrics["plugin_process_failures"] == 1
+    assert metrics["not_inspected_handled"] == 0
+
+    paused.state = PluginState.RUNNING
+    failing._observer = None
+    assert executor._execute_chain([{"v": 3}]) == [{"v": 3, "paused": True, "failing": True}]
+    metrics = executor.get_cycle_metrics()
+    assert metrics["paused_bypass_items"] == 2
+    assert metrics["plugin_process_failures"] == 1
+    path, data = build_worker_telemetry({"pipeline_executor": {"status": "running", **metrics}}, "inspector")
+    assert path == "processes.inspector"
+    assert data["state"]["paused_bypass_items"] == 2
+    assert data["state"]["plugin_process_failures"] == 1
+    assert data["state"]["not_inspected_handled"] == 0
 
 
 # --------------------------------------------------------------------------- #

@@ -66,6 +66,38 @@ def _make_producer(fps: float, on_produce=None):
     return producer, stamps
 
 
+def test_empty_source_can_wake_early_without_bypassing_active_pacing():
+    class Source(_TimedSource):
+        def produce(self):
+            if not self.output_ready_event.is_set():
+                idle.set()
+                return []
+            return super().produce()
+
+    idle, stop = threading.Event(), threading.Event()
+    sent = threading.Event()
+    source = Source()
+    source.output_ready_event = threading.Event()
+    stamps = []
+
+    def send(target, msg):
+        stamps.append(time.perf_counter())
+        sent.set()
+
+    producer = SourceProducer(plugin=source, shm_middleware=None, send_fn=send, chain_targets=["out"], target_fps=1)
+    _, thread = _start(producer.run_loop, stop, threading.Event())
+    try:
+        assert idle.wait(2)
+        source.output_ready_event.set()
+        assert sent.wait(0.5)
+        time.sleep(0.05)
+        assert len(stamps) == 1
+    finally:
+        stop.set()
+        thread.join(2)
+    assert not thread.is_alive()
+
+
 def _start(target, stop_event, pause_event):
     t0 = time.perf_counter()
     thread = threading.Thread(target=target, args=(stop_event, pause_event), daemon=True)

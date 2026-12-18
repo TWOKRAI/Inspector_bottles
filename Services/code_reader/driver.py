@@ -16,6 +16,8 @@ from Services.camera_device.interface import (
     RawFrame,
     select_device,
 )
+from Services.camera_device.ownership import DeviceClaim
+from Services.code_reader.core.device_access import ReaderAccess
 from Services.code_reader.core.sdk_frame import frame_from_raw
 from Services.code_reader.sdk.api import MvCodeReaderApi
 from Services.code_reader.sdk.errors import E_ACCESS_DENIED, E_GC_ACCESS, E_GC_RANGE, E_NODATA, SdkError
@@ -75,8 +77,9 @@ class MvcrSdk:
 class MvcrPort:
     """`DevicePort` одного считывателя; вызовы принадлежат потоку-владельцу сеанса."""
 
-    def __init__(self, api: Any) -> None:
+    def __init__(self, api: Any, *, claim: DeviceClaim | None = None) -> None:
         self._api = api
+        self._access = ReaderAccess(api, claim)
         self.sdk = MvcrSdk(api)
         self.capabilities: frozenset[str] = CAPABILITIES
         self.device_info: DeviceInfo | None = None
@@ -103,7 +106,7 @@ class MvcrPort:
         else:
             index, info = select_device(ident, infos)
         try:
-            self._handle = self._api.open(entries[index])
+            self._handle = self._access.open(entries[index])
         except SdkError as exc:
             raise _err(exc, "open") from exc
         self.device_info = info
@@ -173,7 +176,7 @@ class MvcrPort:
             return None
         frame = frame_from_raw(raw)
         return RawFrame(
-            data=bytearray(frame.image),
+            data=frame.image if isinstance(frame.image, bytearray) else bytearray(frame.image),
             width=frame.width,
             height=frame.height,
             pixel_format=frame.pixel_format,
@@ -182,14 +185,25 @@ class MvcrPort:
             extras={"sdk_frame": frame},
         )
 
-    def stop_grabbing(self) -> None:
+    def stop_grabbing_checked(self) -> None:
+        """Перевести порт в opened только после подтверждения SDK."""
         if self._state != "grabbing":
             return
         try:
             self._api.stop_grabbing(self._handle)
         except SdkError as exc:
-            logger.warning("StopGrabbing: %s", _err(exc, "stop_grabbing"))
+            raise _err(exc, "stop_grabbing") from exc
+        except Exception as exc:  # noqa: BLE001 — ошибка вызова SDK, состояние захвата неизвестно
+            raise PortError("other", "stop_grabbing") from exc
         self._state = "opened"
+
+    def stop_grabbing(self) -> None:
+        """Остановить захват при освобождении устройства, даже если SDK отказал."""
+        try:
+            self.stop_grabbing_checked()
+        except PortError as exc:
+            logger.warning("StopGrabbing: %s", exc)
+            self._state = "opened"
 
     def close(self) -> None:
         self.stop_grabbing()
@@ -199,9 +213,11 @@ class MvcrPort:
         if handle is None:
             return
         try:
-            self._api.close(handle)
+            self._access.close(handle)
         except SdkError as exc:
             logger.warning("CloseDevice: %s", _err(exc, "close"))
+        except Exception:  # noqa: BLE001 — API уже предпринял освобождение handle в finally
+            logger.warning("CloseDevice: ошибка вызова SDK", exc_info=True)
 
 
 def make_port(api: Any = None) -> MvcrPort:

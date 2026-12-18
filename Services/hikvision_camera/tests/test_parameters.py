@@ -56,7 +56,7 @@ class TestGetParameters:
         from unittest.mock import MagicMock
 
         mock_camera = MagicMock()
-        with patch("Services.hikvision_camera.core.parameters.SDK_AVAILABLE", False):
+        with patch("Services.hikvision_camera.core.parameters.sdk_available", return_value=False):
             result = get_parameters(mock_camera)
 
         assert result is None
@@ -78,7 +78,7 @@ class TestSetParameters:
         mock_camera = MagicMock()
         params = CameraParameters(frame_rate=30.0, exposure_time=10000.0, gain=5.0)
 
-        with patch("Services.hikvision_camera.core.parameters.SDK_AVAILABLE", False):
+        with patch("Services.hikvision_camera.core.parameters.sdk_available", return_value=False):
             result = set_parameters(mock_camera, params)
 
         assert result is False
@@ -98,7 +98,7 @@ class TestSetParametersReturnCodes:
         params = CameraParameters(frame_rate=30.0, exposure_time=10000.0, gain=5.0)
 
         with (
-            patch("Services.hikvision_camera.core.parameters.SDK_AVAILABLE", True),
+            patch("Services.hikvision_camera.core.parameters.sdk_available", return_value=True),
             patch("Services.hikvision_camera.core.parameters.time.sleep"),
         ):
             result = set_parameters(mock_camera, params)
@@ -115,7 +115,7 @@ class TestSetParametersReturnCodes:
         params = CameraParameters(frame_rate=30.0, exposure_time=10000.0, gain=5.0)
 
         with (
-            patch("Services.hikvision_camera.core.parameters.SDK_AVAILABLE", True),
+            patch("Services.hikvision_camera.core.parameters.sdk_available", return_value=True),
             patch("Services.hikvision_camera.core.parameters.time.sleep"),
         ):
             result = set_parameters(mock_camera, params)
@@ -133,7 +133,7 @@ class TestSetParametersReturnCodes:
         params = CameraParameters(frame_rate=30.0, exposure_time=10000.0, gain=5.0)
 
         with (
-            patch("Services.hikvision_camera.core.parameters.SDK_AVAILABLE", True),
+            patch("Services.hikvision_camera.core.parameters.sdk_available", return_value=True),
             patch("Services.hikvision_camera.core.parameters.time.sleep"),
         ):
             result = set_parameters(mock_camera, params)

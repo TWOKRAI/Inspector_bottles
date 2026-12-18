@@ -102,7 +102,7 @@ def test_is_marker_true_for_built_marker():
 
 def test_is_marker_false_for_plugin_failure_tag_with_frame():
     """Тег от сбоя плагина (кадр с картинкой течёт по цепочке) маркером не считается."""
-    item = {"inspection_status": "not_inspected", "frame": np.zeros((2, 2, 3), dtype=np.uint8)}
+    item = {"inspection_status": "not_inspected", "overflow_marker": True, "frame": np.zeros((2, 2, 3), dtype=np.uint8)}
     assert _marker_mod().is_marker(item) is False
 
 

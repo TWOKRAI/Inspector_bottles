@@ -113,13 +113,15 @@ class FrameConverter:
         scale = min(width / w, height / h)
         new_w = max(1, round(w * scale))
         new_h = max(1, round(h * scale))
-        resized = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-
-        if frame.ndim == 3:
-            canvas = np.zeros((height, width, frame.shape[2]), dtype=frame.dtype)
-        else:
-            canvas = np.zeros((height, width), dtype=frame.dtype)
+        # OpenCV пишет в область результата с шагом строки canvas. Инициализируем
+        # только поля, без промежуточного кадра и второй копии всех пикселей.
+        canvas = np.empty((height, width, *frame.shape[2:]), dtype=frame.dtype)
         x0 = (width - new_w) // 2
         y0 = (height - new_h) // 2
-        canvas[y0 : y0 + new_h, x0 : x0 + new_w] = resized
+        canvas[:y0] = 0
+        canvas[y0 + new_h :] = 0
+        canvas[:, :x0] = 0
+        canvas[:, x0 + new_w :] = 0
+        target = canvas[y0 : y0 + new_h, x0 : x0 + new_w]
+        cv2.resize(frame, (new_w, new_h), dst=target, interpolation=cv2.INTER_LINEAR)
         return canvas

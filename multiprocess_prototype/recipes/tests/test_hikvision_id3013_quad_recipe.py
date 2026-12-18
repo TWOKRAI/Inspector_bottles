@@ -182,6 +182,7 @@ def test_reader_block(raw: dict[str, Any], reader: str, draw: str, device_ip: st
     assert plugin["device_select"] == "ip"
     assert plugin["device_ip"] == device_ip
     assert plugin["reader_id"] == reader_id
+    assert plugin["code_preview_fps"] == 10
     assert plugin["auto_start"] is True
     assert plugin["timeout_ms"] == 500
     assert proc["chain_targets"] == [draw]
@@ -334,3 +335,9 @@ def test_reader_plates_name_the_reader_not_the_drawer(raw: dict[str, Any]) -> No
         ("reader_1", "reader_1.code_reader_device", "reader_1", "id3013-sdk-1", "192.168.1.10"),
         ("reader_2", "reader_2.code_reader_device", "reader_2", "id3013-sdk-2", "192.168.1.11"),
     ]
+
+
+def test_source_queues_cover_400_ms_at_stand_rates(raw):
+    processes = {p["process_name"]: p for p in raw["blueprint"]["processes"]}
+    for name, depth in (("camera_0", 8), ("camera_1", 8), ("reader_1", 24), ("reader_2", 10)):
+        assert processes[name]["plugins"][0]["source_queue_frames"] == depth

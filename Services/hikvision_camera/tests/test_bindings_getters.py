@@ -348,7 +348,7 @@ def test_access_mode_and_interface_type_constants_match_header():
 
 
 # --- реальная DLL (без камеры): экспорты на месте -------------------------------
-@pytest.mark.skipif(not bindings.SDK_AVAILABLE, reason="MVS SDK не установлена")
+@pytest.mark.skipif(not bindings.sdk_available(), reason="MVS SDK не установлена")
 @pytest.mark.parametrize("name", CASE_IDS + ["MV_CC_RegisterExceptionCallBack"])
 def test_real_dll_exports_wrapped_functions(name):
     assert getattr(bindings._MvCamCtrldll, name, None) is not None
